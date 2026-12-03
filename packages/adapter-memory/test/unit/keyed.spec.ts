@@ -6,12 +6,19 @@
  */
 
 import {
+    AdapterError,
+    ErrorCode,
     Field,
+    FieldOperator,
     Fields,
     Filter,
     FilterFieldOperator,
+    Query,
+    Relation,
+    Relations,
 } from '@rapiq/core';
-import { compileFields, compileFilters } from '../../src';
+import type { RelationKeysValidator } from '@rapiq/core';
+import { applyQuery, compileFields, compileFilters } from '../../src';
 
 const rows = [
     { id: 1, attributes: { department: 'sales', 'app.theme': 'dark' } },
@@ -36,5 +43,60 @@ describe('keyed relation entries', () => {
 
         // memory splits on dots: a literal key 'app.theme' is not addressed.
         expect(rows.filter((row) => matches(row)).map((row) => row.id)).toEqual([]);
+    });
+
+    describe('deferred key gate', () => {
+        const query = (validateKeys: RelationKeysValidator, fields: Field[] = []) => new Query({
+            relations: new Relations([new Relation('attributes', validateKeys)]),
+            fields: new Fields(fields),
+        });
+
+        it('should apply a sync gate to the keys of the map', () => {
+            const validateKeys = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
+
+            const { data } = applyQuery(query(validateKeys), rows);
+
+            expect(data).toEqual([
+                { id: 1, attributes: { 'app.theme': 'dark' } },
+                { id: 2, attributes: { 'app.theme': 'light' } },
+            ]);
+            expect(validateKeys).toHaveBeenCalledWith(['attributes.department', 'attributes.app.theme']);
+            // the input is never mutated.
+            expect(rows[0]!.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
+        });
+
+        it('should apply the gate next to an exclusion-only fieldset', () => {
+            const { data } = applyQuery(
+                query((keys) => keys.filter((key) => key !== 'attributes.department'), [
+                    new Field('attributes.app.theme', FieldOperator.EXCLUDE),
+                ]),
+                rows,
+            );
+
+            expect(data[0]!.attributes).not.toHaveProperty('department');
+        });
+
+        it('should not call the gate for named keys', () => {
+            const validateKeys = vi.fn((keys: string[]) => keys);
+
+            const { data } = applyQuery(query(validateKeys, [new Field('id'), new Field('attributes.department')]), rows);
+
+            expect(validateKeys).not.toHaveBeenCalled();
+            expect(data[0]).toEqual({ id: 1, attributes: { department: 'sales' } });
+        });
+
+        it('should refuse an async gate', () => {
+            let error : unknown;
+
+            try {
+                applyQuery(query(async (keys) => keys), rows);
+            } catch (e) {
+                error = e;
+            }
+
+            expect(error).toBeInstanceOf(AdapterError);
+            expect((error as AdapterError).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+            expect((error as { feature?: string }).feature).toEqual('relations:async-key-gate');
+        });
     });
 });

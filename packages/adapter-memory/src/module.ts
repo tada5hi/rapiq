@@ -30,6 +30,7 @@ import {
     RelationsVisitor,
     SortsVisitor,
     createFieldConditionRedactor,
+    createRelationKeyGateRedactor,
 } from './parameter';
 import { CompiledQuery } from './query';
 
@@ -58,6 +59,18 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
                 relations,
                 filters: { caseSensitive: this.options.caseSensitive },
             }));
+        }
+
+        // a whole map under a gated keyed relation keeps only the keys
+        // its gate lets through, before any projection.
+        const keyGate = createRelationKeyGateRedactor<T>(expr.relations.value, expr.fields.value);
+
+        if (keyGate) {
+            const inner = projector;
+
+            projector = inner ?
+                (input) => inner(keyGate(input)) :
+                keyGate;
         }
 
         let comparator : Comparator<T> | undefined;
