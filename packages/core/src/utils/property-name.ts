@@ -33,7 +33,7 @@ const CALL_IDENTIFIER_RESERVED = ['__proto__', 'constructor', 'prototype'];
  * Whether `input` is one of the names that reach the prototype instead
  * of an own property when used as an object key (`__proto__`,
  * `constructor`, `prototype`). Free-form names that become record or
- * map keys (call identifiers, keys of a keyed relation) must not take one.
+ * map keys (call identifiers, keys of a key-value relation) must not take one.
  */
 export function isReservedPropertyName(input: string): boolean {
     return CALL_IDENTIFIER_RESERVED.includes(input);

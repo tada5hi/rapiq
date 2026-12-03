@@ -178,7 +178,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                     issueCollector,
                 ));
 
-                this.implyKeyedRelations(output, options);
+                this.implyKeyValueRelations(output, options);
             }
         }
 
@@ -237,7 +237,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
-        this.bindKeyedRelations(output, options, true);
+        this.bindKeyValueRelations(output, options, true);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -320,7 +320,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                         issueCollector,
                     ));
 
-                this.implyKeyedRelations(output, options);
+                this.implyKeyValueRelations(output, options);
             }
         }
 
@@ -380,7 +380,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
-        this.bindKeyedRelations(output, options);
+        this.bindKeyValueRelations(output, options);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -513,12 +513,12 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     }
 
     /**
-     * A fieldset narrowed to keys of a keyed relation implies its include:
+     * A fieldset narrowed to keys of a key-value relation implies its include:
      * append the relation when a parsed field names one of its keys and the
      * includes lack it. The relation stays subject to the pooled relation
      * obligations its keys recorded, so a rejection prunes both.
      */
-    protected implyKeyedRelations<
+    protected implyKeyValueRelations<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
         output: QueryContext,
@@ -539,7 +539,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             if (
                 segments.length < 2 ||
                 typeof head === 'undefined' ||
-                !schema.relations.isKeyed(head) ||
+                !schema.relations.isKeyValue(head) ||
                 names.includes(head) ||
                 implied.includes(head)
             ) {
@@ -558,7 +558,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     }
 
     /**
-     * Bind the parent schema's fields hook onto each included keyed
+     * Bind the parent schema's fields hook onto each included key-value
      * relation of the root schema as its deferred key gate
      * (`Relation.validateKeys`), with this parse's context: a whole-map
      * read loads keys nobody named, which the parse-time hook never saw.
@@ -566,7 +566,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
      * synchronous parse binds a gate refusing an async hook, like the
      * parse-time hooks do.
      */
-    protected bindKeyedRelations<
+    protected bindKeyValueRelations<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
         output: QueryContext,
@@ -584,14 +584,14 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             return;
         }
 
-        const keyed = output.relations.value.some((relation) => schema.relations.isKeyed(relation.name));
+        const keyValue = output.relations.value.some((relation) => schema.relations.isKeyValue(relation.name));
 
-        if (!keyed) {
+        if (!keyValue) {
             return;
         }
 
         output.relations = new Relations(output.relations.value.map((relation) => (
-            schema.relations.isKeyed(relation.name) ?
+            schema.relations.isKeyValue(relation.name) ?
                 new Relation(relation.name, validateKeys) :
                 relation
         )));

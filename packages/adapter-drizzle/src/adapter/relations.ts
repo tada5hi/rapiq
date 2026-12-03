@@ -22,7 +22,7 @@ export function collectRelationPaths(relations: IRelations) : string[] {
     const output : string[] = [];
 
     for (const relation of relations.value) {
-        // a key gate decides per request which keys of a keyed relation
+        // a key gate decides per request which keys of a key-value relation
         // a whole-map read keeps; this adapter has no load to apply it
         // to, and dropping it would expose every key.
         if (relation.validateKeys) {

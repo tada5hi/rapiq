@@ -81,7 +81,7 @@ export type FiltersOptions<
      * operator on such a column is an element scope: dotted keys are
      * opaque element sub-paths and never reach a relation. A name the
      * schema also declares a relation (`relations.allowed`, `default`,
-     * `keyed`, {@link relations} or `schemaMapping`) is refused with a
+     * `keyValue`, {@link relations} or `schemaMapping`) is refused with a
      * `SchemaError` at definition time.
      */
     arrays?: ArrayKeys<T>[],

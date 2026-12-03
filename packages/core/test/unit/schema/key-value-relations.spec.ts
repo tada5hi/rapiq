@@ -26,7 +26,7 @@ function buildRegistry(options: { strict?: boolean } = {}) : SchemaRegistry {
         sorts: { allowed: ['id'] },
         relations: {
             allowed: ['realm', 'attributes'],
-            keyed: ['attributes'],
+            keyValue: ['attributes'],
         },
     }));
     registry.add(defineSchema({
@@ -42,58 +42,58 @@ function keyed(sink: PendingKeyValidation[]) : Array<{ key: string, path: string
     return sink.map((entry) => ({ key: entry.key, path: entry.path }));
 }
 
-describe('keyed relations', () => {
+describe('key-value relations', () => {
     describe('declaration', () => {
-        it('exposes the keyed list and answers isKeyed', () => {
-            const schema = defineRelationsSchema({ allowed: ['attributes'], keyed: ['attributes'] });
+        it('exposes the keyValue list and answers isKeyValue', () => {
+            const schema = defineRelationsSchema({ allowed: ['attributes'], keyValue: ['attributes'] });
 
-            expect(schema.keyed).toEqual(['attributes']);
-            expect(schema.isKeyed('attributes')).toBe(true);
-            expect(schema.isKeyed('realm')).toBe(false);
+            expect(schema.keyValue).toEqual(['attributes']);
+            expect(schema.isKeyValue('attributes')).toBe(true);
+            expect(schema.isKeyValue('realm')).toBe(false);
         });
 
-        it('has no keyed list when none is declared', () => {
+        it('has no keyValue list when none is declared', () => {
             const schema = defineRelationsSchema({ allowed: ['realm'] });
 
-            expect(schema.keyed).toBeUndefined();
-            expect(schema.isKeyed('realm')).toBe(false);
+            expect(schema.keyValue).toBeUndefined();
+            expect(schema.isKeyValue('realm')).toBe(false);
         });
 
-        it('describes the keyed list, omitting keyed relations from the schema targets', () => {
+        it('describes the keyValue list, omitting key-value relations from the schema targets', () => {
             const registry = buildRegistry();
             const output = registry.getOrFail('user').describe();
 
             expect(output.relations).toEqual({
                 allowed: ['realm', 'attributes'],
                 default: null,
-                keyed: ['attributes'],
+                keyValue: ['attributes'],
                 schemas: { realm: 'realm' },
             });
         });
 
-        it('describes an undeclared keyed list as null', () => {
+        it('describes an undeclared keyValue list as null', () => {
             const output = defineSchema({ relations: { allowed: ['realm'] } }).describe();
 
-            expect(output.relations?.keyed).toBeNull();
+            expect(output.relations?.keyValue).toBeNull();
         });
 
-        it('clones the keyed list in the description', () => {
-            const schema = defineRelationsSchema({ allowed: ['attributes'], keyed: ['attributes'] });
+        it('clones the keyValue list in the description', () => {
+            const schema = defineRelationsSchema({ allowed: ['attributes'], keyValue: ['attributes'] });
             const output = schema.describe();
 
-            output.keyed?.push('other');
+            output.keyValue?.push('other');
 
-            expect(schema.keyed).toEqual(['attributes']);
+            expect(schema.keyValue).toEqual(['attributes']);
         });
     });
 
     describe('resolution scope', () => {
-        it('answers isKeyedRelation on the root scope', () => {
+        it('answers isKeyValueRelation on the root scope', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
 
-            expect(scope.isKeyedRelation('attributes')).toBe(true);
-            expect(scope.isKeyedRelation('realm')).toBe(false);
-            expect(scope.isKeyedRelation('name')).toBe(false);
+            expect(scope.isKeyValueRelation('attributes')).toBe(true);
+            expect(scope.isKeyValueRelation('realm')).toBe(false);
+            expect(scope.isKeyValueRelation('name')).toBe(false);
         });
 
         it('resolves the rest of the key as one free-form name, dots included', () => {
@@ -179,7 +179,7 @@ describe('keyed relations', () => {
             }
         });
 
-        it('refuses a keyed key for the sorts parameter', () => {
+        it('refuses a key-value key for the sorts parameter', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.SORTS, 'user');
 
             expect(scope.resolveKey('attributes.app.theme')).toMatchObject({
@@ -188,7 +188,7 @@ describe('keyed relations', () => {
             });
         });
 
-        it('throws KEY_NOT_ALLOWED for a keyed sort under a throwing policy', () => {
+        it('throws KEY_NOT_ALLOWED for a key-value sort under a throwing policy', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.SORTS, 'user', { throwOnFailure: true });
 
             try {
@@ -199,26 +199,26 @@ describe('keyed relations', () => {
             }
         });
 
-        it('refuses a relation below a keyed relation', () => {
+        it('refuses a relation below a key-value relation', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user');
 
             const child = scope.descend('attributes');
 
             expect(child).toBeInstanceOf(ResolutionScope);
 
-            const keyedScope = child as ResolutionScope<'relations'>;
+            const keyValueRelationScope = child as ResolutionScope<'relations'>;
 
-            expect(keyedScope.resolveKey('department')).toMatchObject({
+            expect(keyValueRelationScope.resolveKey('department')).toMatchObject({
                 success: false,
                 code: 'pathNotPermitted',
             });
-            expect(keyedScope.descend('department')).toMatchObject({
+            expect(keyValueRelationScope.descend('department')).toMatchObject({
                 success: false,
                 code: 'pathNotPermitted',
             });
         });
 
-        it('refuses a dotted include below a keyed relation', () => {
+        it('refuses a dotted include below a key-value relation', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user');
 
             expect(scope.resolveKey('attributes.department')).toMatchObject({
@@ -227,14 +227,14 @@ describe('keyed relations', () => {
             });
         });
 
-        it('refuses the bare keyed relation name outside the relations parameter', () => {
+        it('refuses the bare key-value relation name outside the relations parameter', () => {
             // open allow-lists: the bare name must not pass as a column
             // and address the whole map around the key gate.
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({
                 name: 'user',
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             for (const parameter of [Parameter.FIELDS, Parameter.FILTERS, Parameter.SORTS]) {
@@ -248,7 +248,7 @@ describe('keyed relations', () => {
             }
         });
 
-        it('keeps the include of the keyed relation itself', () => {
+        it('keeps the include of the key-value relation itself', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user');
 
             expect(scope.resolveKey('attributes')).toMatchObject({
@@ -258,7 +258,7 @@ describe('keyed relations', () => {
             });
         });
 
-        it('refuses a further descent from a keyed filters scope', () => {
+        it('refuses a further descent from a key-value filters scope', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
             const child = scope.descend('attributes') as ResolutionScope<'filters'>;
 
@@ -269,13 +269,13 @@ describe('keyed relations', () => {
             });
         });
 
-        it('refuses an array operator target on the keyed relation or a key below it', () => {
-            // no filters allow-list: the keyed check alone refuses the target.
+        it('refuses an array operator target on the key-value relation or a key below it', () => {
+            // no filters allow-list: the key-value check alone refuses the target.
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({
                 name: 'user',
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
@@ -294,13 +294,13 @@ describe('keyed relations', () => {
             });
         });
 
-        it('applies the relation policy to the keyed relation', () => {
+        it('applies the relation policy to the key-value relation', () => {
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({
                 name: 'user',
                 filters: { allowed: ['id'], relations: [] },
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
@@ -311,7 +311,7 @@ describe('keyed relations', () => {
             });
         });
 
-        it('records the keyed relation obligation into the sink', () => {
+        it('records the key-value relation obligation into the sink', () => {
             const sink : PendingKeyValidation[] = [];
             const registry = buildRegistry();
             const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user', { obligationSink: sink });
@@ -323,7 +323,7 @@ describe('keyed relations', () => {
             expect(sink[0]?.schema).toBe(registry.getOrFail('user').relations);
         });
 
-        it('keeps a non-keyed relation traversal unchanged', () => {
+        it('keeps an ordinary relation traversal unchanged', () => {
             const sink : PendingKeyValidation[] = [];
             const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user', { obligationSink: sink });
 
@@ -339,7 +339,7 @@ describe('keyed relations', () => {
             expect(keyed(sink)).toEqual([{ key: 'realm', path: 'realm' }]);
         });
 
-        it('treats a keyed declaration on a non-root schema as no keyed relation', () => {
+        it('treats a keyValue declaration on a non-root schema as no key-value relation', () => {
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({
@@ -348,7 +348,7 @@ describe('keyed relations', () => {
             }));
             registry.add(defineSchema({
                 name: 'realm',
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
@@ -375,7 +375,7 @@ describe('keyed relations', () => {
                         dept: 'attributes.department',
                     },
                 },
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
             registry.add(defineSchema({
                 name: 'app',
@@ -386,7 +386,7 @@ describe('keyed relations', () => {
             return registry;
         }
 
-        it('refuses a mapped dotted descent from a keyed scope into a registered schema', () => {
+        it('refuses a mapped dotted descent from a key-value scope into a registered schema', () => {
             const registry = buildMappedRegistry();
 
             for (const parameter of [Parameter.FIELDS, Parameter.FILTERS] as const) {
@@ -399,7 +399,7 @@ describe('keyed relations', () => {
             }
         });
 
-        it('keeps the keyed suffix literal while aliasing the root field', () => {
+        it('keeps the key-value suffix literal while aliasing the root field', () => {
             const scope = ResolutionScope.for(buildMappedRegistry(), Parameter.FILTERS, 'user');
 
             expect(scope.resolveKey('attributes.app.theme')).toMatchObject({
@@ -414,7 +414,7 @@ describe('keyed relations', () => {
             });
         });
 
-        it('resolves an alias whose target points into a keyed relation', () => {
+        it('resolves an alias whose target points into a key-value relation', () => {
             const scope = ResolutionScope.for(buildMappedRegistry(), Parameter.FILTERS, 'user');
 
             expect(scope.resolveKey('dept')).toMatchObject({
@@ -438,7 +438,7 @@ describe('keyed relations', () => {
                 name: 'user',
                 fields: { allowed: ['id', 'name'] },
                 filters: { allowed: ['id', 'name'] },
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
                 schemaMapping: { attributes: 'user_attribute' },
             }));
             registry.add(defineSchema({
@@ -459,7 +459,7 @@ describe('keyed relations', () => {
             return registry;
         }
 
-        it('refuses the include of a keyed relation below the root', () => {
+        it('refuses the include of a key-value relation below the root', () => {
             const scope = ResolutionScope.for(buildNestedRegistry(), Parameter.RELATIONS, 'user_role');
 
             expect(scope.resolveKey('user.attributes')).toMatchObject({
@@ -469,7 +469,7 @@ describe('keyed relations', () => {
             expect(scope.resolveKey('user')).toMatchObject({ success: true });
         });
 
-        it('refuses a filter through a keyed relation below the root', () => {
+        it('refuses a filter through a key-value relation below the root', () => {
             const scope = ResolutionScope.for(buildNestedRegistry(), Parameter.FILTERS, 'user_role');
 
             expect(scope.resolveKey('user.attributes.name')).toMatchObject({
@@ -478,7 +478,7 @@ describe('keyed relations', () => {
             });
         });
 
-        it('refuses a fieldset and a sort through a keyed relation below the root', () => {
+        it('refuses a fieldset and a sort through a key-value relation below the root', () => {
             const registry = buildNestedRegistry();
 
             expect(ResolutionScope.for(registry, Parameter.FIELDS, 'user_role').descend('user.attributes')).toMatchObject({
@@ -503,13 +503,13 @@ describe('keyed relations', () => {
         });
     });
 
-    describe('bare keyed sort key', () => {
-        it('refuses the keyed relation name as a sort key', () => {
+    describe('bare key-value sort key', () => {
+        it('refuses the key-value relation name as a sort key', () => {
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({
                 name: 'user',
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             const scope = ResolutionScope.for(registry, Parameter.SORTS, 'user');
@@ -521,12 +521,12 @@ describe('keyed relations', () => {
             expect(scope.resolveKey('name')).toMatchObject({ success: true });
         });
 
-        it('throws KEY_NOT_ALLOWED for a bare keyed sort key under a throwing policy', () => {
+        it('throws KEY_NOT_ALLOWED for a bare key-value sort key under a throwing policy', () => {
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({
                 name: 'user',
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             const scope = ResolutionScope.for(registry, Parameter.SORTS, 'user', { throwOnFailure: true });

@@ -29,7 +29,7 @@ export type RelationAddOptions = {
     projected?: boolean,
 
     /**
-     * The deferred key gate of an included keyed relation
+     * The deferred key gate of an included key-value relation
      * (`Relation.validateKeys`). Kept for a relation a key-value mount
      * serves: its whole-map load runs the loaded keys through it.
      */

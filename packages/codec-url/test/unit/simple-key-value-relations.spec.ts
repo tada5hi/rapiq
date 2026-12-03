@@ -25,15 +25,15 @@ function buildRegistry() : SchemaRegistry {
         fields: { allowed: ['id', 'name'] },
         relations: {
             allowed: ['attributes'],
-            keyed: ['attributes'],
+            keyValue: ['attributes'],
         },
     }));
 
     return registry;
 }
 
-describe('simple codec keyed relations', () => {
-    it('round-trips a dotted key of a keyed relation', () => {
+describe('simple codec key-value relations', () => {
+    it('round-trips a dotted key of a key-value relation', () => {
         const registry = buildRegistry();
         const encoder = new SimpleURLEncoder(registry);
         const decoder = new SimpleURLDecoder(registry);
@@ -61,7 +61,7 @@ describe('simple codec keyed relations', () => {
         expect(decoded!.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
     });
 
-    it('round-trips the operators of dotted keys of a keyed relation', () => {
+    it('round-trips the operators of dotted keys of a key-value relation', () => {
         const registry = buildRegistry();
         const encoder = new SimpleURLEncoder(registry);
         const decoder = new SimpleURLDecoder(registry);

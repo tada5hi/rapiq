@@ -129,7 +129,7 @@ function buildRegistry(
         pagination: { maxLimit: 10 },
         relations: {
             allowed: ['attributes'],
-            keyed: ['attributes'],
+            keyValue: ['attributes'],
             ...(relationsDefault ? { default: relationsDefault } : {}),
         },
     }));
@@ -138,16 +138,16 @@ function buildRegistry(
 }
 
 /**
- * The batches of a fields hook that carry keys of the keyed relation: the
+ * The batches of a fields hook that carry keys of the key-value relation: the
  * parse also judges the implicit root projection (#1017), which names none.
  */
-function keyedBatches(mock: { mock: { calls: unknown[][] } }) : string[][] {
+function keyValueBatches(mock: { mock: { calls: unknown[][] } }) : string[][] {
     return mock.mock.calls
         .map(([names]) => (Array.isArray(names) ? names : [names]) as string[])
         .filter((names) => names.some((name) => name.startsWith('attributes.')));
 }
 
-describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
+describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
     let dataSource : DataSource;
     let logger : RecordingLogger;
 
@@ -281,8 +281,8 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
         }
     });
 
-    it('should combine a keyed filter with a filter across a to-many relation', async () => {
-        // the keyed relation under another name, so the entity relation
+    it('should combine a key-value filter with a filter across a to-many relation', async () => {
+        // the key-value relation under another name, so the entity relation
         // `attributes` stays a real to-many join (rendered as EXISTS).
         const extras : KeyValueTable<UserAttribute> = { ...custom, mount: nestedKeyValueMount('extras') };
 
@@ -342,8 +342,8 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
         expect(validateMany.mock.calls[0]![0]).toEqual(['id', 'first_name']);
 
         // one call per hydrate: the loaded names of every parent at once.
-        expect(keyedBatches(validateMany)).toHaveLength(1);
-        expect([...keyedBatches(validateMany)[0]!].sort()).toEqual([
+        expect(keyValueBatches(validateMany)).toHaveLength(1);
+        expect([...keyValueBatches(validateMany)[0]!].sort()).toEqual([
             'attributes.app.theme',
             'attributes.department',
             'attributes.location',
@@ -359,7 +359,7 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
         expect(entities.none!.attributes).toEqual({});
     });
 
-    it('should gate a keyed relations default the client did not name', async () => {
+    it('should gate a key-value relations default the client did not name', async () => {
         const validateMany = vi.fn((names: string[]) => Object.fromEntries(names
             .map((name) => [name, name !== 'attributes.salary'])));
 
@@ -367,8 +367,8 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
 
         // gated once, at load time: the parse judged the root columns only.
         expect(validateMany.mock.calls[0]![0]).toEqual(['id', 'first_name']);
-        expect(keyedBatches(validateMany)).toHaveLength(1);
-        expect([...keyedBatches(validateMany)[0]!].sort()).toEqual([
+        expect(keyValueBatches(validateMany)).toHaveLength(1);
+        expect([...keyValueBatches(validateMany)[0]!].sort()).toEqual([
             'attributes.app.theme',
             'attributes.department',
             'attributes.location',
@@ -391,8 +391,8 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
             buildRegistry(validateMany),
         )));
 
-        expect(keyedBatches(validateMany)).toHaveLength(1);
-        expect([...keyedBatches(validateMany)[0]!].sort()).toEqual([
+        expect(keyValueBatches(validateMany)).toHaveLength(1);
+        expect([...keyValueBatches(validateMany)[0]!].sort()).toEqual([
             'attributes.app.theme',
             'attributes.department',
             'attributes.salary',
@@ -430,7 +430,7 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
 
         const entities = byName(await load(parse({ relations: ['attributes'] }, buildRegistry({ validate }))));
 
-        expect(keyedBatches(validate)).toHaveLength(4);
+        expect(keyValueBatches(validate)).toHaveLength(4);
         expect(entities.alpha!.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
         expect(entities.gamma!.attributes).toEqual({ department: 'hr' });
     });
@@ -577,7 +577,7 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
         }
     });
 
-    it('should refuse a sort on a keyed key', () => {
+    it('should refuse a sort on a key-value key', () => {
         // the parser drops it, or refuses it with keyNotAllowed under a
         // throwing policy; the adapter is the backstop.
         expect(parse({ sorts: 'attributes.department' }).sorts.value).toEqual([]);
@@ -626,11 +626,11 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
 
             expect(isBaseError(error)).toBe(true);
             expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
-            expect((error as { feature?: string }).feature).toEqual('relations:keyed-join');
+            expect((error as { feature?: string }).feature).toEqual('relations:key-value-join');
         }
     });
 
-    it('should refuse a range on a keyed key', () => {
+    it('should refuse a range on a key-value key', () => {
         const adapter = new TypeormAdapter({ queryBuilder: build(), keyValueTables: [custom] });
 
         try {

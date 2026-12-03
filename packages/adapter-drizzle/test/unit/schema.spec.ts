@@ -74,12 +74,12 @@ describe('src/schema/assert.ts', () => {
         expect(keysOf(() => assertSchemaMatchesTable(invalid, datamodel, 'users'))).toEqual(['email', 'profile']);
     });
 
-    it('should report a keyed relation declaration, even one the table declares', () => {
-        // drizzle has no keyed relation support: served as an ordinary
+    it('should report a key-value relation declaration, even one the table declares', () => {
+        // drizzle has no key-value relation support: served as an ordinary
         // relation, its keys would read as columns of the side table.
         const schema = defineSchema<any>({
             name: 'user',
-            relations: { allowed: ['realm', 'items'], keyed: ['items'] },
+            relations: { allowed: ['realm', 'items'], keyValue: ['items'] },
         });
 
         expect(keysOf(() => assertSchemaMatchesTable(schema, datamodel, 'users'))).toEqual(['items']);

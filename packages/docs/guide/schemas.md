@@ -191,7 +191,7 @@ A hook is invoked once per resolved (alias-mapped, allow-listed) key and answers
 
 An inspect-only hook must therefore end with `return true`: a hook that falls off the end returns `undefined` and rejects every key.
 
-The `fields` hooks also gate the keys a whole-map read of a [keyed relation](/guide/relations#gating-keys) loads, under the same rule, with one difference: a loaded key was never requested as a field, so a condition verdict rejects it there.
+The `fields` hooks also gate the keys a whole-map read of a [key-value relation](/guide/relations#gating-keys) loads, under the same rule, with one difference: a loaded key was never requested as a field, so a condition verdict rejects it there.
 
 ### Where the key sits: the scope argument
 
@@ -374,7 +374,7 @@ userSchema.describe();
 //     relations: {
 //         allowed: ['realm', 'items'],
 //         default: null,
-//         keyed: null,
+//         keyValue: null,
 //         schemas: { realm: 'realm', items: 'item' },
 //     },
 //     sorts: { allowed: ['id', 'name', 'age'], default: { id: 'DESC' }, relations: null, indexed: false },

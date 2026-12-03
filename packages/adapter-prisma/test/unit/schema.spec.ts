@@ -184,10 +184,10 @@ describe('src/schema/assert.ts', () => {
         }
     });
 
-    it('should report a keyed relation declaration', () => {
+    it('should report a key-value relation declaration', () => {
         const schema = defineSchema<any>({
             name: 'user',
-            relations: { allowed: ['realm', 'attributes'], keyed: ['attributes'] },
+            relations: { allowed: ['realm', 'attributes'], keyValue: ['attributes'] },
         });
 
         try {

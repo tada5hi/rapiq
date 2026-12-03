@@ -36,11 +36,11 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  *
  * Pass `keyValueTables` to accept the names those tables serve and to
  * verify the tables themselves (see {@link AssertSchemaMatchesEntityOptions}).
- * A keyed relation (`relations.keyed`) must be served by a nested
- * mount of one of them, reported as `<schema>.relations.keyed:<name>`
+ * A key-value relation (`relations.keyValue`) must be served by a nested
+ * mount of one of them, reported as `<schema>.relations.keyValue:<name>`
  * otherwise; a nested mount serving a relation the schema does not
- * declare keyed is reported as `<Target>.mount:<relation>`. A served
- * keyed relation need not exist as an entity relation.
+ * declare as key-value is reported as `<Target>.mount:<relation>`. A served
+ * key-value relation need not exist as an entity relation.
  *
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
@@ -216,13 +216,13 @@ export function assertSchemaMatchesEntity<
         }
     }
 
-    // a keyed relation is read from the table of a nested mount: one
+    // a key-value relation is read from the table of a nested mount: one
     // without such a mount would be joined and return raw rows.
-    const keyed = schema.relations.keyed || [];
+    const keyValue = schema.relations.keyValue || [];
 
-    for (const name of keyed) {
+    for (const name of keyValue) {
         if (!isServedRelation(name)) {
-            invalid.add(`${schema.name}.relations.keyed:${name}`);
+            invalid.add(`${schema.name}.relations.keyValue:${name}`);
         }
     }
 
@@ -237,10 +237,10 @@ export function assertSchemaMatchesEntity<
                 invalid.add(`${target.name}.mount`);
             } else {
                 // a nested mount serves a relation the schema must
-                // declare keyed: its keys resolve only through it.
+                // declare keyValue: its keys resolve only through it.
                 const { relation } = table.mount;
 
-                if (typeof relation !== 'undefined' && !keyed.includes(relation)) {
+                if (typeof relation !== 'undefined' && !keyValue.includes(relation)) {
                     invalid.add(`${target.name}.mount:${relation}`);
                 }
 

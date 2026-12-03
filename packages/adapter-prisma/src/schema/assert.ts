@@ -144,9 +144,9 @@ export function assertSchemaMatchesModel<
         }
     }
 
-    // prisma has no keyed relation support: a keyed declaration can
+    // prisma has no key-value relation support: a keyValue declaration can
     // never be served, whatever the model names it.
-    for (const key of schema.relations.keyed || []) {
+    for (const key of schema.relations.keyValue || []) {
         invalid.add(key);
     }
 

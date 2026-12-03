@@ -8,7 +8,7 @@
 import type { MaybeAsync } from '../../../types';
 
 /**
- * A request-bound gate over the keys of a keyed relation that only become
+ * A request-bound gate over the keys of a key-value relation that only become
  * known once the entries are loaded (a whole-map read). Given query keys
  * (`<relation>.<key>`), it answers with the keys to keep. Bound by the
  * parser from the parent schema's fields hook, with the parse context;
@@ -31,8 +31,8 @@ export interface IRelation {
     readonly name: string;
 
     /**
-     * Deferred key gate of a keyed relation, see
-     * {@link RelationKeysValidator}. Set by the parser for a root keyed
+     * Deferred key gate of a key-value relation, see
+     * {@link RelationKeysValidator}. Set by the parser for a root key-value
      * relation whose parent schema declares a fields `validate` /
      * `validateMany` hook; undefined otherwise. Backends call it on the
      * keys a whole-map read loaded (an include, or a fieldset of

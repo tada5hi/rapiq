@@ -61,7 +61,7 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             }));
         }
 
-        // a whole map under a gated keyed relation keeps only the keys
+        // a whole map under a gated key-value relation keeps only the keys
         // its gate lets through, before any projection.
         const keyGate = createRelationKeyGate<T>(expr.relations.value, expr.fields.value);
         const fieldsProjector = projector;

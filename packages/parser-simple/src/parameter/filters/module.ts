@@ -325,18 +325,18 @@ export class SimpleFiltersParser extends BaseParser<
         keys = Object.keys(data.relations);
 
         for (const key of keys) {
-            // an alias landing inside a keyed relation (`custom` mapped to
+            // an alias landing inside a key-value relation (`custom` mapped to
             // `attributes.app`) continues its keys: `salary` reads
             // `attributes.app.salary`.
-            const keyedPrefix = scope.descendKeyedPrefix(key);
+            const keyValuePrefix = scope.descendKeyValuePrefix(key);
 
-            if (keyedPrefix) {
+            if (keyValuePrefix) {
                 const relationData = data.relations[key];
 
-                if (keyedPrefix.scope instanceof ResolutionScope && relationData !== undefined) {
-                    output.push(...this.runForKeyed(
-                        this.flattenKeyed(relationData, keyedPrefix.prefix),
-                        keyedPrefix.scope,
+                if (keyValuePrefix.scope instanceof ResolutionScope && relationData !== undefined) {
+                    output.push(...this.runForKeyValue(
+                        this.flattenKeyValue(relationData, keyValuePrefix.prefix),
+                        keyValuePrefix.scope,
                     ));
                 }
 
@@ -355,8 +355,8 @@ export class SimpleFiltersParser extends BaseParser<
                 continue;
             }
 
-            if (scope.isKeyedRelation(child.segment as string)) {
-                output.push(...this.runForKeyed(this.flattenKeyed(relationData), child));
+            if (scope.isKeyValueRelation(child.segment as string)) {
+                output.push(...this.runForKeyValue(this.flattenKeyValue(relationData), child));
 
                 continue;
             }
@@ -382,10 +382,10 @@ export class SimpleFiltersParser extends BaseParser<
     }
 
     /**
-     * Flatten the nested object below a keyed relation back into dotted
+     * Flatten the nested object below a key-value relation back into dotted
      * keys: every key is one free-form name, dots included.
      */
-    protected flattenKeyed(data: TempType, prefix?: string) : Record<string, unknown> {
+    protected flattenKeyValue(data: TempType, prefix?: string) : Record<string, unknown> {
         const output : Record<string, unknown> = Object.create(null);
 
         for (const [key, value] of Object.entries(data.attributes)) {
@@ -393,18 +393,18 @@ export class SimpleFiltersParser extends BaseParser<
         }
 
         for (const [key, relation] of Object.entries(data.relations)) {
-            Object.assign(output, this.flattenKeyed(relation, prefix ? `${prefix}.${key}` : key));
+            Object.assign(output, this.flattenKeyValue(relation, prefix ? `${prefix}.${key}` : key));
         }
 
         return output;
     }
 
     /**
-     * The filters of a keyed relation: each flattened key resolves against
-     * the keyed scope (recording the relation obligation) into one filter
+     * The filters of a key-value relation: each flattened key resolves against
+     * the key-value scope (recording the relation obligation) into one filter
      * named `<relation>.<key>`, validated later by the PARENT schema.
      */
-    protected runForKeyed<RECORD extends ObjectLiteral = ObjectLiteral>(
+    protected runForKeyValue<RECORD extends ObjectLiteral = ObjectLiteral>(
         data: Record<string, unknown>,
         scope: FiltersScope<RECORD>,
     ) : IFilter[] {

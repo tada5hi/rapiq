@@ -32,7 +32,7 @@ function buildRegistry(hooks: Hooks = {}, filtersAllowed: string[] = ['id', 'nam
         sorts: { allowed: ['id'] },
         relations: {
             allowed: ['realm', 'attributes'],
-            keyed: ['attributes'],
+            keyValue: ['attributes'],
             ...(hooks.relations ? { validate: hooks.relations } : {}),
         },
     }));
@@ -63,8 +63,8 @@ function leaves(input: IFilters | undefined) : IFilter[] {
     return output;
 }
 
-describe('mongo keyed relations', () => {
-    it('parses a dotted key below a keyed relation into one field', () => {
+describe('mongo key-value relations', () => {
+    it('parses a dotted key below a key-value relation into one field', () => {
         const parser = new MongoFiltersParser(buildRegistry());
 
         const output = parser.parse({ 'attributes.app.theme': 'dark' }, { schema: 'user' });
@@ -74,7 +74,7 @@ describe('mongo keyed relations', () => {
         ]);
     });
 
-    it('parses two keys of the keyed relation at once', () => {
+    it('parses two keys of the key-value relation at once', () => {
         const parser = new MongoFiltersParser(buildRegistry());
 
         const output = parser.parse(
@@ -104,7 +104,7 @@ describe('mongo keyed relations', () => {
         expect(leaves(output).map((leaf) => leaf.field)).toEqual(['attributes.app.theme']);
     });
 
-    it('drops a keyed filter when the relations hook rejects the keyed relation', () => {
+    it('drops a key-value filter when the relations hook rejects the key-value relation', () => {
         const validate = vi.fn((name: string) => name !== 'attributes');
         const parser = new MongoParser(buildRegistry({ relations: validate }));
 
@@ -117,14 +117,14 @@ describe('mongo keyed relations', () => {
         expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['name']);
     });
 
-    it('refuses an empty key below a keyed relation', () => {
+    it('refuses an empty key below a key-value relation', () => {
         const parser = new MongoFiltersParser(buildRegistry());
 
         expect(() => parser.parse({ 'attributes.app.': 'dark' }, { schema: 'user', throwOnFailure: true }))
             .toThrow();
     });
 
-    it('refuses a reserved property name below a keyed relation', () => {
+    it('refuses a reserved property name below a key-value relation', () => {
         const parser = new MongoFiltersParser(buildRegistry());
 
         for (const input of [{ 'attributes.__proto__': 'x' }, { 'attributes.a.constructor': 'x' }]) {
@@ -133,14 +133,14 @@ describe('mongo keyed relations', () => {
         }
     });
 
-    it('refuses an array operator on the keyed relation', () => {
+    it('refuses an array operator on the key-value relation', () => {
         const parser = new MongoFiltersParser(buildRegistry({}, ['id', 'name', 'attributes']));
 
         expect(() => parser.parse({ attributes: { $size: 2 } }, { schema: 'user', throwOnFailure: true }))
             .toThrow();
     });
 
-    it('drops a sort by a keyed value', () => {
+    it('drops a sort by a key-value entry', () => {
         const parser = new MongoParser(buildRegistry());
 
         const query = parser.parse({ sorts: 'attributes.department' }, { schema: 'user' });
@@ -148,7 +148,7 @@ describe('mongo keyed relations', () => {
         expect(query.sorts.value).toEqual([]);
     });
 
-    it('refuses an include below a keyed relation and keeps the keyed include', () => {
+    it('refuses an include below a key-value relation and keeps the key-value include', () => {
         const parser = new MongoParser(buildRegistry());
 
         const query = parser.parse({ relations: ['attributes', 'attributes.department'] }, { schema: 'user' });
@@ -156,7 +156,7 @@ describe('mongo keyed relations', () => {
         expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
     });
 
-    it('keeps a non-keyed relation path unchanged', () => {
+    it('keeps an ordinary relation path unchanged', () => {
         const parser = new MongoFiltersParser(buildRegistry());
 
         const output = parser.parse({ 'realm.name': 'x' }, { schema: 'user' });
@@ -164,7 +164,7 @@ describe('mongo keyed relations', () => {
         expect(leaves(output).map((leaf) => leaf.field)).toEqual(['realm.name']);
     });
 
-    it('parses keyed fields with a dotted key and implies the include', () => {
+    it('parses key-value fields with a dotted key and implies the include', () => {
         const parser = new MongoParser(buildRegistry());
 
         const query = parser.parse({ fields: { attributes: 'department,app.theme' } }, { schema: 'user' });

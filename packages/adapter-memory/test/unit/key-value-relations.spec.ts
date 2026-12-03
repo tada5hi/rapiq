@@ -30,7 +30,7 @@ const rows = [
     { id: 2, attributes: { department: 'ops', 'app.theme': 'light' } },
 ];
 
-describe('keyed relation entries', () => {
+describe('key-value relation entries', () => {
     it('should match a filter on a key of the map', () => {
         const matches = compileFilters(new Filter(FilterFieldOperator.EQUAL, 'attributes.department', 'sales'));
 

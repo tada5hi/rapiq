@@ -53,7 +53,7 @@ export function flatKeyValueMount(names: string[]): KeyValueMount {
  * `relation` must be a root relation (non-empty, undotted).
  */
 export function nestedKeyValueMount(relation: string): KeyValueMount {
-    // only a root relation can be keyed.
+    // only a root relation can be key-value.
     if (relation.length === 0 || relation.includes('.')) {
         throw AdapterError.featureUnsupported('key-value:nested-relation');
     }
