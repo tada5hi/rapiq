@@ -249,7 +249,7 @@ const userSchema = defineSchema<User, Actor>({
 });
 ```
 
-- **The batching unit is (governing schema, relation path).** One registered schema governing two positions of the same query (the root and `items.owner`) is asked twice; each position is a distinct authorization question, and each call sees its own `scope`.
+- **The batching unit is (governing schema, relation path).** One registered schema governing two positions of the same query (the root and `items.owner`) is asked twice; each position is a distinct authorization question, and each call sees its own `scope`. A `fields` hook can be asked a second time for the same position when its rejections empty a client narrowing: the [fallback](#validate-hooks-parse-context) re-derives the input-less projection and asks about those names in a second batch.
 - **`names` holds the keys of one position, not the effective projection.** Deduplicated, in the order they were recorded: never excluded fields (`-email`), never keys the allow-list already rejected. For `relations` and `sorts` it holds client-requested keys only; for `fields` it also holds the names the schema expands into the projection (the `default` or `allowed` expansion), since those reach the response too.
 - **A key absent from the returned record is rejected**, mirroring the `undefined`-rejects rule of the per-key hook. Accepted keys must be echoed explicitly. Keys you were not asked about are ignored.
 - **The two hooks are mutually exclusive.** Declaring `validate` and `validateMany` on the same sub-schema throws a `SchemaError` (`ErrorCode.SCHEMA_KEY_VALIDATOR_CONFLICT`) when the schema is constructed, rather than silently shadowing one of them.

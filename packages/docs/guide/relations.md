@@ -104,7 +104,7 @@ defineSchema<User>({
 
 A key-value relation is still a relation: it must be permitted like any other (`allowed`, or a filters `relations` list) and passes the relation hooks. It needs no registered schema. A relation a schema declares as key-value is key-value only where that schema is the root of the query; reached from another root (`include=user.attributes` on a `user_role` query) it is refused for every parameter, even when a registered schema is mapped to it. [`describe()`](/guide/schemas) lists it in `relations.keyValue` and not in `relations.schemas`.
 
-The key is **everything after `attributes.`, dots included**: `attributes.app.theme` names the key `app.theme`. A key segment named `__proto__`, `constructor` or `prototype` is refused, in all three dialects.
+The key is **everything after `attributes.`, dots included**: `attributes.app.theme` names the key `app.theme`. Each segment of the key must be an identifier (`[a-zA-Z_][a-zA-Z0-9_]*`), and a segment named `__proto__`, `constructor` or `prototype` is refused, in all three dialects. A stored key outside that grammar (`first-name`, `2fa`) cannot be named in fields or filters, while a whole-map read still returns it; keep stored key names to identifiers if clients must address them.
 
 | Request | Result |
 |---|---|
