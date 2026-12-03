@@ -555,6 +555,21 @@ describe('mongo array operator interiors and targets (#1005)', () => {
         );
     });
 
+    it('refuses reserved names inside an element scope', () => {
+        const parser = new MongoParser(buildArrayRegistry({ arrays: ['tags'] }));
+
+        for (const filters of [
+            { tags: { $elemMatch: { '__proto__.x': 1 } } },
+            { tags: { $elemMatch: { constructor: 1 } } },
+            { tags: { $elemMatch: { 'a.prototype': 1 } } },
+        ]) {
+            expectRejected(
+                () => parser.parse({ filters }, { schema: 'post', throwOnFailure: true }),
+                { code: ErrorCode.KEY_INVALID },
+            );
+        }
+    });
+
     it('keeps nested interiors element scopes at every depth', () => {
         const parser = new MongoParser(buildArrayRegistry({ arrays: ['tags'] }));
 

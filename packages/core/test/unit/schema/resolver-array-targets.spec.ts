@@ -375,6 +375,39 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
         });
     });
 
+    describe('reserved names', () => {
+        const RESERVED = ['__proto__', 'constructor', 'prototype', '__proto__.x', 'a.constructor', 'a.prototype.b'];
+
+        it('should refuse a reserved segment inside an array element scope', () => {
+            const scope = ResolutionScope.for(buildRegistry({ arrays: ['tags'] }), Parameter.FILTERS, 'post');
+            const interior = scope.descendElement('tags') as ResolutionScope<'filters'>;
+
+            for (const key of RESERVED) {
+                expect(interior.resolveKey(key)).toMatchObject({
+                    success: false,
+                    code: KeyResolutionErrorCode.KEY_INVALID,
+                });
+            }
+
+            expect(interior.resolveKey('proto.x').success).toBeTruthy();
+        });
+
+        it('should refuse a reserved name inside a relation element scope', () => {
+            const local = buildRegistry({}, { relations: { allowed: ['postTags', 'comments'] } });
+            const scope = ResolutionScope.for(local, Parameter.FILTERS, 'post');
+            const interior = scope.descendElement('comments') as ResolutionScope<'filters'>;
+
+            for (const key of ['__proto__', 'constructor', 'prototype']) {
+                expect(interior.resolveKey(key)).toMatchObject({
+                    success: false,
+                    code: KeyResolutionErrorCode.KEY_INVALID,
+                });
+            }
+
+            expect(interior.resolveKey('body').success).toBeTruthy();
+        });
+    });
+
     describe('chained alias', () => {
         // x aliases items, and items aliases realm: the canonical name a
         // resolution returns must not be mapped a second time (#1019).

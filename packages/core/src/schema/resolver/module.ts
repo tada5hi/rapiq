@@ -761,7 +761,8 @@ export class ResolutionScope<
      * relation obligation. Under `array` the whole (dotted) key is one
      * opaque element sub-path and only identifier validity is checked.
      * Under `relation` a single-segment key passes the same name check an
-     * unbound scope applies, and a dotted key is refused with
+     * unbound scope applies. In both modes a reserved name (`__proto__`,
+     * `constructor`, `prototype`) is `keyInvalid`. A dotted key is refused with
      * `schemaUnresolvable`, the verdict the same path gets at the top
      * level: the related schema is not registered, so no hop from it can
      * be gated. For the same reason an array-operator target
@@ -789,7 +790,13 @@ export class ResolutionScope<
                 );
             }
 
-            const code = this.checkName(key);
+            // the element scope consults no allow-list, so a reserved name
+            // (`__proto__`, `constructor`, `prototype`) is refused here, as
+            // in the keyed resolver, before it can reach a backend or an
+            // in-memory object as a property key.
+            const code = isReservedPropertyName(key) ?
+                KeyResolutionErrorCode.KEY_INVALID :
+                this.checkName(key);
 
             if (code) {
                 return this.fail(code, key, key, raw);
@@ -804,10 +811,12 @@ export class ResolutionScope<
         }
 
         // escape-aware split; the round trip catches the empty segments
-        // (`a..b`, `a.`, `.a`) the split drops.
+        // (`a..b`, `a.`, `.a`) the split drops. A reserved segment is
+        // refused like in the keyed resolver.
         const segments = toIssuePath(key);
-        const invalid = segments.some((segment) => !isPropertyNameValid(segment)) ||
-            arrayToPath(segments) !== key;
+        const invalid = segments.some(
+            (segment) => !isPropertyNameValid(segment) || isReservedPropertyName(segment),
+        ) || arrayToPath(segments) !== key;
 
         if (segments.length === 0 || invalid) {
             return this.fail(KeyResolutionErrorCode.KEY_INVALID, key, undefined, raw);

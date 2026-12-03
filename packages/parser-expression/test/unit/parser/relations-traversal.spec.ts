@@ -470,6 +470,21 @@ describe('expression array operator interiors and targets (#1005)', () => {
         }
     });
 
+    it('refuses reserved names inside an element scope', () => {
+        const parser = new ExpressionParser(buildArrayRegistry({ arrays: ['tags'] }));
+
+        for (const filters of [
+            "elemMatch(tags, eq(__proto__.x, '1'))",
+            "elemMatch(tags, eq(constructor, '1'))",
+            "elemMatch(tags, eq(a.prototype, '1'))",
+        ]) {
+            expectRejected(
+                () => parser.parse({ filters }, { schema: 'post', throwOnFailure: true }),
+                { code: ErrorCode.KEY_INVALID },
+            );
+        }
+    });
+
     it('treats a listed array column as no relation even when a schema shares its name', () => {
         const validate = vi.fn(() => true);
         const parser = new ExpressionParser(buildArrayRegistry({
