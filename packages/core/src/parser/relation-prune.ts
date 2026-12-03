@@ -128,7 +128,7 @@ export function pruneRelationsByRelations(
     return new Relations(
         relations.value
             .filter((relation) => !isRelationRejected(relation.name, rejected))
-            .map((relation) => new Relation(relation.name)),
+            .map((relation) => new Relation(relation.name, relation.validateKeys)),
     );
 }
 

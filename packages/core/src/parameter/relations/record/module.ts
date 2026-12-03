@@ -5,13 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IRelation, IRelationVisitor } from './types';
+import type { IRelation, IRelationVisitor, RelationKeysValidator } from './types';
 
 export class Relation implements IRelation {
     readonly name: string;
 
-    constructor(name: string) {
+    readonly validateKeys: RelationKeysValidator | undefined;
+
+    constructor(name: string, validateKeys?: RelationKeysValidator) {
         this.name = name;
+        this.validateKeys = validateKeys;
     }
 
     accept<R>(visitor: IRelationVisitor<R>) : R {

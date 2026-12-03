@@ -105,12 +105,19 @@ function leaves(input: IFilters | undefined) : IFilter[] {
     return output;
 }
 
-function buildMappedRegistry(appFilters?: (leaf: IFilter) => IFilter | undefined) : SchemaRegistry {
+function buildMappedRegistry(
+    appFilters?: (leaf: IFilter) => IFilter | undefined,
+    validateMany?: (names: string[]) => Record<string, boolean>,
+) : SchemaRegistry {
     const registry = new SchemaRegistry();
 
     registry.add(defineSchema({
         name: 'user',
-        fields: { allowed: ['id', 'name'], mapping: { custom: 'attributes.app' } },
+        fields: {
+            allowed: ['id', 'name'],
+            mapping: { custom: 'attributes.app' },
+            ...(validateMany ? { validateMany } : {}),
+        },
         filters: {
             allowed: ['id', 'title'],
             mapping: {
@@ -465,37 +472,54 @@ describe('simple keyed relations', () => {
     });
 
     describe('mapping', () => {
-        it('refuses a mapped fieldset descending from the keyed relation into a registered schema', () => {
-            const parser = new SimpleParser(buildMappedRegistry());
+        it('resolves a mapped fieldset to keys of the keyed relation, gated by the parent', () => {
+            const validateMany = vi.fn((names: string[]) => Object.fromEntries(names.map((name) => [name, true])));
+            const parser = new SimpleParser(buildMappedRegistry(undefined, validateMany));
+
+            const query = parser.parse({ fields: { custom: ['salary', 'ui.theme'] } }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)
+                .filter((name) => name.startsWith('attributes.'))).toEqual([
+                'attributes.app.salary',
+                'attributes.app.ui.theme',
+            ]);
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+            expect(validateMany).toHaveBeenCalledTimes(1);
+            expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
+                'attributes.app.salary',
+                'attributes.app.ui.theme',
+            ]);
+        });
+
+        it('drops a mapped keyed field the parent gate rejects', () => {
+            const parser = new SimpleParser(buildMappedRegistry(undefined, (names) => Object.fromEntries(
+                names.map((name) => [name, name !== 'attributes.app.salary']),
+            )));
 
             const query = parser.parse({ fields: { custom: ['salary'] } }, { schema: 'user' });
 
             expect(query.fields.value.map((field) => field.name)
-                .filter((name) => name.includes('salary'))).toEqual([]);
-            expect(issueCodes(() => parser.parse(
-                { fields: { custom: ['salary'] } },
-                { schema: 'user', throwOnFailure: true },
-            ))).toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+                .filter((name) => name.startsWith('attributes.'))).toEqual([]);
         });
 
-        it('refuses mapped filters descending from the keyed relation into a registered schema', () => {
+        it('resolves mapped filters to keys of the keyed relation, never through a registered schema', () => {
             const validate = vi.fn((leaf: IFilter) => leaf);
             const parser = new SimpleParser(buildMappedRegistry(validate));
 
             const query = parser.parse({
                 filters: {
-                    custom: { salary: '100' }, 
-                    'custom.salary': '200', 
-                    id: '1', 
-                }, 
+                    custom: { salary: '100' },
+                    'custom.ui.theme': 'dark',
+                    id: '1',
+                },
             }, { schema: 'user' });
 
-            expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['id']);
+            expect(leaves(query.filters).map((leaf) => [leaf.field, leaf.value])).toEqual([
+                ['id', 1],
+                ['attributes.app.salary', 100],
+                ['attributes.app.ui.theme', 'dark'],
+            ]);
             expect(validate).not.toHaveBeenCalled();
-            expect(issueCodes(() => parser.parse(
-                { filters: { custom: { salary: '100' } } },
-                { schema: 'user', throwOnFailure: true },
-            ))).toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
         });
 
         it('keeps the keyed suffix literal while aliasing a root field', () => {
@@ -514,6 +538,63 @@ describe('simple keyed relations', () => {
             expect(leaves(query.filters).map((leaf) => [leaf.field, leaf.value])).toEqual([
                 ['attributes.department', 'sales'],
             ]);
+        });
+    });
+
+    describe('deferred key gate', () => {
+        const gateOf = (query: { relations: { value: { name: string, validateKeys?: unknown }[] } }, name: string) => query
+            .relations.value.find((relation) => relation.name === name)?.validateKeys as
+            ((keys: string[]) => unknown) | undefined;
+
+        it('binds the parent fields hook onto an included keyed relation, with the parse context', () => {
+            const validateMany = vi.fn((names: string[], _context?: unknown, _scope?: unknown) => Object.fromEntries(
+                names.map((name) => [name, name !== 'attributes.salary']),
+            ));
+            const parser = new SimpleParser(buildRegistry({ fields: validateMany }));
+            const context = { actor: 'a' };
+
+            const query = parser.parse({ relations: ['attributes', 'realm'] }, { schema: 'user', context });
+
+            expect(validateMany).not.toHaveBeenCalled();
+            expect(gateOf(query, 'realm')).toBeUndefined();
+
+            const gate = gateOf(query, 'attributes')!;
+
+            expect(gate(['attributes.department', 'attributes.salary'])).toEqual(['attributes.department']);
+            expect(validateMany).toHaveBeenCalledWith(
+                ['attributes.department', 'attributes.salary'],
+                context,
+                {
+                    parameter: 'fields', 
+                    path: '', 
+                    schema: 'user', 
+                },
+            );
+        });
+
+        it('binds the gate onto a keyed relation a fieldset implies', () => {
+            const parser = new SimpleParser(buildRegistry({ fields: (names) => Object.fromEntries(names.map((name) => [name, true])) }));
+
+            const query = parser.parse({ fields: { attributes: '-salary' } }, { schema: 'user' });
+
+            expect(gateOf(query, 'attributes')).toBeDefined();
+        });
+
+        it('binds the gate on the async path too', async () => {
+            const parser = new SimpleParser(buildRegistry({ fields: (names) => Object.fromEntries(names.map((name) => [name, true])) }));
+
+            const query = await parser.parseAsync({ relations: ['attributes'] }, { schema: 'user' });
+
+            expect(gateOf(query, 'attributes')!(['attributes.a'])).toEqual(['attributes.a']);
+        });
+
+        it('binds no gate without a fields hook', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({ relations: ['attributes'] }, { schema: 'user' });
+
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+            expect(gateOf(query, 'attributes')).toBeUndefined();
         });
     });
 });

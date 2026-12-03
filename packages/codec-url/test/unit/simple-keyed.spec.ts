@@ -59,4 +59,23 @@ describe('simple codec keyed relations', () => {
         ]);
         expect(decoded!.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
     });
+
+    it('never encodes the deferred key gate of a relation', () => {
+        const registry = buildRegistry();
+        const encoder = new SimpleURLEncoder(registry);
+        const decoder = new SimpleURLDecoder(registry);
+
+        const gated = defineQuery({ relations: new Relations([new Relation('attributes', (keys) => keys.slice(0, 1))]) });
+        const plain = defineQuery({ relations: new Relations([new Relation('attributes')]) });
+
+        const encoded = encoder.encode(gated, { schema: 'user' });
+
+        expect(encoded).toEqual(encoder.encode(plain, { schema: 'user' }));
+
+        const decoded = decoder.decode(encoded!, { schema: 'user' });
+
+        expect(decoded!.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+        // the decoding schema declares no fields hook: no gate is bound.
+        expect(decoded!.relations.value[0]!.validateKeys).toBeUndefined();
+    });
 });

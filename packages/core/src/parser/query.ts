@@ -55,6 +55,7 @@ import { RelationsParseError } from './parameter/relations/error';
 import {
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
+    bindRelationKeysValidator,
 } from './parameter/validate';
 import {
     pruneFieldsByRelations,
@@ -233,6 +234,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
+        this.bindKeyedRelations(output, options);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -372,6 +374,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
+        this.bindKeyedRelations(output, options);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -543,6 +546,43 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                 ...implied.map((name) => new Relation(name)),
             ]);
         }
+    }
+
+    /**
+     * Bind the parent schema's fields hook onto each included keyed
+     * relation of the root schema as its deferred key gate
+     * (`Relation.validateKeys`), with this parse's context: a whole-map
+     * read loads keys nobody named, which the parse-time hook never saw.
+     * Runs on the final relations, after pruning. No hook, no gate.
+     */
+    protected bindKeyedRelations<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        output: QueryContext,
+        options: ParseQueryOptions<RECORD>,
+    ) : void {
+        if (!output.relations || !options.schema) {
+            return;
+        }
+
+        const schema = this.registry.getOrFail(options.schema);
+        const validateKeys = bindRelationKeysValidator(schema.fields, options.context);
+
+        if (!validateKeys) {
+            return;
+        }
+
+        const keyed = output.relations.value.some((relation) => schema.relations.isKeyed(relation.name));
+
+        if (!keyed) {
+            return;
+        }
+
+        output.relations = new Relations(output.relations.value.map((relation) => (
+            schema.relations.isKeyed(relation.name) ?
+                new Relation(relation.name, validateKeys) :
+                relation
+        )));
     }
 
     /**
