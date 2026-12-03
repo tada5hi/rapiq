@@ -30,6 +30,7 @@ import {
     Groups,
     Pagination,
     Query,
+    Relation,
     Relations,
     Sorts,
     isCondition,
@@ -54,6 +55,7 @@ import { RelationsParseError } from './parameter/relations/error';
 import {
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
+    bindRelationKeysValidator,
 } from './parameter/validate';
 import {
     pruneFieldsByRelations,
@@ -118,9 +120,12 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         // argument, never part of the public parse options.
         const ledger : RelationLedger = [];
 
-        if (!this.skipParameter(options, Parameter.RELATIONS)) {
-            const relationsInput = this.readParameter(data, Parameter.RELATIONS);
+        // read once: the grouped check below must judge the include the
+        // relations parser saw, not a later read of the caller's object.
+        const relationsInput = this.readParameter(data, Parameter.RELATIONS);
+        const relationsDefaulted = isEmptyParameterInput(relationsInput);
 
+        if (!this.skipParameter(options, Parameter.RELATIONS)) {
             const relations = this.parseOne(issueCollector, Parameter.RELATIONS, new Relations(), () => this.relationsParser
                 .parseParameter(relationsInput, parameterOptions, ledger, issueCollector));
 
@@ -172,6 +177,8 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                     ledger,
                     issueCollector,
                 ));
+
+                this.implyKeyedRelations(output, options);
             }
         }
 
@@ -226,10 +233,11 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             const rejected = this.applyRelationValidations(ledger, options, issueCollector);
 
             this.pruneByRelations(output, rejected, options, issueCollector);
-            this.rejectGroupedRelations(output, options, issueCollector);
+            this.rejectGroupedRelations(output, options, issueCollector, relationsDefaulted);
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
+        this.bindKeyedRelations(output, options, true);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -251,9 +259,12 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
 
         const ledger : RelationLedger = [];
 
-        if (!this.skipParameter(options, Parameter.RELATIONS)) {
-            const relationsInput = this.readParameter(data, Parameter.RELATIONS);
+        // read once: the grouped check below must judge the include the
+        // relations parser saw, not a later read of the caller's object.
+        const relationsInput = this.readParameter(data, Parameter.RELATIONS);
+        const relationsDefaulted = isEmptyParameterInput(relationsInput);
 
+        if (!this.skipParameter(options, Parameter.RELATIONS)) {
             const relations = await this.parseOneAsync(issueCollector, Parameter.RELATIONS, new Relations(), () => this
                 .relationsParser.parseParameterAsync(relationsInput, parameterOptions, ledger, issueCollector));
 
@@ -308,6 +319,8 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                         ledger,
                         issueCollector,
                     ));
+
+                this.implyKeyedRelations(output, options);
             }
         }
 
@@ -363,10 +376,11 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             const rejected = await this.applyRelationValidationsAsync(ledger, options, issueCollector);
 
             this.pruneByRelations(output, rejected, options, issueCollector);
-            this.rejectGroupedRelations(output, options, issueCollector);
+            this.rejectGroupedRelations(output, options, issueCollector, relationsDefaulted);
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
+        this.bindKeyedRelations(output, options);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -476,7 +490,8 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     }
 
     /**
-     * When the client supplied an include, it additionally gates the
+     * When the client supplied an include (or the schema's default
+     * includes stand in for an absent one), it additionally gates the
      * relation paths of fields (a field projected through a relation the
      * query does not hydrate means nothing). Filters and sorts are not
      * gated by it: they receive {@link withoutIncludes}, and their relation
@@ -490,9 +505,96 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         relationsInput: unknown,
         relations: IRelations,
     ) : void {
-        if (typeof relationsInput !== 'undefined') {
+        // the schema's default includes stand in for an absent input
+        // and gate the fields like an explicit include would.
+        if (typeof relationsInput !== 'undefined' || relations.value.length > 0) {
             parameterOptions.relations = relations;
         }
+    }
+
+    /**
+     * A fieldset narrowed to keys of a keyed relation implies its include:
+     * append the relation when a parsed field names one of its keys and the
+     * includes lack it. The relation stays subject to the pooled relation
+     * obligations its keys recorded, so a rejection prunes both.
+     */
+    protected implyKeyedRelations<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        output: QueryContext,
+        options: ParseQueryOptions<RECORD>,
+    ) : void {
+        if (!output.fields || !output.relations || !options.schema) {
+            return;
+        }
+
+        const schema = this.registry.getOrFail(options.schema);
+        const names = output.relations.value.map((relation) => relation.name);
+        const implied : string[] = [];
+
+        for (const field of output.fields.value) {
+            const segments = toIssuePath(field.name);
+            const head = segments[0];
+
+            if (
+                segments.length < 2 ||
+                typeof head === 'undefined' ||
+                !schema.relations.isKeyed(head) ||
+                names.includes(head) ||
+                implied.includes(head)
+            ) {
+                continue;
+            }
+
+            implied.push(head);
+        }
+
+        if (implied.length > 0) {
+            output.relations = new Relations([
+                ...output.relations.value,
+                ...implied.map((name) => new Relation(name)),
+            ]);
+        }
+    }
+
+    /**
+     * Bind the parent schema's fields hook onto each included keyed
+     * relation of the root schema as its deferred key gate
+     * (`Relation.validateKeys`), with this parse's context: a whole-map
+     * read loads keys nobody named, which the parse-time hook never saw.
+     * Runs on the final relations, after pruning. No hook, no gate. A
+     * synchronous parse binds a gate refusing an async hook, like the
+     * parse-time hooks do.
+     */
+    protected bindKeyedRelations<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        output: QueryContext,
+        options: ParseQueryOptions<RECORD>,
+        sync = false,
+    ) : void {
+        if (!output.relations || !options.schema) {
+            return;
+        }
+
+        const schema = this.registry.getOrFail(options.schema);
+        const validateKeys = bindRelationKeysValidator(schema.fields, options.context, { sync });
+
+        if (!validateKeys) {
+            return;
+        }
+
+        const keyed = output.relations.value.some((relation) => schema.relations.isKeyed(relation.name));
+
+        if (!keyed) {
+            return;
+        }
+
+        output.relations = new Relations(output.relations.value.map((relation) => (
+            schema.relations.isKeyed(relation.name) ?
+                new Relation(relation.name, validateKeys) :
+                relation
+        )));
     }
 
     /**
@@ -708,9 +810,10 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
      * the schema default, judged after relation pruning; a custom condition
      * is opaque and traverses nothing) gates nothing and is rejected under
      * the relations failure policy: recorded when throwing, dropped
-     * otherwise, which changes no row. A prefix of a traversed path counts
-     * as traversed. A parse that skips filters cannot tell, so it keeps
-     * every include.
+     * otherwise, which changes no row. Schema default includes
+     * (`defaulted`: the client sent none) are server-authored and always
+     * dropped silently. A prefix of a traversed path counts as traversed.
+     * A parse that skips filters cannot tell, so it keeps every include.
      */
     protected rejectGroupedRelations<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -718,6 +821,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         output: QueryContext,
         options: ParseQueryOptions<RECORD>,
         issueCollector: IIssueCollector,
+        defaulted = false,
     ) : void {
         if (
             !output.relations ||
@@ -734,7 +838,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             (options.schema ? this.registry.getOrFail(options.schema).relations.throwOnFailure : undefined) ??
             false;
 
-        if (!throwOnFailure) {
+        if (!throwOnFailure || defaulted) {
             output.relations = new Relations(output.relations.value.filter((relation) => traversed(relation.name)));
 
             return;

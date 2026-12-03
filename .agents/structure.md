@@ -92,7 +92,7 @@ Backend/codec packages:
 
 ```
 packages/adapter-sql/src/
-├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; key-value/ serves side-table (name, value) keys: table/ (descriptor), mount/ (flat()), registry/, load/, condition/
+├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; key-value/ serves side-table (name, value) keys: table/ (descriptor), mount/ (flatKeyValueMount(), nestedKeyValueMount()), registry/, load/, condition/
 ├── dialect/              # pg, mysql, sqlite, mssql, oracle DialectOptions presets; bucket.ts holds the mysql/sqlite bucket formats
 ├── visitor/              # QueryVisitor walking the AST into the adapter
 └── helpers/

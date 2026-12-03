@@ -17,6 +17,7 @@ import {
     ResolutionScope,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
+    isEmptyParameterInput,
     isObject,
     parseKey,
     toIssuePath,
@@ -162,6 +163,16 @@ export class SimpleRelationsParser extends BaseParser<
     ) : Relations {
         const output = new Relations();
 
+        // only a declared default changes what a blank input means;
+        // without one, it parses (and is rejected) as before.
+        if (
+            scope.path.length === 0 &&
+            this.hasDefaults(scope) &&
+            isEmptyParameterInput(input)
+        ) {
+            return this.applyDefaults(scope);
+        }
+
         const normalized = this.includeParents(this.normalize(input, scope));
         const grouped = this.groupArrayByBasePath(normalized);
 
@@ -207,6 +218,39 @@ export class SimpleRelationsParser extends BaseParser<
         }
 
         return output;
+    }
+
+    /**
+     * The schema's default includes, for a parse the client sent no
+     * relations input to. Defaults are server-authored: they are canonical
+     * names, so they bypass the alias mapping, the allow-list and the
+     * relations hooks (no obligation is recorded), like the fields, filters
+     * and sorts defaults do (#1017). They are root relation names, so
+     * there are no parents to add. Only the parse root applies them: a
+     * child schema's defaults never do.
+     */
+    protected applyDefaults<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        scope: ResolutionScope<`${Parameter.RELATIONS}`, RECORD>,
+    ) : Relations {
+        const { default: defaults } = scope.schema;
+
+        if (!defaults) {
+            return new Relations();
+        }
+
+        return new Relations(defaults.map((name) => new Relation(name)));
+    }
+
+    protected hasDefaults<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        scope: ResolutionScope<`${Parameter.RELATIONS}`, RECORD>,
+    ) : boolean {
+        const { default: defaults } = scope.schema;
+
+        return !!defaults && defaults.length > 0;
     }
 
     // --------------------------------------------------

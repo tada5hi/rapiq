@@ -7,3 +7,4 @@
 
 export * from './parent';
 export * from './types';
+export * from './gate';

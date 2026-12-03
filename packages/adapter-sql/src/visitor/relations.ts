@@ -30,7 +30,7 @@ IRelationVisitor<IRelationsAdapter> {
     }
 
     visitRelation(expr: Relation): IRelationsAdapter {
-        this.adapter.add(expr.name, { include: true });
+        this.adapter.add(expr.name, { include: true, validateKeys: expr.validateKeys });
 
         return this.adapter;
     }

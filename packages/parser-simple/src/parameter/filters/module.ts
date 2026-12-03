@@ -26,6 +26,7 @@ import {
     parseKey,
     pruneFiltersByRelations,
     stringifyKey,
+    toIssuePath,
 } from '@rapiq/core';
 
 import type {
@@ -324,6 +325,24 @@ export class SimpleFiltersParser extends BaseParser<
         keys = Object.keys(data.relations);
 
         for (const key of keys) {
+            // an alias landing inside a keyed relation (`custom` mapped to
+            // `attributes.app`) continues its keys: `salary` reads
+            // `attributes.app.salary`.
+            const keyedPrefix = scope.descendKeyedPrefix(key);
+
+            if (keyedPrefix) {
+                const relationData = data.relations[key];
+
+                if (keyedPrefix.scope instanceof ResolutionScope && relationData !== undefined) {
+                    output.push(...this.runForKeyed(
+                        this.flattenKeyed(relationData, keyedPrefix.prefix),
+                        keyedPrefix.scope,
+                    ));
+                }
+
+                continue;
+            }
+
             const child = scope.descend(key);
 
             if (!(child instanceof ResolutionScope)) {
@@ -333,6 +352,12 @@ export class SimpleFiltersParser extends BaseParser<
             const relationData = data.relations[key];
 
             if (relationData === undefined) {
+                continue;
+            }
+
+            if (scope.isKeyedRelation(child.segment as string)) {
+                output.push(...this.runForKeyed(this.flattenKeyed(relationData), child));
+
                 continue;
             }
 
@@ -351,6 +376,65 @@ export class SimpleFiltersParser extends BaseParser<
                     child.value,
                 )));
             }
+        }
+
+        return output;
+    }
+
+    /**
+     * Flatten the nested object below a keyed relation back into dotted
+     * keys: every key is one free-form name, dots included.
+     */
+    protected flattenKeyed(data: TempType, prefix?: string) : Record<string, unknown> {
+        const output : Record<string, unknown> = Object.create(null);
+
+        for (const [key, value] of Object.entries(data.attributes)) {
+            output[prefix ? `${prefix}.${key}` : key] = value;
+        }
+
+        for (const [key, relation] of Object.entries(data.relations)) {
+            Object.assign(output, this.flattenKeyed(relation, prefix ? `${prefix}.${key}` : key));
+        }
+
+        return output;
+    }
+
+    /**
+     * The filters of a keyed relation: each flattened key resolves against
+     * the keyed scope (recording the relation obligation) into one filter
+     * named `<relation>.<key>`, validated later by the PARENT schema.
+     */
+    protected runForKeyed<RECORD extends ObjectLiteral = ObjectLiteral>(
+        data: Record<string, unknown>,
+        scope: FiltersScope<RECORD>,
+    ) : IFilter[] {
+        const output : IFilter[] = [];
+
+        for (const [key, value] of Object.entries(data)) {
+            const resolved = scope.resolveKey(key);
+
+            if (!resolved.success) {
+                continue;
+            }
+
+            const name = `${scope.segment}.${resolved.name}`;
+            const decoded = decodeFilterWireValue(value);
+
+            if (!decoded.success) {
+                const path = [...scope.path, ...toIssuePath(resolved.name)];
+
+                scope.refuse({
+                    code: ErrorCode.KEY_VALUE_INVALID,
+                    message: ErrorMessage.keyValueInvalid(name),
+                    path,
+                    key,
+                    input: value,
+                });
+
+                continue;
+            }
+
+            output.push(new Filter(decoded.condition.operator, name, decoded.condition.value));
         }
 
         return output;

@@ -24,9 +24,9 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * Verify that every key referenced by the schema exists on the entity:
  * plain keys must be column property paths (embedded paths included),
  * dotted keys must be headed by a relation, and `relations.allowed`
- * keys must be relation property names. Turns silent schema/entity
- * drift (e.g. a renamed column) into a boot-time failure instead of
- * a dead allow-list entry or a runtime adapter error.
+ * and `relations.default` keys must be relation property names. Turns
+ * silent schema/entity drift (e.g. a renamed column) into a boot-time
+ * failure instead of a dead allow-list entry or a runtime adapter error.
  *
  * Declared `indexes` are verified on top: every sequence must be a
  * leftmost prefix of the primary key, of a unique constraint or of
@@ -35,6 +35,11 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  *
  * Pass `keyValueTables` to accept the names those tables serve and to
  * verify the tables themselves (see {@link AssertSchemaMatchesEntityOptions}).
+ * A keyed relation (`relations.keyed`) must be served by a nested
+ * mount of one of them, reported as `<schema>.relations.keyed:<name>`
+ * otherwise; a nested mount serving a relation the schema does not
+ * declare keyed is reported as `<Target>.mount:<relation>`. A served
+ * keyed relation need not exist as an entity relation.
  *
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
@@ -97,9 +102,14 @@ export function assertSchemaMatchesEntity<
     const invalid = new Set<string>();
 
     const tables : KeyValueTable<any>[] = options?.keyValueTables || [];
+    // a nested mount serves its relation as a whole (`<relation>.<key>`
+    // keys); every other mount serves undotted root names only.
+    const isServedRelation = (name: string) => tables.some(
+        (table) => !!table.mount && table.mount.relation === name,
+    );
     const isServed = (key: string) => tables.some(
-        (table) => !key.includes('.') &&
-            !!table.mount &&
+        (table) => !!table.mount &&
+            (typeof table.mount.relation !== 'undefined' || !key.includes('.')) &&
             table.mount.resolve(key) !== undefined,
     );
 
@@ -155,11 +165,17 @@ export function assertSchemaMatchesEntity<
         checkCondition(schema.filters.default);
     }
 
-    // a served name backs neither a sort (the adapter refuses it) nor
-    // an index (a text value cannot): both are plain column checks.
+    // a served name, root or `<relation>.<key>`, backs neither a sort
+    // (the adapter refuses it) nor an index (a text value cannot):
+    // both are plain column checks. An undotted key is decided by its
+    // head alone, so `isServed` only answers for a dotted (nested) key.
     const checkPlainKeys = (keys: string[] | string[][]) => {
         for (const key of keys.flat()) {
-            if (typeof key === 'string' && !columns.has(key) && headOf(key) === key) {
+            if (
+                typeof key === 'string' &&
+                !columns.has(key) &&
+                (headOf(key) === key || isServed(key))
+            ) {
                 invalid.add(key);
             } else {
                 checkColumnKey(key);
@@ -174,11 +190,28 @@ export function assertSchemaMatchesEntity<
     // one is reported as such rather than as an unbacked sequence.
     checkPlainKeys(schema.indexes);
 
-    // relation keys resolve against relations only — the first
+    // relation keys resolve against relations only (the allow-list
+    // getter folds in every `relations.default` entry): the first
     // (or sole) segment must be a relation property name.
     for (const key of schema.relations.allowed || []) {
-        if (!relations.has(headOf(key))) {
+        const head = headOf(key);
+
+        // a served relation has no relation below it.
+        if (
+            (!relations.has(head) && !isServedRelation(key)) ||
+            (head !== key && isServedRelation(head))
+        ) {
             invalid.add(key);
+        }
+    }
+
+    // a keyed relation is read from the table of a nested mount: one
+    // without such a mount would be joined and return raw rows.
+    const keyed = schema.relations.keyed || [];
+
+    for (const name of keyed) {
+        if (!isServedRelation(name)) {
+            invalid.add(`${schema.name}.relations.keyed:${name}`);
         }
     }
 
@@ -192,6 +225,27 @@ export function assertSchemaMatchesEntity<
             if (!table.mount) {
                 invalid.add(`${target.name}.mount`);
             } else {
+                // a nested mount serves a relation the schema must
+                // declare keyed: its keys resolve only through it.
+                const { relation } = table.mount;
+
+                if (typeof relation !== 'undefined' && !keyed.includes(relation)) {
+                    invalid.add(`${target.name}.mount:${relation}`);
+                }
+
+                // the map is assigned to the entity under the relation's
+                // name: it must not replace a column (`id`) or an
+                // embedded one (`profile`).
+                if (typeof relation !== 'undefined') {
+                    const shadowsColumn = [...columns].some(
+                        (column) => column === relation || column.startsWith(`${relation}.`),
+                    );
+
+                    if (shadowsColumn) {
+                        invalid.add(`${target.name}.mount:${relation}`);
+                    }
+                }
+
                 // names served by a closed mount must be reachable
                 // through an allow-list (unless that list is unset), and
                 // never shadow a column or relation of the entity.

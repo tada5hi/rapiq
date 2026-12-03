@@ -22,10 +22,10 @@ const RELATION_KIND = 'object';
  * Verify that every key referenced by the schema exists on the model:
  * plain keys must be scalar or enum field names, dotted keys must be
  * headed by a relation (the remainder belongs to the related model's
- * own schema), and `relations.allowed` keys must be relation field
- * names. Turns silent schema/model drift (e.g. a renamed field) into
- * a boot-time failure instead of a dead allow-list entry or a runtime
- * validation error.
+ * own schema), and `relations.allowed` and `relations.default` keys
+ * must be relation field names. Turns silent schema/model drift (e.g.
+ * a renamed field) into a boot-time failure instead of a dead
+ * allow-list entry or a runtime validation error.
  *
  * @throws SchemaModelMismatchError carrying every offending key.
  */
@@ -114,12 +114,19 @@ export function assertSchemaMatchesModel<
     checkColumnKeys(schema.sorts.allowed);
     checkColumnKeys(schema.sorts.defaultKeys);
 
-    // relation keys resolve against relations only: the first
+    // relation keys resolve against relations only (the allow-list
+    // getter folds in every `relations.default` entry): the first
     // (or sole) segment must be a relation field name.
     for (const key of schema.relations.allowed || []) {
         if (!relations.has(headOf(key))) {
             invalid.add(key);
         }
+    }
+
+    // prisma has no keyed relation support: a keyed declaration can
+    // never be served, whatever the model names it.
+    for (const key of schema.relations.keyed || []) {
+        invalid.add(key);
     }
 
     if (invalid.size > 0) {

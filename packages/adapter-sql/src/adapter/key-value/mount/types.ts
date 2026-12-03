@@ -21,4 +21,10 @@ export type KeyValueMount = {
      * The names the mount serves, when it is a closed set.
      */
     names?: string[],
+    /**
+     * The root relation the mount serves as a whole (set by
+     * `nestedKeyValueMount()`): the relation is not joined, its keys
+     * resolve as `<relation>.<key>` and an include loads every row.
+     */
+    relation?: string,
 };

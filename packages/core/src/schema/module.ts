@@ -219,6 +219,11 @@ export class Schema<
                 const schemas : Record<string, string> = {};
 
                 for (const relation of output.relations.allowed) {
+                    // a keyed relation is governed by no schema.
+                    if (this.relations.isKeyed(relation)) {
+                        continue;
+                    }
+
                     schemas[relation] = this.mapSchema(relation);
                 }
 

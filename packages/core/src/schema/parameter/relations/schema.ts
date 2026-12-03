@@ -6,7 +6,9 @@
  */
 
 import { Parameter } from '../../../constants';
+import { SchemaError } from '../../../errors';
 import type { ObjectLiteral } from '../../../types';
+import { isRelationNameValid } from '../../../utils';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import type { RelationsOptions, RelationsSchemaDescription } from './types';
 
@@ -14,16 +16,96 @@ export class RelationsSchema<
     T extends ObjectLiteral = ObjectLiteral,
     CONTEXT = any,
 > extends BaseKeyValidatableSchema<RelationsOptions<T, CONTEXT>> {
+    protected allowedEffective : string[] | undefined;
+
     constructor(input: RelationsOptions<T, CONTEXT> = {}) {
         super(input, Parameter.RELATIONS);
+
+        this.assertDefault();
+
+        this.allowedEffective = this.buildAllowed();
     }
 
-    get allowed() {
-        return this.options.allowed;
+    /**
+     * The effective allow-list: the declared one plus every `default`
+     * entry (a default is always permitted, like a fields default).
+     * Undefined when neither is declared.
+     */
+    get allowed() : string[] | undefined {
+        return this.allowedEffective;
+    }
+
+    /**
+     * The relations included when the client sends none, undefined
+     * when none are declared.
+     */
+    get default() : string[] | undefined {
+        return this.options.default;
     }
 
     get mapping() {
         return this.options.mapping || {};
+    }
+
+    /**
+     * The declared keyed relations, undefined when none are declared.
+     */
+    get keyed() : string[] | undefined {
+        return this.options.keyed;
+    }
+
+    /**
+     * Whether `name` is declared a keyed relation: its entries form a
+     * free-form map whose keys follow `<name>.` (dots included).
+     */
+    isKeyed(name: string) : boolean {
+        return !!this.options.keyed && this.options.keyed.includes(name);
+    }
+
+    // ---------------------------------------------------------
+
+    /**
+     * A default is applied as is, never resolved: an entry must name a
+     * root relation of this schema itself, not a path or a mapping alias.
+     */
+    protected assertDefault() : void {
+        const { default: defaults, mapping } = this.options;
+
+        if (typeof defaults === 'undefined') {
+            return;
+        }
+
+        for (const name of defaults) {
+            if (typeof name !== 'string' || !isRelationNameValid(name)) {
+                throw SchemaError.relationDefaultInvalid(`${name}`, 'it is not a valid relation name');
+            }
+
+            if (name.includes('.')) {
+                throw SchemaError.relationDefaultInvalid(name, 'only a root relation can be a default');
+            }
+
+            if (mapping && Object.hasOwn(mapping, name)) {
+                throw SchemaError.relationDefaultInvalid(name, 'it is a mapping alias, name the relation itself');
+            }
+        }
+    }
+
+    protected buildAllowed() : string[] | undefined {
+        const { allowed, default: defaults } = this.options;
+
+        if (typeof defaults === 'undefined') {
+            return allowed;
+        }
+
+        const output : string[] = allowed ? [...allowed] : [];
+
+        for (const name of defaults) {
+            if (!output.includes(name)) {
+                output.push(name);
+            }
+        }
+
+        return output;
     }
 
     // ---------------------------------------------------------
@@ -35,10 +117,18 @@ export class RelationsSchema<
      * since the schema mapping lives on the parent schema.
      */
     describe() : RelationsSchemaDescription {
+        const { allowed } = this;
+
         return {
-            allowed: typeof this.options.allowed === 'undefined' ?
+            allowed: typeof allowed === 'undefined' ?
                 null :
-                [...this.options.allowed],
+                [...allowed],
+            default: typeof this.options.default === 'undefined' ?
+                null :
+                [...this.options.default],
+            keyed: typeof this.options.keyed === 'undefined' ?
+                null :
+                [...this.options.keyed],
             schemas: null,
         };
     }

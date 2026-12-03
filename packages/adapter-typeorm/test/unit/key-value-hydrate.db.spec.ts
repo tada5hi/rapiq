@@ -20,7 +20,7 @@ import {
     inArray,
     isBaseError,
 } from '@rapiq/core';
-import { flat } from '@rapiq/adapter-sql';
+import { flatKeyValueMount } from '@rapiq/adapter-sql';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type {
     DataSource,
@@ -84,7 +84,7 @@ const internal : KeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'internal'),
-    mount: flat(['clientId', 'tokenUrl']),
+    mount: flatKeyValueMount(['clientId', 'tokenUrl']),
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
@@ -93,7 +93,7 @@ const custom : KeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'custom'),
-    mount: flat(['theme']),
+    mount: flatKeyValueMount(['theme']),
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
@@ -102,7 +102,7 @@ const setting : KeyValueTable<AccountSetting> = {
     target: AccountSetting,
     foreignKey: 'accountCode',
     parentKey: 'code',
-    mount: flat(['color']),
+    mount: flatKeyValueMount(['color']),
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
@@ -361,7 +361,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
     it('should not load a served secret a fields default leaves out', async () => {
         const secrets : KeyValueTable<UserAttribute> = {
             ...internal,
-            mount: flat(['clientId', 'tokenUrl', 'clientSecret']),
+            mount: flatKeyValueMount(['clientId', 'tokenUrl', 'clientSecret']),
         };
         const alpha = await dataSource.getRepository(User).findOneByOrFail({ first_name: 'alpha' });
         const attributes = dataSource.getRepository(UserAttribute);
@@ -577,7 +577,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             foreignKey: 'accountCode',
             parentKey: 'code',
             condition: eq('scope', null),
-            mount: flat(['apiKey']),
+            mount: flatKeyValueMount(['apiKey']),
             decode: (row) => row.value,
             encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
         };
@@ -667,7 +667,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             target: AccountPublicEntry,
             foreignKey: 'accountCode',
             parentKey: 'code',
-            mount: flat(['motto']),
+            mount: flatKeyValueMount(['motto']),
             decode: (row) => row.value,
             encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
         };

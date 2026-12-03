@@ -20,7 +20,7 @@ import {
     ne,
     not,
 } from '@rapiq/core';
-import { flat } from '@rapiq/adapter-sql';
+import { flatKeyValueMount } from '@rapiq/adapter-sql';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource, SelectQueryBuilder } from 'typeorm';
 import type { KeyValueTable } from '../../src';
@@ -33,7 +33,7 @@ const table : KeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'internal'),
-    mount: flat(['clientId', 'tokenUrl']),
+    mount: flatKeyValueMount(['clientId', 'tokenUrl']),
     decode: (row) => row.value,
     // a parser coerces a numeric-looking value: compare its text.
     encode: (operand) => (operand === null || typeof operand === 'object' ?
@@ -260,7 +260,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         for (const key of ['email', 'attributes']) {
             expect(() => new TypeormAdapter({
                 queryBuilder: build(),
-                keyValueTables: [{ ...table, mount: flat([key]) }],
+                keyValueTables: [{ ...table, mount: flatKeyValueMount([key]) }],
             })).toThrow(AdapterError);
         }
     });

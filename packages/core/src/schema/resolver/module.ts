@@ -21,6 +21,8 @@ import {
     applyMapping,
     isPathAllowed,
     isPropertyNameValid,
+    isRelationNameValid,
+    isReservedPropertyName,
     toIssuePath,
 } from '../../utils';
 import { Schema } from '../module';
@@ -84,11 +86,6 @@ const KEY_RESOLUTION_FAILURES : Record<KeyResolutionErrorCode, {
 };
 
 /**
- * Relation names may contain digits and dashes (unlike attribute names).
- */
-const RELATION_NAME_REGEX = /^[a-zA-Z0-9_-]+([.]*[a-zA-Z0-9_-])*$/u;
-
-/**
  * Upper bound for relation traversal. Mapping aliases may expand at every
  * level, so a cyclic mapping/schemaMapping configuration could otherwise
  * recurse without ever consuming input.
@@ -116,6 +113,7 @@ type ResolutionScopeOptions<
     resolutionThrowOnFailure?: boolean,
     strict?: boolean,
     element?: ElementScopeMode,
+    keyed?: boolean,
 };
 
 /**
@@ -217,6 +215,17 @@ export class ResolutionScope<
      */
     protected element: ElementScopeMode | undefined;
 
+    /**
+     * Set when this scope was entered through a keyed relation of the root
+     * record ({@link isKeyedRelation}): the rest of a key is one free-form
+     * name of the relation's map, dots included, validated per segment.
+     * Unlike an element scope it keeps the obligation ledger, the root
+     * anchor and the relation path, so the keyed relation stays gated by
+     * the relation hooks. It admits no further relation descent, no array
+     * operator and no sort.
+     */
+    protected keyed: boolean;
+
     // ---------------------------------------------------------
 
     protected constructor(options: ResolutionScopeOptions<P, RECORD>) {
@@ -237,6 +246,7 @@ export class ResolutionScope<
         this.resolutionThrowOnFailureContext = options.resolutionThrowOnFailure;
         this.strictContext = options.strict;
         this.element = options.element;
+        this.keyed = options.keyed ?? false;
     }
 
     // ---------------------------------------------------------
@@ -407,19 +417,25 @@ export class ResolutionScope<
             return this.resolveElementKey(key, raw, options);
         }
 
-        const mapped = applyMapping(key, this.mapping);
+        if (this.keyed) {
+            return this.resolveKeyedKey(key, raw, options);
+        }
+
+        const mapped = this.mapKey(key);
 
         const separatorIndex = mapped.indexOf('.');
 
         if (separatorIndex === -1) {
-            const code = this.checkName(mapped);
+            const code = this.checkKeyedLeaf(mapped) ??
+                this.checkName(mapped);
 
             if (code) {
                 return this.fail(code, key, mapped, raw);
             }
 
             if (options.relationTarget) {
-                const failure = this.checkRelationTarget(mapped, key) ??
+                const failure = this.checkKeyedTarget(mapped, key) ??
+                    this.checkRelationTarget(mapped, key) ??
                     this.checkArrayTarget(mapped, key);
 
                 if (failure) {
@@ -561,7 +577,11 @@ export class ResolutionScope<
             return ResolutionScope.forElement(this, key);
         }
 
-        const mapped = applyMapping(key, this.mapping);
+        if (this.keyed) {
+            return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, key, key);
+        }
+
+        const mapped = this.mapKey(key);
         const gated = options.gated ?? true;
 
         const separatorIndex = mapped.indexOf('.');
@@ -590,6 +610,46 @@ export class ResolutionScope<
     }
 
     /**
+     * A group key whose alias lands inside a keyed relation of this scope
+     * (`custom` mapped to `attributes.app`): the keyed scope, entered like
+     * through {@link descend}, and the key prefix (`app`) the keys of the
+     * group continue. Undefined when the key does not land inside one, so
+     * the caller descends as usual.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
+     */
+    descendKeyedPrefix(key: string) : {
+        scope: ResolutionScope<P, RECORD> | KeyResolutionFailure,
+        prefix: string,
+    } | undefined {
+        if (this.element || this.keyed) {
+            return undefined;
+        }
+
+        const mapped = this.mapKey(key);
+        const separatorIndex = mapped.indexOf('.');
+
+        if (separatorIndex === -1) {
+            return undefined;
+        }
+
+        const head = mapped.substring(0, separatorIndex);
+
+        if (!this.isKeyedRelation(head)) {
+            return undefined;
+        }
+
+        return {
+            scope: this.descendSegment(head, key, key),
+            prefix: mapped.substring(separatorIndex + 1),
+        };
+    }
+
+    /**
      * The scope governing the interior of an array operator (`size`,
      * `elemMatch`, `all`) on the (alias-resolved) leaf `name` of this scope.
      *
@@ -604,6 +664,12 @@ export class ResolutionScope<
      * the failure, recorded or thrown under this scope's failure policy.
      */
     descendElement(name: string) : ResolutionScope<P, RECORD> | KeyResolutionFailure {
+        const keyedFailure = this.checkKeyedTarget(name, name);
+
+        if (keyedFailure) {
+            return keyedFailure;
+        }
+
         if (this.element || this.isArrayColumn(name)) {
             return ResolutionScope.forElement(this, name);
         }
@@ -742,6 +808,149 @@ export class ResolutionScope<
     }
 
     /**
+     * Resolve the rest of a key below a keyed relation: one free-form name,
+     * dots included, each segment a valid, non-reserved property name (the round trip
+     * catches the empty segments `a..b`, `a.` the split drops). Under the
+     * relations parameter the rest would be a relation below the keyed one
+     * and is refused (`pathNotPermitted`); an array operator target is
+     * refused (`keyNotPermitted`), since a keyed value is no array. A
+     * resolved key records the obligation of the keyed relation itself.
+     */
+    protected resolveKeyedKey(
+        key: string,
+        raw: string,
+        options: { relationTarget?: boolean } = {},
+    ) : KeyResolution<P, RECORD> {
+        if (this.parameter === Parameter.RELATIONS) {
+            return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, key, key, raw);
+        }
+
+        // a reserved name (`__proto__`, `constructor`, `prototype`) would
+        // reach the prototype once the key becomes a key of the mounted map.
+        const segments = toIssuePath(key);
+        const invalid = segments.some(
+            (segment) => !isPropertyNameValid(segment) || isReservedPropertyName(segment),
+        ) || arrayToPath(segments) !== key;
+
+        if (key.length === 0 || segments.length === 0 || invalid) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, key, undefined, raw);
+        }
+
+        if (options.relationTarget) {
+            return this.fail(KeyResolutionErrorCode.KEY_NOT_PERMITTED, key, undefined, raw);
+        }
+
+        if (this.obligationSink) {
+            this.obligationSink.push(...this.relationObligations([]));
+        }
+
+        return {
+            success: true,
+            name: key,
+            path: [],
+            scope: this,
+        };
+    }
+
+    /**
+     * Apply this scope's mapping aliases to `key`. When the first segment
+     * (after aliasing) names a keyed relation of this scope, only that
+     * segment is aliased: the rest is a literal key of the keyed relation,
+     * so an alias of a root field never rewrites a segment of it.
+     */
+    protected mapKey(key: string) : string {
+        const separatorIndex = key.indexOf('.');
+
+        if (separatorIndex !== -1) {
+            const head = applyMapping(key.substring(0, separatorIndex), this.mapping);
+            const headIndex = head.indexOf('.');
+
+            if (this.isKeyedRelation(headIndex === -1 ? head : head.substring(0, headIndex))) {
+                return `${head}${key.substring(separatorIndex)}`;
+            }
+        }
+
+        return applyMapping(key, this.mapping);
+    }
+
+    /**
+     * Whether `name` is a keyed relation of this scope's record: declared
+     * in the root schema's `relations.keyed`. Only relations of the
+     * parameter root can be keyed, so a descended scope answers `false`.
+     */
+    isKeyedRelation(name: string) : boolean {
+        if (
+            this.element ||
+            this.keyed ||
+            this.depth > 0 ||
+            this.path.length > 0
+        ) {
+            return false;
+        }
+
+        const base = this.resolveBase();
+
+        return !!base && base.relations.isKeyed(name);
+    }
+
+    /**
+     * Whether `name` is declared keyed by the schema governing this scope
+     * while the scope sits below the parameter root. Only relations of the
+     * root record are keyed, so such a relation is neither keyed nor an
+     * ordinary relation here: it is refused for every parameter, even when
+     * a registered schema is mapped to it, so it never bypasses the gate a
+     * keyed relation is served under.
+     */
+    protected isNestedKeyedRelation(name: string) : boolean {
+        if (
+            this.element ||
+            this.keyed ||
+            this.isKeyedRelation(name)
+        ) {
+            return false;
+        }
+
+        const base = this.resolveBase();
+
+        return !!base && base.relations.isKeyed(name);
+    }
+
+    /**
+     * Verdict for a leaf that names a keyed relation itself: refused below
+     * the parameter root (`pathNotPermitted`, see
+     * {@link isNestedKeyedRelation}), and refused as a sort key at the
+     * root (`keyNotPermitted`), since a map of named values has no order.
+     */
+    protected checkKeyedLeaf(name: string) : KeyResolutionErrorCode | undefined {
+        if (this.isNestedKeyedRelation(name)) {
+            return KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+        }
+
+        if (
+            (this.parameter === Parameter.SORTS || this.parameter === Parameter.SORT) &&
+            this.isKeyedRelation(name)
+        ) {
+            return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
+        }
+
+        return undefined;
+    }
+
+    /**
+     * Refuse an array operator (`size`, `elemMatch`, `all`) that targets a
+     * keyed relation directly: its entries are a map of named values, not
+     * related records, so there is nothing to count or match. Returns
+     * `undefined` for any other name.
+     */
+    protected checkKeyedTarget(name: string, input: string) : KeyResolutionFailure | undefined {
+        if (!this.isKeyedRelation(name)) {
+            return undefined;
+        }
+
+        return this.fail(KeyResolutionErrorCode.KEY_NOT_PERMITTED, input, name);
+    }
+
+    /**
      * Whether `name` is listed in this filters scope's `arrays` option: a
      * JSON array column, never a relation, even when a registered schema
      * shares its name.
@@ -769,10 +978,25 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE, input, segment, raw);
         }
 
-        const code = this.checkSegment(segment);
+        // a keyed scope holds named values, never related records: a mapped
+        // dotted key must not descend from it into a registered schema.
+        if (this.keyed || this.isNestedKeyedRelation(segment)) {
+            return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, input, segment, raw);
+        }
+
+        // a fieldset of a keyed relation implies its include, so the decoded
+        // includes do not narrow it; the relation policy still applies.
+        const keyed = this.isKeyedRelation(segment);
+        const code = keyed && this.parameter === Parameter.FIELDS ?
+            undefined :
+            this.checkSegment(segment);
 
         if (code) {
             return this.fail(code, input, segment, raw);
+        }
+
+        if (keyed) {
+            return this.descendKeyed(segment, input, raw, gated);
         }
 
         const base = this.resolveBase();
@@ -865,6 +1089,54 @@ export class ResolutionScope<
             throwOnFailure: this.throwOnFailureContext,
             resolutionThrowOnFailure: this.resolutionThrowOnFailureContext,
             strict: this.strictContext,
+        });
+    }
+
+    /**
+     * Enter the keyed relation `segment` of the root record. A sort by a
+     * keyed value is refused (`keyNotPermitted`); otherwise the relation
+     * policy applies as to any relation, and the child scope keeps the
+     * obligation ledger, the root anchor and the relation path. It carries
+     * the effective failure policy of this scope, since the keys belong to
+     * this record, not to a related schema; the strict context passes on
+     * like on any other descent (a keyed scope consults no allow-list).
+     */
+    protected descendKeyed(
+        segment: string,
+        input: string,
+        raw: string,
+        gated: boolean,
+    ) : ResolutionScope<P, RECORD> | KeyResolutionFailure {
+        if (
+            this.parameter === Parameter.SORTS ||
+            this.parameter === Parameter.SORT
+        ) {
+            return this.fail(KeyResolutionErrorCode.KEY_NOT_PERMITTED, input, segment, raw);
+        }
+
+        const policyCode = gated ? this.checkRelationPolicy(segment) : undefined;
+
+        if (policyCode) {
+            return this.fail(policyCode, input, segment, raw);
+        }
+
+        return new ResolutionScope<P, RECORD>({
+            registry: this.registry,
+            parameter: this.parameter,
+            schema: buildEmptyParameterSchema<P, RECORD>(this.parameter),
+            rootSchema: this.rootSchema,
+            bound: true,
+            rootBase: this.rootBase,
+            relations: this.relations ? this.relations.extract(segment) : undefined,
+            segment,
+            path: [...this.path, segment],
+            obligationSink: this.obligationSink,
+            issueCollector: this.issueCollector,
+            depth: this.depth + 1,
+            throwOnFailure: this.throwOnFailureContext ?? this.schema.throwOnFailure,
+            resolutionThrowOnFailure: this.resolutionThrowOnFailureContext,
+            strict: this.strictContext,
+            keyed: true,
         });
     }
 
@@ -1045,7 +1317,7 @@ export class ResolutionScope<
                         return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
                     }
 
-                    return RELATION_NAME_REGEX.test(name) ?
+                    return isRelationNameValid(name) ?
                         undefined :
                         KeyResolutionErrorCode.KEY_INVALID;
                 }
@@ -1188,7 +1460,10 @@ export class ResolutionScope<
         const base = this.resolveBase();
 
         if (base) {
-            if (base.hasSchemaMapping(name)) {
+            if (
+                base.hasSchemaMapping(name) ||
+                base.relations.isKeyed(name)
+            ) {
                 return true;
             }
 
@@ -1280,6 +1555,7 @@ export class ResolutionScope<
             resolutionThrowOnFailure: this.resolutionThrowOnFailureContext,
             strict: this.strictContext,
             element: this.element,
+            keyed: this.keyed,
         });
     }
 

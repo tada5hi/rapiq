@@ -62,4 +62,6 @@ export const ErrorMessage = {
     outputValueUnreadable: (key: string) => `The driver row carries no readable value for the output key ${key}.`,
 
     functionInvalid: (name: string, reason: string) => `The function ${name} is invalid: ${reason}.`,
+
+    relationDefaultInvalid: (name: string, reason: string) => `The default relation ${name} is invalid: ${reason}.`,
 } as const;

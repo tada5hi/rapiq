@@ -63,6 +63,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             join: () => true,
             relationAlias: options.relationAlias,
         });
+        this.relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.fields = new FieldsAdapter(this.relations, {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,

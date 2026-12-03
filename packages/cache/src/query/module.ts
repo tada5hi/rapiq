@@ -38,11 +38,20 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
  * Whether a result of the query may be shared between callers.
  *
  * A `Field` carrying a `condition` is a per-actor visibility verdict: the
- * projection depends on who asked, which the cache key cannot carry.
+ * projection depends on who asked, which the cache key cannot carry. A
+ * `Relation` carrying a key gate (`validateKeys`, bound by the parser for
+ * a keyed relation) decides per request which keys a whole-map read
+ * exposes, so the same holds for it.
  */
 export function isCacheable(query: IQuery) : boolean {
     for (const field of query.fields.value) {
         if (typeof field.condition !== 'undefined') {
+            return false;
+        }
+    }
+
+    for (const relation of query.relations.value) {
+        if (typeof relation.validateKeys !== 'undefined') {
             return false;
         }
     }
@@ -141,7 +150,7 @@ export function collectQueryTags<T = unknown>(input: QueryTagsInput<T>) : string
 
 /**
  * Read through the cache when the query may be shared, straight from the
- * source otherwise.
+ * source otherwise: a query that is not cacheable ({@link isCacheable}).
  */
 export async function rememberQuery<T>(
     cache: Pick<ITaggedCache, 'remember'>,
@@ -204,6 +213,12 @@ function resolveRelationChain(registry: SchemaRegistry, root: Schema, path: stri
     let current = root;
 
     for (const segment of toIssuePath(path)) {
+        // a keyed relation has no schema and no collection of its own;
+        // nothing below it is walked either.
+        if (current.relations.isKeyed(segment)) {
+            break;
+        }
+
         const next = registry.get(current.mapSchema(segment));
 
         if (typeof next === 'undefined') {

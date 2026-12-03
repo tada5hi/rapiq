@@ -22,13 +22,20 @@ export type KeyValueLoad = {
     names: string[] | undefined,
     build(parentIds: unknown[]): { sql: string, params: unknown[] },
     /**
-     * Mount the decoded rows onto `records` (a requested name without a
-     * row mounts `null`). The last merge of an execute()'s loads, in
-     * whatever order they run, drops the parent keys the adapter
-     * appended to the selection only for the loads; until then the
-     * records keep them for the next `build`.
+     * Mount the decoded rows onto `records` (a requested flat name
+     * without a row mounts `null`; a nested map leaves it absent).
+     * The last merge of an execute()'s loads, in whatever order they
+     * run, drops the parent keys the adapter appended to the
+     * selection only for the loads; until then the records keep them
+     * for the next `build`.
+     *
+     * A whole-map read of a keyed relation (`names` undefined) first runs
+     * the loaded names through the relation's key gate
+     * (`Relation.validateKeys`) and mounts only the kept ones. The merge
+     * then answers with a Promise when the gate does, and must be awaited
+     * before the records are read; otherwise it completes synchronously.
      */
-    merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void,
+    merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void | Promise<void>,
 };
 
 /**
@@ -79,8 +86,10 @@ export type KeyValueLoadParents = {
  */
 export type KeyValueLoadPlan<T extends KeyValueTableBase = KeyValueTableBase> = {
     /**
-     * A served name was explicitly included. Without one, the loads
-     * read the declared names minus the excluded next to every column.
+     * A name served as a root property (a flat mount) was explicitly
+     * included. Without one, flat loads read the declared names minus
+     * the excluded next to every column. A key of a nested mount
+     * (`<relation>.<key>`) never counts: it does not narrow the root.
      */
     includes: boolean,
     items: {

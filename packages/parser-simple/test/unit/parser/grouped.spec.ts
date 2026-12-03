@@ -675,6 +675,31 @@ describe('src/module.ts: groups and aggregates', () => {
                 .rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
         });
 
+        it('should judge the include the relations parser read, not a later read of the input', async () => {
+            // the input yields the include on its first read only, as a
+            // caller mutating it during an async hook would.
+            const once = () => {
+                let read = false;
+
+                return {
+                    groups: 'scope',
+                    get relations() {
+                        if (read) {
+                            return undefined;
+                        }
+
+                        read = true;
+
+                        return ['realm'];
+                    },
+                };
+            };
+
+            expect(issuesOf(() => unbound.parse(once(), THROW)).map((item) => item.path)).toEqual([['realm']]);
+            await expect(unbound.parseAsync(once(), THROW))
+                .rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+        });
+
         it('should leave a record read with includes untouched', () => {
             expect(unbound.parse({ relations: ['realm'] }, OPT_IN).relations.value).toHaveLength(1);
         });

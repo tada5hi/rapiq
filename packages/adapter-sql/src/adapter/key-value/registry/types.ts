@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { FieldOperator, ObjectLiteral } from '@rapiq/core';
+import type { FieldOperator, ObjectLiteral, RelationKeysValidator } from '@rapiq/core';
 import type { KeyValueTableBase } from '../table';
 
 /**
@@ -14,7 +14,15 @@ import type { KeyValueTableBase } from '../table';
  */
 export type KeyValueResolved<T extends KeyValueTableBase = KeyValueTableBase> = {
     table: T,
+    /**
+     * The stored key.
+     */
     key: string,
+    /**
+     * The requested name: the key as requested for a flat mount,
+     * relative to the relation for a nested one (`attributes.app.theme`
+     * -> `app.theme`).
+     */
     name: string,
 };
 
@@ -33,6 +41,13 @@ export type KeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase> =
      * undefined: the load reads every row, the mount skips these.
      */
     excluded?: string[],
+    /**
+     * The deferred key gate of the relation a nested mount serves, set
+     * only when `names` is undefined (a whole-map read): the loaded names
+     * run through it as `<relation>.<name>` before mounting (see
+     * `gateKeyValueSelection`). Named keys were gated at parse time.
+     */
+    validateKeys?: RelationKeysValidator,
 };
 
 /**
@@ -69,7 +84,8 @@ export interface IKeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTa
     readonly size: number;
 
     /**
-     * Resolve an undotted key to the table serving it.
+     * Resolve a key to the table serving it: an undotted name of a flat
+     * mount, or `<relation>.<key>` of a nested one.
      */
     resolve(key: string): KeyValueResolved<T> | undefined;
 
@@ -79,12 +95,26 @@ export interface IKeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTa
     assertNoOverlap(keys: string[]): void;
 
     /**
-     * Which stored names each table loads for a fieldset.
+     * Which stored names each table loads for a fieldset and the
+     * query's included relations (`relations`, default none): a nested
+     * table loads only for an included relation or requested keys.
      */
-    select(fields: KeyValueSelectField[]): KeyValueSelection<T>[];
+    select(fields: KeyValueSelectField[], relations?: string[]): KeyValueSelection<T>[];
 
     /**
-     * Mount loaded rows onto their parent records.
+     * Whether a mount serves the root relation `name` as a whole, so
+     * it must not be joined.
+     */
+    isRelation(name: string): boolean;
+
+    /**
+     * Whether a nested mount serves `key` as `<relation>.<key>`.
+     */
+    isRelationKey(key: string): boolean;
+
+    /**
+     * Mount loaded rows onto their parent records. A nested table
+     * mounts a map per record, empty for a parent without rows.
      */
     mount(
         records: ObjectLiteral[],

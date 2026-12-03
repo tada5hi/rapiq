@@ -7,7 +7,7 @@
 
 import { and, defineSchema, eq } from '@rapiq/core';
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
-import { flat } from '@rapiq/adapter-sql';
+import { flatKeyValueMount } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
 import type { KeyValueTable } from '../../../src';
 import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
@@ -28,7 +28,7 @@ function createTable(
         target: UserAttribute,
         foreignKey: 'userId',
         condition: eq('kind', 'internal'),
-        mount: flat(['clientId', 'tokenUrl']),
+        mount: flatKeyValueMount(['clientId', 'tokenUrl']),
         decode: (row) => row.value,
         encode: (operand) => ({ value: String(operand) }),
         ...overrides,
@@ -103,7 +103,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
         expect(grabKeys(run({
             fields: { allowed: ['id', 'clientId'] },
             filters: { allowed: ['clientId'] },
-        }, [createTable({ mount: flat(['clientId', 'tokenUrl']) })])))
+        }, [createTable({ mount: flatKeyValueMount(['clientId', 'tokenUrl']) })])))
             .toEqual(['tokenUrl']);
     });
 
@@ -112,7 +112,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
     });
 
     it('should skip coverage of a table without names', () => {
-        const mount = { ...flat(['clientId']), names: undefined };
+        const mount = { ...flatKeyValueMount(['clientId']), names: undefined };
 
         expect(run({
             fields: { allowed: ['id'] },
@@ -121,9 +121,9 @@ describe('src/schema/assert.ts (key-value tables)', () => {
     });
 
     it('should report a served name that is also a column or relation', () => {
-        expect(grabKeys(run({}, [createTable({ mount: flat(['email']) })])))
+        expect(grabKeys(run({}, [createTable({ mount: flatKeyValueMount(['email']) })])))
             .toEqual(['email']);
-        expect(grabKeys(run({}, [createTable({ mount: flat(['realm']) })])))
+        expect(grabKeys(run({}, [createTable({ mount: flatKeyValueMount(['realm']) })])))
             .toEqual(['realm']);
     });
 
@@ -146,7 +146,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
     });
 
     it('should never serve a dotted name', () => {
-        const dotted = createTable({ mount: flat(['a.b']) });
+        const dotted = createTable({ mount: flatKeyValueMount(['a.b']) });
 
         expect(grabKeys(run({ sorts: { allowed: ['a.b'] } }, [dotted])))
             .toContain('a.b');
@@ -186,7 +186,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
                 keyValueTables: [{
                     target: AccountFlag,
                     foreignKey: 'account',
-                    mount: flat(['color']),
+                    mount: flatKeyValueMount(['color']),
                     decode: (row: ObjectLiteral) => row.value,
                     encode: (operand: unknown) => ({ value: String(operand) }),
                 }],
@@ -213,7 +213,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
                 keyValueTables: [{
                     target: AccountSecret,
                     foreignKey: 'accountCode',
-                    mount: flat(['apiKey']),
+                    mount: flatKeyValueMount(['apiKey']),
                     decode: (row: ObjectLiteral) => row.value,
                     encode: (operand: unknown) => ({ value: String(operand) }),
                 }],

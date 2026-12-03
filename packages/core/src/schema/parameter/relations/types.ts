@@ -13,11 +13,38 @@ export type RelationsOptions<
     CONTEXT = any,
 > = KeyValidatableSchemaOptions<CONTEXT> & {
     allowed?: SimpleResourceKeys<T>[],
+    /**
+     * Relations included when the client sends no (or an empty)
+     * relations input; any include of the client replaces them. Like
+     * the other parameter defaults they are server-authored: they
+     * bypass the `validate`/`validateMany` hooks (#1017) and count as
+     * allowed, so a client may also include them explicitly. Declaring
+     * a default without `allowed` makes the default the allow-list.
+     * Entries are root relation names of this schema: a dotted path or
+     * a `mapping` alias is refused when the schema is defined. Applies
+     * to the root schema of a parse only.
+     */
+    default?: SimpleResourceKeys<T>[],
     includeParents?: boolean | string[] | string,
     // maps input name to local name
     mapping?: Record<string, string>,
     // set alternate value for relation key.
     pathMapping?: Record<string, string>,
+    /**
+     * Relations whose entries are a free-form map of named values rather
+     * than records of a registered schema. Everything after `<relation>.`
+     * is the key, dots included (`attributes.app.theme` names the key
+     * `app.theme`), so the names need not be known up front. A keyed
+     * relation is still a relation: it must be permitted like any other
+     * (`allowed`, or a filters `relations` list) and passes the relation
+     * hooks. Concrete keys reach this schema's own fields and filters
+     * hooks as `<relation>.<key>`. Only relations of the root schema of
+     * a query can be keyed: reached from another root (`user.attributes`)
+     * the relation is refused for every parameter, even when a registered
+     * schema is mapped to it. A keyed relation can neither be sorted by
+     * nor entered further (`include=attributes.x`).
+     */
+    keyed?: string[],
     /**
      * Dynamic per-relation gate, e.g. an actor permission check.
      * Runs on the canonical relation name relative to this schema —
@@ -53,6 +80,20 @@ export type RelationsOptions<
  * array is an explicit "nothing" (with an empty `schemas` record).
  */
 export type RelationsSchemaDescription = {
+    /**
+     * The effective allow-list: the declared one plus every
+     * `default` entry.
+     */
     allowed: string[] | null,
+    /**
+     * The declared default includes; `null` when none are declared.
+     */
+    default: string[] | null,
+    /**
+     * The declared keyed relations; `null` when none are declared.
+     * A keyed relation has no governing schema, so it is absent from
+     * `schemas`.
+     */
+    keyed: string[] | null,
     schemas: Record<string, string> | null,
 };

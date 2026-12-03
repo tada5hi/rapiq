@@ -165,6 +165,24 @@ describe('src/schema/assert.ts', () => {
             .toEqual(['realm']);
     });
 
+    it('should validate relations default entries like the allow-list', () => {
+        const valid = defineSchema({
+            name: 'relations-default-valid',
+            relations: { allowed: ['realm'], default: ['role'] },
+        });
+
+        expect(() => assertSchemaMatchesEntity(valid, dataSource.getMetadata(User)))
+            .not.toThrow();
+
+        const invalid = defineSchema({
+            name: 'relations-default-invalid',
+            relations: { allowed: ['realm'], default: ['email', 'deadRelation'] },
+        });
+
+        expect(grabError(() => assertSchemaMatchesEntity(invalid, dataSource.getMetadata(User))).keys)
+            .toEqual(['email', 'deadRelation']);
+    });
+
     it('should validate the leaf fields of a filters default condition tree', () => {
         const schema = defineSchema({
             name: 'filters-default',

@@ -11,6 +11,7 @@ import type { IKeyValueTableRegistry, KeyValueSelection } from '@rapiq/adapter-s
 import {
     FiltersVisitor,
     collectKeyValueConditionFields,
+    gateKeyValueSelection,
     readKeyValueParent,
     stripKeyValueParent,
 } from '@rapiq/adapter-sql';
@@ -50,7 +51,9 @@ type KeyValueHydrateContext = {
  *
  * @internal
  */
-export function createKeyValueHydrate(context: KeyValueHydrateContext) : (entities: ObjectLiteral[]) => Promise<void> {
+export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
+    entities: ObjectLiteral[],
+) => Promise<void> {
     const selections = [...context.selections];
     const added = [...context.added];
 
@@ -86,7 +89,11 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (entiti
                 rows = await loadRows(context, selection, [...ids]);
             }
 
-            context.registry.mount(entities, selection, rows, {
+            // a whole-map read runs the loaded names through the
+            // relation's key gate before anything is mounted.
+            const gated = await gateKeyValueSelection(selection, rows, (row) => row[keyColumn]);
+
+            context.registry.mount(entities, gated, rows, {
                 parentOf: (entity) => parentOf(entity, parentKey),
                 parentOfRow: (row) => row[table.foreignKey],
                 nameOfRow: (row) => row[keyColumn],

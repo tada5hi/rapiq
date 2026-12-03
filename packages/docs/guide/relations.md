@@ -6,7 +6,7 @@ Load related resources alongside the primary one, and unlock their fields for [s
 |---|---|
 | URL key | `include` |
 | AST nodes | `Relations` / `Relation { name }` |
-| Schema options | `allowed`, `mapping`, `validate` / `validateMany` |
+| Schema options | `allowed`, `default`, `mapping`, `validate` / `validateMany` |
 
 ## On the wire
 
@@ -60,8 +60,105 @@ defineSchema<User>({
 | Option | Description |
 |---|---|
 | `allowed` | Traversable relation names. Omit to allow all; `[]` blocks the parameter. |
+| `default` | Relations included when the client sends no include. See [Default includes](#default-includes). |
 | `mapping` | Alias → relation translation applied before validation. |
 | `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): may this actor traverse this relation? See below. |
+
+### Default includes
+
+`default` lists the relations a read includes when the client sends no `include` (absent, `include=` or an empty list):
+
+```typescript
+defineSchema<User>({
+    relations: {
+        allowed: ['items'],
+        default: ['realm'],
+    },
+});
+```
+
+- Any include from the client replaces the default, even one naming another relation (`include=items` reads `items` only).
+- Entries are **root relation names** of the schema: a dotted path (`realm.owner`), a `mapping` alias or a name outside the relation name grammar is refused with a `SchemaError` when the schema is defined.
+- Like `fields.default`, a default entry counts as allowed: the client may also include it explicitly. Being allowed, it also extends the relation allow-list that filters and sorts traversal falls back to (`filters.relations` and `sorts.relations` default to `relations.allowed`). Declaring `default` on a schema without `allowed` makes the default the allow-list: every other relation is then refused for includes, filters and sorts alike.
+- Defaults are server-authored and bypass the relations `validate` / `validateMany` hooks, the same as the fields, filters and sorts defaults (hooks on defaults are tracked in [#1017](https://github.com/tada5hi/rapiq/issues/1017)). Otherwise a default include acts like an explicit one: it gates fields input addressing a relation, the related schema's field defaults are projected, and a [keyed](#keyed-relations) default gets its key gate.
+- The bypass covers the include only. A client filter traversing the same relation still records its traversal for the hooks, so when the hook refuses that relation, the relation is pruned from the query, the default include with it.
+- A client cannot ask for "no includes" while a default exists: a blank `include` reads as absent and gets the default.
+- Only the root schema of a parse applies its default; a related schema's `default` does not chain.
+- A grouped read hydrates no relation, so it drops a default include no filter traverses, without an error under `throwOnFailure`.
+- Schema-aware encoding of a query without includes never writes the default onto the wire; the receiving parse applies it. Re-encoding a decoded query writes the default explicitly, since the decoded query carries it as an ordinary include.
+- [`describe()`](/guide/schemas) lists it in `relations.default` and folds it into `relations.allowed`.
+
+## Keyed relations
+
+Operator-defined data (custom attributes stored as `(name, value)` rows, say) is exposed as one map under a relation, `attributes: { department: 'sales', beta: true }`. Its names are created at runtime, so the schema cannot list them. Declare the relation as keyed on the **root** schema of the query:
+
+```typescript
+defineSchema<User>({
+    name: 'user',
+    relations: {
+        allowed: ['attributes'],
+        keyed: ['attributes'],
+    },
+});
+```
+
+A keyed relation is still a relation: it must be permitted like any other (`allowed`, or a filters `relations` list) and passes the relation hooks. It needs no registered schema. A relation a schema declares keyed is keyed only where that schema is the root of the query; reached from another root (`include=user.attributes` on a `user_role` query) it is refused for every parameter, even when a registered schema is mapped to it. [`describe()`](/guide/schemas) lists it in `relations.keyed` and not in `relations.schemas`.
+
+The key is **everything after `attributes.`, dots included**: `attributes.app.theme` names the key `app.theme`. A key segment named `__proto__`, `constructor` or `prototype` is refused, in all three dialects.
+
+| Request | Result |
+|---|---|
+| `include=attributes` | the whole map; the relation gate applies |
+| `fields[attributes]=department,app.theme` | only those keys; it implies the include (the relation gate still applies) |
+| `fields[attributes]=-salary` | an exclusion-only fieldset: the whole map minus `salary` |
+| `filter[attributes.department]=sales&filter[attributes.location]=berlin` | one condition per key, each matched on its own row, so the two keys may sit on two different rows |
+| `sort=attributes.x` | refused with `keyNotAllowed` (silently dropped in a non-strict parse) |
+| `include=attributes.x` | read as `include=attributes`: the path below the keyed relation is refused (`keyPathNotAllowed`, dropped in a non-strict parse) and its parent include is kept |
+| `sort=attributes` | refused with `keyNotAllowed`: a map has no order |
+| `include=user.attributes` (from another root) | refused with `keyPathNotAllowed`, for every parameter: only relations of the root schema are keyed |
+
+Only equality-style operators are served by the backends that read the map from a key-value table; see [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations) and [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations).
+
+### Gating keys
+
+One rule gates every key: the **parent** schema's `fields.validateMany` / `fields.validate` hook, which receives the key as `attributes.<key>`. Filters reach the filters `validate` hook as a leaf with `field: 'attributes.<key>'`.
+
+- **Named keys** (`fields[attributes]=department`) are gated at parse time: a key the hook rejects never enters the AST.
+- **A whole-map read** (`include=attributes`, or a fieldset of exclusions only such as `fields[attributes]=-salary`) loads names nobody requested, which the parse-time hook cannot see. The parser therefore binds the same hook, with the same parse context, onto the parsed `Relation` as its deferred key gate (`Relation.validateKeys`). The backends call it on the names they actually loaded, before mounting the map: [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations) in `hydrate`, [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations) in each load's `merge`, [@rapiq/adapter-memory](/packages/adapter-memory) while projecting.
+
+```typescript
+defineSchema({
+    name: 'user',
+    fields: {
+        allowed: ['id', 'name'],
+        validateMany: (names, actor) => Object.fromEntries(names.map((name) => [
+            name,
+            name !== 'attributes.salary' || actor.isAdmin,
+        ])),
+    },
+    relations: { allowed: ['attributes'], keyed: ['attributes'] },
+});
+```
+
+At load time the gate keeps a key under the parse-time rule: a truthy verdict accepts it. A condition verdict gates the value of a requested field, so for a loaded key it drops the key, as do a falsy verdict and a key the record omits. The gate is synchronous whenever the hook is. An async hook needs the async entry points: behind `parseAsync()` / `decodeAsync()` the gate returns a Promise, which `hydrate` awaits and `merge` hands back; behind a synchronous `parse()` it throws `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` when called, as a named key would at parse time. Without a fields hook no gate is bound and the whole map is read.
+
+Where the gate exists and who honours it:
+
+- Only parser output carries it. `defineQuery`, a hand-built `Query` and a standalone relations sub-parser carry none, so a whole-map read of such a query is not gated.
+- A relation the server needs by default belongs in [`relations.default`](#default-includes), which the parser applies and gates. A relation added after parsing with `defineQuery` + `mergeQueries` is not gated, the same as server-added fields; see [#1017](https://github.com/tada5hi/rapiq/issues/1017).
+- [`mergeQueries`](/guide/merging-queries) keeps a gate from either side: merging a server query that names `attributes` with a parsed client query keeps the client's gate. When both sides carry one, a key survives only if both keep it.
+- Merging a gate bound by a synchronous `parse()` with one bound by `parseAsync()` over an async hook throws `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` when the combined gate is called, even if the caller awaits it: the synchronous side refuses the async hook. Parse both sides the same way.
+- [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations), [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations) and [@rapiq/adapter-memory](/packages/adapter-memory) honour it. [@rapiq/adapter-prisma](/packages/adapter-prisma) and [@rapiq/adapter-drizzle](/packages/adapter-drizzle) refuse a relation carrying one with `featureUnsupported('relations:key-gate')`, Prisma's `count()` included (it serializes through the same `execute`).
+- The closure captures the request context, so a query carrying one is request-bound: [`@rapiq/cache`](/packages/cache) does not share it (`isCacheable` answers `false`), it never reaches the wire, and a parsed `Query` must not be reused across requests.
+
+Two consequences of the rules above:
+
+- A named key the hook rejects next to an include (`include=attributes&fields[attributes]=salary`) leaves the fieldset without keys of the relation, so the include reads the whole map, gated: the rejected key stays out, the others the gate keeps are read. Unlike a column level, an emptied keyed fieldset never fails the parse closed (see [fields schema options](/guide/fields#schema-options)), and without an include it implies none.
+- A mapping alias applies to the head of a key only: an alias whose source is itself a dotted keyed key (`mapping: { 'attributes.foo': 'attributes.bar' }`) is ignored, and `attributes.foo` stays the key `foo`. An alias of the head that lands inside the relation (`mapping: { custom: 'attributes.app' }`) continues it: `custom.salary` reads `attributes.app.salary`.
+
+### Read shape
+
+A parent without rows reads `attributes: {}`. A requested key without a row is absent from the map, unlike a flat [key-value field](/guide/fields#key-value-table-fields), which mounts `null`.
 
 ## Validate hooks
 

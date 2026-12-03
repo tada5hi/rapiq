@@ -161,6 +161,43 @@ describe('src/schema/assert.ts', () => {
         }
     });
 
+    it('should validate relations default entries like the allow-list', () => {
+        const valid = defineSchema<any>({
+            name: 'user',
+            relations: { allowed: ['realm'], default: ['items'] },
+        });
+
+        expect(() => assertSchemaMatchesModel(valid, datamodel, 'User')).not.toThrow();
+
+        const invalid = defineSchema<any>({
+            name: 'user',
+            relations: { allowed: ['realm'], default: ['email', 'profile'] },
+        });
+
+        try {
+            assertSchemaMatchesModel(invalid, datamodel, 'User');
+            expect.unreachable();
+        } catch (error: any) {
+            expect(error.code).toEqual(ErrorCode.SCHEMA_ENTITY_MISMATCH);
+            expect([...error.keys].sort()).toEqual(['email', 'profile']);
+        }
+    });
+
+    it('should report a keyed relation declaration', () => {
+        const schema = defineSchema<any>({
+            name: 'user',
+            relations: { allowed: ['realm', 'attributes'], keyed: ['attributes'] },
+        });
+
+        try {
+            assertSchemaMatchesModel(schema, datamodel, 'User');
+            expect.unreachable();
+        } catch (error: any) {
+            expect(error.code).toEqual(ErrorCode.SCHEMA_ENTITY_MISMATCH);
+            expect(error.keys).toEqual(['attributes']);
+        }
+    });
+
     it('should validate a filters default condition tree', () => {
         const schema = defineSchema<any>({
             name: 'user',

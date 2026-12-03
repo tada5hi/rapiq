@@ -10,11 +10,34 @@ export function isPropertyNameValid(input: string): boolean {
 }
 
 /**
+ * Relation names may contain digits and dashes (unlike attribute names).
+ */
+const RELATION_NAME_REGEX = /^[a-zA-Z0-9_-]+([.]*[a-zA-Z0-9_-])*$/u;
+
+/**
+ * Whether `input` follows the relation name grammar: letters, digits,
+ * underscores and dashes, dot-separated for a relation path.
+ */
+export function isRelationNameValid(input: string): boolean {
+    return RELATION_NAME_REGEX.test(input);
+}
+
+/**
  * Names a call identifier (a group column, a function name, a slot
  * column) must not take: each becomes a row or record key, where these
  * three reach the prototype instead of an own property.
  */
 const CALL_IDENTIFIER_RESERVED = ['__proto__', 'constructor', 'prototype'];
+
+/**
+ * Whether `input` is one of the names that reach the prototype instead
+ * of an own property when used as an object key (`__proto__`,
+ * `constructor`, `prototype`). Free-form names that become record or
+ * map keys (call identifiers, keys of a keyed relation) must not take one.
+ */
+export function isReservedPropertyName(input: string): boolean {
+    return CALL_IDENTIFIER_RESERVED.includes(input);
+}
 
 /**
  * A valid property name that is not reserved and carries a letter or
@@ -25,5 +48,5 @@ const CALL_IDENTIFIER_RESERVED = ['__proto__', 'constructor', 'prototype'];
 export function isCallIdentifierValid(input: string): boolean {
     return isPropertyNameValid(input) &&
         /[a-zA-Z0-9]/.test(input) &&
-        !CALL_IDENTIFIER_RESERVED.includes(input);
+        !isReservedPropertyName(input);
 }

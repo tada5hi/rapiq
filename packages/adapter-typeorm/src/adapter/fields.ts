@@ -126,11 +126,15 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         this.keyValueSelections = [];
         this.keyValueParentKeys = [];
 
+        // picked columns replace the caller's select below, so the
+        // parent key the plan appends to them must be recorded too.
+        const picked = columns.length > 0;
+
         const plan = this.planKeyValueLoads<KeyValueTable>(columns);
 
         this.keyValueSelections = plan.items.map((item) => item.selection);
 
-        if (!plan.includes) {
+        if (!plan.includes && !picked) {
             this.keepCallerSelectParentKeys();
 
             return;

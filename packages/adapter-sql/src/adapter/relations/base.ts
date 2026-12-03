@@ -6,7 +6,10 @@
  */
 
 import type { RelationAliasFn } from '../../helpers';
+import type { RelationKeysValidator } from '@rapiq/core';
+import { AdapterError, composeRelationKeysValidators } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
+import type { IKeyValueTableRegistry } from '../key-value';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
 
 export abstract class RelationsBaseAdapter implements IRelationsAdapter {
@@ -39,11 +42,56 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     protected relationAlias : RelationAliasFn;
 
+    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
+
+    /**
+     * Included relations a key-value mount serves: loaded from the
+     * key-value table, never joined.
+     */
+    protected keyValueRelations : string[];
+
+    /**
+     * The deferred key gates of the included relations a key-value
+     * mount serves, by relation.
+     */
+    protected keyValueGates : Map<string, RelationKeysValidator>;
+
     // -----------------------------------------------------------
 
     protected constructor(options: RelationsAdapterBaseOptions = {}) {
         this.value = [];
+        this.keyValueRelations = [];
+        this.keyValueGates = new Map();
         this.relationAlias = options.relationAlias ?? buildRelationAlias;
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * @experimental
+     */
+    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
+        this.keyValueTableRegistry = registry;
+    }
+
+    /**
+     * The included relations a key-value mount serves (see
+     * `KeyValueMount.relation`).
+     *
+     * @experimental
+     */
+    getKeyValueRelations() : string[] {
+        return [...this.keyValueRelations];
+    }
+
+    /**
+     * The deferred key gate an included relation a key-value mount
+     * serves was added with (`Relation.validateKeys`), if any.
+     *
+     * @experimental
+     */
+    getKeyValueGate(relation: string) : RelationKeysValidator | undefined {
+        return this.keyValueGates.get(relation);
     }
 
     // -----------------------------------------------------------
@@ -74,6 +122,8 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     clear() {
         this.value = [];
+        this.keyValueRelations = [];
+        this.keyValueGates.clear();
     }
 
     // -----------------------------------------------------------
@@ -88,6 +138,32 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     add(relation: string, options: RelationAddOptions = {}) {
         const include = options.include ?? false;
+
+        // a relation a key-value mount serves is loaded from its table,
+        // never joined.
+        if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelation(relation)) {
+            if (include && !this.keyValueRelations.includes(relation)) {
+                this.keyValueRelations.push(relation);
+            }
+
+            // an include accumulated over several queries (`clear: false`)
+            // keeps only the keys every gate lets through, as
+            // `Relations.merge` does for the gates of one collection.
+            if (include && options.validateKeys) {
+                this.keyValueGates.set(
+                    relation,
+                    composeRelationKeysValidators(this.keyValueGates.get(relation), options.validateKeys)!,
+                );
+            }
+
+            return true;
+        }
+
+        // a served relation has no relation below it: a hand-built
+        // query reaching past it is refused rather than joined.
+        if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelationKey(relation)) {
+            throw AdapterError.featureUnsupported('relations:keyed-child');
+        }
 
         let path : string | undefined;
         let last : string | undefined = relation;

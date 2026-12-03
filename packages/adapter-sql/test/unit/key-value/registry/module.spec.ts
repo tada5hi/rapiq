@@ -7,7 +7,7 @@
 
 import { AdapterError, ErrorCode } from '@rapiq/core';
 import type { KeyValueRowReader, KeyValueTable } from '../../../../src';
-import { KeyValueTableRegistry, flat } from '../../../../src';
+import { KeyValueTableRegistry, flatKeyValueMount } from '../../../../src';
 
 function expectOverlap(fn: () => unknown) {
     let error : unknown;
@@ -23,7 +23,7 @@ function expectOverlap(fn: () => unknown) {
     expect((error as { feature?: string }).feature).toEqual('key-value:overlap');
 }
 
-function build(mount = flat(['clientId']), table = 't'): KeyValueTable {
+function build(mount = flatKeyValueMount(['clientId']), table = 't'): KeyValueTable {
     return {
         table,
         mount,
@@ -36,7 +36,7 @@ function build(mount = flat(['clientId']), table = 't'): KeyValueTable {
 describe('src/adapter/key-value/registry', () => {
     describe('flat', () => {
         it('serves exactly the declared names', () => {
-            const mount = flat(['clientId']);
+            const mount = flatKeyValueMount(['clientId']);
 
             expect(mount.resolve('clientId')).toBe('clientId');
             expect(mount.resolve('other')).toBeUndefined();
@@ -59,7 +59,7 @@ describe('src/adapter/key-value/registry', () => {
             const proto = '__proto__';
 
             values[proto] = { polluted: true };
-            flat(['__proto__']).apply(entity, values);
+            flatKeyValueMount(['__proto__']).apply(entity, values);
 
             expect(Object.getPrototypeOf(entity)).toBe(Entity.prototype);
             expect(Object.getOwnPropertyDescriptor(entity, '__proto__')?.value).toEqual({ polluted: true });
@@ -69,7 +69,7 @@ describe('src/adapter/key-value/registry', () => {
             const missing : Record<string, unknown> = Object.create(null);
 
             missing[proto] = null;
-            flat(['__proto__']).apply(entity, missing);
+            flatKeyValueMount(['__proto__']).apply(entity, missing);
 
             expect(Object.getPrototypeOf(entity)).toBe(Entity.prototype);
             expect(Object.getOwnPropertyDescriptor(entity, '__proto__')?.value).toBeNull();
@@ -91,9 +91,23 @@ describe('src/adapter/key-value/registry', () => {
             expect(registry.resolve('id')).toBeUndefined();
         });
 
+        it('never resolves a dotted key through a mount without a relation, even an open one', () => {
+            const open = { resolve: (k: string) => k, apply: () => {} };
+            const table = build(open);
+            const registry = new KeyValueTableRegistry([table]);
+
+            expect(registry.resolve('realm.name')).toBeUndefined();
+            expect(registry.resolve('app.theme')).toBeUndefined();
+            expect(registry.resolve('name')).toEqual({
+                table,
+                key: 'name',
+                name: 'name',
+            });
+        });
+
         it('refuses intersecting names', () => {
             // a server configuration fault, not a client key refusal.
-            expectOverlap(() => new KeyValueTableRegistry([build(flat(['a', 'b'])), build(flat(['b']))]));
+            expectOverlap(() => new KeyValueTableRegistry([build(flatKeyValueMount(['a', 'b'])), build(flatKeyValueMount(['b']))]));
         });
 
         it('accepts a stored name two custom mounts share under different keys', () => {
@@ -123,7 +137,7 @@ describe('src/adapter/key-value/registry', () => {
         });
 
         it('selects names', () => {
-            const t1 = build(flat(['clientId', 'clientSecret']));
+            const t1 = build(flatKeyValueMount(['clientId', 'clientSecret']));
             const registry = new KeyValueTableRegistry([t1]);
 
             expect(registry.select([])).toEqual([{ table: t1, names: ['clientId', 'clientSecret'] }]);
@@ -188,7 +202,7 @@ describe('src/adapter/key-value/registry', () => {
         });
 
         it('selects nothing when every served name is excluded', () => {
-            const t1 = build(flat(['clientId']));
+            const t1 = build(flatKeyValueMount(['clientId']));
 
             expect(new KeyValueTableRegistry([t1]).select([{ name: 'clientId', operator: '-' }])).toEqual([]);
         });
@@ -228,7 +242,7 @@ describe('src/adapter/key-value/registry', () => {
         });
 
         it('skips a row whose name is outside the selection', () => {
-            const t1 = build(flat(['clientId', 'tokenUrl']));
+            const t1 = build(flatKeyValueMount(['clientId', 'tokenUrl']));
             const registry = new KeyValueTableRegistry([t1]);
             const records: Record<string, unknown>[] = [{ id: 1 }];
 
@@ -253,7 +267,7 @@ describe('src/adapter/key-value/registry', () => {
         });
 
         it('matches parent ids across number, bigint and string keys', () => {
-            const t1 = build(flat(['clientId']));
+            const t1 = build(flatKeyValueMount(['clientId']));
             const registry = new KeyValueTableRegistry([t1]);
             const records: Record<string, unknown>[] = [{ id: 1 }, { id: 2n }];
 
@@ -279,7 +293,7 @@ describe('src/adapter/key-value/registry', () => {
         });
 
         it('matches binary parent ids by their hex form', () => {
-            const t1 = build(flat(['clientId']));
+            const t1 = build(flatKeyValueMount(['clientId']));
             const registry = new KeyValueTableRegistry([t1]);
             const records: Record<string, unknown>[] = [{ id: Buffer.from([10, 11]) }];
 
@@ -299,7 +313,7 @@ describe('src/adapter/key-value/registry', () => {
         });
 
         it('mounts decoded rows and null for the missing', () => {
-            const t1 = build(flat(['clientId', 'tokenUrl']));
+            const t1 = build(flatKeyValueMount(['clientId', 'tokenUrl']));
             const registry = new KeyValueTableRegistry([t1]);
             const records: Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
             const rows = [{
