@@ -371,6 +371,26 @@ describe('src/adapter/key-value (nested mount)', () => {
             ]);
         });
 
+        it('keeps only the keys every gate allows for an include accumulated over two queries', () => {
+            const adapter = createAdapter();
+
+            adapter.execute(query({
+                relations: ['attributes'],
+                validateKeys: (keys) => keys.filter((key) => key !== 'attributes.department'),
+            }));
+
+            const output = adapter.execute(query({
+                relations: ['attributes'],
+                validateKeys: (keys) => keys.filter((key) => key !== 'attributes.app.theme'),
+            }), { clear: false });
+
+            const records : Record<string, unknown>[] = [{ id: 1 }];
+
+            output.loads![0]!.merge(records, rows);
+
+            expect(records).toEqual([{ id: 1, attributes: {} }]);
+        });
+
         it('applies an async key gate through the returned promise', async () => {
             const validateKeys = async (keys: string[]) => keys.filter((key) => key === 'attributes.department');
             const output = createAdapter().execute(query({

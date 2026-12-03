@@ -7,7 +7,7 @@
 
 import type { RelationAliasFn } from '../../helpers';
 import type { RelationKeysValidator } from '@rapiq/core';
-import { AdapterError } from '@rapiq/core';
+import { AdapterError, composeRelationKeysValidators } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
 import type { IKeyValueTableRegistry } from '../key-value';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
@@ -146,8 +146,14 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
                 this.keyValueRelations.push(relation);
             }
 
-            if (include && options.validateKeys && !this.keyValueGates.has(relation)) {
-                this.keyValueGates.set(relation, options.validateKeys);
+            // an include accumulated over several queries (`clear: false`)
+            // keeps only the keys every gate lets through, as
+            // `Relations.merge` does for the gates of one collection.
+            if (include && options.validateKeys) {
+                this.keyValueGates.set(
+                    relation,
+                    composeRelationKeysValidators(this.keyValueGates.get(relation), options.validateKeys)!,
+                );
             }
 
             return true;
