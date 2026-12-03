@@ -326,7 +326,7 @@ export abstract class FiltersBaseAdapter<
 
         child.setKeyValueTableRegistry(undefined);
         child.setFieldPrefix('');
-        child.keyValueScope = { table, alias };
+        child.setKeyValueScope({ table, alias });
 
         return child;
     }
@@ -445,10 +445,33 @@ export abstract class FiltersBaseAdapter<
         child.setFieldPrefix(this.fieldPrefix);
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
         child.setKeyValueTableRegistry(this.keyValueTableRegistry);
-        child.keyValueAliasIndexer = this.keyValueAliasIndexer;
-        child.keyValueScope = this.keyValueScope;
+        child.setKeyValueAliasIndexer(this.keyValueAliasIndexer);
+        child.setKeyValueScope(this.keyValueScope);
 
         return child;
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * @experimental
+     */
+    setKeyValueAliasIndexer(input: ParamPlaceholderIndexer) {
+        this.keyValueAliasIndexer = input;
+    }
+
+    /**
+     * @experimental
+     */
+    getKeyValueScope() : KeyValueConditionScope | undefined {
+        return this.keyValueScope;
+    }
+
+    /**
+     * @experimental
+     */
+    setKeyValueScope(scope: KeyValueConditionScope | undefined) {
+        this.keyValueScope = scope;
     }
 
     // -----------------------------------------------------------
