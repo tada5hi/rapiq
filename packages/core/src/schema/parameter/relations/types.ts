@@ -19,6 +19,19 @@ export type RelationsOptions<
     // set alternate value for relation key.
     pathMapping?: Record<string, string>,
     /**
+     * Relations whose entries are a free-form map of named values rather
+     * than records of a registered schema. Everything after `<relation>.`
+     * is the key, dots included (`attributes.app.theme` names the key
+     * `app.theme`), so the names need not be known up front. A keyed
+     * relation is still a relation: it must be permitted like any other
+     * (`allowed`, or a filters `relations` list) and passes the relation
+     * hooks. Concrete keys reach this schema's own fields and filters
+     * hooks as `<relation>.<key>`. Only relations of the root schema of
+     * a query can be keyed; a keyed relation can neither be sorted by nor
+     * entered further (`include=attributes.x`).
+     */
+    keyed?: string[],
+    /**
      * Dynamic per-relation gate, e.g. an actor permission check.
      * Runs on the canonical relation name relative to this schema —
      * `include=client.realm` invokes the root schema's hook with
@@ -54,5 +67,11 @@ export type RelationsOptions<
  */
 export type RelationsSchemaDescription = {
     allowed: string[] | null,
+    /**
+     * The declared keyed relations; `null` when none are declared.
+     * A keyed relation has no governing schema, so it is absent from
+     * `schemas`.
+     */
+    keyed: string[] | null,
     schemas: Record<string, string> | null,
 };

@@ -1,0 +1,317 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    ErrorCode,
+    Parameter,
+    ResolutionScope,
+    SchemaRegistry,
+    defineRelationsSchema,
+    defineSchema,
+} from '../../../src';
+import type { ParseError, PendingKeyValidation } from '../../../src';
+
+function buildRegistry(options: { strict?: boolean } = {}) : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        strict: options.strict,
+        fields: { allowed: ['id', 'name'] },
+        filters: { allowed: ['id', 'name'] },
+        sorts: { allowed: ['id'] },
+        relations: {
+            allowed: ['realm', 'attributes'],
+            keyed: ['attributes'],
+        },
+    }));
+    registry.add(defineSchema({
+        name: 'realm',
+        filters: { allowed: ['id', 'name'] },
+        relations: { allowed: ['owner'] },
+    }));
+
+    return registry;
+}
+
+function keyed(sink: PendingKeyValidation[]) : Array<{ key: string, path: string }> {
+    return sink.map((entry) => ({ key: entry.key, path: entry.path }));
+}
+
+describe('keyed relations', () => {
+    describe('declaration', () => {
+        it('exposes the keyed list and answers isKeyed', () => {
+            const schema = defineRelationsSchema({ allowed: ['attributes'], keyed: ['attributes'] });
+
+            expect(schema.keyed).toEqual(['attributes']);
+            expect(schema.isKeyed('attributes')).toBe(true);
+            expect(schema.isKeyed('realm')).toBe(false);
+        });
+
+        it('has no keyed list when none is declared', () => {
+            const schema = defineRelationsSchema({ allowed: ['realm'] });
+
+            expect(schema.keyed).toBeUndefined();
+            expect(schema.isKeyed('realm')).toBe(false);
+        });
+
+        it('describes the keyed list, omitting keyed relations from the schema targets', () => {
+            const registry = buildRegistry();
+            const output = registry.getOrFail('user').describe();
+
+            expect(output.relations).toEqual({
+                allowed: ['realm', 'attributes'],
+                keyed: ['attributes'],
+                schemas: { realm: 'realm' },
+            });
+        });
+
+        it('describes an undeclared keyed list as null', () => {
+            const output = defineSchema({ relations: { allowed: ['realm'] } }).describe();
+
+            expect(output.relations?.keyed).toBeNull();
+        });
+
+        it('clones the keyed list in the description', () => {
+            const schema = defineRelationsSchema({ allowed: ['attributes'], keyed: ['attributes'] });
+            const output = schema.describe();
+
+            output.keyed?.push('other');
+
+            expect(schema.keyed).toEqual(['attributes']);
+        });
+    });
+
+    describe('resolution scope', () => {
+        it('answers isKeyedRelation on the root scope', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+            expect(scope.isKeyedRelation('attributes')).toBe(true);
+            expect(scope.isKeyedRelation('realm')).toBe(false);
+            expect(scope.isKeyedRelation('name')).toBe(false);
+        });
+
+        it('resolves the rest of the key as one free-form name, dots included', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+            const resolved = scope.resolveKey('attributes.app.theme');
+
+            expect(resolved).toMatchObject({
+                success: true,
+                path: ['attributes'],
+                name: 'app.theme',
+            });
+        });
+
+        it('resolves a single-segment key', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FIELDS, 'user');
+
+            expect(scope.resolveKey('attributes.department')).toMatchObject({
+                success: true,
+                path: ['attributes'],
+                name: 'department',
+            });
+        });
+
+        it('resolves under a strict schema', () => {
+            const scope = ResolutionScope.for(buildRegistry({ strict: true }), Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('attributes.app.theme')).toMatchObject({
+                success: true,
+                path: ['attributes'],
+                name: 'app.theme',
+            });
+        });
+
+        it('refuses an empty key', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('attributes.')).toMatchObject({
+                success: false,
+                code: 'keyInvalid',
+            });
+        });
+
+        it('refuses an empty or invalid segment', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('attributes.app..theme')).toMatchObject({ success: false, code: 'keyInvalid' });
+            expect(scope.resolveKey('attributes.app.')).toMatchObject({ success: false, code: 'keyInvalid' });
+            expect(scope.resolveKey('attributes.a b')).toMatchObject({ success: false, code: 'keyInvalid' });
+        });
+
+        it('throws keyInvalid under a throwing policy', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user', { throwOnFailure: true });
+
+            try {
+                scope.resolveKey('attributes.');
+                expect.unreachable('resolveKey did not throw');
+            } catch (e) {
+                expect((e as ParseError).code).toBe(ErrorCode.KEY_INVALID);
+            }
+        });
+
+        it('refuses a keyed key for the sorts parameter', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.SORTS, 'user');
+
+            expect(scope.resolveKey('attributes.app.theme')).toMatchObject({
+                success: false,
+                code: 'keyNotPermitted',
+            });
+        });
+
+        it('throws KEY_NOT_ALLOWED for a keyed sort under a throwing policy', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.SORTS, 'user', { throwOnFailure: true });
+
+            try {
+                scope.resolveKey('attributes.department');
+                expect.unreachable('resolveKey did not throw');
+            } catch (e) {
+                expect((e as ParseError).code).toBe(ErrorCode.KEY_NOT_ALLOWED);
+            }
+        });
+
+        it('refuses a relation below a keyed relation', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user');
+
+            const child = scope.descend('attributes');
+
+            expect(child).toBeInstanceOf(ResolutionScope);
+
+            const keyedScope = child as ResolutionScope<'relations'>;
+
+            expect(keyedScope.resolveKey('department')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+            expect(keyedScope.descend('department')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+        });
+
+        it('refuses a dotted include below a keyed relation', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user');
+
+            expect(scope.resolveKey('attributes.department')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+        });
+
+        it('keeps the include of the keyed relation itself', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user');
+
+            expect(scope.resolveKey('attributes')).toMatchObject({
+                success: true,
+                path: [],
+                name: 'attributes',
+            });
+        });
+
+        it('refuses a further descent from a keyed filters scope', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+            const child = scope.descend('attributes') as ResolutionScope<'filters'>;
+
+            expect(child).toBeInstanceOf(ResolutionScope);
+            expect(child.descend('app')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+        });
+
+        it('refuses an array operator target on the keyed relation or a key below it', () => {
+            // no filters allow-list: the keyed check alone refuses the target.
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('attributes', 'attributes', { relationTarget: true })).toMatchObject({
+                success: false,
+                code: 'keyNotPermitted',
+            });
+            expect(scope.resolveKey('attributes.tags', 'attributes.tags', { relationTarget: true })).toMatchObject({
+                success: false,
+                code: 'keyNotPermitted',
+            });
+            expect(scope.descendElement('attributes')).toMatchObject({
+                success: false,
+                code: 'keyNotPermitted',
+            });
+        });
+
+        it('applies the relation policy to the keyed relation', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                filters: { allowed: ['id'], relations: [] },
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('attributes.department')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+        });
+
+        it('records the keyed relation obligation into the sink', () => {
+            const sink : PendingKeyValidation[] = [];
+            const registry = buildRegistry();
+            const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user', { obligationSink: sink });
+
+            const resolved = scope.resolveKey('attributes.app.theme');
+
+            expect(resolved.success).toBe(true);
+            expect(keyed(sink)).toEqual([{ key: 'attributes', path: 'attributes' }]);
+            expect(sink[0]?.schema).toBe(registry.getOrFail('user').relations);
+        });
+
+        it('keeps a non-keyed relation traversal unchanged', () => {
+            const sink : PendingKeyValidation[] = [];
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user', { obligationSink: sink });
+
+            expect(scope.resolveKey('realm.name')).toMatchObject({
+                success: true,
+                path: ['realm'],
+                name: 'name',
+            });
+            expect(scope.resolveKey('realm.owner.id')).toMatchObject({
+                success: false,
+                code: 'schemaUnresolvable',
+            });
+            expect(keyed(sink)).toEqual([{ key: 'realm', path: 'realm' }]);
+        });
+
+        it('treats a keyed declaration on a non-root schema as no keyed relation', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                relations: { allowed: ['realm'] },
+            }));
+            registry.add(defineSchema({
+                name: 'realm',
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('realm.attributes.department')).toMatchObject({
+                success: false,
+                code: 'schemaUnresolvable',
+            });
+        });
+    });
+});

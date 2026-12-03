@@ -47,6 +47,7 @@ describe('src/schema/**/describe', () => {
             pagination: { maxLimit: 50 },
             relations: {
                 allowed: ['realm', 'items'],
+                keyed: null,
                 schemas: {
                     realm: 'realm',
                     items: 'item',
@@ -79,7 +80,11 @@ describe('src/schema/**/describe', () => {
                 arrays: null,
             },
             pagination: { maxLimit: null },
-            relations: { allowed: null, schemas: null },
+            relations: {
+                allowed: null, 
+                keyed: null, 
+                schemas: null, 
+            },
             sorts: {
                 allowed: null,
                 default: null,
@@ -101,7 +106,11 @@ describe('src/schema/**/describe', () => {
         const output = schema.describe();
 
         expect(output.fields).toEqual({ default: null, allowed: [] });
-        expect(output.relations).toEqual({ allowed: [], schemas: {} });
+        expect(output.relations).toEqual({
+            allowed: [], 
+            keyed: null, 
+            schemas: {}, 
+        });
         expect(output.filters).toEqual({
             allowed: null,
             caseSensitive: [],
@@ -143,6 +152,7 @@ describe('src/schema/**/describe', () => {
             fields: { default: null, allowed: ['id', 'name'] },
             relations: {
                 allowed: ['realm'],
+                keyed: null,
                 schemas: { realm: 'realm' },
             },
         });
