@@ -7,7 +7,7 @@
 
 import { AdapterError } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
-import type { IKeyValueTables, KeyValueSelection } from '@rapiq/adapter-sql';
+import type { IKeyValueTableRegistry, KeyValueSelection } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
     collectKeyValueConditionFields,
@@ -31,7 +31,7 @@ type KeyValueHydrateContext = {
      * runner, so they join the caller's transaction.
      */
     queryBuilder: SelectQueryBuilder<any>,
-    tables: IKeyValueTables<KeyValueTable>,
+    tables: IKeyValueTableRegistry<KeyValueTable>,
     selections: KeyValueSelection<KeyValueTable>[],
     /**
      * Root properties added to the select only for the loads; they are

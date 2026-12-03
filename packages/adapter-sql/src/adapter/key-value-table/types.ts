@@ -192,12 +192,12 @@ export type KeyValueLoadPlan<T extends KeyValueTableBase = KeyValueTableBase> = 
 /**
  * The key-value tables of one adapter: name resolution, load
  * selection and mounting. Sub-adapters and loads depend on this
- * contract; `KeyValueTables` is the built-in implementation.
+ * contract; `KeyValueTableRegistry` is the built-in implementation.
  *
  * @experimental the registry API is for adapter authors and may change
  * in a minor release.
  */
-export interface IKeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
+export interface IKeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBase> {
     /**
      * The number of tables.
      */

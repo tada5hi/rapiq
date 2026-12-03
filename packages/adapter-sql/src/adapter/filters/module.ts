@@ -8,7 +8,7 @@ import type { FiltersContainerOptions } from './types';
 
 import { AdapterError } from '@rapiq/core';
 
-import { KeyValueTables } from '../key-value-table';
+import { KeyValueTableRegistry } from '../key-value-table';
 import type { RelationsAdapter } from '../relations';
 import { FiltersBaseAdapter } from './base';
 
@@ -25,7 +25,7 @@ export class FiltersAdapter extends FiltersBaseAdapter {
         this.options = options;
 
         if (options.keyValueTables) {
-            this.setKeyValueTables(new KeyValueTables(options.keyValueTables));
+            this.setKeyValueTables(new KeyValueTableRegistry(options.keyValueTables));
         }
     }
 

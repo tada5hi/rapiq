@@ -9,7 +9,7 @@ import type { ISortsAdapter } from './types';
 import type { SortDirection } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
 import { parseField } from '../../helpers';
-import type { IKeyValueTables } from '../key-value-table';
+import type { IKeyValueTableRegistry } from '../key-value-table';
 import type { RelationsBaseAdapter } from '../relations';
 
 export abstract class SortsBaseAdapter implements ISortsAdapter {
@@ -17,7 +17,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     protected value : Record<string, `${SortDirection}`>;
 
-    protected keyValueTables : IKeyValueTables | undefined;
+    protected keyValueTables : IKeyValueTableRegistry | undefined;
 
     // -----------------------------------------------------------
 
@@ -64,7 +64,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
     /**
      * @experimental
      */
-    setKeyValueTables(tables: IKeyValueTables | undefined) {
+    setKeyValueTables(tables: IKeyValueTableRegistry | undefined) {
         this.keyValueTables = tables;
     }
 

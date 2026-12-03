@@ -7,10 +7,10 @@
 
 import type { IQuery } from '@rapiq/core';
 import { AdapterError, assertGroupedQuery, isGroupedQuery } from '@rapiq/core';
-import type { ExecuteOptions, IKeyValueTables, IRootAdapter } from '@rapiq/adapter-sql';
+import type { ExecuteOptions, IKeyValueTableRegistry, IRootAdapter } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
-    KeyValueTables,
+    KeyValueTableRegistry,
     QueryVisitor,
     buildGroupedClauses,
     normalizeGroupedRows,
@@ -56,7 +56,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * One registry per adapter, shared by every sub-adapter and by the
      * filters of the to-many `EXISTS` subquery.
      */
-    protected readonly keyValueTables : IKeyValueTables<KeyValueTable> | undefined;
+    protected readonly keyValueTables : IKeyValueTableRegistry<KeyValueTable> | undefined;
 
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
@@ -81,7 +81,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * a served key the root stores itself (a column or a relation) is
      * refused.
      */
-    protected buildKeyValueTables(tables: KeyValueTable[] | undefined) : IKeyValueTables<KeyValueTable> | undefined {
+    protected buildKeyValueTables(tables: KeyValueTable[] | undefined) : IKeyValueTableRegistry<KeyValueTable> | undefined {
         if (!tables) {
             return undefined;
         }
@@ -113,12 +113,12 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         if (!mainAlias || !mainAlias.hasMetadata) {
             tables.forEach((table) => assertParentKey(table.parentKey));
 
-            return new KeyValueTables(tables);
+            return new KeyValueTableRegistry(tables);
         }
 
         const { metadata } = mainAlias;
 
-        const registry = new KeyValueTables(tables.map((table) => {
+        const registry = new KeyValueTableRegistry(tables.map((table) => {
             if (table.parentKey) {
                 assertParentKey(table.parentKey);
 

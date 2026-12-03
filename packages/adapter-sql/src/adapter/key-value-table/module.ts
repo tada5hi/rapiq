@@ -8,7 +8,7 @@
 import { AdapterError, FieldOperator } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
 import type {
-    IKeyValueTables,
+    IKeyValueTableRegistry,
     KeyValueResolved,
     KeyValueRowReader,
     KeyValueSelectField,
@@ -56,7 +56,7 @@ function overlap() : AdapterError {
  * @experimental the registry API is for adapter authors and may change
  * in a minor release.
  */
-export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> implements IKeyValueTables<T> {
+export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBase> implements IKeyValueTableRegistry<T> {
     protected items: T[];
 
     constructor(tables: T[]) {

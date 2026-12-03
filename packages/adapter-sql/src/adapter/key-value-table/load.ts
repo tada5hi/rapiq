@@ -8,7 +8,7 @@
 import { escapeTableName } from '../../helpers';
 import { readKeyValueParent, stripKeyValueParent } from './parent';
 import type {
-    IKeyValueTables,
+    IKeyValueTableRegistry,
     KeyValueLoad,
     KeyValueLoadContext,
     KeyValueSelection,
@@ -21,7 +21,7 @@ import type {
  * [and <key> in (...) | and <key> not in (...)]`, placeholders numbered from 1.
  */
 export function createKeyValueLoad(
-    tables: IKeyValueTables<KeyValueTable>,
+    tables: IKeyValueTableRegistry<KeyValueTable>,
     selection: KeyValueSelection<KeyValueTable>,
     context: KeyValueLoadContext,
 ) : KeyValueLoad {
