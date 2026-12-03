@@ -14,7 +14,9 @@ import {
 } from '@rapiq/core';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
+import type { KeyValueTable } from '../adapter';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
+import type { AssertSchemaMatchesEntityOptions } from './types';
 
 /**
  * Verify that every key referenced by the schema exists on the entity:
@@ -29,6 +31,9 @@ import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../er
  * an index of the entity, so an index policy cannot outlive the
  * index it promises.
  *
+ * Pass `keyValueTables` to accept the names those tables serve and to
+ * verify the tables themselves (see {@link AssertSchemaMatchesEntityOptions}).
+ *
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
  *         index sequence.
@@ -38,6 +43,7 @@ export function assertSchemaMatchesEntity<
 >(
     schema: Schema<RECORD>,
     metadata: EntityMetadata,
+    options?: AssertSchemaMatchesEntityOptions,
 ) : void;
 export function assertSchemaMatchesEntity<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -45,15 +51,26 @@ export function assertSchemaMatchesEntity<
     schema: Schema<RECORD>,
     target: EntityTarget<RECORD>,
     dataSource: DataSource,
+    options?: AssertSchemaMatchesEntityOptions,
 ) : void;
 export function assertSchemaMatchesEntity<
     RECORD extends ObjectLiteral = ObjectLiteral,
 >(
     schema: Schema<RECORD>,
     target: EntityMetadata | EntityTarget<RECORD>,
-    dataSource?: DataSource,
+    dataSourceOrOptions?: DataSource | AssertSchemaMatchesEntityOptions,
+    maybeOptions?: AssertSchemaMatchesEntityOptions,
 ) : void {
     let metadata : EntityMetadata;
+    let options : AssertSchemaMatchesEntityOptions | undefined;
+    let dataSource : DataSource | undefined;
+
+    if (dataSourceOrOptions instanceof DataSource) {
+        dataSource = dataSourceOrOptions;
+        options = maybeOptions;
+    } else {
+        options = dataSourceOrOptions;
+    }
 
     if (target instanceof EntityMetadata) {
         metadata = target;
@@ -77,6 +94,11 @@ export function assertSchemaMatchesEntity<
 
     const invalid = new Set<string>();
 
+    const tables : KeyValueTable<any>[] = options?.keyValueTables || [];
+    const isServed = (key: string) => tables.some(
+        (table) => !!table.mount && table.mount.resolve(key) !== undefined,
+    );
+
     const headOf = (key: string) => {
         const index = key.indexOf('.');
 
@@ -84,7 +106,7 @@ export function assertSchemaMatchesEntity<
     };
 
     const checkColumnKey = (key: unknown) => {
-        if (typeof key !== 'string' || columns.has(key)) {
+        if (typeof key !== 'string' || columns.has(key) || isServed(key)) {
             return;
         }
 
@@ -129,18 +151,84 @@ export function assertSchemaMatchesEntity<
         checkCondition(schema.filters.default);
     }
 
-    checkColumnKeys(schema.sorts.allowed);
-    checkColumnKeys(schema.sorts.defaultKeys);
+    // a served name backs neither a sort (the adapter refuses it) nor
+    // an index (a text value cannot): both are plain column checks.
+    const checkPlainKeys = (keys: string[] | string[][]) => {
+        for (const key of keys.flat()) {
+            if (typeof key === 'string' && !columns.has(key) && headOf(key) === key) {
+                invalid.add(key);
+            } else {
+                checkColumnKey(key);
+            }
+        }
+    };
+
+    checkPlainKeys(schema.sorts.allowed);
+    checkPlainKeys(schema.sorts.defaultKeys);
 
     // an index key is a column of the entity's own table: a drifted
     // one is reported as such rather than as an unbacked sequence.
-    checkColumnKeys(schema.indexes);
+    checkPlainKeys(schema.indexes);
 
     // relation keys resolve against relations only — the first
     // (or sole) segment must be a relation property name.
     for (const key of schema.relations.allowed || []) {
         if (!relations.has(headOf(key))) {
             invalid.add(key);
+        }
+    }
+
+    if (tables.length > 0) {
+        const connection = dataSource || metadata.connection;
+        const primary = metadata.primaryColumns.map((column) => column.propertyPath);
+
+        for (const table of tables) {
+            const target = connection.getMetadata(table.target);
+
+            if (!table.mount) {
+                invalid.add(`${target.name}.mount`);
+            } else {
+                // names served by a closed mount must be reachable
+                // through an allow-list (unless that list is unset), and
+                // never shadow a column or relation of the entity.
+                for (const name of table.mount.names || []) {
+                    if (
+                        !schema.fields.allowedIsUndefined &&
+                        !schema.filters.allowedIsUndefined &&
+                        !schema.fields.allowed.includes(name) &&
+                        !schema.filters.allowed.includes(name)
+                    ) {
+                        invalid.add(name);
+                    }
+                }
+
+                for (const key of [...columns, ...relations]) {
+                    if (table.mount.resolve(key) !== undefined) {
+                        invalid.add(key);
+                    }
+                }
+            }
+
+            const properties = [
+                table.foreignKey,
+                table.keyColumn || 'name',
+                table.valueColumn || 'value',
+                ...Object.keys(table.where || {}),
+            ];
+
+            for (const property of properties) {
+                if (!target.findColumnWithPropertyPath(property)) {
+                    invalid.add(`${target.name}.${property}`);
+                }
+            }
+
+            if (table.parentKey) {
+                if (!columns.has(table.parentKey)) {
+                    invalid.add(`${metadata.name}.${table.parentKey}`);
+                }
+            } else if (primary.length !== 1) {
+                invalid.add(`${metadata.name}.parentKey`);
+            }
         }
     }
 

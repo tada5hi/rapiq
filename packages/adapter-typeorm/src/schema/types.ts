@@ -16,6 +16,7 @@ import type {
     SortsOptions,
 } from '@rapiq/core';
 import type { EntityTarget } from 'typeorm';
+import type { KeyValueTable } from '../adapter';
 
 /**
  * Marks an `allowed` list to be inherited from the entity's column
@@ -58,4 +59,15 @@ export type SchemaRegistryWithDataSourceOptions = {
      * precedence — the entity is skipped.
      */
     registry?: SchemaRegistry,
+};
+
+export type AssertSchemaMatchesEntityOptions = {
+    /**
+     * Key-value tables mounted on the entity. Their served names are
+     * accepted as fields/filters keys and checked against the schema
+     * and the entity; a table problem is reported as
+     * `<TargetName>.<property>` (`<EntityName>.<parentKey>` for the
+     * parent key).
+     */
+    keyValueTables?: KeyValueTable<any>[],
 };

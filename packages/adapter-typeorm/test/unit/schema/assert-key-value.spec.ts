@@ -1,0 +1,149 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import { defineSchema, eq } from '@rapiq/core';
+import type { SchemaOptions } from '@rapiq/core';
+import { flat } from '@rapiq/adapter-sql';
+import type { DataSource } from 'typeorm';
+import type { KeyValueTable } from '../../../src';
+import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
+import { createUnconnectedDataSource } from '../../data/factory';
+import { User } from '../../data/entity/user';
+import { UserAttribute } from '../../data/entity/user-attribute';
+
+function createTable(
+    overrides: Partial<KeyValueTable<UserAttribute>> = {},
+) : KeyValueTable<UserAttribute> {
+    return {
+        target: UserAttribute,
+        foreignKey: 'userId',
+        where: { kind: 'internal' },
+        mount: flat(['clientId', 'tokenUrl']),
+        decode: (row) => row.value,
+        encode: (operand) => ({ value: String(operand) }),
+        ...overrides,
+    };
+}
+
+function grabKeys(fn: () => void) : string[] {
+    try {
+        fn();
+    } catch (e) {
+        expect(e).toBeInstanceOf(SchemaEntityMismatchError);
+
+        return (e as SchemaEntityMismatchError).keys;
+    }
+
+    throw new Error('Expected a SchemaEntityMismatchError to be thrown.');
+}
+
+describe('src/schema/assert.ts (key-value tables)', () => {
+    let dataSource : DataSource;
+
+    beforeAll(async () => {
+        dataSource = await createUnconnectedDataSource();
+    });
+
+    const run = (
+        options: SchemaOptions,
+        keyValueTables?: KeyValueTable<any>[],
+    ) => () => assertSchemaMatchesEntity(
+        defineSchema({ name: 'user', ...options }),
+        dataSource.getMetadata(User),
+        { keyValueTables },
+    );
+
+    it('should accept served names in fields and filters only with the table', () => {
+        const options : SchemaOptions = {
+            fields: { allowed: ['id', 'clientId'] },
+            filters: { allowed: ['clientId', 'tokenUrl'] },
+        };
+
+        expect(run(options, [createTable()])).not.toThrow();
+        expect(grabKeys(run(options))).toEqual(['clientId', 'tokenUrl']);
+    });
+
+    it('should accept the data source overload with options', () => {
+        const schema = defineSchema({
+            name: 'user',
+            filters: { allowed: ['clientId'] },
+        });
+
+        expect(() => assertSchemaMatchesEntity(
+            schema,
+            User,
+            dataSource,
+            { keyValueTables: [createTable()] },
+        )).not.toThrow();
+    });
+
+    it('should accept a served name in a filters default', () => {
+        expect(run({ filters: { default: eq('clientId', 'a') } }, [createTable()]))
+            .not.toThrow();
+    });
+
+    it('should report a served name in sorts and indexes', () => {
+        expect(grabKeys(run({ sorts: { allowed: ['clientId'] } }, [createTable()])))
+            .toEqual(['clientId']);
+        expect(grabKeys(run({ indexes: [['clientId']] }, [createTable()])))
+            .toEqual(['clientId']);
+    });
+
+    it('should report a served name missing from both allow-lists', () => {
+        expect(grabKeys(run({
+            fields: { allowed: ['id', 'clientId'] },
+            filters: { allowed: ['clientId'] },
+        }, [createTable({ mount: flat(['clientId', 'tokenUrl']) })])))
+            .toEqual(['tokenUrl']);
+    });
+
+    it('should skip coverage when an allow-list is unset', () => {
+        expect(run({ filters: { allowed: ['clientId'] } }, [createTable()])).not.toThrow();
+    });
+
+    it('should skip coverage of a table without names', () => {
+        const mount = { ...flat(['clientId']), names: undefined };
+
+        expect(run({
+            fields: { allowed: ['id'] },
+            filters: { allowed: ['id'] },
+        }, [createTable({ mount })])).not.toThrow();
+    });
+
+    it('should report a served name that is also a column or relation', () => {
+        expect(grabKeys(run({}, [createTable({ mount: flat(['email']) })])))
+            .toEqual(['email']);
+        expect(grabKeys(run({}, [createTable({ mount: flat(['realm']) })])))
+            .toEqual(['realm']);
+    });
+
+    it('should report table properties missing on the target', () => {
+        expect(grabKeys(run({}, [createTable({ foreignKey: 'nope' })])))
+            .toEqual(['UserAttribute.nope']);
+        expect(grabKeys(run({}, [createTable({ keyColumn: 'nope' })])))
+            .toEqual(['UserAttribute.nope']);
+        expect(grabKeys(run({}, [createTable({ valueColumn: 'nope' })])))
+            .toEqual(['UserAttribute.nope']);
+        expect(grabKeys(run({}, [createTable({ where: { nope: 1 } })])))
+            .toEqual(['UserAttribute.nope']);
+    });
+
+    it('should report an unknown parent key and a missing mount', () => {
+        expect(grabKeys(run({}, [createTable({ parentKey: 'nope' })])))
+            .toEqual(['User.nope']);
+        expect(grabKeys(run({}, [createTable({ mount: undefined as any })])))
+            .toEqual(['UserAttribute.mount']);
+    });
+
+    it('should accept the default column properties', () => {
+        expect(run({}, [createTable({
+            keyColumn: 'name',
+            valueColumn: 'value',
+            parentKey: 'id',
+        })])).not.toThrow();
+    });
+});
