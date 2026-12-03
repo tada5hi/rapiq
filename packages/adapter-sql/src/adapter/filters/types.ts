@@ -6,7 +6,7 @@
  */
 
 import type { DialectOptions, TemporalKind  } from '../../dialect';
-import type { KeyValueResolved, KeyValueTable } from '../key-value';
+import type { KeyValueResolved, KeyValueTable, KeyValueTableBase } from '../key-value';
 import type { ISubAdapter } from '../types';
 
 
@@ -104,6 +104,17 @@ export type FiltersContainerOptions = {
      */
     keyValueTables?: KeyValueTable[],
 } & DialectOptions;
+
+/**
+ * The key-value table an adapter renders conditions on: its fields are
+ * columns of `table`, qualified by `alias` (bare without one).
+ *
+ * @experimental
+ */
+export type KeyValueConditionScope = {
+    table: KeyValueTableBase,
+    alias?: string,
+};
 
 /**
  * @experimental

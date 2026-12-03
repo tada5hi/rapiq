@@ -15,7 +15,7 @@ import type {
     KeyValueTableBase,
 } from '../key-value';
 import type { IRelationsAdapter } from '../relations';
-import type { IFiltersAdapter, KeyValueScope } from './types';
+import type { IFiltersAdapter, KeyValueConditionScope, KeyValueScope } from './types';
 
 export abstract class FiltersBaseAdapter<
     RelationsAdapter extends IRelationsAdapter = IRelationsAdapter,
@@ -47,7 +47,7 @@ export abstract class FiltersBaseAdapter<
      * Set on an adapter rendering conditions on a key-value table
      * (`createKeyValueScope`): fields are columns of that table.
      */
-    protected keyValueScope : { table: KeyValueTableBase, alias?: string } | undefined;
+    protected keyValueScope : KeyValueConditionScope | undefined;
 
     // -----------------------------------------------------------
 
@@ -324,7 +324,7 @@ export abstract class FiltersBaseAdapter<
 
         child.setKeyValueTableRegistry(undefined);
         child.setFieldPrefix('');
-        child.keyValueScope = { table, alias };
+        child.setKeyValueScope({ table, alias });
 
         return child;
     }
@@ -443,10 +443,33 @@ export abstract class FiltersBaseAdapter<
         child.setFieldPrefix(this.fieldPrefix);
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
         child.setKeyValueTableRegistry(this.keyValueTableRegistry);
-        child.keyValueAliasIndexer = this.keyValueAliasIndexer;
-        child.keyValueScope = this.keyValueScope;
+        child.setKeyValueAliasIndexer(this.keyValueAliasIndexer);
+        child.setKeyValueScope(this.keyValueScope);
 
         return child;
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * @experimental
+     */
+    setKeyValueAliasIndexer(input: ParamPlaceholderIndexer) {
+        this.keyValueAliasIndexer = input;
+    }
+
+    /**
+     * @experimental
+     */
+    getKeyValueScope() : KeyValueConditionScope | undefined {
+        return this.keyValueScope;
+    }
+
+    /**
+     * @experimental
+     */
+    setKeyValueScope(scope: KeyValueConditionScope | undefined) {
+        this.keyValueScope = scope;
     }
 
     // -----------------------------------------------------------
