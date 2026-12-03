@@ -144,6 +144,29 @@ describe('keyed relations', () => {
             expect(scope.resolveKey('attributes.a b')).toMatchObject({ success: false, code: 'keyInvalid' });
         });
 
+        it('refuses a reserved property name as a key segment', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+            for (const key of [
+                'attributes.__proto__',
+                'attributes.constructor',
+                'attributes.prototype',
+                'attributes.a.constructor',
+                'attributes.__proto__.a',
+            ]) {
+                expect(scope.resolveKey(key)).toMatchObject({ success: false, code: 'keyInvalid' });
+            }
+        });
+
+        it('keeps a key segment that merely contains a reserved name', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('attributes.constructors')).toMatchObject({
+                success: true,
+                name: 'constructors',
+            });
+        });
+
         it('throws keyInvalid under a throwing policy', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user', { throwOnFailure: true });
 

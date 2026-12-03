@@ -17,6 +17,16 @@ export function isPropertyNameValid(input: string): boolean {
 const CALL_IDENTIFIER_RESERVED = ['__proto__', 'constructor', 'prototype'];
 
 /**
+ * Whether `input` is one of the names that reach the prototype instead
+ * of an own property when used as an object key (`__proto__`,
+ * `constructor`, `prototype`). Free-form names that become record or
+ * map keys (call identifiers, keys of a keyed relation) must not take one.
+ */
+export function isReservedPropertyName(input: string): boolean {
+    return CALL_IDENTIFIER_RESERVED.includes(input);
+}
+
+/**
  * A valid property name that is not reserved and carries a letter or
  * digit, for groups and aggregates identifiers only: an underscore-only
  * argument would vanish from a camel-cased aggregate key (`count(_)`
@@ -25,5 +35,5 @@ const CALL_IDENTIFIER_RESERVED = ['__proto__', 'constructor', 'prototype'];
 export function isCallIdentifierValid(input: string): boolean {
     return isPropertyNameValid(input) &&
         /[a-zA-Z0-9]/.test(input) &&
-        !CALL_IDENTIFIER_RESERVED.includes(input);
+        !isReservedPropertyName(input);
 }

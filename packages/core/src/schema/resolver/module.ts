@@ -21,6 +21,7 @@ import {
     applyMapping,
     isPathAllowed,
     isPropertyNameValid,
+    isReservedPropertyName,
     toIssuePath,
 } from '../../utils';
 import { Schema } from '../module';
@@ -771,7 +772,7 @@ export class ResolutionScope<
 
     /**
      * Resolve the rest of a key below a keyed relation: one free-form name,
-     * dots included, each segment a valid property name (the round trip
+     * dots included, each segment a valid, non-reserved property name (the round trip
      * catches the empty segments `a..b`, `a.` the split drops). Under the
      * relations parameter the rest would be a relation below the keyed one
      * and is refused (`pathNotPermitted`); an array operator target is
@@ -787,9 +788,12 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, key, key, raw);
         }
 
+        // a reserved name (`__proto__`, `constructor`, `prototype`) would
+        // reach the prototype once the key becomes a key of the mounted map.
         const segments = toIssuePath(key);
-        const invalid = segments.some((segment) => !isPropertyNameValid(segment)) ||
-            arrayToPath(segments) !== key;
+        const invalid = segments.some(
+            (segment) => !isPropertyNameValid(segment) || isReservedPropertyName(segment),
+        ) || arrayToPath(segments) !== key;
 
         if (key.length === 0 || segments.length === 0 || invalid) {
             return this.fail(KeyResolutionErrorCode.KEY_INVALID, key, undefined, raw);

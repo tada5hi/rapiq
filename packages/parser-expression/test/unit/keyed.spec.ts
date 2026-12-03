@@ -123,6 +123,16 @@ describe('expression keyed relations', () => {
             .toThrow();
     });
 
+    it('refuses a reserved property name below a keyed relation', () => {
+        const parser = new ExpressionFiltersParser(buildRegistry());
+
+        for (const input of ["eq(attributes.__proto__, 'x')", "eq(attributes.a.constructor, 'x')"]) {
+            expect(() => parser.parse(input, { schema: 'user', throwOnFailure: true })).toThrow();
+            // the expression dialect resolves keys under a forced throwing policy.
+            expect(() => parser.parse(input, { schema: 'user' })).toThrow();
+        }
+    });
+
     it('refuses an array operator on the keyed relation', () => {
         const parser = new ExpressionFiltersParser(buildRegistry({}, ['id', 'name', 'attributes']));
 

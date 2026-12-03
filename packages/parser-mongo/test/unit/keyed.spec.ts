@@ -123,6 +123,15 @@ describe('mongo keyed relations', () => {
             .toThrow();
     });
 
+    it('refuses a reserved property name below a keyed relation', () => {
+        const parser = new MongoFiltersParser(buildRegistry());
+
+        for (const input of [{ 'attributes.__proto__': 'x' }, { 'attributes.a.constructor': 'x' }]) {
+            expect(() => parser.parse(input, { schema: 'user', throwOnFailure: true })).toThrow();
+            expect(leaves(parser.parse(input, { schema: 'user' }))).toEqual([]);
+        }
+    });
+
     it('refuses an array operator on the keyed relation', () => {
         const parser = new MongoFiltersParser(buildRegistry({}, ['id', 'name', 'attributes']));
 

@@ -81,9 +81,9 @@ describe('src/schema/**/describe', () => {
             },
             pagination: { maxLimit: null },
             relations: {
-                allowed: null, 
-                keyed: null, 
-                schemas: null, 
+                allowed: null,
+                keyed: null,
+                schemas: null,
             },
             sorts: {
                 allowed: null,
@@ -107,9 +107,9 @@ describe('src/schema/**/describe', () => {
 
         expect(output.fields).toEqual({ default: null, allowed: [] });
         expect(output.relations).toEqual({
-            allowed: [], 
-            keyed: null, 
-            schemas: {}, 
+            allowed: [],
+            keyed: null,
+            schemas: {},
         });
         expect(output.filters).toEqual({
             allowed: null,
