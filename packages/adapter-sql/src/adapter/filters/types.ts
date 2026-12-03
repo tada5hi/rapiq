@@ -102,7 +102,7 @@ export type FiltersContainerOptions = {
     /**
      * Tables serving undotted root keys from (name, value) rows.
      */
-    keyValueTables?: KeyValueTable[],
+    keyValueTables?: KeyValueTable<any>[],
 } & DialectOptions;
 
 /**

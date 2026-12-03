@@ -149,5 +149,5 @@ export type AdapterOptions = DialectOptions & {
      * selected one is read through `SqlFragments.loads`, a sort on one
      * is refused.
      */
-    keyValueTables?: KeyValueTable[],
+    keyValueTables?: KeyValueTable<any>[],
 };

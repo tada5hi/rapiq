@@ -66,7 +66,7 @@ export type TypeormAdapterOptions = {
      * on one is refused. A served key the root entity also stores as a
      * column or relation is refused at construction.
      */
-    keyValueTables?: KeyValueTable[],
+    keyValueTables?: KeyValueTable<any>[],
 };
 
 export type TypeormAdapterOutput = {

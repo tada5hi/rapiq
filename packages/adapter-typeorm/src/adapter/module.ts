@@ -83,7 +83,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * a served key the root stores itself (a column or a relation) is
      * refused.
      */
-    protected buildKeyValueTableRegistry(tables: KeyValueTable[] | undefined) : IKeyValueTableRegistry<KeyValueTable> | undefined {
+    protected buildKeyValueTableRegistry(tables: KeyValueTable<any>[] | undefined) : IKeyValueTableRegistry<KeyValueTable> | undefined {
         if (!tables) {
             return undefined;
         }
