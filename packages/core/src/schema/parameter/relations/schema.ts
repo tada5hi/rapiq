@@ -5,10 +5,10 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { arrayToPath } from 'pathtrace';
 import { Parameter } from '../../../constants';
+import { SchemaError } from '../../../errors';
 import type { ObjectLiteral } from '../../../types';
-import { toIssuePath } from '../../../utils';
+import { isRelationNameValid } from '../../../utils';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import type { RelationsOptions, RelationsSchemaDescription } from './types';
 
@@ -16,39 +16,23 @@ export class RelationsSchema<
     T extends ObjectLiteral = ObjectLiteral,
     CONTEXT = any,
 > extends BaseKeyValidatableSchema<RelationsOptions<T, CONTEXT>> {
+    protected allowedEffective : string[] | undefined;
+
     constructor(input: RelationsOptions<T, CONTEXT> = {}) {
         super(input, Parameter.RELATIONS);
+
+        this.assertDefault();
+
+        this.allowedEffective = this.buildAllowed();
     }
 
     /**
      * The effective allow-list: the declared one plus every `default`
-     * entry and its parents (a default is always permitted, like a
-     * fields default).
+     * entry (a default is always permitted, like a fields default).
      * Undefined when neither is declared.
      */
     get allowed() : string[] | undefined {
-        const { allowed, default: defaults } = this.options;
-
-        if (typeof defaults === 'undefined') {
-            return allowed;
-        }
-
-        const output : string[] = allowed ? [...allowed] : [];
-
-        // a default is included with its parents, so they count too.
-        for (const name of defaults) {
-            const segments = toIssuePath(name);
-
-            for (let i = 1; i <= segments.length; i++) {
-                const path = arrayToPath(segments.slice(0, i));
-
-                if (!output.includes(path)) {
-                    output.push(path);
-                }
-            }
-        }
-
-        return output;
+        return this.allowedEffective;
     }
 
     /**
@@ -76,6 +60,52 @@ export class RelationsSchema<
      */
     isKeyed(name: string) : boolean {
         return !!this.options.keyed && this.options.keyed.includes(name);
+    }
+
+    // ---------------------------------------------------------
+
+    /**
+     * A default is applied as is, never resolved: an entry must name a
+     * root relation of this schema itself, not a path or a mapping alias.
+     */
+    protected assertDefault() : void {
+        const { default: defaults, mapping } = this.options;
+
+        if (typeof defaults === 'undefined') {
+            return;
+        }
+
+        for (const name of defaults) {
+            if (typeof name !== 'string' || !isRelationNameValid(name)) {
+                throw SchemaError.relationDefaultInvalid(`${name}`, 'it is not a valid relation name');
+            }
+
+            if (name.includes('.')) {
+                throw SchemaError.relationDefaultInvalid(name, 'only a root relation can be a default');
+            }
+
+            if (mapping && Object.hasOwn(mapping, name)) {
+                throw SchemaError.relationDefaultInvalid(name, 'it is a mapping alias, name the relation itself');
+            }
+        }
+    }
+
+    protected buildAllowed() : string[] | undefined {
+        const { allowed, default: defaults } = this.options;
+
+        if (typeof defaults === 'undefined') {
+            return allowed;
+        }
+
+        const output : string[] = allowed ? [...allowed] : [];
+
+        for (const name of defaults) {
+            if (!output.includes(name)) {
+                output.push(name);
+            }
+        }
+
+        return output;
     }
 
     // ---------------------------------------------------------

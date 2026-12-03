@@ -21,6 +21,7 @@ import {
     applyMapping,
     isPathAllowed,
     isPropertyNameValid,
+    isRelationNameValid,
     isReservedPropertyName,
     toIssuePath,
 } from '../../utils';
@@ -83,11 +84,6 @@ const KEY_RESOLUTION_FAILURES : Record<KeyResolutionErrorCode, {
         message: ErrorMessage.keyPathInvalid,
     },
 };
-
-/**
- * Relation names may contain digits and dashes (unlike attribute names).
- */
-const RELATION_NAME_REGEX = /^[a-zA-Z0-9_-]+([.]*[a-zA-Z0-9_-])*$/u;
 
 /**
  * Upper bound for relation traversal. Mapping aliases may expand at every
@@ -1321,7 +1317,7 @@ export class ResolutionScope<
                         return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
                     }
 
-                    return RELATION_NAME_REGEX.test(name) ?
+                    return isRelationNameValid(name) ?
                         undefined :
                         KeyResolutionErrorCode.KEY_INVALID;
                 }

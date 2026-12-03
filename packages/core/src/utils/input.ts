@@ -84,10 +84,11 @@ export function resolveAliasedKey(
 }
 
 /**
- * Whether a parameter input carries no signal: absent, a blank string
- * (`fields=`), or an array of such entries (`[]`, or `fields[]=` read by
- * qs as `['']`). An ungrouped parse reads each of these as no entries,
- * so a policy refusing the parameter outright must not treat them as sent.
+ * Whether a parameter input carries no entries. Empty are: an absent
+ * input (`undefined`), a blank string (`''` or whitespace only), an
+ * empty array, and an array whose entries are all blank strings (a
+ * query string `name[]=` reads as `['']`). Any other value is not
+ * empty, `null` and `{}` included: the parameter parser judges them.
  */
 export function isEmptyParameterInput(input: unknown) : boolean {
     if (typeof input === 'undefined') {

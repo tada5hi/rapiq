@@ -20,8 +20,9 @@ export type RelationsOptions<
      * bypass the `validate`/`validateMany` hooks (#1017) and count as
      * allowed, so a client may also include them explicitly. Declaring
      * a default without `allowed` makes the default the allow-list.
-     * Parents are included like for an explicit include. Applies to
-     * the root schema of a parse only.
+     * Entries are root relation names of this schema: a dotted path or
+     * a `mapping` alias is refused when the schema is defined. Applies
+     * to the root schema of a parse only.
      */
     default?: SimpleResourceKeys<T>[],
     includeParents?: boolean | string[] | string,

@@ -10,6 +10,19 @@ export function isPropertyNameValid(input: string): boolean {
 }
 
 /**
+ * Relation names may contain digits and dashes (unlike attribute names).
+ */
+const RELATION_NAME_REGEX = /^[a-zA-Z0-9_-]+([.]*[a-zA-Z0-9_-])*$/u;
+
+/**
+ * Whether `input` follows the relation name grammar: letters, digits,
+ * underscores and dashes, dot-separated for a relation path.
+ */
+export function isRelationNameValid(input: string): boolean {
+    return RELATION_NAME_REGEX.test(input);
+}
+
+/**
  * Names a call identifier (a group column, a function name, a slot
  * column) must not take: each becomes a row or record key, where these
  * three reach the prototype instead of an own property.

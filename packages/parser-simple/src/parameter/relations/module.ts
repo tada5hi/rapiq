@@ -163,7 +163,13 @@ export class SimpleRelationsParser extends BaseParser<
     ) : Relations {
         const output = new Relations();
 
-        if (scope.path.length === 0 && isEmptyParameterInput(input)) {
+        // only a declared default changes what a blank input means;
+        // without one, it parses (and is rejected) as before.
+        if (
+            scope.path.length === 0 &&
+            this.hasDefaults(scope) &&
+            isEmptyParameterInput(input)
+        ) {
             return this.applyDefaults(scope);
         }
 
@@ -219,9 +225,9 @@ export class SimpleRelationsParser extends BaseParser<
      * relations input to. Defaults are server-authored: they are canonical
      * names, so they bypass the alias mapping, the allow-list and the
      * relations hooks (no obligation is recorded), like the fields, filters
-     * and sorts defaults do (#1017). Parents are included like for an
-     * explicit include. Only the parse root applies them: a child
-     * schema's defaults never do.
+     * and sorts defaults do (#1017). They are root relation names, so
+     * there are no parents to add. Only the parse root applies them: a
+     * child schema's defaults never do.
      */
     protected applyDefaults<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -230,12 +236,21 @@ export class SimpleRelationsParser extends BaseParser<
     ) : Relations {
         const { default: defaults } = scope.schema;
 
-        if (!defaults || defaults.length === 0) {
+        if (!defaults) {
             return new Relations();
         }
 
-        return new Relations(this.includeParents(defaults)
-            .map((name) => new Relation(name)));
+        return new Relations(defaults.map((name) => new Relation(name)));
+    }
+
+    protected hasDefaults<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        scope: ResolutionScope<`${Parameter.RELATIONS}`, RECORD>,
+    ) : boolean {
+        const { default: defaults } = scope.schema;
+
+        return !!defaults && defaults.length > 0;
     }
 
     // --------------------------------------------------

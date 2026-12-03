@@ -6,11 +6,13 @@
  */
 
 import {
+    ErrorCode,
     SchemaRegistry,
     defineRelationsSchema,
     defineSchema,
+    isBaseError,
 } from '@rapiq/core';
-import type { IQuery } from '@rapiq/core';
+import type { BaseError, IQuery } from '@rapiq/core';
 import { SimpleParser, SimpleRelationsParser } from '../../../src';
 
 type Hooks = {
@@ -31,7 +33,7 @@ function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
         filters: { allowed: ['id', 'name', 'realm.name'] },
         relations: {
             ...(hooks.allowed ? { allowed: hooks.allowed } : {}),
-            default: ['realm.owner', 'attributes'],
+            default: ['realm', 'attributes'],
             keyed: ['attributes'],
             ...(hooks.relations ? { validate: hooks.relations } : {}),
         },
@@ -59,18 +61,18 @@ function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
 const names = (query: Pick<IQuery, 'relations'>) => query.relations.value.map((relation) => relation.name);
 
 describe('relations.default', () => {
-    it('applies the default, parents included, when the client sends no include', () => {
+    it('applies the default when the client sends no include', () => {
         const parser = new SimpleParser(buildRegistry());
 
-        for (const input of [{}, { relations: '' }, { relations: [] }]) {
-            expect(names(parser.parse(input, { schema: 'user' }))).toEqual(['realm', 'realm.owner', 'attributes']);
+        for (const input of [{}, { relations: '' }, { relations: [] }, { relations: [''] }]) {
+            expect(names(parser.parse(input, { schema: 'user' }))).toEqual(['realm', 'attributes']);
         }
     });
 
     it('applies the default on the async path too', async () => {
         const parser = new SimpleParser(buildRegistry());
 
-        expect(names(await parser.parseAsync({}, { schema: 'user' }))).toEqual(['realm', 'realm.owner', 'attributes']);
+        expect(names(await parser.parseAsync({}, { schema: 'user' }))).toEqual(['realm', 'attributes']);
     });
 
     it('is replaced by any explicit include, even of another relation', () => {
@@ -96,7 +98,7 @@ describe('relations.default', () => {
         const validate = vi.fn(() => false);
         const parser = new SimpleParser(buildRegistry({ relations: validate }));
 
-        expect(names(parser.parse({}, { schema: 'user' }))).toEqual(['realm', 'realm.owner', 'attributes']);
+        expect(names(parser.parse({}, { schema: 'user' }))).toEqual(['realm', 'attributes']);
         expect(validate).not.toHaveBeenCalled();
 
         expect(names(parser.parse({ relations: ['attributes'] }, { schema: 'user' }))).toEqual([]);
@@ -109,7 +111,7 @@ describe('relations.default', () => {
         const fields = (input: Record<string, any>) => parser.parse(input, { schema: 'user' })
             .fields.value.map((field) => field.name);
 
-        expect(fields({})).toEqual(fields({ relations: ['realm.owner', 'attributes'] }));
+        expect(fields({})).toEqual(fields({ relations: ['realm', 'attributes'] }));
         expect(fields({})).toContain('realm.id');
     });
 
@@ -118,7 +120,7 @@ describe('relations.default', () => {
 
         const query = parser.parse({ fields: { attributes: 'salary' } }, { schema: 'user' });
 
-        expect(names(query)).toEqual(['realm', 'realm.owner', 'attributes']);
+        expect(names(query)).toEqual(['realm', 'attributes']);
     });
 
     it('binds the key gate onto a default keyed relation', () => {
@@ -154,9 +156,46 @@ describe('relations.default', () => {
 
     it('applies the default of a standalone relations parse', () => {
         const parser = new SimpleRelationsParser(new SchemaRegistry());
-        const schema = defineRelationsSchema({ default: ['realm.owner'] });
+        const schema = defineRelationsSchema({ default: ['realm'] });
 
-        expect(names({ relations: parser.parse(undefined, { schema }) })).toEqual(['realm', 'realm.owner']);
+        expect(names({ relations: parser.parse(undefined, { schema }) })).toEqual(['realm']);
         expect(names({ relations: parser.parse('items', { schema }) })).toEqual([]);
+    });
+});
+
+describe('relations without a default', () => {
+    function buildPlainRegistry() : SchemaRegistry {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({ name: 'user', relations: { allowed: ['realm'] } }));
+        registry.add(defineSchema({ name: 'realm' }));
+
+        return registry;
+    }
+
+    it('yields no include for a blank input', () => {
+        const parser = new SimpleParser(buildPlainRegistry());
+
+        for (const input of [{}, { relations: '' }, { relations: [] }, { relations: [''] }]) {
+            expect(names(parser.parse(input, { schema: 'user' }))).toEqual([]);
+        }
+    });
+
+    it('still rejects a blank entry under a throwing policy', () => {
+        const parser = new SimpleParser(buildPlainRegistry());
+
+        for (const input of [{ relations: '' }, { relations: [''] }]) {
+            let error: unknown;
+
+            try {
+                parser.parse(input, { schema: 'user', throwOnFailure: true });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isBaseError(error)).toBe(true);
+            expect((error as BaseError).issues.map((issue) => issue.code))
+                .toContain(ErrorCode.KEY_NOT_ALLOWED);
+        }
     });
 });

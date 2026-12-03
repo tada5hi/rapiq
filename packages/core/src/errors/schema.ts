@@ -93,4 +93,15 @@ export class SchemaError extends BaseError {
             code: ErrorCode.KEY_INVALID,
         });
     }
+
+    /**
+     * A `relations.default` entry that does not name a root relation of
+     * its schema. Thrown at definition time, never for client input.
+     */
+    static relationDefaultInvalid(name: string, reason: string) {
+        return new this({
+            message: ErrorMessage.relationDefaultInvalid(name, reason),
+            code: ErrorCode.KEY_INVALID,
+        });
+    }
 }
