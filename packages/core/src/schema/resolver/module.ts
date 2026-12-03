@@ -1038,8 +1038,9 @@ export class ResolutionScope<
      * keyed value is refused (`keyNotPermitted`); otherwise the relation
      * policy applies as to any relation, and the child scope keeps the
      * obligation ledger, the root anchor and the relation path. It carries
-     * the effective policies of this scope, since the keys belong to this
-     * record, not to a related schema.
+     * the effective failure policy of this scope, since the keys belong to
+     * this record, not to a related schema; the strict context passes on
+     * like on any other descent (a keyed scope consults no allow-list).
      */
     protected descendKeyed(
         segment: string,
@@ -1075,7 +1076,7 @@ export class ResolutionScope<
             depth: this.depth + 1,
             throwOnFailure: this.throwOnFailureContext ?? this.schema.throwOnFailure,
             resolutionThrowOnFailure: this.resolutionThrowOnFailureContext,
-            strict: this.strict,
+            strict: this.strictContext,
             keyed: true,
         });
     }
