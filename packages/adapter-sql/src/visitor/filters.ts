@@ -291,7 +291,9 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
     /**
      * Render a plan on a key-value served key as correlated `exists`
      * subqueries. An `exists` is never UNKNOWN, so each negated form is
-     * the exact complement of its positive twin by construction.
+     * the exact complement of its positive twin by construction. A null
+     * check tests for a row with a non-null value: a row whose value is
+     * NULL hydrates as null, so it is null to the filter as well.
      */
     protected keyValue(
         plan: NullCheckPlan | ComparePlan | OneOfPlan,
@@ -344,10 +346,12 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
     /**
      * Render `exists (select 1 from <table> <kv> where <kv>.<fk> =
      * <root>.<parentKey> [and <condition>] and <kv>.<key> = ?
-     * [and (<operands>)])`. The table's `condition` and each operand's
-     * `condition` are interpreted through the plan like any filter,
-     * with fields resolved against the key-value table. `fold[i]`
-     * case-folds the i-th operand's value comparison.
+     * [and (<operands>) | and <kv>.<value> is not null])`. The table's
+     * `condition` and each operand's `condition` are interpreted through
+     * the plan like any filter, with fields resolved against the
+     * key-value table. `fold[i]` case-folds the i-th operand's value
+     * comparison. Without operands it is the presence check of a null
+     * filter, so it requires a non-null value.
      */
     protected buildKeyValueExists(
         resolved: KeyValueResolved,
@@ -390,6 +394,8 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             });
 
             scope.merge(groups, 'or');
+        } else {
+            scope.whereRaw(`${scope.buildField(table.valueColumn || 'value')} is not null`);
         }
 
         const [where, params] = scope.getQueryAndParameters();

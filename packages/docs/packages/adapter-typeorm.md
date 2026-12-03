@@ -198,7 +198,7 @@ A request without a `fields` parameter selects the schema's `fields.default`, or
 
 ### Filtering
 
-A filter on a served key renders as a correlated `EXISTS` over the side table, so the root rows are never fanned out and `getManyAndCount` keeps counting parents. Supported operators are `eq`, `ne`, `in`, `nin`, `null` and `not-null`, and `not()` is the exact complement. Every other operator is refused with `AdapterError` (`operatorUnsupported`). Case folding follows the usual [case policy](#case-folding-column-types), so the value column must be a text column. A soft-deleted side-table row counts as absent, and a `target` that is a single-table-inheritance child entity only sees the rows of its own discriminator values, in the filters exactly as in `hydrate`.
+A filter on a served key renders as a correlated `EXISTS` over the side table, so the root rows are never fanned out and `getManyAndCount` keeps counting parents. Supported operators are `eq`, `ne`, `in`, `nin`, `null` and `not-null`, and `not()` is the exact complement. `null` matches a parent without the row and a parent whose row holds a NULL value, the value `hydrate` mounts for it. Every other operator is refused with `AdapterError` (`operatorUnsupported`). Case folding follows the usual [case policy](#case-folding-column-types), so the value column must be a text column. A soft-deleted side-table row counts as absent, and a `target` that is a single-table-inheritance child entity only sees the rows of its own discriminator values, in the filters exactly as in `hydrate`.
 
 ### What is refused
 

@@ -179,6 +179,45 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         expect(await run(ne('clientId', null))).toEqual(['both', 'client', 'other']);
     });
 
+    it('should read a row with a NULL value as null, as hydrate() mounts it', async () => {
+        const users = dataSource.getRepository(User);
+        const attributes = dataSource.getRepository(UserAttribute);
+        const user = await users.save(users.create({
+            first_name: 'nullvalue',
+            last_name: 'kv',
+            age: 30,
+            email: 'nullvalue@example.com',
+        }));
+
+        await attributes.save(attributes.create({
+            kind: 'internal',
+            name: 'clientId',
+            value: null,
+            valueType: 'string',
+            userId: user.id,
+        }));
+
+        try {
+            expect(await run(eq('clientId', null))).toEqual(['none', 'nullvalue']);
+            expect(await run(ne('clientId', null))).toEqual(['both', 'client', 'other']);
+            expect(await run(inArray('clientId', ['abc', null]))).toEqual(['both', 'client', 'none', 'nullvalue']);
+            expect(await run(not(eq('clientId', null)))).toEqual(['both', 'client', 'other']);
+
+            // the filter agrees with the mounted value
+            const queryBuilder = build().andWhere('user.id = :id', { id: user.id });
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [table] });
+            const { hydrate } = adapter.execute(defineQuery<ObjectLiteral>({}));
+            const entities = await queryBuilder.getMany();
+
+            await hydrate(entities);
+
+            expect((entities[0] as ObjectLiteral).clientId ?? null).toBeNull();
+        } finally {
+            await attributes.delete({ userId: user.id });
+            await users.delete({ id: user.id });
+        }
+    });
+
     it('should match a null member of in as row absence', async () => {
         expect(await run(inArray('clientId', ['abc', null]))).toEqual(['both', 'client', 'none']);
     });
