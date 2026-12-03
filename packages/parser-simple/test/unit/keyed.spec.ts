@@ -105,6 +105,34 @@ function leaves(input: IFilters | undefined) : IFilter[] {
     return output;
 }
 
+function buildMappedRegistry(appFilters?: (leaf: IFilter) => IFilter | undefined) : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        fields: { allowed: ['id', 'name'], mapping: { custom: 'attributes.app' } },
+        filters: {
+            allowed: ['id', 'title'],
+            mapping: {
+                custom: 'attributes.app',
+                theme: 'title',
+                dept: 'attributes.department',
+            },
+        },
+        relations: { allowed: ['attributes'], keyed: ['attributes'] },
+    }));
+    registry.add(defineSchema({
+        name: 'app',
+        fields: { allowed: ['salary'] },
+        filters: {
+            allowed: ['salary'],
+            ...(appFilters ? { validate: appFilters } : {}),
+        },
+    }));
+
+    return registry;
+}
+
 describe('simple keyed relations', () => {
     describe('fields', () => {
         it('rejoins dotted keys and implies the include', () => {
@@ -433,6 +461,59 @@ describe('simple keyed relations', () => {
                 filters: { 'user.attributes.name': 'salary' },
             }, { schema: 'user_role', throwOnFailure: true })))
                 .toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+        });
+    });
+
+    describe('mapping', () => {
+        it('refuses a mapped fieldset descending from the keyed relation into a registered schema', () => {
+            const parser = new SimpleParser(buildMappedRegistry());
+
+            const query = parser.parse({ fields: { custom: ['salary'] } }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)
+                .filter((name) => name.includes('salary'))).toEqual([]);
+            expect(issueCodes(() => parser.parse(
+                { fields: { custom: ['salary'] } },
+                { schema: 'user', throwOnFailure: true },
+            ))).toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+        });
+
+        it('refuses mapped filters descending from the keyed relation into a registered schema', () => {
+            const validate = vi.fn((leaf: IFilter) => leaf);
+            const parser = new SimpleParser(buildMappedRegistry(validate));
+
+            const query = parser.parse({
+                filters: {
+                    custom: { salary: '100' }, 
+                    'custom.salary': '200', 
+                    id: '1', 
+                }, 
+            }, { schema: 'user' });
+
+            expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['id']);
+            expect(validate).not.toHaveBeenCalled();
+            expect(issueCodes(() => parser.parse(
+                { filters: { custom: { salary: '100' } } },
+                { schema: 'user', throwOnFailure: true },
+            ))).toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+        });
+
+        it('keeps the keyed suffix literal while aliasing a root field', () => {
+            const parser = new SimpleParser(buildMappedRegistry());
+
+            const query = parser.parse({ filters: { 'attributes.app.theme': 'dark', theme: 'x' } }, { schema: 'user' });
+
+            expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['title', 'attributes.app.theme']);
+        });
+
+        it('resolves an alias whose target points into the keyed relation', () => {
+            const parser = new SimpleParser(buildMappedRegistry());
+
+            const query = parser.parse({ filters: { dept: 'sales' } }, { schema: 'user' });
+
+            expect(leaves(query.filters).map((leaf) => [leaf.field, leaf.value])).toEqual([
+                ['attributes.department', 'sales'],
+            ]);
         });
     });
 });

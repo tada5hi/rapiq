@@ -425,7 +425,7 @@ export class ResolutionScope<
             return this.resolveKeyedKey(key, raw, options);
         }
 
-        const mapped = applyMapping(key, this.mapping);
+        const mapped = this.mapKey(key);
 
         const separatorIndex = mapped.indexOf('.');
 
@@ -585,7 +585,7 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, key, key);
         }
 
-        const mapped = applyMapping(key, this.mapping);
+        const mapped = this.mapKey(key);
         const gated = options.gated ?? true;
 
         const separatorIndex = mapped.indexOf('.');
@@ -817,6 +817,27 @@ export class ResolutionScope<
     }
 
     /**
+     * Apply this scope's mapping aliases to `key`. When the first segment
+     * (after aliasing) names a keyed relation of this scope, only that
+     * segment is aliased: the rest is a literal key of the keyed relation,
+     * so an alias of a root field never rewrites a segment of it.
+     */
+    protected mapKey(key: string) : string {
+        const separatorIndex = key.indexOf('.');
+
+        if (separatorIndex !== -1) {
+            const head = applyMapping(key.substring(0, separatorIndex), this.mapping);
+            const headIndex = head.indexOf('.');
+
+            if (this.isKeyedRelation(headIndex === -1 ? head : head.substring(0, headIndex))) {
+                return `${head}${key.substring(separatorIndex)}`;
+            }
+        }
+
+        return applyMapping(key, this.mapping);
+    }
+
+    /**
      * Whether `name` is a keyed relation of this scope's record: declared
      * in the root schema's `relations.keyed`. Only relations of the
      * parameter root can be keyed, so a descended scope answers `false`.
@@ -921,7 +942,9 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE, input, segment, raw);
         }
 
-        if (this.isNestedKeyedRelation(segment)) {
+        // a keyed scope holds named values, never related records: a mapped
+        // dotted key must not descend from it into a registered schema.
+        if (this.keyed || this.isNestedKeyedRelation(segment)) {
             return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, input, segment, raw);
         }
 

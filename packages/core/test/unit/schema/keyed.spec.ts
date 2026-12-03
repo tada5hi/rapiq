@@ -338,6 +338,76 @@ describe('keyed relations', () => {
         });
     });
 
+    describe('mapping', () => {
+        function buildMappedRegistry() : SchemaRegistry {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'name'], mapping: { custom: 'attributes.app' } },
+                filters: {
+                    allowed: ['id', 'title'],
+                    mapping: {
+                        custom: 'attributes.app',
+                        theme: 'title',
+                        dept: 'attributes.department',
+                    },
+                },
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+            registry.add(defineSchema({
+                name: 'app',
+                fields: { allowed: ['salary'] },
+                filters: { allowed: ['salary'] },
+            }));
+
+            return registry;
+        }
+
+        it('refuses a mapped dotted descent from a keyed scope into a registered schema', () => {
+            const registry = buildMappedRegistry();
+
+            for (const parameter of [Parameter.FIELDS, Parameter.FILTERS] as const) {
+                const scope = ResolutionScope.for(registry, parameter, 'user');
+
+                expect(scope.descend('custom')).toMatchObject({
+                    success: false,
+                    code: 'pathNotPermitted',
+                });
+            }
+        });
+
+        it('keeps the keyed suffix literal while aliasing the root field', () => {
+            const scope = ResolutionScope.for(buildMappedRegistry(), Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('attributes.app.theme')).toMatchObject({
+                success: true,
+                path: ['attributes'],
+                name: 'app.theme',
+            });
+            expect(scope.resolveKey('theme')).toMatchObject({
+                success: true,
+                path: [],
+                name: 'title',
+            });
+        });
+
+        it('resolves an alias whose target points into a keyed relation', () => {
+            const scope = ResolutionScope.for(buildMappedRegistry(), Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('dept')).toMatchObject({
+                success: true,
+                path: ['attributes'],
+                name: 'department',
+            });
+            expect(scope.resolveKey('custom.theme')).toMatchObject({
+                success: true,
+                path: ['attributes'],
+                name: 'app.theme',
+            });
+        });
+    });
+
     describe('non-root position', () => {
         function buildNestedRegistry() : SchemaRegistry {
             const registry = new SchemaRegistry();
