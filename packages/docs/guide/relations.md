@@ -96,16 +96,26 @@ Only equality-style operators are served by the backends that read the map from 
 
 ### Gating keys
 
-Concrete keys reach the **parent** schema's hooks as `attributes.<key>`: the `fields.validateMany` / `fields.validate` hooks receive the key, and the filters `validate` hook receives a leaf with `field: 'attributes.<key>'`. A key the hook rejects never enters the AST. Nobody requested the names of a whole-map read (`include=attributes`), so the parse-time hooks cannot see them; they are gated when the map is loaded. That gate is [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations)'s: the `validate` option of `hydrate` receives query keys (`attributes.<key>`). [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations) has none, so a caller running its loads filters the rows itself before `merge`. Reuse the same function for both hooks:
+One rule gates every key: the **parent** schema's `fields.validateMany` / `fields.validate` hook, which receives the key as `attributes.<key>`. Filters reach the filters `validate` hook as a leaf with `field: 'attributes.<key>'`.
+
+- **Named keys** (`fields[attributes]=department`) are gated at parse time: a key the hook rejects never enters the AST.
+- **A whole-map read** (`include=attributes`, or a fieldset of exclusions only such as `fields[attributes]=-salary`) loads names nobody requested, which the parse-time hook cannot see. The parser therefore binds the same hook, with the same parse context, onto the parsed `Relation` as its deferred key gate (`Relation.validateKeys`). The backends call it on the names they actually loaded, before mounting the map: [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations) in `hydrate`, [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations) in each load's `merge`, [@rapiq/adapter-memory](/packages/adapter-memory) while projecting.
 
 ```typescript
-const { hydrate } = adapter.execute(query);
-const entities = await queryBuilder.getMany();
-
-await hydrate(entities, { validate: (keys) => gate(keys, ctx, scope) });
+defineSchema({
+    name: 'user',
+    fields: {
+        allowed: ['id', 'name'],
+        validateMany: (names, actor) => Object.fromEntries(names.map((name) => [
+            name,
+            name !== 'attributes.salary' || actor.isAdmin,
+        ])),
+    },
+    relations: { allowed: ['attributes'], keyed: ['attributes'] },
+});
 ```
 
-`validate` may return the kept keys or a verdict record like `fields.validateMany`; only `true` keeps a key, a condition verdict drops it.
+At load time only a verdict of exactly `true` keeps a key. A condition verdict gates the value of a requested field, so for a loaded key it drops the key, as do a falsy verdict and a key the record omits. The gate is synchronous whenever the hook is; an async hook makes it return a Promise, which `hydrate` awaits and `merge` hands back. Without a fields hook no gate is bound and the whole map is read. The gate is request-bound, so a query carrying one is not shared by [`@rapiq/cache`](/packages/cache) (`isCacheable` answers `false`), and it never reaches the wire.
 
 ### Read shape
 

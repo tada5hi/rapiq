@@ -53,7 +53,7 @@ new CacheInvalidationSubscriber({
 
 A criteria write names no row: a delete bumps the parent collection only, and an update bumps the new parent only when it sets the foreign key, never the old one.
 
-A [keyed relation](/guide/relations#keyed-relations) has no schema of its own, so tag derivation skips it; a write to its side table bumps the parent through the subscriber above. `rememberQuery` never caches a query that includes a keyed relation of the root schema, since a whole-map read is gated per actor (see [What is not cached](/guide/cache#what-is-not-cached)).
+A [keyed relation](/guide/relations#keyed-relations) has no schema of its own, so tag derivation skips it; a write to its side table bumps the parent through the subscriber above. A query whose keyed relation carries a key gate (bound by the parser when the schema declares a fields hook) is not cacheable, since a whole-map read is gated per actor (see [What is not cached](/guide/cache#what-is-not-cached)); without a gate it caches like any other query.
 
 ## Shared stores
 
