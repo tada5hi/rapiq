@@ -8,6 +8,7 @@
 import {
     FieldOperator,
     FilterFieldOperator,
+    MAX_TRAVERSAL_DEPTH,
     Parameter,
     SchemaRegistry,
     defineSchema,
@@ -206,6 +207,17 @@ describe('simple keyed relations', () => {
                 .toThrow();
         });
 
+        it('implies the include for an exclusion-only keyed fieldset', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({ fields: { attributes: '-salary' } }, { schema: 'user' });
+
+            const field = query.fields.value.find((element) => element.name === 'attributes.salary');
+
+            expect(field?.operator).toEqual(FieldOperator.EXCLUDE);
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+        });
+
         it('keeps ordinary nested relation fields unchanged', () => {
             const parser = new SimpleParser(buildRegistry());
 
@@ -235,6 +247,25 @@ describe('simple keyed relations', () => {
             expect(leaves(output).map((leaf) => [leaf.field, leaf.value])).toEqual([
                 ['attributes.department', 'sales'],
             ]);
+        });
+
+        it('parses an in filter on a nested keyed key', () => {
+            const parser = new SimpleFiltersParser(buildRegistry());
+
+            const output = parser.parse({ attributes: { department: ['a', 'b'] } }, { schema: 'user' });
+
+            expect(leaves(output).map((leaf) => [leaf.field, leaf.operator, leaf.value])).toEqual([
+                ['attributes.department', FilterFieldOperator.IN, ['a', 'b']],
+            ]);
+        });
+
+        it('refuses a keyed key longer than the traversal depth cap', () => {
+            const parser = new SimpleFiltersParser(buildRegistry());
+            const key = `attributes.${new Array(MAX_TRAVERSAL_DEPTH + 8).fill('a').join('.')}`;
+
+            expect(() => parser.parse({ [key]: 'x' }, { schema: 'user', throwOnFailure: true })).toThrow();
+            // the depth refusal is a hard failure, not a drop.
+            expect(() => parser.parse({ [key]: 'x' }, { schema: 'user' })).toThrow();
         });
 
         it('parses two keyed filters at once', () => {

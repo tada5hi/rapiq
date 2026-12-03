@@ -24,6 +24,7 @@ function buildRegistry(hooks: Hooks = {}, filtersAllowed: string[] = ['id', 'nam
 
     registry.add(defineSchema({
         name: 'user',
+        fields: { allowed: ['id', 'name'] },
         filters: {
             allowed: filtersAllowed,
             ...(hooks.filters ? { validate: hooks.filters } : {}),
@@ -162,5 +163,19 @@ describe('expression keyed relations', () => {
         const output = parser.parse("eq(realm.name, 'x')", { schema: 'user' });
 
         expect(leaves(output).map((leaf) => leaf.field)).toEqual(['realm.name']);
+    });
+
+    it('parses keyed fields with a dotted key and implies the include', () => {
+        const parser = new ExpressionParser(buildRegistry());
+
+        const query = parser.parse({ fields: { attributes: 'department,app.theme' } }, { schema: 'user' });
+
+        expect(query.fields.value.map((field) => field.name)).toEqual([
+            'id',
+            'name',
+            'attributes.department',
+            'attributes.app.theme',
+        ]);
+        expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
     });
 });
