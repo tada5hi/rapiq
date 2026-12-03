@@ -14,6 +14,7 @@ import { CacheInvalidationSubscriber } from '../../../src/typeorm';
 import {
     ArticleAttributeEntity,
     ArticleEntity,
+    ArticleLabelEntity,
     RealmEntity,
     RoleAttributeEntity,
     RoleEntity,
@@ -33,6 +34,7 @@ describe('src/typeorm/module.ts (key-value tables)', () => {
     async function setup(
         keyValueTables: CacheInvalidationKeyValueTable[],
         schemas: SchemaRegistry = registry,
+        report = true,
     ) {
         const subscriber = new CacheInvalidationSubscriber({
             cache: {
@@ -43,9 +45,11 @@ describe('src/typeorm/module.ts (key-value tables)', () => {
             registry: schemas,
             resolveSchemaName,
             keyValueTables,
-            onError: (e) => {
-                errors.push(e);
-            },
+            ...(report ? {
+                onError: (e: unknown) => {
+                    errors.push(e);
+                },
+            } : {}),
         });
 
         dataSource = await createDataSource([subscriber]);
@@ -300,5 +304,107 @@ describe('src/typeorm/module.ts (key-value tables)', () => {
         expect(isCacheError(errors[0])).toBe(true);
         expect(calls).toEqual([]);
         expect(await repository.countBy({ articleId: 'a1' })).toEqual(2);
+    });
+    describe('a foreign key that is a plain column (#1019)', () => {
+        it('should bump the parent the descriptor names', async () => {
+            await setup([{
+                target: ArticleLabelEntity,
+                foreignKey: 'articleId',
+                parent: ArticleEntity,
+            }]);
+
+            const repository = dataSource.getRepository(ArticleLabelEntity);
+
+            await repository.save({
+                id: 'al1',
+                name: 'clientId',
+                value: 'c1',
+                articleId: 'a1',
+            });
+
+            expect(calls).toHaveLength(1);
+            expect(calls[0]).toEqual(expect.arrayContaining([
+                'article',
+                'article:a1',
+                'article:id=a1',
+            ]));
+
+            calls = [];
+
+            const row = await repository.findOneByOrFail({ id: 'al1' });
+
+            await repository.remove(row);
+
+            expect(calls).toHaveLength(1);
+            expect(calls[0]).toEqual(expect.arrayContaining(['article', 'article:a1']));
+            expect(errors).toEqual([]);
+        });
+
+        it('should accept the database name and a non-primary parent key', async () => {
+            await setup([{
+                target: ArticleLabelEntity,
+                foreignKey: 'article_id',
+                parent: ArticleEntity,
+                parentKey: 'title',
+            }]);
+
+            await dataSource.getRepository(ArticleLabelEntity).save({
+                id: 'al1',
+                name: 'clientId',
+                value: 'c1',
+                articleId: 'second',
+            });
+
+            // the parent is loaded by its title to learn its record tag.
+            expect(calls).toHaveLength(1);
+            expect(calls[0]).toEqual(expect.arrayContaining(['article', 'article:a2']));
+            expect(errors).toEqual([]);
+        });
+
+        it('should report a plain column without a parent once', async () => {
+            await setup([{ target: ArticleLabelEntity, foreignKey: 'articleId' }]);
+
+            const repository = dataSource.getRepository(ArticleLabelEntity);
+
+            await repository.save({
+                id: 'al1',
+                name: 'clientId',
+                value: 'c1',
+                articleId: 'a1',
+            });
+            await repository.save({
+                id: 'al2',
+                name: 'department',
+                value: 'd1',
+                articleId: 'a1',
+            });
+
+            expect(errors).toHaveLength(1);
+            expect(isCacheError(errors[0])).toBe(true);
+            expect(calls).toEqual([]);
+        });
+
+        it('should fail the write when no onError takes the report', async () => {
+            await setup([{ target: ArticleLabelEntity, foreignKey: 'articleId' }], registry, false);
+
+            const repository = dataSource.getRepository(ArticleLabelEntity);
+
+            let error : unknown;
+
+            try {
+                await repository.save({
+                    id: 'al1',
+                    name: 'clientId',
+                    value: 'c1',
+                    articleId: 'a1',
+                });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isCacheError(error)).toBe(true);
+            // the save transaction rolled back: no stale parent behind it.
+            expect(await repository.countBy({ articleId: 'a1' })).toEqual(0);
+        });
     });
 });

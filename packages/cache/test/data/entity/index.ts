@@ -8,6 +8,7 @@
 import type { EntityMetadata } from 'typeorm';
 import { ArticleEntity } from './article';
 import { ArticleAttributeEntity } from './article-attribute';
+import { ArticleLabelEntity } from './article-label';
 import { AuditEntity } from './audit';
 import { NoteEntity } from './note';
 import { RealmEntity } from './realm';
@@ -26,6 +27,7 @@ export const entities = [
     NoteEntity,
     AuditEntity,
     ArticleAttributeEntity,
+    ArticleLabelEntity,
     RoleAttributeEntity,
     RoleFlagEntity,
 ];
@@ -49,6 +51,7 @@ export function resolveSchemaName(metadata: EntityMetadata) : string | undefined
 
 export {
     ArticleAttributeEntity,
+    ArticleLabelEntity,
     ArticleEntity,
     AuditEntity,
     NoteEntity,

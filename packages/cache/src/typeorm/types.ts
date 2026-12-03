@@ -29,10 +29,23 @@ export type CacheInvalidationSchemaTarget = {
 export type CacheInvalidationKeyValueTable = {
     target: EntityTarget<any>,
     /**
-     * The join column (property or database name) of the `@ManyToOne` on
-     * `target` that names the parent row.
+     * The column (property or database name) on `target` that names the
+     * parent row: the join column of a `@ManyToOne`, whose related entity
+     * is the parent, or a plain column, which needs {@link parent}.
      */
     foreignKey: string,
+    /**
+     * The parent entity, for a `foreignKey` that is a plain column with no
+     * `@ManyToOne` (the `@rapiq/adapter-typeorm` descriptor names no
+     * parent: it serves the entity it is applied to). Ignored when a
+     * `@ManyToOne` joins on `foreignKey`.
+     */
+    parent?: EntityTarget<any>,
+    /**
+     * The property of {@link parent} that `foreignKey` holds. Default:
+     * its single primary column. Like the adapter's `parentKey`.
+     */
+    parentKey?: string,
 };
 
 export type CacheInvalidationSubscriberOptions = {
@@ -63,15 +76,21 @@ export type CacheInvalidationSubscriberOptions = {
      */
     normalizeScopedValue?: ScopedTagValueNormalizer,
     /**
-     * Key-value tables whose writes bump their parent row. A `foreignKey`
-     * matching no `@ManyToOne` join column of its target is reported to
-     * `onError` once, at the first write of that table.
+     * Key-value tables whose writes bump their parent row. A table whose
+     * parent cannot be resolved (a `foreignKey` matching no `@ManyToOne`
+     * join column, and no `parent` naming the entity a plain column
+     * points to) is a configuration fault: it is reported to `onError`
+     * once, at the first write of that table, or, without `onError`,
+     * thrown from that write's hook, so its parent never goes stale
+     * silently.
      */
     keyValueTables?: CacheInvalidationKeyValueTable[],
     /**
-     * Where a failed bump is reported. Default: dropped. A hook never
-     * rethrows, since a failure there would fail the request after its
-     * write committed. From a `TaggedCache` the error is
+     * Where a failed bump is reported. Default: dropped, except for an
+     * unresolvable key-value table (see `keyValueTables`), which is then
+     * thrown. A hook never rethrows a bump failure, since a failure there
+     * would fail the request after its write committed. From a
+     * `TaggedCache` the error is
      * `CacheError.invalidationFailed`: the tags it could not bump are in
      * `tags`, the driver failure is its `cause`. They stay pending there
      * for replay only while the pending set has room: tags beyond
