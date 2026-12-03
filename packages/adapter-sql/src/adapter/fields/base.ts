@@ -8,10 +8,10 @@
 import { AdapterError, FieldOperator } from '@rapiq/core';
 import { parseField } from '../../helpers';
 import type {
+    IKeyValueTables,
     KeyValueLoadPlan,
     KeyValueSelectField,
     KeyValueTableBase,
-    KeyValueTables,
 } from '../key-value-table';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
@@ -34,7 +34,7 @@ export abstract class FieldsBaseAdapter<
      */
     protected keyValueFields : KeyValueSelectField[];
 
-    protected keyValueTables : KeyValueTables | undefined;
+    protected keyValueTables : IKeyValueTables | undefined;
 
     // -----------------------------------------------------------
 
@@ -58,7 +58,7 @@ export abstract class FieldsBaseAdapter<
     /**
      * @experimental
      */
-    setKeyValueTables(tables: KeyValueTables | undefined) {
+    setKeyValueTables(tables: IKeyValueTables | undefined) {
         this.keyValueTables = tables;
     }
 
@@ -92,7 +92,7 @@ export abstract class FieldsBaseAdapter<
      * @experimental
      */
     planKeyValueLoads<T extends KeyValueTableBase = KeyValueTableBase>(columns: string[]) : KeyValueLoadPlan<T> {
-        const tables = this.keyValueTables as KeyValueTables<T> | undefined;
+        const tables = this.keyValueTables as IKeyValueTables<T> | undefined;
         const fields = this.getKeyValueFields();
         const includes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
 

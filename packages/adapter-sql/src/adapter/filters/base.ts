@@ -9,10 +9,10 @@ import { AdapterError, ITSELF } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
 import { ParamPlaceholderIndexer, escapeTableName, parseField } from '../../helpers';
 import type {
+    IKeyValueTables,
     KeyValueResolved,
     KeyValueTable,
     KeyValueTableBase,
-    KeyValueTables,
 } from '../key-value-table';
 import type { IRelationsAdapter } from '../relations';
 import type { IFiltersAdapter, KeyValueScope } from './types';
@@ -35,7 +35,7 @@ export abstract class FiltersBaseAdapter<
 
     protected fieldPrefix: string;
 
-    protected keyValueTables: KeyValueTables | undefined;
+    protected keyValueTables: IKeyValueTables | undefined;
 
     /**
      * Numbers the key-value subquery aliases; shared with children so
@@ -290,7 +290,7 @@ export abstract class FiltersBaseAdapter<
     /**
      * @experimental
      */
-    setKeyValueTables(tables: KeyValueTables | undefined) {
+    setKeyValueTables(tables: IKeyValueTables | undefined) {
         this.keyValueTables = tables;
     }
 

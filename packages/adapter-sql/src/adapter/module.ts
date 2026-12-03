@@ -21,7 +21,12 @@ import { FiltersVisitor, QueryVisitor } from '../visitor';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
 import { buildGroupedClauses } from './grouped';
-import type { KeyValueLoad, KeyValueLoadParents, KeyValueTable } from './key-value-table';
+import type {
+    IKeyValueTables,
+    KeyValueLoad,
+    KeyValueLoadParents,
+    KeyValueTable,
+} from './key-value-table';
 import { KeyValueTables } from './key-value-table';
 import { createKeyValueLoad } from './key-value-table/load';
 import { PaginationAdapter } from './pagination';
@@ -44,7 +49,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     /**
      * One registry per adapter, shared by every sub-adapter.
      */
-    protected readonly keyValueTables : KeyValueTables<KeyValueTable> | undefined;
+    protected readonly keyValueTables : IKeyValueTables<KeyValueTable> | undefined;
 
     // -----------------------------------------------------------
 
@@ -151,7 +156,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
      * One load per key-value table with names to read (see
      * `FieldsBaseAdapter.planKeyValueLoads`).
      */
-    protected buildKeyValueLoads(tables: KeyValueTables<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
+    protected buildKeyValueLoads(tables: IKeyValueTables<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
         const { items } = this.fields.planKeyValueLoads<KeyValueTable>(columns);
         const parents : KeyValueLoadParents = {
             appended: items.filter((item) => item.appended).map((item) => item.parentKey),

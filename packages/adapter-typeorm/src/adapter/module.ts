@@ -7,7 +7,7 @@
 
 import type { IQuery } from '@rapiq/core';
 import { AdapterError, assertGroupedQuery, isGroupedQuery } from '@rapiq/core';
-import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
+import type { ExecuteOptions, IKeyValueTables, IRootAdapter } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
     KeyValueTables,
@@ -56,7 +56,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * One registry per adapter, shared by every sub-adapter and by the
      * filters of the to-many `EXISTS` subquery.
      */
-    protected readonly keyValueTables : KeyValueTables<KeyValueTable> | undefined;
+    protected readonly keyValueTables : IKeyValueTables<KeyValueTable> | undefined;
 
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
@@ -81,7 +81,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * a served key the root stores itself (a column or a relation) is
      * refused.
      */
-    protected buildKeyValueTables(tables: KeyValueTable[] | undefined) : KeyValueTables<KeyValueTable> | undefined {
+    protected buildKeyValueTables(tables: KeyValueTable[] | undefined) : IKeyValueTables<KeyValueTable> | undefined {
         if (!tables) {
             return undefined;
         }

@@ -188,3 +188,43 @@ export type KeyValueLoadPlan<T extends KeyValueTableBase = KeyValueTableBase> = 
         appended: boolean,
     }[],
 };
+
+/**
+ * The key-value tables of one adapter: name resolution, load
+ * selection and mounting. Sub-adapters and loads depend on this
+ * contract; `KeyValueTables` is the built-in implementation.
+ *
+ * @experimental the registry API is for adapter authors and may change
+ * in a minor release.
+ */
+export interface IKeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
+    /**
+     * The number of tables.
+     */
+    readonly size: number;
+
+    /**
+     * Resolve an undotted key to the table serving it.
+     */
+    resolve(key: string): KeyValueResolved<T> | undefined;
+
+    /**
+     * Refuse keys (root columns and relations) a table also serves.
+     */
+    assertNoOverlap(keys: string[]): void;
+
+    /**
+     * Which stored names each table loads for a fieldset.
+     */
+    select(fields: KeyValueSelectField[]): KeyValueSelection<T>[];
+
+    /**
+     * Mount loaded rows onto their parent records.
+     */
+    mount(
+        records: ObjectLiteral[],
+        selection: KeyValueSelection<T>,
+        rows: ObjectLiteral[],
+        read: KeyValueRowReader,
+    ): void;
+}
