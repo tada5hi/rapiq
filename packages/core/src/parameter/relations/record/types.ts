@@ -39,7 +39,7 @@ export interface IRelation {
      * exclusions only) before exposing them; keys the request named were
      * already gated at parse time.
      */
-    readonly validateKeys?: RelationKeysValidator;
+    readonly validateKeys?: RelationKeysValidator | undefined;
 
     accept<R>(visitor: IRelationVisitor<R>) : R;
 }
