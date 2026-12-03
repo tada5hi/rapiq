@@ -311,18 +311,19 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             const [sql, params] = this.buildKeyValueExists(
                 resolved,
                 [this.encodeKeyValue(resolved, plan.field, plan.value)],
-                plan.caseFold && typeof plan.value === 'string',
+                [plan.caseFold && typeof plan.value === 'string'],
             );
 
             return this.adapter.whereRaw(plan.negated ? `not ${sql}` : sql, ...params);
         }
 
-        // the value column is text: a non-string operand is encoded to
-        // its text form, which folding leaves unchanged.
+        // fold per operand: only an original string is compared
+        // case-insensitively; a custom encode may turn `true` into
+        // 'TRUE', which must still match exactly.
         const [sql, params] = this.buildKeyValueExists(
             resolved,
             plan.values.map((value) => this.encodeKeyValue(resolved, plan.field, value)),
-            plan.caseFold && plan.values.some((value) => typeof value === 'string'),
+            plan.values.map((value) => plan.caseFold && typeof value === 'string'),
         );
 
         if (!plan.includesNull) {
@@ -343,7 +344,7 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
     protected buildKeyValueExists(
         resolved: KeyValueResolved,
         operands?: KeyValueOperand[],
-        fold = false,
+        fold: boolean[] = [],
     ) : [string, unknown[]] {
         if (!this.adapter.buildKeyValueExists) {
             throw AdapterError.featureUnsupported('filters:key-value');

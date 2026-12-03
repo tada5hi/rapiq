@@ -20,6 +20,7 @@ import {
     nin,
     not,
     regex,
+    size,
     startsWith,
 } from '@rapiq/core';
 import type { KeyValueTable } from '../../../src';
@@ -132,7 +133,7 @@ describe('key-value table filters', () => {
 
     it('renders in as one exists with or-ed operands', () => {
         expect(render(inArray('clientId', ['a', 1]))).toEqual([
-            kv(1, 1, `(${folded(1, 3, 4)} or ${folded(1, 5, 6)})`),
+            kv(1, 1, `(${folded(1, 3, 4)} or ${plain(1, 5, 6)})`),
             ['internal', 'clientId', 'a', 'string', '1', 'number'],
         ]);
     });
@@ -146,7 +147,7 @@ describe('key-value table filters', () => {
 
     it('renders nin as the complement of in', () => {
         expect(render(nin('clientId', ['a', 1]))).toEqual([
-            `not ${kv(1, 1, `(${folded(1, 3, 4)} or ${folded(1, 5, 6)})`)}`,
+            `not ${kv(1, 1, `(${folded(1, 3, 4)} or ${plain(1, 5, 6)})`)}`,
             ['internal', 'clientId', 'a', 'string', '1', 'number'],
         ]);
     });
@@ -207,6 +208,7 @@ describe('key-value table filters', () => {
         ['regex', regex('clientId', '^a')],
         ['mod', mod('clientId', 2, 0)],
         ['elemMatch', elemMatch('clientId', eq('name', 'a'))],
+        ['size', size('clientId', 1)],
     ])('refuses %s on a served key', (_, condition) => {
         expectAdapterError(() => render(condition), ErrorCode.OPERATOR_UNSUPPORTED);
 
@@ -219,6 +221,57 @@ describe('key-value table filters', () => {
 
     it('refuses an operand the table cannot encode', () => {
         expectAdapterError(() => render(eq('clientId', true)), ErrorCode.KEY_VALUE_INVALID);
+    });
+
+    it('folds per operand, not per subquery', () => {
+        adapter = new FiltersAdapter(new RelationsAdapter(), {
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{
+                ...table,
+                where: undefined,
+                encode: (v) => ({ value: typeof v === 'boolean' ? String(v).toUpperCase() : String(v) }),
+            }],
+        });
+
+        expect(render(inArray('clientId', ['a', true]))).toEqual([
+            'exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."name" = $1 ' +
+            'and ((lower("user_kv1"."value") = lower($2)) or ("user_kv1"."value" = $3)))',
+            ['clientId', 'a', 'TRUE'],
+        ]);
+    });
+
+    it('refuses a served key without a root alias', () => {
+        adapter = new FiltersAdapter(new RelationsAdapter(), {
+            ...pg,
+            keyValueTables: [table],
+        });
+
+        let error : unknown;
+
+        try {
+            render(eq('clientId', 'a'));
+        } catch (e) {
+            error = e;
+        }
+
+        expect(isBaseError(error)).toBe(true);
+        expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+        expect((error as { feature?: string }).feature).toEqual('filters:key-value-without-root-alias');
+    });
+
+    it('escapes a schema-qualified table per segment', () => {
+        adapter = new FiltersAdapter(new RelationsAdapter(), {
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, table: 'public.user_attributes' }],
+        });
+
+        const [sql] = render(eq('clientId', null));
+
+        expect(sql).toEqual(`not ${kv(1, 1).replace('"user_attributes"', '"public"."user_attributes"')}`);
     });
 
     it('keeps namespacing through child adapters', () => {

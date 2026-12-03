@@ -11,4 +11,5 @@ export * from './like';
 export * from './name-split';
 export * from './param-placeholder-indexer';
 export * from './relation-alias';
+export * from './table-name';
 export type { RelationAliasFn } from './types';

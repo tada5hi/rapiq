@@ -73,13 +73,13 @@ export interface IFiltersAdapter extends ISubAdapter {
     /**
      * Render a correlated `exists (...)` over the key-value table for
      * one served name, with the operands OR-ed inside (none: the row
-     * merely exists). Placeholders are allocated in order and the
+     * merely exists). `fold[i]` case-folds the i-th operand. Placeholders are allocated in order and the
      * returned params match them.
      */
     buildKeyValueExists?(
         resolved: KeyValueResolved,
         operands: KeyValueOperand[] | undefined,
-        fold: boolean,
+        fold: boolean[],
     ) : [string, unknown[]];
 
     merge<

@@ -80,35 +80,56 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
         }
     }
 
+    /**
+     * The names to load per table, keyed by stored name. Explicit
+     * includes load the served ones among them; without includes every
+     * declared name minus the excluded loads (all rows when the mount
+     * declares no names). A table with nothing to load is omitted.
+     */
     select(fields: KeyValueSelectField[]): KeyValueSelection<T>[] {
         const includes = fields.filter((field) => field.operator !== FieldOperator.EXCLUDE);
-        const excludes = new Set(
-            fields
-                .filter((field) => field.operator === FieldOperator.EXCLUDE)
-                .map((field) => field.name),
-        );
+        const excludes = new Set<string>();
+
+        for (const field of fields) {
+            if (field.operator !== FieldOperator.EXCLUDE) {
+                continue;
+            }
+
+            for (const table of this.items) {
+                const stored = table.mount.resolve(field.name);
+
+                if (typeof stored !== 'undefined') {
+                    excludes.add(stored);
+                }
+            }
+        }
 
         const output: KeyValueSelection<T>[] = [];
 
         for (const table of this.items) {
+            let names : string[] | undefined;
+
             if (includes.length > 0) {
-                const names = includes
-                    .map((field) => field.name)
-                    .filter((name) => typeof table.mount.resolve(name) !== 'undefined');
+                names = [];
 
-                if (names.length > 0) {
-                    output.push({ table, names });
+                for (const field of includes) {
+                    const stored = table.mount.resolve(field.name);
+
+                    if (typeof stored !== 'undefined' && !names.includes(stored)) {
+                        names.push(stored);
+                    }
                 }
+            } else if (table.mount.names) {
+                names = table.mount.names.filter((name) => !excludes.has(name));
+            }
 
+            // every served name excluded: nothing to load, rather than
+            // a load without a name restriction.
+            if (names && names.length === 0) {
                 continue;
             }
 
-            output.push({
-                table,
-                names: table.mount.names ?
-                    table.mount.names.filter((name) => !excludes.has(name)) :
-                    undefined,
-            });
+            output.push({ table, names });
         }
 
         return output;
@@ -134,7 +155,9 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
         }
 
         for (const record of records) {
-            const values: Record<string, unknown> = {};
+            // no prototype: a stored name such as `__proto__` stays an
+            // own property instead of reaching the prototype setter.
+            const values: Record<string, unknown> = Object.create(null);
 
             for (const name of selection.names || []) {
                 values[name] = null;

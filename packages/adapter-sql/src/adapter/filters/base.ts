@@ -7,7 +7,7 @@
 
 import { AdapterError, ITSELF } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
-import { ParamPlaceholderIndexer, parseField } from '../../helpers';
+import { ParamPlaceholderIndexer, escapeTableName, parseField } from '../../helpers';
 import type {
     KeyValueOperand,
     KeyValueResolved,
@@ -292,14 +292,15 @@ export abstract class FiltersBaseAdapter<
     /**
      * Render `exists (select 1 from <table> <kv> where <kv>.<fk> =
      * <root>.<parentKey> [and <kv>.<col> = ?]... and <kv>.<key> = ?
-     * [and (<operands>)])`. The correlation targets this adapter's own
+     * [and (<operands>)])`. `fold[i]` case-folds the i-th operand's
+     * comparison. The correlation targets this adapter's own
      * root alias, so a child rendering inside another subquery binds
      * to that subquery's root.
      */
     buildKeyValueExists(
         resolved: KeyValueResolved,
         operands: KeyValueOperand[] | undefined,
-        fold: boolean,
+        fold: boolean[],
     ) : [string, unknown[]] {
         const rootAlias = this.rootAlias();
 
@@ -330,10 +331,10 @@ export abstract class FiltersBaseAdapter<
 
         if (operands && operands.length > 0) {
             const valueColumn = column(table.valueColumn || 'value');
-            const groups = operands.map((operand) => {
+            const groups = operands.map((operand, index) => {
                 const placeholder = bind(operand.value);
                 const parts = [
-                    fold ?
+                    fold[index] ?
                         `${this.caseFold(valueColumn)} = ${this.caseFold(placeholder)}` :
                         `${valueColumn} = ${placeholder}`,
                 ];
@@ -366,7 +367,7 @@ export abstract class FiltersBaseAdapter<
             throw AdapterError.featureUnsupported('filters:key-value-table-name');
         }
 
-        return this.escapeField(table);
+        return escapeTableName(table, (segment) => this.escapeField(segment));
     }
 
     /**

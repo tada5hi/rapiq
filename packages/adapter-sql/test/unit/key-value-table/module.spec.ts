@@ -87,6 +87,85 @@ describe('src/adapter/key-value-table', () => {
             expect(new KeyValueTables([t1]).select([])).toEqual([{ table: t1, names: undefined }]);
         });
 
+        it('selects stored names for includes and excludes', () => {
+            const mount = {
+                names: ['client_id', 'token_url'],
+                resolve: (k: string) => ({ clientId: 'client_id', tokenUrl: 'token_url' } as Record<string, string>)[k],
+                apply: () => {},
+            };
+            const t1 = build(mount);
+            const tables = new KeyValueTables([t1]);
+
+            expect(tables.select([{ name: 'clientId' }])).toEqual([{ table: t1, names: ['client_id'] }]);
+            expect(tables.select([{ name: 'tokenUrl', operator: '-' }]))
+                .toEqual([{ table: t1, names: ['client_id'] }]);
+        });
+
+        it('selects nothing when every served name is excluded', () => {
+            const t1 = build(flat(['clientId']));
+
+            expect(new KeyValueTables([t1]).select([{ name: 'clientId', operator: '-' }])).toEqual([]);
+        });
+
+        it('mounts every row without names, as own properties', () => {
+            let captured : Record<string, unknown> | undefined;
+            const t1 = build({
+                resolve: (k) => k,
+                apply: (_entity, values) => {
+                    captured = values;
+                },
+            });
+            const tables = new KeyValueTables([t1]);
+            const rows = [
+                {
+                    fk: 1, 
+                    name: 'clientId', 
+                    value: 'a', 
+                },
+                {
+                    fk: 1, 
+                    name: '__proto__', 
+                    value: 'x', 
+                },
+            ];
+
+            tables.mount([{ id: 1 }], { table: t1, names: undefined }, rows, {
+                parentOf: (r) => r.id,
+                parentOfRow: (r) => r.fk,
+                nameOfRow: (r) => r.name,
+            });
+
+            expect(captured).toBeDefined();
+            expect(Object.getPrototypeOf(captured)).toBeNull();
+            expect(Object.keys(captured!)).toEqual(['clientId', '__proto__']);
+            expect(Object.getOwnPropertyDescriptor(captured, '__proto__')?.value).toBe('x');
+        });
+
+        it('skips a row whose name is outside the selection', () => {
+            const t1 = build(flat(['clientId', 'tokenUrl']));
+            const tables = new KeyValueTables([t1]);
+            const records: Record<string, unknown>[] = [{ id: 1 }];
+
+            tables.mount(records, { table: t1, names: ['clientId'] }, [
+                {
+                    fk: 1, 
+                    name: 'clientId', 
+                    value: 'a', 
+                },
+                {
+                    fk: 1, 
+                    name: 'tokenUrl', 
+                    value: 'b', 
+                },
+            ], {
+                parentOf: (r) => r.id,
+                parentOfRow: (r) => r.fk,
+                nameOfRow: (r) => r.name,
+            });
+
+            expect(records[0]).toEqual({ id: 1, clientId: 'a' });
+        });
+
         it('mounts decoded rows and null for the missing', () => {
             const t1 = build(flat(['clientId', 'tokenUrl']));
             const tables = new KeyValueTables([t1]);
