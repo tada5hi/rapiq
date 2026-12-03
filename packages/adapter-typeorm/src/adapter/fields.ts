@@ -5,17 +5,48 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { FieldOperator } from '@rapiq/core';
+import type { KeyValueSelection, KeyValueTables } from '@rapiq/adapter-sql';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
+import type { KeyValueTable } from './key-value-table';
 import type { RelationsAdapter } from './relations';
 
 export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     protected queryBuilder : SelectQueryBuilder<any>;
 
+    /**
+     * The key-value table loads of the last execute().
+     */
+    protected keyValueSelections : KeyValueSelection<KeyValueTable>[];
+
+    /**
+     * Root properties execute() added to the select only for the
+     * key-value loads.
+     */
+    protected keyValueParentKeys : string[];
+
     constructor(queryBuilder: SelectQueryBuilder<any>, relations: RelationsAdapter) {
         super(relations);
 
         this.queryBuilder = queryBuilder;
+        this.keyValueSelections = [];
+        this.keyValueParentKeys = [];
+    }
+
+    override clear() {
+        super.clear();
+
+        this.keyValueSelections = [];
+        this.keyValueParentKeys = [];
+    }
+
+    getKeyValueSelections() : KeyValueSelection<KeyValueTable>[] {
+        return [...this.keyValueSelections];
+    }
+
+    getKeyValueParentKeys() : string[] {
+        return [...this.keyValueParentKeys];
     }
 
     rootAlias(): string | undefined {
@@ -64,8 +95,54 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             return !selected.has(column.substring(0, index));
         });
 
+        this.prepareKeyValueLoads(columns);
+
         if (columns.length > 0) {
             this.queryBuilder.select(columns);
+        }
+    }
+
+    /**
+     * Pick the key-value loads. Entities carry the parent id under the
+     * parent key, but TypeORM hydrates no column a sparse select omits
+     * (a primary column becomes a virtual select only): when served
+     * names are requested and the select lacks the parent key, or would
+     * be empty and so select every column, `<alias>.<parentKey>` is
+     * appended (mutating `columns`) and recorded for `hydrate`.
+     */
+    protected prepareKeyValueLoads(columns: string[]) {
+        this.keyValueSelections = [];
+        this.keyValueParentKeys = [];
+
+        if (!this.keyValueTables) {
+            return;
+        }
+
+        const tables = this.keyValueTables as KeyValueTables<KeyValueTable>;
+        const fields = this.getKeyValueFields();
+        const hasIncludes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
+
+        // column includes without a served one: nothing served was
+        // requested, exactly as an unnamed column is not selected.
+        if (columns.length > 0 && !hasIncludes) {
+            return;
+        }
+
+        this.keyValueSelections = tables.select(fields);
+
+        if (!hasIncludes) {
+            // no select: TypeORM selects every column.
+            return;
+        }
+
+        for (const selection of this.keyValueSelections) {
+            const parentKey = selection.table.parentKey || 'id';
+            const column = this.buildField(parentKey);
+
+            if (!columns.includes(column)) {
+                columns.push(column);
+                this.keyValueParentKeys.push(parentKey);
+            }
         }
     }
 }

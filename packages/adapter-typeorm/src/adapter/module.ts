@@ -21,6 +21,7 @@ import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
 import type { KeyValueTable } from './key-value-table';
+import { createKeyValueHydrate } from './key-value-table/hydrate';
 import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
 import { PaginationAdapter } from './pagination';
@@ -180,6 +181,14 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                 limit: this.pagination.limit,
                 offset: this.pagination.offset,
             },
+            hydrate: this.keyValueTables ?
+                createKeyValueHydrate({
+                    queryBuilder: this.queryBuilder,
+                    tables: this.keyValueTables,
+                    selections: this.fields.getKeyValueSelections(),
+                    added: this.fields.getKeyValueParentKeys(),
+                }) :
+                async () => {},
         };
     }
 

@@ -1,0 +1,445 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import type { ObjectLiteral } from '@rapiq/core';
+import {
+    ErrorCode,
+    SchemaRegistry,
+    defineQuery,
+    defineSchema,
+    eq,
+    isBaseError,
+} from '@rapiq/core';
+import { flat } from '@rapiq/adapter-sql';
+import { SimpleParser } from '@rapiq/parser-simple';
+import type {
+    DataSource,
+    DataSourceOptions,
+    Logger,
+    QueryRunner,
+} from 'typeorm';
+import type { KeyValueTable } from '../../src';
+import { TypeormAdapter } from '../../src';
+import { Account, AccountSetting } from '../data/entity/account';
+import { Realm } from '../data/entity/realm';
+import { Role } from '../data/entity/role';
+import { RoleDetail } from '../data/entity/role-detail';
+import { Parcel, Shipment } from '../data/entity/shipment';
+import { User } from '../data/entity/user';
+import { UserAttribute } from '../data/entity/user-attribute';
+import { createDataSource, createDataSourceOptions, createUnconnectedDataSource } from '../data/factory';
+
+type LoggedQuery = {
+    query: string,
+    parameters: unknown[],
+    queryRunner: QueryRunner | undefined,
+};
+
+/**
+ * Records every statement the data source runs, so a spec can count
+ * and inspect the side queries `hydrate` issues.
+ */
+class RecordingLogger implements Logger {
+    queries : LoggedQuery[] = [];
+
+    logQuery(query: string, parameters?: unknown[], queryRunner?: QueryRunner) {
+        this.queries.push({
+            query, 
+            parameters: parameters || [], 
+            queryRunner, 
+        });
+    }
+
+    logQueryError() {}
+
+    logQuerySlow() {}
+
+    logSchemaBuild() {}
+
+    logMigration() {}
+
+    log() {}
+}
+
+const internal : KeyValueTable<UserAttribute> = {
+    target: UserAttribute,
+    foreignKey: 'userId',
+    where: { kind: 'internal' },
+    mount: flat(['clientId', 'tokenUrl']),
+    decode: (row) => row.value,
+    encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+};
+
+const custom : KeyValueTable<UserAttribute> = {
+    target: UserAttribute,
+    foreignKey: 'userId',
+    where: { kind: 'custom' },
+    mount: flat(['theme']),
+    decode: (row) => row.value,
+    encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+};
+
+const setting : KeyValueTable<AccountSetting> = {
+    target: AccountSetting,
+    foreignKey: 'accountCode',
+    parentKey: 'code',
+    mount: flat(['color']),
+    decode: (row) => row.value,
+    encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+};
+
+/**
+ * first name -> internal and custom rows. `none` has no row at all.
+ */
+const SEED : Record<string, { internal: Record<string, string>, custom: Record<string, string> }> = {
+    alpha: { internal: { clientId: 'a1', tokenUrl: 'https://a' }, custom: { theme: 'dark' } },
+    beta: { internal: { clientId: 'b1' }, custom: {} },
+    gamma: { internal: { clientId: 'c1', tokenUrl: 'https://c' }, custom: { theme: 'light' } },
+    none: { internal: {}, custom: {} },
+};
+
+/**
+ * Entity classes declare their properties as fields, so a column the
+ * select omits is an own property holding undefined.
+ */
+function definedKeys(entity: ObjectLiteral) {
+    return Object.keys(entity)
+        .filter((key) => typeof entity[key] !== 'undefined')
+        .sort();
+}
+
+function expected(name: string, key: string) {
+    const seed = SEED[name]!;
+
+    return seed.internal[key] ?? seed.custom[key] ?? null;
+}
+
+describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
+    let dataSource : DataSource;
+    let logger : RecordingLogger;
+
+    beforeAll(async () => {
+        logger = new RecordingLogger();
+        dataSource = createDataSource({
+            ...createDataSourceOptions(),
+            entities: [Role, RoleDetail, User, UserAttribute, Realm, Account, AccountSetting],
+            logger,
+        } as DataSourceOptions);
+        await dataSource.initialize();
+        await dataSource.synchronize();
+
+        const users = dataSource.getRepository(User);
+        const attributes = dataSource.getRepository(UserAttribute);
+
+        for (const [name, seed] of Object.entries(SEED)) {
+            const user = await users.save(users.create({
+                first_name: name,
+                last_name: 'kvh',
+                age: 30,
+                email: `${name}@example.com`,
+            }));
+
+            const rows = [
+                ...Object.entries(seed.internal).map(([key, value]) => ({
+                    kind: 'internal', 
+                    name: key, 
+                    value, 
+                })),
+                ...Object.entries(seed.custom).map(([key, value]) => ({
+                    kind: 'custom', 
+                    name: key, 
+                    value, 
+                })),
+            ];
+
+            await attributes.save(rows.map((row) => attributes.create({
+                ...row,
+                valueType: 'string',
+                userId: user.id,
+            })));
+        }
+
+        await dataSource.getRepository(Account).save([
+            { code: 'acme', label: 'Acme' },
+            { code: 'zeta', label: 'Zeta' },
+        ]);
+        await dataSource.getRepository(AccountSetting).save([
+            {
+                accountCode: 'acme', 
+                name: 'color', 
+                value: 'red', 
+            },
+            {
+                accountCode: 'zeta', 
+                name: 'color', 
+                value: 'blue', 
+            },
+        ]);
+    });
+
+    afterAll(async () => {
+        await dataSource.destroy();
+    });
+
+    const build = () => dataSource.getRepository(User)
+        .createQueryBuilder('user')
+        .where('user.last_name = :lastName', { lastName: 'kvh' })
+        .orderBy('user.first_name', 'ASC');
+
+    const sideQueries = () => logger.queries.filter((entry) => /user_attribute/i.test(entry.query));
+
+    const load = async (
+        query: Parameters<TypeormAdapter['execute']>[0],
+        tables: KeyValueTable[] = [internal],
+    ) => {
+        const queryBuilder = build();
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: tables });
+        const output = adapter.execute(query);
+        const entities = await queryBuilder.getMany();
+
+        logger.queries = [];
+        await output.hydrate(entities);
+
+        return entities as ObjectLiteral[];
+    };
+
+    it('should mount requested values next to the selected columns', async () => {
+        const entities = await load(defineQuery<ObjectLiteral>({ fields: ['id', 'first_name', 'clientId'] }));
+
+        expect(entities).toHaveLength(4);
+
+        for (const entity of entities) {
+            expect(definedKeys(entity)).toEqual(['clientId', 'first_name', 'id']);
+            expect(entity.clientId).toEqual(expected(entity.first_name, 'clientId'));
+        }
+
+        expect(entities.find((entity) => entity.first_name === 'none')!.clientId).toBeNull();
+    });
+
+    it('should return exactly the served field when only it is requested', async () => {
+        const entities = await load(defineQuery<ObjectLiteral>({ fields: ['clientId'] }));
+
+        expect(entities.map((entity) => ({ ...entity }))).toEqual([
+            { clientId: 'a1' },
+            { clientId: 'b1' },
+            { clientId: 'c1' },
+            { clientId: null },
+        ]);
+    });
+
+    it('should mount every served name next to every column without fields', async () => {
+        const entities = await load(defineQuery<ObjectLiteral>({}));
+        const metadata = dataSource.getMetadata(User);
+
+        expect(entities).toHaveLength(4);
+
+        for (const entity of entities) {
+            for (const column of metadata.columns) {
+                // selected columns hold a value or null, never undefined.
+                expect(column.getEntityValue(entity)).not.toBeUndefined();
+            }
+
+            expect(entity.clientId).toEqual(expected(entity.first_name, 'clientId'));
+            expect(entity.tokenUrl).toEqual(expected(entity.first_name, 'tokenUrl'));
+        }
+    });
+
+    it('should load only the names a field gate let through', async () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'user',
+            fields: {
+                allowed: ['id', 'first_name', 'clientId', 'tokenUrl'],
+                validateMany: (names) => Object.fromEntries(names
+                    .filter((name) => name !== 'tokenUrl')
+                    .map((name) => [name, true])),
+            },
+        }));
+
+        const parser = new SimpleParser(registry);
+        const query = parser.parse({ fields: ['first_name', 'clientId', 'tokenUrl'] }, { schema: 'user' });
+
+        const entities = await load(query);
+        const side = sideQueries();
+
+        expect(side).toHaveLength(1);
+        expect(side[0]!.parameters).toContain('clientId');
+        expect(side[0]!.parameters).not.toContain('tokenUrl');
+
+        for (const entity of entities) {
+            expect(definedKeys(entity)).toEqual(['clientId', 'first_name']);
+        }
+    });
+
+    it('should hydrate exactly the paged entities and keep the total', async () => {
+        const queryBuilder = build();
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+        const output = adapter.execute(defineQuery<ObjectLiteral>({
+            fields: ['first_name', 'clientId', 'tokenUrl'],
+            pagination: { limit: 2, offset: 1 },
+        }));
+
+        const [entities, total] = await queryBuilder.getManyAndCount();
+
+        logger.queries = [];
+        await output.hydrate(entities);
+
+        expect(total).toEqual(4);
+        expect(entities.map((entity) => ({ ...entity }))).toEqual([
+            {
+                first_name: 'beta', 
+                clientId: 'b1', 
+                tokenUrl: null, 
+            },
+            {
+                first_name: 'gamma', 
+                clientId: 'c1', 
+                tokenUrl: 'https://c', 
+            },
+        ]);
+
+        const side = sideQueries();
+
+        expect(side).toHaveLength(1);
+        expect(side[0]!.parameters).toHaveLength(2 + 1 + 2);
+    });
+
+    it('should issue one side query per table', async () => {
+        const entities = await load(defineQuery<ObjectLiteral>({ fields: ['first_name', 'clientId', 'theme'] }), [internal, custom]);
+
+        expect(sideQueries()).toHaveLength(2);
+
+        for (const entity of entities) {
+            expect(entity.clientId).toEqual(expected(entity.first_name, 'clientId'));
+            expect(entity.theme).toEqual(expected(entity.first_name, 'theme'));
+        }
+    });
+
+    it('should not query anything for no entities', async () => {
+        const queryBuilder = build();
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+        const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['clientId'] }));
+
+        logger.queries = [];
+        await output.hydrate([]);
+
+        expect(logger.queries).toHaveLength(0);
+    });
+
+    it('should be a no-op without key-value tables', async () => {
+        const queryBuilder = build();
+        const adapter = new TypeormAdapter({ queryBuilder });
+        const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['id'] }));
+        const entities = await queryBuilder.getMany();
+
+        logger.queries = [];
+        await output.hydrate(entities);
+
+        expect(logger.queries).toHaveLength(0);
+        expect(definedKeys(entities[0]!)).toEqual(['id']);
+    });
+
+    it('should read through the transaction of the bound builder', async () => {
+        await dataSource.transaction(async (manager) => {
+            const beta = await manager.getRepository(User).findOneByOrFail({ first_name: 'beta' });
+
+            await manager.getRepository(UserAttribute).save({
+                kind: 'internal',
+                name: 'tokenUrl',
+                value: 'https://uncommitted',
+                valueType: 'string',
+                userId: beta.id,
+            });
+
+            const queryBuilder = manager.getRepository(User)
+                .createQueryBuilder('user')
+                .where('user.id = :id', { id: beta.id });
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+            const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['tokenUrl'] }));
+            const entities = await queryBuilder.getMany();
+
+            logger.queries = [];
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity }))).toEqual([{ tokenUrl: 'https://uncommitted' }]);
+            expect(sideQueries()[0]!.queryRunner).toBe(manager.queryRunner);
+
+            // keep the shared fixture unchanged for the other cases.
+            await manager.getRepository(UserAttribute).delete({ userId: beta.id, name: 'tokenUrl' });
+        });
+    });
+
+    describe('parent key differing from its column', () => {
+        const buildAccounts = () => dataSource.getRepository(Account)
+            .createQueryBuilder('account')
+            .orderBy('account.label', 'ASC');
+
+        it('should filter on the stored parent column', async () => {
+            const queryBuilder = buildAccounts();
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
+
+            adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('color', 'blue') }));
+
+            const entities = await queryBuilder.getMany();
+
+            expect(entities.map((entity) => entity.label)).toEqual(['Zeta']);
+        });
+
+        it('should add the parent key for the load and strip it again', async () => {
+            const queryBuilder = buildAccounts();
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
+            const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['label', 'color'] }));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity }))).toEqual([
+                { label: 'Acme', color: 'red' },
+                { label: 'Zeta', color: 'blue' },
+            ]);
+        });
+
+        it('should keep a requested parent key', async () => {
+            const queryBuilder = buildAccounts();
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
+            const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['code', 'color'] }));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity }))).toEqual([
+                { code: 'acme', color: 'red' },
+                { code: 'zeta', color: 'blue' },
+            ]);
+        });
+    });
+
+    it('should refuse a root with a composite primary key without parentKey', async () => {
+        const unconnected = await createUnconnectedDataSource({
+            type: 'better-sqlite3',
+            database: ':memory:',
+            entities: [Shipment, Parcel],
+        });
+
+        let error : unknown;
+
+        try {
+            // eslint-disable-next-line no-new
+            new TypeormAdapter({
+                queryBuilder: unconnected.getRepository(Shipment).createQueryBuilder('shipment'),
+                keyValueTables: [{ ...internal, target: Parcel } as KeyValueTable],
+            });
+        } catch (e) {
+            error = e;
+        }
+
+        expect(isBaseError(error)).toBe(true);
+        expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+        expect((error as { feature?: string }).feature).toEqual('key-value:composite-key');
+    });
+});
