@@ -145,6 +145,71 @@ Skipping the post-fetch call ships the gated value to the client, so treat this 
 
 Dotted field paths resolve against the entity metadata segment by segment: only real relations join. A path into an [embedded entity](https://typeorm.io/docs/entity/embedded-entities/) (`@Column(() => Profile)`), e.g. `profile.firstName`, is dotted without anything to join: it renders against its parent alias with the embedded column's database name (`"user"."profileFirstname"`) instead of producing a bogus `LEFT JOIN`. This applies uniformly to filters, sorts and field selection, and composes with relations: `role.profile.firstName` joins only `role` and resolves the embedded remainder against that join's alias.
 
+## Key-value table fields
+
+Some entities keep part of their properties in a side table of `(name, value)` rows: an identity provider with a `clientId` and a `tokenUrl` stored as rows next to the provider, say. A key-value table serves those names as ordinary root keys of the parent's schema, so a client can select and filter them like columns. Describe the table once and hand it to the adapter:
+
+```typescript
+import { TypeormAdapter } from '@rapiq/adapter-typeorm';
+import { flat } from '@rapiq/adapter-sql';
+
+const internal = {
+    target: ProviderAttribute,            // entity of the side table
+    foreignKey: 'providerId',             // property pointing at the parent
+    where: { kind: 'internal' },          // equalities every row of this table satisfies
+    mount: flat(['clientId', 'tokenUrl']),
+    decode: (row) => row.value,           // stored row -> value on the entity
+    encode: (operand) => (typeof operand === 'string' ?
+        { value: operand, where: { valueType: 'string' } } :
+        undefined),                       // filter operand -> stored value
+};
+
+const queryBuilder = dataSource.getRepository(Provider).createQueryBuilder('provider');
+
+const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+const { hydrate } = adapter.execute(query);
+
+const [entities, total] = await queryBuilder.getManyAndCount();
+await hydrate(entities);
+```
+
+| Property | Meaning |
+|---|---|
+| `target` | The entity of the side table. |
+| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). |
+| `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
+| `where` | Equalities every row of the table satisfies (property names of `target`). Rows outside it are invisible to rapiq. |
+| `mount` | Which names the table serves and where decoded values land. `flat(names)` mounts each stored key as a flat property under the same name. `flat` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
+| `decode` | Turns a stored row into the value mounted on the entity. |
+| `encode` | Turns a filter operand into the stored `value` (and optional extra `where` equalities for that operand); returning `undefined` refuses the operand. |
+
+Only **undotted root keys** are served. A served name the root entity also stores as a column or relation is refused at construction.
+
+### Selecting
+
+A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per table** for the whole page (`foreignKey IN (ids)`) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction. A requested name without a row mounts `null`. Call `hydrate` after the root query has run; with no entities, or when nothing served was requested, it does nothing. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again.
+
+Soft-deleted key-value rows count as absent unless the builder is `withDeleted`.
+
+### Filtering
+
+A filter on a served key renders as a correlated `EXISTS` over the side table, so the root rows are never fanned out and `getManyAndCount` keeps counting parents. Supported operators are `eq`, `ne`, `in`, `nin`, `null` and `not-null`, and `not()` is the exact complement. Every other operator is refused with `AdapterError` (`operatorUnsupported`). Case folding follows the usual [case policy](#case-folding-column-types), so the value column must be a text column.
+
+### What is refused
+
+| Request | Result |
+|---|---|
+| Sort on a served key | `keyNotAllowed` |
+| A served key in `groups` or `aggregates` | refused |
+| A [field condition gate](#field-visibility-gates) whose condition uses a served key | refused |
+| A served filter under `filters.indexed: 'cover'` | refused: a served key can never be listed in `indexes` |
+| An operator outside the table above | `operatorUnsupported` |
+
+### Limits
+
+- A schema-qualified `table` is split on `.`, so a table name containing a literal dot cannot be expressed.
+- A write to the side table must invalidate the parent in a [result cache](/packages/cache#key-value-tables); `@rapiq/cache` handles it when told about the table.
+
 ## Deriving schemas from entities
 
 Instead of hand-maintaining a [`Schema`](/guide/schemas) per resource, derive it from the TypeORM entity metadata. `defineSchemaRegistryWithDataSource` walks all entities of a data source and returns a populated `SchemaRegistry`: one schema per entity, cross-linked automatically:
@@ -230,6 +295,18 @@ try {
 ```
 
 Schemas produced by `defineSchemaWithEntity` don't need this: their structure comes from the metadata in the first place. The helper targets curated, hand-written schemas kept next to derived ones.
+
+### Key-value tables
+
+A schema that exposes key-value names lists them in `allowed`, and none of them is a column. Pass the same descriptors so they are accepted as keys and checked against the entity:
+
+```typescript
+assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
+    keyValueTables: [internal],
+});
+```
+
+Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks), or `<EntityName>.<parentKey>` for the parent key. Only undotted root keys are served, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
 
 ### Declared indexes
 

@@ -232,6 +232,45 @@ const output = applyFieldConditions(query.fields, rows);
 
 `compileFieldConditions(query.fields)` is the single-record form: it compiles the gates once into a reusable `(record) => redacted` function. Skipping this step fails open: consumers receive the gated column unredacted.
 
+## Key-value tables
+
+`keyValueTables` serves undotted root keys from `(name, value)` rows of a side table. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here, and `flat(names)` (exported from this package) mounts each stored key as a flat property:
+
+```typescript
+import { Adapter, flat, pg } from '@rapiq/adapter-sql';
+
+const adapter = new Adapter({
+    ...pg,
+    rootAlias: 'provider',
+    keyValueTables: [{
+        table: 'provider_attribute',
+        foreignKey: 'provider_id',
+        parentKey: 'id',
+        where: { kind: 'internal' },
+        mount: flat(['clientId', 'tokenUrl']),
+        decode: (row) => row.value,
+        encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+    }],
+});
+
+const fragments = adapter.execute(query);
+```
+
+A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A sort on a served key is refused with `keyNotAllowed`, as are groups and aggregates over one. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`.
+
+`fragments.loads` exists only when `keyValueTables` is configured. Each `KeyValueLoad` is one follow-up read for a page of records:
+
+```typescript
+const rows = await driver.query(assemble(fragments));
+
+for (const load of fragments.loads ?? []) {
+    const { sql, params } = load.build(rows.map((row) => row.id));
+    load.merge(rows, await driver.query(sql, params));
+}
+```
+
+`build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`.
+
 ## Grouped queries {#grouped-queries}
 
 `execute()` refuses a query carrying [groups or aggregates](/guide/grouping) (`featureUnsupported('groups')`). `executeGrouped(query)` renders it instead and returns the usual fragments plus `groupBy`:

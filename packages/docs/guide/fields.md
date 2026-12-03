@@ -110,6 +110,10 @@ The gate never removes a row; it only blanks a column on the rows that fail it. 
 
 A gate also resists composition: a [merge](/guide/merging-queries) collision that would replace a gated field with an ungated one (or with a different gate) throws a `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently widening disclosure.
 
+## Key-value table fields
+
+Names stored as `(name, value)` rows of a side table can be served as ordinary root keys, selected through a follow-up load and filtered with `eq`, `ne`, `in`, `nin` and null checks. See [Key-value table fields](/packages/adapter-typeorm#key-value-table-fields) (TypeORM) and [Key-value tables](/packages/adapter-sql#key-value-tables) (plain SQL).
+
 ## On violation
 
 Disallowed or invalid field input is dropped silently; with [`throwOnFailure`](/guide/schemas#failure-behavior-drop-vs-throw) it fails the parse instead (`FieldsParseError` from `parseFields`, the general `ParseError` from a whole-query parse, each carrying the rejection on its [issue trace](/guide/errors#issue-traces)).
