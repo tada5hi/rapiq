@@ -21,7 +21,7 @@ export type FieldsOptions<
      * target schema for dotted keys): every client-requested field,
      * every field the schema expands into the projection (`default` or
      * `allowed`), whose rejection drops it silently, and for a keyed
-     * relation every key a filter names or a whole-map read loads.
+     * relation every key a whole-map read loads.
      *
      * Answering with an `ICondition` keeps the field and marks it
      * visible only on rows satisfying that condition. The condition is

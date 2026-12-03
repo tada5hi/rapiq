@@ -122,7 +122,7 @@ Only equality-style operators are served by the backends that read the map from 
 
 ### Gating keys
 
-One rule gates every key: the **parent** schema's `fields.validateMany` / `fields.validate` hook, which receives the key as `attributes.<key>`. It gates filters too: a filter on a key the hook does not accept is dropped (`KEY_VALIDATE_REJECTED` under `throwOnFailure`), so a value the client may not read cannot be probed through a filter. A condition verdict counts as a refusal there, as for a whole-map read. A filter that passes then reaches the filters `validate` hook as a leaf with `field: 'attributes.<key>'`. A keyed key is never listed in `filters.allowed`: the relation's permission and these hooks gate it.
+One rule gates every key: the **parent** schema's `fields.validateMany` / `fields.validate` hook, which receives the key as `attributes.<key>`. Filters reach the filters `validate` hook as a leaf with `field: 'attributes.<key>'`.
 
 - **Named keys** (`fields[attributes]=department`) are gated at parse time: a key the hook rejects never enters the AST.
 - **A whole-map read** (`include=attributes`, or a fieldset of exclusions only such as `fields[attributes]=-salary`) loads names nobody requested, which the parse-time hook cannot see. The parser therefore binds the same hook, with the same parse context, onto the parsed `Relation` as its deferred key gate (`Relation.validateKeys`). The backends call it on the names they actually loaded, before mounting the map: [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations) in `hydrate`, [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations) in each load's `merge`, [@rapiq/adapter-memory](/packages/adapter-memory) while projecting.
