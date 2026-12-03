@@ -17,7 +17,7 @@ import type { KeyValueTableBase } from '../table';
  * back unchanged. The answer is synchronous unless the gate answers
  * with a Promise.
  *
- * @experimental
+ * @internal
  */
 export function gateKeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase>(
     selection: KeyValueSelection<T>,
