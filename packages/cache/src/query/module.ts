@@ -38,11 +38,20 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
  * Whether a result of the query may be shared between callers.
  *
  * A `Field` carrying a `condition` is a per-actor visibility verdict: the
- * projection depends on who asked, which the cache key cannot carry.
+ * projection depends on who asked, which the cache key cannot carry. A
+ * `Relation` carrying a key gate (`validateKeys`, bound by the parser for
+ * a keyed relation) decides per request which keys a whole-map read
+ * exposes, so the same holds for it.
  */
 export function isCacheable(query: IQuery) : boolean {
     for (const field of query.fields.value) {
         if (typeof field.condition !== 'undefined') {
+            return false;
+        }
+    }
+
+    for (const relation of query.relations.value) {
+        if (typeof relation.validateKeys !== 'undefined') {
             return false;
         }
     }
@@ -140,39 +149,15 @@ export function collectQueryTags<T = unknown>(input: QueryTagsInput<T>) : string
 }
 
 /**
- * Whether the query includes a keyed relation of the root schema. The
- * entries of a keyed relation may be gated per actor (which names a
- * caller may read), which the cache key cannot carry. A fieldset of a
- * keyed relation implies its include, so the includes cover it.
- */
-function includesKeyedRelation(query: IQuery, registry: SchemaRegistry, input: Schema | string) : boolean {
-    const schema = registry.get(input);
-
-    if (typeof schema === 'undefined') {
-        return false;
-    }
-
-    return query.relations.value.some((relation) => {
-        const [head] = toIssuePath(relation.name);
-
-        return typeof head !== 'undefined' && schema.relations.isKeyed(head);
-    });
-}
-
-/**
  * Read through the cache when the query may be shared, straight from the
- * source otherwise: a query that is not cacheable ({@link isCacheable}) or
- * includes a keyed relation of the root schema.
+ * source otherwise: a query that is not cacheable ({@link isCacheable}).
  */
 export async function rememberQuery<T>(
     cache: Pick<ITaggedCache, 'remember'>,
     input: RememberQueryInput<T>,
     read: () => Promise<T>,
 ) : Promise<T> {
-    if (
-        !isCacheable(input.query) ||
-        includesKeyedRelation(input.query, input.registry, input.schema)
-    ) {
+    if (!isCacheable(input.query)) {
         return read();
     }
 

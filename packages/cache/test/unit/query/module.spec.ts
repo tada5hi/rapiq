@@ -10,6 +10,8 @@ import {
     Fields,
     ITSELF,
     Query,
+    Relation,
+    Relations,
     SchemaRegistry,
     defineQuery,
     defineSchema,
@@ -93,6 +95,23 @@ describe('src/query/module.ts', () => {
             });
 
             expect(isCacheable(query)).toBeFalsy();
+        });
+
+        it('should refuse a query whose relation carries a key gate', () => {
+            const query = new Query({
+                relations: new Relations([
+                    new Relation('realm'),
+                    new Relation('attributes', (keys) => keys),
+                ]),
+            });
+
+            expect(isCacheable(query)).toBeFalsy();
+        });
+
+        it('should accept a keyed relation without a key gate', () => {
+            const query = new Query({ relations: new Relations([new Relation('attributes')]) });
+
+            expect(isCacheable(query)).toBeTruthy();
         });
     });
 
@@ -746,7 +765,7 @@ describe('src/query/module.ts', () => {
             expect(reads).toEqual(2);
         });
 
-        it('should bypass the cache for a query including a keyed relation of the root schema', async () => {
+        it('should bypass the cache for a keyed relation carrying a key gate only', async () => {
             const keyedRegistry = new SchemaRegistry();
 
             keyedRegistry.add(defineSchema({
@@ -764,35 +783,28 @@ describe('src/query/module.ts', () => {
                 return [];
             };
 
-            for (const query of [
-                defineQuery<any>({ relations: ['attributes'] }),
-                defineQuery<any>({ relations: ['realm', 'attributes'], fields: ['id', 'attributes.department'] }),
-            ]) {
-                reads = 0;
-
-                const input = {
-                    key: 'users', 
-                    query, 
-                    schema: 'user', 
-                    registry: keyedRegistry,
-                };
-
-                await rememberQuery(cache, input, read);
-                await rememberQuery(cache, input, read);
-                expect(reads).toEqual(2);
-            }
-
-            reads = 0;
-
-            const ordinary = {
-                key: 'users-realm', 
-                query: defineQuery<any>({ relations: ['realm'] }), 
-                schema: 'user', 
+            const gated = {
+                key: 'users-gated',
+                query: new Query({ relations: new Relations([new Relation('attributes', (keys) => keys)]) }),
+                schema: 'user',
                 registry: keyedRegistry,
             };
 
-            await rememberQuery(cache, ordinary, read);
-            await rememberQuery(cache, ordinary, read);
+            await rememberQuery(cache, gated, read);
+            await rememberQuery(cache, gated, read);
+            expect(reads).toEqual(2);
+
+            reads = 0;
+
+            const ungated = {
+                key: 'users-keyed',
+                query: defineQuery<any>({ relations: ['realm', 'attributes'] }),
+                schema: 'user',
+                registry: keyedRegistry,
+            };
+
+            await rememberQuery(cache, ungated, read);
+            await rememberQuery(cache, ungated, read);
             expect(reads).toEqual(1);
         });
 
