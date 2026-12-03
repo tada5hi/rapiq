@@ -13,6 +13,7 @@ import { NoteEntity } from './note';
 import { RealmEntity } from './realm';
 import { RoleEntity } from './role';
 import { RoleAttributeEntity } from './role-attribute';
+import { RoleFlagEntity } from './role-flag';
 import { TagEntity } from './tag';
 import { UserRoleEntity } from './user-role';
 
@@ -26,6 +27,7 @@ export const entities = [
     AuditEntity,
     ArticleAttributeEntity,
     RoleAttributeEntity,
+    RoleFlagEntity,
 ];
 
 const SCHEMA_NAMES : Record<string, string> = {
@@ -53,6 +55,7 @@ export {
     RealmEntity,
     RoleAttributeEntity,
     RoleEntity,
+    RoleFlagEntity,
     TagEntity,
     UserRoleEntity,
 };

@@ -317,7 +317,21 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
                 continue;
             }
 
-            const value = this.readColumn(metadata, row, parent.column.propertyName);
+            let value = this.readColumn(metadata, row, parent.column.propertyName);
+
+            // a join column without a scalar property shares the
+            // relation's property name, so the row carries the related
+            // object (`{ id }`): the reference is its referenced key.
+            const relation = parent.column.relationMetadata;
+
+            if (
+                relation &&
+                parent.column.propertyName === relation.propertyName &&
+                typeof value === 'object' &&
+                value !== null
+            ) {
+                value = parent.column.referencedColumn!.getEntityValue(value);
+            }
 
             if (typeof value === 'undefined' || value === null || seen.has(value)) {
                 continue;

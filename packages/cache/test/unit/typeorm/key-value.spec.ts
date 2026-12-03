@@ -17,6 +17,7 @@ import {
     RealmEntity,
     RoleAttributeEntity,
     RoleEntity,
+    RoleFlagEntity,
     resolveSchemaName,
 } from '../../data/entity';
 import { createDataSource } from '../../data/factory';
@@ -223,6 +224,27 @@ describe('src/typeorm/module.ts (key-value tables)', () => {
                 'role:realmId=x',
             ]));
         });
+    });
+
+    it('should build the parent reference of a relation-only foreign key from the related key', async () => {
+        await setup([{ target: RoleFlagEntity, foreignKey: 'role_id' }]);
+
+        await dataSource.getRepository(RoleFlagEntity).save({
+            id: 'rf1',
+            name: 'clientId',
+            value: 'c1',
+            role: { id: 'r1' },
+        });
+
+        expect(calls).toHaveLength(1);
+        expect(calls[0]).toEqual(expect.arrayContaining([
+            'role',
+            'role:r1',
+            'role:id=r1',
+            'role:realmId=x',
+        ]));
+        expect(calls[0]!.some((tag) => tag.includes('[object Object]'))).toBe(false);
+        expect(errors).toEqual([]);
     });
 
     it('should bump the parent without loading it when its schema leads no index', async () => {
