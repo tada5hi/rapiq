@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { defineSchema, eq } from '@rapiq/core';
+import { and, defineSchema, eq } from '@rapiq/core';
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
 import { flat } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
@@ -22,7 +22,7 @@ function createTable(
     return {
         target: UserAttribute,
         foreignKey: 'userId',
-        where: { kind: 'internal' },
+        condition: eq('kind', 'internal'),
         mount: flat(['clientId', 'tokenUrl']),
         decode: (row) => row.value,
         encode: (operand) => ({ value: String(operand) }),
@@ -129,7 +129,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             .toEqual(['UserAttribute.nope']);
         expect(grabKeys(run({}, [createTable({ valueColumn: 'nope' })])))
             .toEqual(['UserAttribute.nope']);
-        expect(grabKeys(run({}, [createTable({ where: { nope: 1 } })])))
+        expect(grabKeys(run({}, [createTable({ condition: and(eq('kind', 'internal'), eq('nope', 1)) })])))
             .toEqual(['UserAttribute.nope']);
     });
 

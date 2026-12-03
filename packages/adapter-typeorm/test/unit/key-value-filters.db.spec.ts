@@ -32,13 +32,13 @@ import { createDataSource } from '../data/factory';
 const table : KeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
-    where: { kind: 'internal' },
+    condition: eq('kind', 'internal'),
     mount: flat(['clientId', 'tokenUrl']),
     decode: (row) => row.value,
     // a parser coerces a numeric-looking value: compare its text.
     encode: (operand) => (operand === null || typeof operand === 'object' ?
         undefined :
-        { value: String(operand), where: { valueType: 'string' } }),
+        { value: String(operand), condition: eq('valueType', 'string') }),
 };
 
 type AttributeSeed = {
@@ -50,7 +50,7 @@ type AttributeSeed = {
 /**
  * `both` carries both internal rows, `client` only `clientId`,
  * `other` a different `clientId` plus a custom row named `clientId`
- * with the value `abc` (it must never match: `where` excludes it), and
+ * with the value `abc` (it must never match: `condition` excludes it), and
  * `none` no internal row at all, only the same custom decoy.
  */
 const SEED : Record<string, AttributeSeed[]> = {
@@ -193,6 +193,32 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         const caseSensitiveEngine = dataSource.options.type !== 'mysql';
 
         expect(matches).toEqual(caseSensitiveEngine ? [] : ['both', 'client']);
+    });
+
+    it('should widen the visible rows through an in() descriptor condition', async () => {
+        const wide = { ...table, condition: inArray('kind', ['internal', 'custom']) };
+        const queryBuilder = build();
+
+        new TypeormAdapter({ queryBuilder, keyValueTables: [wide] })
+            .execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') }));
+
+        const entities = await queryBuilder.orderBy('user.first_name', 'ASC').getMany();
+
+        expect(entities.map((entity) => entity.first_name)).toEqual(['both', 'client', 'none', 'other']);
+    });
+
+    it('should apply an operand condition the encoder returns', async () => {
+        const typed = {
+            ...table,
+            encode: (operand: unknown) => ({ value: String(operand), condition: eq('valueType', 'number') }),
+        };
+        const queryBuilder = build();
+
+        new TypeormAdapter({ queryBuilder, keyValueTables: [typed] })
+            .execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') }));
+
+        // every seeded row is typed `string`, so none satisfies the operand.
+        expect(await queryBuilder.getMany()).toEqual([]);
     });
 
     it('should refuse a sort on a served key', () => {

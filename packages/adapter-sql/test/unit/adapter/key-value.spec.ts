@@ -12,8 +12,10 @@ import {
     Fields,
     Groups,
     Query,
+    and,
     defineQuery,
     eq,
+    inArray,
     isBaseError,
 } from '@rapiq/core';
 import type { KeyValueTable } from '../../../src';
@@ -23,11 +25,11 @@ import { columnGroup, countAggregate } from '../../data/grouped';
 const table : KeyValueTable = {
     table: 'user_attributes',
     foreignKey: 'user_id',
-    where: { kind: 'internal' },
+    condition: eq('kind', 'internal'),
     mount: flat(['clientId', 'tokenUrl']),
     decode: (row) => row.value,
     encode: (v) => (typeof v === 'string' || typeof v === 'number' ?
-        { value: String(v), where: { value_type: typeof v } } :
+        { value: String(v), condition: eq('value_type', typeof v) } :
         undefined),
 };
 
@@ -149,7 +151,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
 
         expect(output.loads![0]!.build([1, 2])).toEqual({
-            sql: 'select * from "user_attributes" where "user_id" in ($1, $2) and "kind" = $3 and "name" in ($4)',
+            sql: 'select * from "user_attributes" where "user_id" in ($1, $2) and lower("kind") = lower($3) and "name" in ($4)',
             params: [1, 2, 'internal', 'clientId'],
         });
     });
@@ -164,7 +166,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         expect(output.loads![0]!.names).toBeUndefined();
         expect(output.loads![0]!.build([1])).toEqual({
-            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" not in ($3)',
+            sql: 'select * from "user_attributes" where "user_id" in ($1) and lower("kind") = lower($2) and "name" not in ($3)',
             params: [1, 'internal', 'clientSecret'],
         });
     });
@@ -360,14 +362,59 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, where: { kind: 'internal', deleted_at: null } }],
+            keyValueTables: [{ ...table, condition: and(eq('kind', 'internal'), eq('deleted_at', null)) }],
         });
         const output = adapter.execute(defineQuery({ fields: ['id', 'clientId'] }));
 
         expect(output.loads![0]!.build([1])).toEqual({
-            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "deleted_at" is null and "name" in ($3)',
+            sql: 'select * from "user_attributes" where "user_id" in ($1) ' +
+                'and (lower("kind") = lower($2) and "deleted_at" is null) and "name" in ($3)',
             params: [1, 'internal', 'clientId'],
         });
+    });
+
+    it('renders an in descriptor condition in the load and the filter alike', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, condition: inArray('kind', ['internal', 'system']) }],
+        });
+        const output = adapter.execute(
+            defineQuery({ fields: ['id', 'clientId'], filters: eq('clientId', 1) }),
+            { caseSensitive: true },
+        );
+
+        expect(output.loads![0]!.build([7])).toEqual({
+            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" in($2, $3) and "name" in ($4)',
+            params: [7, 'internal', 'system', 'clientId'],
+        });
+
+        expect(output.where).toEqual(
+            'exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."kind" in($1, $2) ' +
+            'and "user_kv1"."name" = $3 ' +
+            'and ("user_kv1"."value" = $4 and "user_kv1"."value_type" = $5))',
+        );
+        expect(output.params).toEqual(['internal', 'system', 'clientId', '1', 'number']);
+    });
+
+    it('resolves descriptor condition fields against the side table, never a served key', () => {
+        // `clientId` names a column of the side table here, so it must
+        // not turn into a nested key-value `exists`.
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, condition: eq('clientId', null) }],
+        });
+        const output = adapter.execute(defineQuery({ filters: eq('tokenUrl', null) }));
+
+        expect(output.where).toEqual(
+            'not exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."clientId" is null ' +
+            'and "user_kv1"."name" = $1)',
+        );
     });
 
     it('reflects only the latest query in its loads', () => {

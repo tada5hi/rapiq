@@ -6,7 +6,7 @@
  */
 
 import { AdapterError, toDate } from '@rapiq/core';
-import type { DialectOptions, KeyValueResolved, TemporalKind } from '@rapiq/adapter-sql';
+import type { DialectOptions, KeyValueTableBase, TemporalKind } from '@rapiq/adapter-sql';
 import { FiltersBaseAdapter, escapeTableName } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
@@ -289,11 +289,9 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
     }
 
     override castText(input: string, field?: string) : string {
-        const { mainAlias } = this.queryBuilder.expressionMap;
-
         // citext is not case-foldable because its native LIKE already folds.
         // Casting it to text would silently make matching case-sensitive.
-        if (field && mainAlias?.hasMetadata && findColumnByPropertyPath(mainAlias.metadata, field)?.type === 'citext') {
+        if (field && this.resolveColumn(field)?.type === 'citext') {
             return input;
         }
 
@@ -323,9 +321,14 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
     /**
      * The column a (possibly relation-dotted) property path addresses,
      * or undefined when the builder carries no entity metadata or the
-     * path resolves to none.
+     * path resolves to none. Inside a key-value scope the path is a
+     * property of the key-value table's target.
      */
     protected resolveColumn(path: string) {
+        if (this.keyValueScope) {
+            return this.keyValueMetadata(this.keyValueScope.table).findColumnWithPropertyPath(path);
+        }
+
         const { mainAlias } = this.queryBuilder.expressionMap;
 
         if (!mainAlias || !mainAlias.hasMetadata) {
@@ -478,8 +481,8 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * The key-value table's path (schema included) as the driver
      * escapes it, read from the target's entity metadata.
      */
-    protected override keyValueTableName(resolved: KeyValueResolved) : string {
-        const { tablePath } = this.keyValueMetadata(resolved);
+    protected override keyValueTableName(table: KeyValueTableBase) : string {
+        const { tablePath } = this.keyValueMetadata(table);
 
         return escapeTableName(tablePath, (segment) => this.escapeField(segment));
     }
@@ -488,20 +491,20 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * A key-value table column is named by its property on the target
      * entity (`userId` -> `user_id`).
      */
-    protected override keyValueColumn(resolved: KeyValueResolved, column: string) : string {
-        return findKeyValueColumnName(this.keyValueMetadata(resolved), column);
+    protected override keyValueColumn(table: KeyValueTableBase, column: string) : string {
+        return findKeyValueColumnName(this.keyValueMetadata(table), column);
     }
 
     /**
      * A soft-deleted key-value row counts as absent, as it does for
      * `hydrate`, unless the bound builder reads `withDeleted`.
      */
-    protected override keyValueExtraConditions(resolved: KeyValueResolved, alias: string) : string[] {
+    protected override keyValueExtraConditions(table: KeyValueTableBase, alias: string) : string[] {
         if (this.queryBuilder.expressionMap.withDeleted) {
             return [];
         }
 
-        const { deleteDateColumn } = this.keyValueMetadata(resolved);
+        const { deleteDateColumn } = this.keyValueMetadata(table);
 
         if (!deleteDateColumn) {
             return [];
@@ -510,8 +513,8 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         return [`${alias}.${this.escapeField(deleteDateColumn.databaseName)} IS NULL`];
     }
 
-    protected keyValueMetadata(resolved: KeyValueResolved) : EntityMetadata {
-        const { target } = resolved.table as Partial<KeyValueTable>;
+    protected keyValueMetadata(table: KeyValueTableBase) : EntityMetadata {
+        const { target } = table as Partial<KeyValueTable>;
 
         if (typeof target === 'undefined') {
             throw AdapterError.featureUnsupported('filters:key-value-target');

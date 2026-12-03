@@ -12,6 +12,7 @@ import {
     isFilter,
     isFilters,
 } from '@rapiq/core';
+import { collectKeyValueConditionFields } from '@rapiq/adapter-sql';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
 import type { KeyValueTable } from '../adapter';
@@ -223,7 +224,7 @@ export function assertSchemaMatchesEntity<
                 table.foreignKey,
                 table.keyColumn || 'name',
                 table.valueColumn || 'value',
-                ...Object.keys(table.where || {}),
+                ...collectKeyValueConditionFields(table.condition),
             ];
 
             for (const property of properties) {

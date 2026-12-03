@@ -224,6 +224,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                     tables: this.keyValueTables,
                     selections: this.fields.getKeyValueSelections(),
                     added: this.fields.getKeyValueParentKeys(),
+                    caseSensitive: options.caseSensitive,
                 }) :
                 async () => {},
         };

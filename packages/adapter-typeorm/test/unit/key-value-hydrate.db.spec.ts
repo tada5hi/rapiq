@@ -13,9 +13,11 @@ import {
     Fields,
     Query,
     SchemaRegistry,
+    and,
     defineQuery,
     defineSchema,
     eq,
+    inArray,
     isBaseError,
 } from '@rapiq/core';
 import { flat } from '@rapiq/adapter-sql';
@@ -77,7 +79,7 @@ class RecordingLogger implements Logger {
 const internal : KeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
-    where: { kind: 'internal' },
+    condition: eq('kind', 'internal'),
     mount: flat(['clientId', 'tokenUrl']),
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
@@ -86,7 +88,7 @@ const internal : KeyValueTable<UserAttribute> = {
 const custom : KeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
-    where: { kind: 'custom' },
+    condition: eq('kind', 'custom'),
     mount: flat(['theme']),
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
@@ -515,7 +517,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             target: AccountSecret,
             foreignKey: 'accountCode',
             parentKey: 'code',
-            where: { scope: null },
+            condition: eq('scope', null),
             mount: flat(['apiKey']),
             decode: (row) => row.value,
             encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
@@ -553,6 +555,51 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             expect(await labels('live')).toEqual(['Acme']);
             expect(await labels('staging')).toEqual([]);
             expect(await labels(null)).toEqual(['Zeta']);
+        });
+
+        const readAndFilter = async (table: KeyValueTable<AccountSecret>, value: string) => {
+            const queryBuilder = buildAccounts();
+            const output = new TypeormAdapter({ queryBuilder, keyValueTables: [table] })
+                .execute(defineQuery<ObjectLiteral>({ fields: ['label', 'apiKey'] }));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            const filtered = buildAccounts();
+
+            new TypeormAdapter({ queryBuilder: filtered, keyValueTables: [table] })
+                .execute(defineQuery<ObjectLiteral>({ filters: eq('apiKey', value) }));
+
+            return {
+                read: entities.map((entity) => ({ ...entity })),
+                filtered: (await filtered.getMany()).map((entity) => entity.label),
+            };
+        };
+
+        it('should read and filter through an and() descriptor condition with a null equality', async () => {
+            const output = await readAndFilter({
+                ...secret,
+                condition: and(eq('name', 'apiKey'), eq('scope', null)),
+            }, 'live');
+
+            expect(output.read).toEqual([
+                { label: 'Acme', apiKey: 'live' },
+                { label: 'Zeta', apiKey: null },
+            ]);
+            expect(output.filtered).toEqual(['Acme']);
+        });
+
+        it('should read and filter through an in() descriptor condition', async () => {
+            const output = await readAndFilter({
+                ...secret,
+                condition: inArray('scope', ['staging', 'preview']),
+            }, 'zeta-staging');
+
+            expect(output.read).toEqual([
+                { label: 'Acme', apiKey: 'staging' },
+                { label: 'Zeta', apiKey: 'zeta-staging' },
+            ]);
+            expect(output.filtered).toEqual(['Zeta']);
         });
     });
 

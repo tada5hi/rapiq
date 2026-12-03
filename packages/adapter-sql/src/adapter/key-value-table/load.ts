@@ -17,7 +17,7 @@ import type {
 
 /**
  * Build the plain SQL load of one key-value table selection:
- * `select * from <table> where <fk> in (...) [and <col> = ? | and <col> is null]...
+ * `select * from <table> where <fk> in (...) [and <condition>]
  * [and <key> in (...) | and <key> not in (...)]`, placeholders numbered from 1.
  */
 export function createKeyValueLoad(
@@ -51,10 +51,13 @@ export function createKeyValueLoad(
                 `${escapeField(table.foreignKey)} in (${parentIds.map((id) => bind(id)).join(', ')})`,
             ];
 
-            for (const [key, value] of Object.entries(table.where || {})) {
-                conditions.push(value === null ?
-                    `${escapeField(key)} is null` :
-                    `${escapeField(key)} = ${bind(value)}`);
+            if (table.condition) {
+                const [sql, values] = context.renderCondition(table, table.condition, params.length);
+
+                if (sql) {
+                    conditions.push(sql);
+                    params.push(...values);
+                }
             }
 
             if (selection.names) {

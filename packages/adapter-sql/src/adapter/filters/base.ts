@@ -9,13 +9,13 @@ import { AdapterError, ITSELF } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
 import { ParamPlaceholderIndexer, escapeTableName, parseField } from '../../helpers';
 import type {
-    KeyValueOperand,
     KeyValueResolved,
     KeyValueTable,
+    KeyValueTableBase,
     KeyValueTables,
 } from '../key-value-table';
 import type { IRelationsAdapter } from '../relations';
-import type { IFiltersAdapter } from './types';
+import type { IFiltersAdapter, KeyValueScope } from './types';
 
 export abstract class FiltersBaseAdapter<
     RelationsAdapter extends IRelationsAdapter = IRelationsAdapter,
@@ -42,6 +42,12 @@ export abstract class FiltersBaseAdapter<
      * two subqueries of one statement never collide.
      */
     protected keyValueAliasIndexer : ParamPlaceholderIndexer;
+
+    /**
+     * Set on an adapter rendering conditions on a key-value table
+     * (`createKeyValueScope`): fields are columns of that table.
+     */
+    protected keyValueScope : { table: KeyValueTableBase, alias?: string } | undefined;
 
     // -----------------------------------------------------------
 
@@ -250,6 +256,15 @@ export abstract class FiltersBaseAdapter<
             throw AdapterError.featureUnsupported('filters:itself');
         }
 
+        if (this.keyValueScope) {
+            // a column of the key-value table: no relation path, no
+            // root alias.
+            const { table, alias } = this.keyValueScope;
+            const column = this.escapeField(this.keyValueColumn(table, inputNormalized));
+
+            return alias ? `${this.escapeField(alias)}.${column}` : column;
+        }
+
         const output = parseField(
             inputNormalized,
             this.rootAlias(),
@@ -281,13 +296,14 @@ export abstract class FiltersBaseAdapter<
 
     /**
      * The table serving `field`. Only undotted root keys are served:
-     * a prefixed field (elemMatch interior) or a relation path is an
+     * a prefixed field (elemMatch interior), a relation path or a
+     * field of a key-value scope (a column of the side table) is an
      * ordinary column.
      *
      * @experimental
      */
     resolveKeyValue(field: string) : KeyValueResolved | undefined {
-        if (!this.keyValueTables || this.fieldPrefix) {
+        if (!this.keyValueTables || this.fieldPrefix || this.keyValueScope) {
             return undefined;
         }
 
@@ -295,20 +311,37 @@ export abstract class FiltersBaseAdapter<
     }
 
     /**
-     * Render `exists (select 1 from <table> <kv> where <kv>.<fk> =
-     * <root>.<parentKey> [and <kv>.<col> = ?]... and <kv>.<key> = ?
-     * [and (<operands>)])`; a null equality renders `is null`. `fold[i]` case-folds the i-th operand's
-     * comparison. The correlation targets this adapter's own
-     * root alias, so a child rendering inside another subquery binds
-     * to that subquery's root.
+     * A child adapter whose fields are columns of the key-value table
+     * `table` (qualified by `alias`, bare without one): conditions
+     * rendered into it address the side table, never the root, and a
+     * served key in them is not routed to a key-value table again.
+     * It shares the placeholder numbering of this adapter.
      *
      * @experimental
      */
-    buildKeyValueExists(
-        resolved: KeyValueResolved,
-        operands: KeyValueOperand[] | undefined,
-        fold: boolean[],
-    ) : [string, unknown[]] {
+    createKeyValueScope(table: KeyValueTableBase, alias?: string) : this {
+        const child = this.child();
+
+        child.setKeyValueTables(undefined);
+        child.setFieldPrefix('');
+        child.keyValueScope = { table, alias };
+
+        return child;
+    }
+
+    /**
+     * The scope of the correlated `exists` over the key-value table of
+     * `resolved`: a fresh alias, the correlation `<kv>.<fk> =
+     * <root>.<parentKey>` and the backend's extra row conditions
+     * already in place. The caller adds the table's `condition`, the
+     * key equality and the operands, then renders `exists (select 1
+     * from <from> where <conditions>)`. The correlation targets this
+     * adapter's own root alias, so a child rendering inside another
+     * subquery binds to that subquery's root.
+     *
+     * @experimental
+     */
+    buildKeyValueScope(resolved: KeyValueResolved) : KeyValueScope {
         const rootAlias = this.rootAlias();
 
         if (!rootAlias) {
@@ -319,53 +352,20 @@ export abstract class FiltersBaseAdapter<
 
         const { table } = resolved;
         const alias = `${rootAlias}_kv${this.keyValueAliasIndexer.next()}`;
-        const column = (name: string) => `${this.escapeField(alias)}.${this.escapeField(this.keyValueColumn(resolved, name))}`;
-        const params : unknown[] = [];
-        const bind = (value: unknown) => {
-            params.push(value);
-
-            return this.buildParamPlaceholder();
-        };
+        const adapter = this.createKeyValueScope(table, alias);
 
         const parent = `${this.escapeField(rootAlias)}.${this.escapeField(this.resolveFieldName(table.parentKey || 'id'))}`;
-        const conditions = [`${column(table.foreignKey)} = ${parent}`];
 
-        // a null equality matches through `is null`: `= null` is never true.
-        const equal = (key: string, value: unknown) => (value === null ?
-            `${column(key)} is null` :
-            `${column(key)} = ${bind(value)}`);
+        adapter.whereRaw(`${adapter.buildField(table.foreignKey)} = ${parent}`);
 
-        for (const [key, value] of Object.entries(table.where || {})) {
-            conditions.push(equal(key, value));
+        for (const condition of this.keyValueExtraConditions(table, this.escapeField(alias))) {
+            adapter.whereRaw(condition);
         }
 
-        conditions.push(...this.keyValueExtraConditions(resolved, this.escapeField(alias)));
-        conditions.push(`${column(table.keyColumn || 'name')} = ${bind(resolved.key)}`);
-
-        if (operands && operands.length > 0) {
-            const valueColumn = column(table.valueColumn || 'value');
-            const groups = operands.map((operand, index) => {
-                const placeholder = bind(operand.value);
-                const parts = [
-                    fold[index] ?
-                        `${this.caseFold(valueColumn)} = ${this.caseFold(placeholder)}` :
-                        `${valueColumn} = ${placeholder}`,
-                ];
-
-                for (const [key, value] of Object.entries(operand.where || {})) {
-                    parts.push(equal(key, value));
-                }
-
-                return `(${parts.join(' and ')})`;
-            });
-
-            conditions.push(groups.length > 1 ? `(${groups.join(' or ')})` : groups[0]!);
-        }
-
-        return [
-            `exists (select 1 from ${this.keyValueTableName(resolved)} ${this.escapeField(alias)} where ${conditions.join(' and ')})`,
-            params,
-        ];
+        return {
+            adapter,
+            from: `${this.keyValueTableName(table)} ${this.escapeField(alias)}`,
+        };
     }
 
     /**
@@ -373,14 +373,14 @@ export abstract class FiltersBaseAdapter<
      * descriptor addresses the table differently (an entity target)
      * override this.
      */
-    protected keyValueTableName(resolved: KeyValueResolved) : string {
-        const { table } = resolved.table as Partial<KeyValueTable>;
+    protected keyValueTableName(table: KeyValueTableBase) : string {
+        const name = (table as Partial<KeyValueTable>).table;
 
-        if (typeof table !== 'string') {
+        if (typeof name !== 'string') {
             throw AdapterError.featureUnsupported('filters:key-value-table-name');
         }
 
-        return escapeTableName(table, (segment) => this.escapeField(segment));
+        return escapeTableName(name, (segment) => this.escapeField(segment));
     }
 
     /**
@@ -388,7 +388,7 @@ export abstract class FiltersBaseAdapter<
      * descriptors name columns directly; backends with metadata
      * override this to map property names.
      */
-    protected keyValueColumn(_resolved: KeyValueResolved, column: string) : string {
+    protected keyValueColumn(_table: KeyValueTableBase, column: string) : string {
         return column;
     }
 
@@ -397,7 +397,7 @@ export abstract class FiltersBaseAdapter<
      * `exists`, for example a soft-delete check a backend with entity
      * metadata applies. `alias` is the escaped alias of the row.
      */
-    protected keyValueExtraConditions(_resolved: KeyValueResolved, _alias: string) : string[] {
+    protected keyValueExtraConditions(_table: KeyValueTableBase, _alias: string) : string[] {
         return [];
     }
 
@@ -444,6 +444,7 @@ export abstract class FiltersBaseAdapter<
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
         child.setKeyValueTables(this.keyValueTables);
         child.keyValueAliasIndexer = this.keyValueAliasIndexer;
+        child.keyValueScope = this.keyValueScope;
 
         return child;
     }

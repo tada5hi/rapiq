@@ -37,6 +37,18 @@ const MATCH_OPERATORS : Record<MatchPlan['pattern']['mode'], string> = {
     regex: 'regex',
 };
 
+/**
+ * The case sensitivity a key-value table condition renders with. A
+ * field list names root keys, not columns of the side table, so only
+ * a query that is case-sensitive throughout keeps the condition
+ * case-sensitive.
+ *
+ * @experimental
+ */
+export function toKeyValueCaseSensitive(input: VisitorOptions['caseSensitive']) : boolean {
+    return input === true;
+}
+
 const COMPARE_SYMBOLS : Record<PlanCompareOperator, string> = {
     eq: '=',
     lt: '<',
@@ -341,16 +353,71 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
         );
     }
 
+    /**
+     * Render `exists (select 1 from <table> <kv> where <kv>.<fk> =
+     * <root>.<parentKey> [and <condition>] and <kv>.<key> = ?
+     * [and (<operands>)])`. The table's `condition` and each operand's
+     * `condition` are interpreted through the plan like any filter,
+     * with fields resolved against the key-value table. `fold[i]`
+     * case-folds the i-th operand's value comparison.
+     */
     protected buildKeyValueExists(
         resolved: KeyValueResolved,
         operands?: KeyValueOperand[],
         fold: boolean[] = [],
     ) : [string, unknown[]] {
-        if (!this.adapter.buildKeyValueExists) {
+        if (!this.adapter.buildKeyValueScope) {
             throw AdapterError.featureUnsupported('filters:key-value');
         }
 
-        return this.adapter.buildKeyValueExists(resolved, operands, fold);
+        const { table } = resolved;
+        const { adapter: scope, from } = this.adapter.buildKeyValueScope(resolved);
+
+        if (table.condition) {
+            this.renderInto(scope, table.condition);
+        }
+
+        scope.where(table.keyColumn || 'name', '=', resolved.key);
+
+        if (operands && operands.length > 0) {
+            const valueColumn = scope.buildField(table.valueColumn || 'value');
+            const groups = scope.child();
+
+            operands.forEach((operand, index) => {
+                const group = groups.child();
+                const placeholder = group.buildParamPlaceholder();
+
+                group.whereRaw(
+                    fold[index] ?
+                        `${group.caseFold(valueColumn)} = ${group.caseFold(placeholder)}` :
+                        `${valueColumn} = ${placeholder}`,
+                    operand.value,
+                );
+
+                if (operand.condition) {
+                    this.renderInto(group, operand.condition);
+                }
+
+                groups.merge(group, 'and');
+            });
+
+            scope.merge(groups, 'or');
+        }
+
+        const [where, params] = scope.getQueryAndParameters();
+
+        return [`exists (select 1 from ${from} where ${where})`, params];
+    }
+
+    /**
+     * Interpret a key-value table condition into `adapter` by the plan
+     * rules (case folding, complement law).
+     */
+    protected renderInto(adapter: IFiltersAdapter, condition: ICondition) : void {
+        new FiltersVisitor(adapter, {
+            ...this.options,
+            caseSensitive: toKeyValueCaseSensitive(this.options.caseSensitive),
+        }).visitFilters(condition);
     }
 
     protected encodeKeyValue(resolved: KeyValueResolved, field: string, value: unknown) : KeyValueOperand {

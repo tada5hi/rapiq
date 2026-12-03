@@ -8,8 +8,16 @@
 import { AdapterError } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
 import type { KeyValueSelection, KeyValueTables } from '@rapiq/adapter-sql';
-import { readKeyValueParent, stripKeyValueParent } from '@rapiq/adapter-sql';
+import {
+    FiltersVisitor,
+    collectKeyValueConditionFields,
+    readKeyValueParent,
+    stripKeyValueParent,
+    toKeyValueCaseSensitive,
+} from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
+import { FiltersAdapter } from '../filters';
+import { RelationsAdapter } from '../relations';
 import { findKeyValueColumnName } from './column';
 import type { KeyValueTable } from './types';
 
@@ -31,14 +39,20 @@ type KeyValueHydrateContext = {
      * removed from each entity after the merge.
      */
     added: string[],
+    /**
+     * The execute()'s case sensitivity; a table `condition` renders by
+     * the same plan rules as in the filters.
+     */
+    caseSensitive?: string[] | boolean,
 };
 
 /**
  * Build `hydrate()`: one query per selection over the target entity
- * (`foreignKey IN (ids)`, the `where` equalities, `keyColumn IN (names)`
+ * (`foreignKey IN (ids)`, the table `condition`, `keyColumn IN (names)`
  * unless every row loads), mounted through the registry. The rows carry
  * the target's selected columns plus `foreignKey`, `keyColumn`,
- * `valueColumn` and the `where` keys, even when declared `select: false`.
+ * `valueColumn` and the `condition` fields, even when declared
+ * `select: false`.
  *
  * @internal
  */
@@ -75,7 +89,7 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (entiti
             let rows : ObjectLiteral[] = [];
 
             if (ids.size > 0) {
-                rows = await loadRows(context.queryBuilder, selection, [...ids]);
+                rows = await loadRows(context, selection, [...ids]);
             }
 
             context.tables.mount(entities, selection, rows, {
@@ -94,10 +108,11 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (entiti
 }
 
 async function loadRows(
-    root: SelectQueryBuilder<any>,
+    context: KeyValueHydrateContext,
     selection: KeyValueSelection<KeyValueTable>,
     ids: unknown[],
 ) : Promise<ObjectLiteral[]> {
+    const root = context.queryBuilder;
     const { table } = selection;
 
     if (typeof table.target === 'undefined') {
@@ -118,7 +133,7 @@ async function loadRows(
         table.foreignKey,
         table.keyColumn || 'name',
         table.valueColumn || 'value',
-        ...Object.keys(table.where || {}),
+        ...collectKeyValueConditionFields(table.condition),
     ]);
 
     for (const property of required) {
@@ -139,16 +154,17 @@ async function loadRows(
 
     queryBuilder.where(`${column(table.foreignKey)} IN (:...kv_ids)`, { kv_ids: ids });
 
-    Object.entries(table.where || {}).forEach(([key, value], index) => {
-        // `= null` is never true; a null equality matches through IS NULL.
-        if (value === null) {
-            queryBuilder.andWhere(`${column(key)} IS NULL`);
+    if (table.condition) {
+        // the same plan rules as the filter `exists`, with fields
+        // resolved against the target.
+        const filters = new FiltersAdapter(queryBuilder, new RelationsAdapter(queryBuilder));
+        const scope = filters.createKeyValueScope(table, alias);
 
-            return;
-        }
+        new FiltersVisitor(scope, { caseSensitive: toKeyValueCaseSensitive(context.caseSensitive) })
+            .visitFilters(table.condition);
 
-        queryBuilder.andWhere(`${column(key)} = :kv_where_${index}`, { [`kv_where_${index}`]: value });
-    });
+        scope.execute();
+    }
 
     if (selection.names) {
         queryBuilder.andWhere(`${column(table.keyColumn || 'name')} IN (:...kv_names)`, { kv_names: selection.names });

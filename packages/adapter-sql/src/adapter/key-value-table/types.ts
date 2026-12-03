@@ -5,11 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { FieldOperator, ObjectLiteral } from '@rapiq/core';
+import type { FieldOperator, ICondition, ObjectLiteral } from '@rapiq/core';
 
 export type KeyValueOperand = {
     value: string,
-    where?: Record<string, unknown>,
+    /**
+     * A further condition on the key-value row for this operand (e.g.
+     * `eq('value_type', 'boolean')`), its fields columns of the
+     * key-value table.
+     */
+    condition?: ICondition,
 };
 
 export type KeyValueMount = {
@@ -29,7 +34,13 @@ export type KeyValueMount = {
 };
 
 export type KeyValueTableBase<ROW extends ObjectLiteral = ObjectLiteral> = {
-    where?: Record<string, unknown>,
+    /**
+     * The condition every row of the table satisfies (e.g.
+     * `eq('kind', 'internal')`), its fields columns of the key-value
+     * table, rendered by the same rules as a filter. Rows outside it
+     * are invisible.
+     */
+    condition?: ICondition,
     mount: KeyValueMount,
     decode: (row: ROW) => unknown,
     encode: (operand: unknown, name: string) => KeyValueOperand | undefined,
@@ -60,7 +71,7 @@ export type KeyValueResolved<T extends KeyValueTableBase = KeyValueTableBase> = 
 export type KeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase> = {
     table: T,
     /**
-     * undefined = all rows under `where`
+     * undefined = all rows under `condition`
      */
     names: string[] | undefined,
     /**
@@ -97,7 +108,7 @@ export type KeyValueSelectField = {
 export type KeyValueLoad = {
     /**
      * The stored names to load; undefined loads every row under the
-     * table's `where`.
+     * table's `condition`.
      */
     names: string[] | undefined,
     build(parentIds: unknown[]): { sql: string, params: unknown[] },
@@ -119,6 +130,11 @@ export type KeyValueLoad = {
 export type KeyValueLoadContext = {
     escapeField: (input: string) => string,
     paramPlaceholder: (index: number) => string,
+    /**
+     * Render a key-value table condition on the table's bare columns,
+     * its placeholders numbered after the first `offset`.
+     */
+    renderCondition: (table: KeyValueTable, condition: ICondition, offset: number) => [string, unknown[]],
     /**
      * The parent-key state shared by the loads of one execute().
      */

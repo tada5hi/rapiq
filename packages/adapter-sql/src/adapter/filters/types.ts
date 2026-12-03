@@ -6,7 +6,7 @@
  */
 
 import type { DialectOptions, TemporalKind  } from '../../dialect';
-import type { KeyValueOperand, KeyValueResolved, KeyValueTable } from '../key-value-table';
+import type { KeyValueResolved, KeyValueTable } from '../key-value-table';
 import type { ISubAdapter } from '../types';
 
 
@@ -73,18 +73,16 @@ export interface IFiltersAdapter extends ISubAdapter {
     resolveKeyValue?(field: string) : KeyValueResolved | undefined;
 
     /**
-     * Render a correlated `exists (...)` over the key-value table for
-     * one served name, with the operands OR-ed inside (none: the row
-     * merely exists). `fold[i]` case-folds the i-th operand. Placeholders are allocated in order and the
-     * returned params match them.
+     * The scope of a correlated `exists (...)` over the key-value table
+     * serving one name: an adapter whose fields are columns of that
+     * table (correlated to this adapter's root row already) and the
+     * `from` clause (`<table> <alias>`). The caller renders the
+     * table's `condition`, the key equality and the operands into the
+     * adapter. Placeholders continue this adapter's numbering.
      *
      * @experimental
      */
-    buildKeyValueExists?(
-        resolved: KeyValueResolved,
-        operands: KeyValueOperand[] | undefined,
-        fold: boolean[],
-    ) : [string, unknown[]];
+    buildKeyValueScope?(resolved: KeyValueResolved) : KeyValueScope;
 
     merge<
         T extends IFiltersAdapter,
@@ -106,3 +104,14 @@ export type FiltersContainerOptions = {
      */
     keyValueTables?: KeyValueTable[],
 } & DialectOptions;
+
+/**
+ * @experimental
+ */
+export type KeyValueScope = {
+    adapter: IFiltersAdapter,
+    /**
+     * `<table> <alias>`, escaped.
+     */
+    from: string,
+};
