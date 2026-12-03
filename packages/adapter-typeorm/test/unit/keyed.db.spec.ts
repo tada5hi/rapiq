@@ -109,7 +109,10 @@ type FieldsHooks = {
     validateMany?: KeyValidatorMany,
 };
 
-function buildRegistry(input?: KeyValidatorMany | FieldsHooks) : SchemaRegistry {
+function buildRegistry(
+    input?: KeyValidatorMany | FieldsHooks,
+    relationsDefault?: string[],
+) : SchemaRegistry {
     const registry = new SchemaRegistry();
     const hooks : FieldsHooks = typeof input === 'function' ? { validateMany: input } : (input || {});
 
@@ -126,6 +129,7 @@ function buildRegistry(input?: KeyValidatorMany | FieldsHooks) : SchemaRegistry 
         relations: {
             allowed: ['attributes'],
             keyed: ['attributes'],
+            ...(relationsDefault ? { default: relationsDefault } : {}),
         },
     }));
 
@@ -339,6 +343,21 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
         });
         expect(entities.beta!.attributes).toEqual({ department: 'sales', location: 'paris' });
         expect(entities.none!.attributes).toEqual({});
+    });
+
+    it('should gate a keyed relations default the client did not name', async () => {
+        const validateMany = vi.fn((names: string[]) => Object.fromEntries(names
+            .map((name) => [name, name !== 'attributes.salary'])));
+
+        const entities = byName(await load(parse({}, buildRegistry(validateMany, ['attributes']))));
+
+        expect(validateMany).toHaveBeenCalledTimes(1);
+        expect(entities.alpha!.attributes).toEqual({
+            department: 'sales',
+            location: 'berlin',
+            'app.theme': 'dark',
+        });
+        expect(entities.beta!.attributes).toEqual({ department: 'sales', location: 'paris' });
     });
 
     it('should gate an exclusion-only fieldset through the schema validateMany', async () => {

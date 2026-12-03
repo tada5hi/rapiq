@@ -24,9 +24,9 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * Verify that every key referenced by the schema exists on the entity:
  * plain keys must be column property paths (embedded paths included),
  * dotted keys must be headed by a relation, and `relations.allowed`
- * keys must be relation property names. Turns silent schema/entity
- * drift (e.g. a renamed column) into a boot-time failure instead of
- * a dead allow-list entry or a runtime adapter error.
+ * and `relations.default` keys must be relation property names. Turns
+ * silent schema/entity drift (e.g. a renamed column) into a boot-time
+ * failure instead of a dead allow-list entry or a runtime adapter error.
  *
  * Declared `indexes` are verified on top: every sequence must be a
  * leftmost prefix of the primary key, of a unique constraint or of
@@ -190,7 +190,8 @@ export function assertSchemaMatchesEntity<
     // one is reported as such rather than as an unbacked sequence.
     checkPlainKeys(schema.indexes);
 
-    // relation keys resolve against relations only — the first
+    // relation keys resolve against relations only (the allow-list
+    // getter folds in every `relations.default` entry): the first
     // (or sole) segment must be a relation property name.
     for (const key of schema.relations.allowed || []) {
         const head = headOf(key);

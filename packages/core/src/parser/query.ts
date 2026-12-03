@@ -230,7 +230,9 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             const rejected = this.applyRelationValidations(ledger, options, issueCollector);
 
             this.pruneByRelations(output, rejected, options, issueCollector);
-            this.rejectGroupedRelations(output, options, issueCollector);
+            this.rejectGroupedRelations(output, options, issueCollector, isEmptyParameterInput(
+                this.readParameter(data, Parameter.RELATIONS),
+            ));
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
@@ -370,7 +372,9 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             const rejected = await this.applyRelationValidationsAsync(ledger, options, issueCollector);
 
             this.pruneByRelations(output, rejected, options, issueCollector);
-            this.rejectGroupedRelations(output, options, issueCollector);
+            this.rejectGroupedRelations(output, options, issueCollector, isEmptyParameterInput(
+                this.readParameter(data, Parameter.RELATIONS),
+            ));
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
@@ -484,7 +488,8 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     }
 
     /**
-     * When the client supplied an include, it additionally gates the
+     * When the client supplied an include (or the schema's default
+     * includes stand in for an absent one), it additionally gates the
      * relation paths of fields (a field projected through a relation the
      * query does not hydrate means nothing). Filters and sorts are not
      * gated by it: they receive {@link withoutIncludes}, and their relation
@@ -498,7 +503,9 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         relationsInput: unknown,
         relations: IRelations,
     ) : void {
-        if (typeof relationsInput !== 'undefined') {
+        // the schema's default includes stand in for an absent input
+        // and gate the fields like an explicit include would.
+        if (typeof relationsInput !== 'undefined' || relations.value.length > 0) {
             parameterOptions.relations = relations;
         }
     }
@@ -801,9 +808,10 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
      * the schema default, judged after relation pruning; a custom condition
      * is opaque and traverses nothing) gates nothing and is rejected under
      * the relations failure policy: recorded when throwing, dropped
-     * otherwise, which changes no row. A prefix of a traversed path counts
-     * as traversed. A parse that skips filters cannot tell, so it keeps
-     * every include.
+     * otherwise, which changes no row. Schema default includes
+     * (`defaulted`: the client sent none) are server-authored and always
+     * dropped silently. A prefix of a traversed path counts as traversed.
+     * A parse that skips filters cannot tell, so it keeps every include.
      */
     protected rejectGroupedRelations<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -811,6 +819,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         output: QueryContext,
         options: ParseQueryOptions<RECORD>,
         issueCollector: IIssueCollector,
+        defaulted = false,
     ) : void {
         if (
             !output.relations ||
@@ -827,7 +836,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             (options.schema ? this.registry.getOrFail(options.schema).relations.throwOnFailure : undefined) ??
             false;
 
-        if (!throwOnFailure) {
+        if (!throwOnFailure || defaulted) {
             output.relations = new Relations(output.relations.value.filter((relation) => traversed(relation.name)));
 
             return;

@@ -5,8 +5,10 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { arrayToPath } from 'pathtrace';
 import { Parameter } from '../../../constants';
 import type { ObjectLiteral } from '../../../types';
+import { toIssuePath } from '../../../utils';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import type { RelationsOptions, RelationsSchemaDescription } from './types';
 
@@ -18,8 +20,43 @@ export class RelationsSchema<
         super(input, Parameter.RELATIONS);
     }
 
-    get allowed() {
-        return this.options.allowed;
+    /**
+     * The effective allow-list: the declared one plus every `default`
+     * entry and its parents (a default is always permitted, like a
+     * fields default).
+     * Undefined when neither is declared.
+     */
+    get allowed() : string[] | undefined {
+        const { allowed, default: defaults } = this.options;
+
+        if (typeof defaults === 'undefined') {
+            return allowed;
+        }
+
+        const output : string[] = allowed ? [...allowed] : [];
+
+        // a default is included with its parents, so they count too.
+        for (const name of defaults) {
+            const segments = toIssuePath(name);
+
+            for (let i = 1; i <= segments.length; i++) {
+                const path = arrayToPath(segments.slice(0, i));
+
+                if (!output.includes(path)) {
+                    output.push(path);
+                }
+            }
+        }
+
+        return output;
+    }
+
+    /**
+     * The relations included when the client sends none, undefined
+     * when none are declared.
+     */
+    get default() : string[] | undefined {
+        return this.options.default;
     }
 
     get mapping() {
@@ -50,10 +87,15 @@ export class RelationsSchema<
      * since the schema mapping lives on the parent schema.
      */
     describe() : RelationsSchemaDescription {
+        const { allowed } = this;
+
         return {
-            allowed: typeof this.options.allowed === 'undefined' ?
+            allowed: typeof allowed === 'undefined' ?
                 null :
-                [...this.options.allowed],
+                [...allowed],
+            default: typeof this.options.default === 'undefined' ?
+                null :
+                [...this.options.default],
             keyed: typeof this.options.keyed === 'undefined' ?
                 null :
                 [...this.options.keyed],

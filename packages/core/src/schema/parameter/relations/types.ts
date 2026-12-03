@@ -13,6 +13,17 @@ export type RelationsOptions<
     CONTEXT = any,
 > = KeyValidatableSchemaOptions<CONTEXT> & {
     allowed?: SimpleResourceKeys<T>[],
+    /**
+     * Relations included when the client sends no (or an empty)
+     * relations input; any include of the client replaces them. Like
+     * the other parameter defaults they are server-authored: they
+     * bypass the `validate`/`validateMany` hooks (#1017) and count as
+     * allowed, so a client may also include them explicitly. Declaring
+     * a default without `allowed` makes the default the allow-list.
+     * Parents are included like for an explicit include. Applies to
+     * the root schema of a parse only.
+     */
+    default?: SimpleResourceKeys<T>[],
     includeParents?: boolean | string[] | string,
     // maps input name to local name
     mapping?: Record<string, string>,
@@ -68,7 +79,15 @@ export type RelationsOptions<
  * array is an explicit "nothing" (with an empty `schemas` record).
  */
 export type RelationsSchemaDescription = {
+    /**
+     * The effective allow-list: the declared one plus every
+     * `default` entry.
+     */
     allowed: string[] | null,
+    /**
+     * The declared default includes; `null` when none are declared.
+     */
+    default: string[] | null,
     /**
      * The declared keyed relations; `null` when none are declared.
      * A keyed relation has no governing schema, so it is absent from

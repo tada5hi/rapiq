@@ -14,6 +14,7 @@ export * from './schema';
 export * from './types';
 
 export {
+    isEmptyParameterInput,
     isObject,
     isPropertySet,
     normalizeParameter,

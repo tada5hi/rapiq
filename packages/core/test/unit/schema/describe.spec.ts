@@ -47,6 +47,7 @@ describe('src/schema/**/describe', () => {
             pagination: { maxLimit: 50 },
             relations: {
                 allowed: ['realm', 'items'],
+                default: null,
                 keyed: null,
                 schemas: {
                     realm: 'realm',
@@ -82,6 +83,7 @@ describe('src/schema/**/describe', () => {
             pagination: { maxLimit: null },
             relations: {
                 allowed: null,
+                default: null,
                 keyed: null,
                 schemas: null,
             },
@@ -108,6 +110,7 @@ describe('src/schema/**/describe', () => {
         expect(output.fields).toEqual({ default: null, allowed: [] });
         expect(output.relations).toEqual({
             allowed: [],
+            default: null,
             keyed: null,
             schemas: {},
         });
@@ -152,6 +155,7 @@ describe('src/schema/**/describe', () => {
             fields: { default: null, allowed: ['id', 'name'] },
             relations: {
                 allowed: ['realm'],
+                default: null,
                 keyed: null,
                 schemas: { realm: 'realm' },
             },
@@ -228,6 +232,25 @@ describe('src/schema/**/describe', () => {
         expect(schema.filters.allowed).toEqual(['id']);
         expect(schema.relations.allowed).toEqual(['realm']);
         expect(schema.sort.default).toEqual({ name: 'DESC' });
+    });
+
+    it('should describe the relations default and fold it into the allow-list', () => {
+        const schema = defineSchema<User>({
+            name: 'user',
+            relations: { allowed: ['items'], default: ['realm'] },
+        });
+
+        const output = schema.describe();
+
+        expect(output.relations).toEqual({
+            allowed: ['items', 'realm'],
+            default: ['realm'],
+            keyed: null,
+            schemas: { items: 'items', realm: 'realm' },
+        });
+
+        output.relations!.default!.push('mutated');
+        expect(schema.relations.default).toEqual(['realm']);
     });
 
     it('should normalize the strict flag to its effective default', () => {

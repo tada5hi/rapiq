@@ -65,6 +65,7 @@ describe('keyed relations', () => {
 
             expect(output.relations).toEqual({
                 allowed: ['realm', 'attributes'],
+                default: null,
                 keyed: ['attributes'],
                 schemas: { realm: 'realm' },
             });

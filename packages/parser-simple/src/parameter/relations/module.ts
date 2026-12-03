@@ -17,6 +17,7 @@ import {
     ResolutionScope,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
+    isEmptyParameterInput,
     isObject,
     parseKey,
     toIssuePath,
@@ -162,6 +163,10 @@ export class SimpleRelationsParser extends BaseParser<
     ) : Relations {
         const output = new Relations();
 
+        if (scope.path.length === 0 && isEmptyParameterInput(input)) {
+            return this.applyDefaults(scope);
+        }
+
         const normalized = this.includeParents(this.normalize(input, scope));
         const grouped = this.groupArrayByBasePath(normalized);
 
@@ -207,6 +212,30 @@ export class SimpleRelationsParser extends BaseParser<
         }
 
         return output;
+    }
+
+    /**
+     * The schema's default includes, for a parse the client sent no
+     * relations input to. Defaults are server-authored: they are canonical
+     * names, so they bypass the alias mapping, the allow-list and the
+     * relations hooks (no obligation is recorded), like the fields, filters
+     * and sorts defaults do (#1017). Parents are included like for an
+     * explicit include. Only the parse root applies them: a child
+     * schema's defaults never do.
+     */
+    protected applyDefaults<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        scope: ResolutionScope<`${Parameter.RELATIONS}`, RECORD>,
+    ) : Relations {
+        const { default: defaults } = scope.schema;
+
+        if (!defaults || defaults.length === 0) {
+            return new Relations();
+        }
+
+        return new Relations(this.includeParents(defaults)
+            .map((name) => new Relation(name)));
     }
 
     // --------------------------------------------------
