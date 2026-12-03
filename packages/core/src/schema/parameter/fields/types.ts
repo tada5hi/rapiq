@@ -17,9 +17,11 @@ export type FieldsOptions<
     default?: FieldKeys<T>[],
     /**
      * Dynamic per-field gate, e.g. an actor permission check.
-     * Runs once per client-requested field against the schema that
-     * governs it (the target schema for dotted keys). Schema defaults
-     * bypass the hook.
+     * Runs once per field against the schema that governs it (the
+     * target schema for dotted keys): every client-requested field,
+     * every field the schema expands into the projection (`default` or
+     * `allowed`), whose rejection drops it silently, and for a keyed
+     * relation every key a filter names or a whole-map read loads.
      *
      * Answering with an `ICondition` keeps the field and marks it
      * visible only on rows satisfying that condition. The condition is
@@ -29,9 +31,9 @@ export type FieldsOptions<
     validate?: KeyValidator<CONTEXT>,
     /**
      * Batched form of {@link FieldsOptions.validate}: called once per
-     * relation position with every client-requested field this schema
-     * governs there, so an authorization policy can be compiled once
-     * instead of once per field. A field missing from the returned
+     * relation position with every field this schema governs there
+     * (requested or expanded from the schema), so an authorization
+     * policy can be compiled once instead of once per field. A field missing from the returned
      * record is rejected. Mutually exclusive with `validate`.
      */
     validateMany?: KeyValidatorMany<CONTEXT>,
