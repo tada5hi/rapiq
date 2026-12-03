@@ -137,7 +137,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     } {
         const scope = this.scopeFor(options, ledger, issueCollector);
         const pending : FieldObligation[] = [];
-        const output = this.parseWithScope(input, scope, pending);
+        const excluded : string[] = [];
+        const output = this.parseWithScope(input, scope, pending, excluded);
         const conditions = new Map<string, ICondition>();
 
         const rejected = applyKeySchemaValidation(pending, options.context, {
@@ -149,7 +150,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         let result = this.prune(output, rejected, conditions);
 
-        const fallback = this.fallback(result, output, rejected, pending, options, ledger, issueCollector);
+        const fallback = this.fallback(result, output, rejected, excluded, pending, options, ledger, issueCollector);
 
         if (fallback) {
             const fallbackConditions = new Map<string, ICondition>();
@@ -190,7 +191,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     }> {
         const scope = this.scopeFor(options, ledger, issueCollector);
         const pending : FieldObligation[] = [];
-        const output = this.parseWithScope(input, scope, pending);
+        const excluded : string[] = [];
+        const output = this.parseWithScope(input, scope, pending, excluded);
         const conditions = new Map<string, ICondition>();
 
         const rejected = await applyKeySchemaValidationAsync(pending, options.context, {
@@ -202,7 +204,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         let result = this.prune(output, rejected, conditions);
 
-        const fallback = this.fallback(result, output, rejected, pending, options, ledger, issueCollector);
+        const fallback = this.fallback(result, output, rejected, excluded, pending, options, ledger, issueCollector);
 
         if (fallback) {
             const fallbackConditions = new Map<string, ICondition>();
@@ -239,7 +241,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * the filters parser's defaults fallback. The rejected names are
      * subtracted from the fallback: unlike an allow-list failure, a validate
      * hook can deny a field the allow-list expansion would re-materialize,
-     * and a denial must never resurrect. Every other name of the
+     * and a denial must never resurrect, and neither may a name the client
+     * excluded (`excluded`, the full paths of its `-` modifiers): the
+     * re-derivation reads no input, so it would expand an excluded name
+     * back. Every other name of the
      * re-derivation is implicit, so it is returned with its pending hook
      * obligations (silent ones, see `parseWithScope`) for the caller to
      * evaluate; nothing resolves client input, so no relation obligation
@@ -257,6 +262,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         pruned: IFields,
         parsed: IFields,
         rejected: string[],
+        excluded: string[],
         pending: FieldObligation[],
         options: SimpleFieldsParseOptions<RECORD>,
         ledger: RelationLedger,
@@ -275,11 +281,13 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const fallbackPending : FieldObligation[] = [];
         const output = this.parseWithScope(undefined, this.scopeFor(options, ledger, issueCollector), fallbackPending);
 
+        const dropped = new Set([...rejected, ...excluded]);
+
         return {
             output: new Fields(output.value.filter(
-                (field) => !rejected.includes(field.name),
+                (field) => !dropped.has(field.name),
             )),
-            pending: fallbackPending.filter((entry) => !rejected.includes(entry.path)),
+            pending: fallbackPending.filter((entry) => !dropped.has(entry.path)),
         };
     }
 
@@ -370,6 +378,47 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     }
 
     /**
+     * The hook that judges an implicit (schema-expanded) field `name` of
+     * the level `scope` governs, and the key it is judged under. A dotted
+     * name (`items.secret` in a root `default`) is a field of the related
+     * record, so the related schema's hook judges its leaf, under the
+     * relation path, exactly as it judges `fields[items]=secret`. The walk
+     * runs on a silent probe of the scope: the name is server-authored, so
+     * it neither records a relation obligation nor reports a failure. A
+     * relation the probe cannot resolve to a registered schema, and a keyed
+     * relation (its keys belong to the parent record), leave the name with
+     * the hook of `scope`.
+     */
+    protected implicitObligationTarget<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        scope: FieldsScope<RECORD>,
+        name: string,
+    ) : Pick<FieldObligation, 'key' | 'schema'> {
+        const separatorIndex = name.lastIndexOf('.');
+        const head = separatorIndex === -1 ? '' : name.substring(0, separatorIndex);
+
+        if (
+            head.length === 0 ||
+            scope.isKeyedRelation(head.split('.')[0] as string)
+        ) {
+            return { key: name, schema: scope.schema };
+        }
+
+        const probe = ResolutionScope.for(this.registry, Parameter.FIELDS, scope.schema, {
+            throwOnFailure: false,
+            obligationSink: [],
+        });
+        const child = probe.descend(head, { optional: true, gated: false });
+
+        if (!(child instanceof ResolutionScope) || !child.schema.name) {
+            return { key: name, schema: scope.schema };
+        }
+
+        return { key: name.substring(separatorIndex + 1), schema: child.schema };
+    }
+
+    /**
      * Drop the rejected fields and attach the visibility condition of every
      * condition-gated one. The gated field stays projected: its condition
      * only restricts on which rows the value is visible, and is applied
@@ -403,6 +452,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         input: unknown,
         scope: ResolutionScope<`${Parameter.FIELDS}`, RECORD>,
         pending: FieldObligation[],
+        excluded: string[] = [],
     ) : IFields {
         const { schema } = scope;
 
@@ -448,6 +498,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
                 fields.value.push(new Field(resolved.name, operator));
 
+                if (operator === FieldOperator.EXCLUDE) {
+                    excluded.push(resolved.name);
+                }
+
                 // an excluded field never reaches the output — validating its
                 // read access would be backwards (and could throw). The relations
                 // it traverses are still authorized: the scope records them on
@@ -483,15 +537,12 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 continue;
             }
 
-            const entry : FieldObligation = {
-                key: field.name,
+            pending.push({
+                ...this.implicitObligationTarget(scope, field.name),
                 path: field.name,
-                schema,
                 throwOnFailure: false,
                 implicit: true,
-            };
-
-            pending.push(entry);
+            });
         }
 
         const keys = Object.keys(normalized);
@@ -566,7 +617,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             }
 
             const childPending : FieldObligation[] = [];
-            const relationOutput = this.parseWithScope(grouped[key], child, childPending);
+            const childExcluded : string[] = [];
+            const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded);
+
+            excluded.push(...childExcluded.map((name) => `${child.segment}.${name}`));
 
             output.value.push(...relationOutput.value.map(
                 (element) => new Field(`${child.segment}.${element.name}`, element.operator),
