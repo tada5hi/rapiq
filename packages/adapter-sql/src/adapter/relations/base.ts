@@ -7,6 +7,7 @@
 
 import type { RelationAliasFn } from '../../helpers';
 import { buildRelationAlias, splitFirst } from '../../helpers';
+import type { IKeyValueTableRegistry } from '../key-value';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
 
 export abstract class RelationsBaseAdapter implements IRelationsAdapter {
@@ -39,11 +40,39 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     protected relationAlias : RelationAliasFn;
 
+    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
+
+    /**
+     * Included relations a key-value mount serves: loaded from the
+     * key-value table, never joined.
+     */
+    protected keyValueRelations : string[];
+
     // -----------------------------------------------------------
 
     protected constructor(options: RelationsAdapterBaseOptions = {}) {
         this.value = [];
+        this.keyValueRelations = [];
         this.relationAlias = options.relationAlias ?? buildRelationAlias;
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * @experimental
+     */
+    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
+        this.keyValueTableRegistry = registry;
+    }
+
+    /**
+     * The included relations a key-value mount serves (see
+     * `KeyValueMount.relation`).
+     *
+     * @experimental
+     */
+    getKeyValueRelations() : string[] {
+        return [...this.keyValueRelations];
     }
 
     // -----------------------------------------------------------
@@ -74,6 +103,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     clear() {
         this.value = [];
+        this.keyValueRelations = [];
     }
 
     // -----------------------------------------------------------
@@ -88,6 +118,16 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     add(relation: string, options: RelationAddOptions = {}) {
         const include = options.include ?? false;
+
+        // a relation a key-value mount serves is loaded from its table,
+        // never joined.
+        if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelation(relation)) {
+            if (include && !this.keyValueRelations.includes(relation)) {
+                this.keyValueRelations.push(relation);
+            }
+
+            return true;
+        }
 
         let path : string | undefined;
         let last : string | undefined = relation;

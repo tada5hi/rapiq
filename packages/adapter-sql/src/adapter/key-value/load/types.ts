@@ -22,8 +22,8 @@ export type KeyValueLoad = {
     names: string[] | undefined,
     build(parentIds: unknown[]): { sql: string, params: unknown[] },
     /**
-     * Mount the decoded rows onto `records` (a requested name without a
-     * row mounts `null`). The last merge of an execute()'s loads, in
+     * Mount the decoded rows onto `records` (a requested flat name
+     * without a row mounts `null`; a nested map leaves it absent). The last merge of an execute()'s loads, in
      * whatever order they run, drops the parent keys the adapter
      * appended to the selection only for the loads; until then the
      * records keep them for the next `build`.
@@ -79,8 +79,10 @@ export type KeyValueLoadParents = {
  */
 export type KeyValueLoadPlan<T extends KeyValueTableBase = KeyValueTableBase> = {
     /**
-     * A served name was explicitly included. Without one, the loads
-     * read the declared names minus the excluded next to every column.
+     * A name served as a root property (a flat mount) was explicitly
+     * included. Without one, flat loads read the declared names minus
+     * the excluded next to every column. A key of a nested mount
+     * (`<relation>.<key>`) never counts: it does not narrow the root.
      */
     includes: boolean,
     items: {

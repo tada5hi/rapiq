@@ -80,6 +80,40 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
             }
         }
 
+        // a nested mount serves its relation as a whole: another
+        // mount answering the relation itself, or a relation sharing
+        // its prefix, would split one key between two tables.
+        for (const table of tables) {
+            const { relation } = table.mount;
+
+            if (typeof relation === 'undefined') {
+                continue;
+            }
+
+            for (const other of tables) {
+                if (other === table) {
+                    continue;
+                }
+
+                if (typeof other.mount.resolve(relation) !== 'undefined') {
+                    throw overlap();
+                }
+
+                const otherRelation = other.mount.relation;
+
+                if (
+                    typeof otherRelation !== 'undefined' &&
+                    (
+                        otherRelation === relation ||
+                        otherRelation.startsWith(`${relation}.`) ||
+                        relation.startsWith(`${otherRelation}.`)
+                    )
+                ) {
+                    throw overlap();
+                }
+            }
+        }
+
         this.items = [...tables];
     }
 
@@ -88,13 +122,11 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
     }
 
     /**
-     * Resolve an undotted key to the table serving it.
+     * Resolve a key to the table serving it: an undotted name of a flat
+     * mount, or `<relation>.<key>` of a nested one. Which keys a table
+     * answers is up to its mount.
      */
     resolve(key: string): KeyValueResolved<T> | undefined {
-        if (key.includes('.')) {
-            return undefined;
-        }
-
         let found: KeyValueResolved<T> | undefined;
 
         for (const table of this.items) {
@@ -108,14 +140,21 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
                 throw overlap();
             }
 
+            const { relation } = table.mount;
+
             found = {
-                table, 
-                key: stored, 
-                name: key, 
+                table,
+                key: stored,
+                // a nested key is named relative to its relation.
+                name: typeof relation === 'undefined' ? key : key.substring(relation.length + 1),
             };
         }
 
         return found;
+    }
+
+    isRelation(name: string): boolean {
+        return this.items.some((table) => table.mount.relation === name);
     }
 
     /**
@@ -130,69 +169,114 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
     }
 
     /**
-     * The names to load per table, keyed by stored name. Explicit
-     * includes load the served ones among them; without includes every
-     * declared name minus the excluded loads (all rows when the mount
-     * declares no names, minus the excluded ones at mount time). A
-     * table with nothing to load is omitted.
+     * The names to load per table, keyed by stored name.
+     *
+     * A flat table: explicit includes load the served ones among them;
+     * without includes every declared name minus the excluded loads
+     * (all rows when the mount declares no names, minus the excluded
+     * ones at mount time). Keys of a nested table never count as
+     * includes of a flat one.
+     *
+     * A nested table (`mount.relation`): requested keys load those
+     * stored names; otherwise an included relation (`relations`) loads
+     * every row minus the excluded; neither loads nothing.
+     *
+     * A table with nothing to load is omitted.
      */
-    select(fields: KeyValueSelectField[]): KeyValueSelection<T>[] {
-        const includes = fields.filter((field) => field.operator !== FieldOperator.EXCLUDE);
-        const exclusions = fields.filter((field) => field.operator === FieldOperator.EXCLUDE);
-
+    select(fields: KeyValueSelectField[], relations: string[] = []): KeyValueSelection<T>[] {
         const output: KeyValueSelection<T>[] = [];
+        const isNestedKey = (name: string) => this.items.some((table) => typeof table.mount.relation !== 'undefined' &&
+            typeof table.mount.resolve(name) !== 'undefined');
+        const flatFields = fields.filter((field) => !isNestedKey(field.name));
 
         for (const table of this.items) {
-            if (includes.length > 0) {
-                const names : string[] = [];
+            const selection = typeof table.mount.relation === 'undefined' ?
+                this.selectFlat(table, flatFields) :
+                this.selectNested(table, fields, relations.includes(table.mount.relation));
 
-                for (const field of includes) {
-                    const stored = table.mount.resolve(field.name);
-
-                    if (typeof stored !== 'undefined' && !names.includes(stored)) {
-                        names.push(stored);
-                    }
-                }
-
-                if (names.length > 0) {
-                    output.push({ table, names });
-                }
-
-                continue;
-            }
-
-            const excluded = new Set<string>();
-
-            for (const field of exclusions) {
-                const stored = table.mount.resolve(field.name);
-
-                if (typeof stored !== 'undefined') {
-                    excluded.add(stored);
-                }
-            }
-
-            if (!table.mount.names) {
-                output.push(excluded.size > 0 ?
-                    {
-                        table,
-                        names: undefined,
-                        excluded: [...excluded],
-                    } :
-                    { table, names: undefined });
-
-                continue;
-            }
-
-            const names = table.mount.names.filter((name) => !excluded.has(name));
-
-            // every served name excluded: nothing to load, rather than
-            // a load without a name restriction.
-            if (names.length > 0) {
-                output.push({ table, names });
+            if (selection) {
+                output.push(selection);
             }
         }
 
         return output;
+    }
+
+    protected selectFlat(table: T, fields: KeyValueSelectField[]) : KeyValueSelection<T> | undefined {
+        const includes = fields.filter((field) => field.operator !== FieldOperator.EXCLUDE);
+
+        if (includes.length > 0) {
+            const names = this.resolveNames(table, includes);
+
+            return names.length > 0 ? { table, names } : undefined;
+        }
+
+        const excluded = this.resolveNames(table, fields);
+
+        if (!table.mount.names) {
+            return excluded.length > 0 ?
+                {
+                    table,
+                    names: undefined,
+                    excluded,
+                } :
+                { table, names: undefined };
+        }
+
+        const names = table.mount.names.filter((name) => !excluded.includes(name));
+
+        // every served name excluded: nothing to load, rather than
+        // a load without a name restriction.
+        return names.length > 0 ? { table, names } : undefined;
+    }
+
+    protected selectNested(
+        table: T,
+        fields: KeyValueSelectField[],
+        included: boolean,
+    ) : KeyValueSelection<T> | undefined {
+        const names = this.resolveNames(
+            table,
+            fields.filter((field) => field.operator !== FieldOperator.EXCLUDE),
+        );
+
+        if (names.length > 0) {
+            return { table, names };
+        }
+
+        if (!included) {
+            return undefined;
+        }
+
+        const excluded = this.resolveNames(
+            table,
+            fields.filter((field) => field.operator === FieldOperator.EXCLUDE),
+        );
+
+        return excluded.length > 0 ?
+            {
+                table,
+                names: undefined,
+                excluded,
+            } :
+            { table, names: undefined };
+    }
+
+    /**
+     * The distinct stored names `table` serves among `fields`.
+     */
+    protected resolveNames(table: T, fields: KeyValueSelectField[]) : string[] {
+        const names : string[] = [];
+
+        for (const field of fields) {
+            const stored = table.mount.resolve(field.name);
+
+            if (typeof stored !== 'undefined' && !names.includes(stored)) {
+                names.push(stored);
+            }
+        }
+
+        return names;
     }
 
     mount(
@@ -219,8 +303,12 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
             // own property instead of reaching the prototype setter.
             const values: Record<string, unknown> = Object.create(null);
 
-            for (const name of selection.names || []) {
-                values[name] = null;
+            // a flat mount mounts a requested name without a row as
+            // null; a nested map leaves it absent.
+            if (typeof selection.table.mount.relation === 'undefined') {
+                for (const name of selection.names || []) {
+                    values[name] = null;
+                }
             }
 
             for (const row of byParent.get(normalizeParentId(read.parentOf(record))) || []) {

@@ -82,46 +82,70 @@ export abstract class FieldsBaseAdapter<
 
     /**
      * Pick the key-value loads for the selection `columns`. Records
-     * carry the parent id under the bare parent key: when a served name
-     * is included and the selection lacks `<root>.<parentKey>`, the
-     * column is appended (mutating `columns`) and the item marked
-     * `appended`, so the load can remove it again. Column includes
-     * without a served one load nothing, exactly as an unnamed column
-     * is not selected.
+     * carry the parent id under the bare parent key: when the selection
+     * is narrowed (a served root name included, or columns picked) and
+     * lacks `<root>.<parentKey>`, the column is appended (mutating
+     * `columns`) and the item marked `appended`, so the load can remove
+     * it again. Column includes without a served root name load no flat
+     * table, exactly as an unnamed column is not selected. A nested
+     * table loads for its included relation or its requested keys,
+     * which never narrow the root columns.
      *
      * @experimental
      */
     planKeyValueLoads<T extends KeyValueTableBase = KeyValueTableBase>(columns: string[]) : KeyValueLoadPlan<T> {
         const registry = this.keyValueTableRegistry as IKeyValueTableRegistry<T> | undefined;
-        const fields = this.getKeyValueFields();
-        const includes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
 
-        if (!registry || (columns.length > 0 && !includes)) {
-            return { includes, items: [] };
+        if (!registry) {
+            return { includes: false, items: [] };
         }
+
+        const fields = this.getKeyValueFields();
+        const includes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE &&
+            !this.isKeyValueRelationField(registry, field.name));
+
+        // a served root name included, or root columns picked: the
+        // selection is narrowed and must carry the parent key.
+        const narrowed = includes || columns.length > 0;
 
         return {
             includes,
-            items: registry.select(fields).map((selection) => {
-                const parentKey = selection.table.parentKey || 'id';
-                let appended = false;
+            items: registry.select(fields, this.relations.getKeyValueRelations())
+                // column includes without a served root name load no
+                // flat table, exactly as an unnamed column is not
+                // selected; a nested table loads for its relation.
+                .filter((selection) => typeof selection.table.mount.relation !== 'undefined' ||
+                    columns.length === 0 ||
+                    includes)
+                .map((selection) => {
+                    const parentKey = selection.table.parentKey || 'id';
+                    let appended = false;
 
-                if (includes) {
-                    const column = this.buildField(parentKey);
+                    if (narrowed) {
+                        const column = this.buildField(parentKey);
 
-                    if (!columns.includes(column)) {
-                        columns.push(column);
-                        appended = true;
+                        if (!columns.includes(column)) {
+                            columns.push(column);
+                            appended = true;
+                        }
                     }
-                }
 
-                return {
-                    selection,
-                    parentKey,
-                    appended,
-                };
-            }),
+                    return {
+                        selection,
+                        parentKey,
+                        appended,
+                    };
+                }),
         };
+    }
+
+    /**
+     * Whether a nested mount serves `name` as `<relation>.<key>`.
+     */
+    protected isKeyValueRelationField(registry: IKeyValueTableRegistry, name: string) : boolean {
+        const resolved = registry.resolve(name);
+
+        return !!resolved && typeof resolved.table.mount.relation !== 'undefined';
     }
 
     // -----------------------------------------------------------
