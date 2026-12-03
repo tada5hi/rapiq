@@ -234,7 +234,7 @@ const output = applyFieldConditions(query.fields, rows);
 
 ## Key-value tables
 
-`keyValueTables` serves keys from `(name, value)` rows of a side table: undotted root keys through a `flatKeyValueMount` mount, and the `<relation>.<key>` keys of a [keyed relation](#keyed-relations) through a `nestedKeyValueMount` one. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flatKeyValueMount(names)` (exported from this package) mounts each stored key as a flat property:
+`keyValueTables` serves keys from `(name, value)` rows of a side table: undotted root keys from a table mounted with `flatKeyValueMount()`, and the `<relation>.<key>` keys of a [keyed relation](#keyed-relations) from one mounted with `nestedKeyValueMount()`. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flatKeyValueMount(names)` (exported from this package) mounts each stored key as a flat property:
 
 ```typescript
 import { eq } from '@rapiq/core';

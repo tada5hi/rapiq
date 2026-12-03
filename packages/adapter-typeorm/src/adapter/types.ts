@@ -84,8 +84,8 @@ export type TypeormAdapterOutput = {
      * `null`): one query per table, on the bound builder's connection
      * and query runner. A parent key added to the select only for this
      * load is removed from each entity again. A no-op when nothing
-     * served was requested. A keyed relation (`nestedKeyValueMount()` mount) mounts
-     * a map per entity: `{}` without rows, a requested key without a
+     * served was requested. A table mounted with `nestedKeyValueMount()`
+     * (a keyed relation) sets a map per entity: `{}` without rows, a requested key without a
      * row absent. A whole-map read (an include, or a fieldset of
      * exclusions only) runs the loaded names through the relation's key
      * gate (`Relation.validateKeys`, bound by the parser from the parent
