@@ -31,7 +31,7 @@ type KeyValueHydrateContext = {
      * runner, so they join the caller's transaction.
      */
     queryBuilder: SelectQueryBuilder<any>,
-    tables: IKeyValueTableRegistry<KeyValueTable>,
+    registry: IKeyValueTableRegistry<KeyValueTable>,
     selections: KeyValueSelection<KeyValueTable>[],
     /**
      * Root properties added to the select only for the loads; they are
@@ -86,7 +86,7 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (entiti
                 rows = await loadRows(context, selection, [...ids]);
             }
 
-            context.tables.mount(entities, selection, rows, {
+            context.registry.mount(entities, selection, rows, {
                 parentOf: (entity) => parentOf(entity, parentKey),
                 parentOfRow: (row) => row[table.foreignKey],
                 nameOfRow: (row) => row[keyColumn],

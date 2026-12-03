@@ -35,7 +35,7 @@ export abstract class FiltersBaseAdapter<
 
     protected fieldPrefix: string;
 
-    protected keyValueTables: IKeyValueTableRegistry | undefined;
+    protected keyValueTableRegistry: IKeyValueTableRegistry | undefined;
 
     /**
      * Numbers the key-value subquery aliases; shared with children so
@@ -290,8 +290,8 @@ export abstract class FiltersBaseAdapter<
     /**
      * @experimental
      */
-    setKeyValueTables(tables: IKeyValueTableRegistry | undefined) {
-        this.keyValueTables = tables;
+    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
+        this.keyValueTableRegistry = registry;
     }
 
     /**
@@ -303,11 +303,11 @@ export abstract class FiltersBaseAdapter<
      * @experimental
      */
     resolveKeyValue(field: string) : KeyValueResolved | undefined {
-        if (!this.keyValueTables || this.fieldPrefix || this.keyValueScope) {
+        if (!this.keyValueTableRegistry || this.fieldPrefix || this.keyValueScope) {
             return undefined;
         }
 
-        return this.keyValueTables.resolve(field);
+        return this.keyValueTableRegistry.resolve(field);
     }
 
     /**
@@ -322,7 +322,7 @@ export abstract class FiltersBaseAdapter<
     createKeyValueScope(table: KeyValueTableBase, alias?: string) : this {
         const child = this.child();
 
-        child.setKeyValueTables(undefined);
+        child.setKeyValueTableRegistry(undefined);
         child.setFieldPrefix('');
         child.keyValueScope = { table, alias };
 
@@ -442,7 +442,7 @@ export abstract class FiltersBaseAdapter<
     >(child: T) : T {
         child.setFieldPrefix(this.fieldPrefix);
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
-        child.setKeyValueTables(this.keyValueTables);
+        child.setKeyValueTableRegistry(this.keyValueTableRegistry);
         child.keyValueAliasIndexer = this.keyValueAliasIndexer;
         child.keyValueScope = this.keyValueScope;
 

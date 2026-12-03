@@ -34,7 +34,7 @@ export abstract class FieldsBaseAdapter<
      */
     protected keyValueFields : KeyValueSelectField[];
 
-    protected keyValueTables : IKeyValueTableRegistry | undefined;
+    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
 
     // -----------------------------------------------------------
 
@@ -58,8 +58,8 @@ export abstract class FieldsBaseAdapter<
     /**
      * @experimental
      */
-    setKeyValueTables(tables: IKeyValueTableRegistry | undefined) {
-        this.keyValueTables = tables;
+    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
+        this.keyValueTableRegistry = registry;
     }
 
     /**
@@ -68,7 +68,7 @@ export abstract class FieldsBaseAdapter<
      * @experimental
      */
     isKeyValueField(input: string) : boolean {
-        return !!this.keyValueTables && !!this.keyValueTables.resolve(input);
+        return !!this.keyValueTableRegistry && !!this.keyValueTableRegistry.resolve(input);
     }
 
     /**
@@ -92,17 +92,17 @@ export abstract class FieldsBaseAdapter<
      * @experimental
      */
     planKeyValueLoads<T extends KeyValueTableBase = KeyValueTableBase>(columns: string[]) : KeyValueLoadPlan<T> {
-        const tables = this.keyValueTables as IKeyValueTableRegistry<T> | undefined;
+        const registry = this.keyValueTableRegistry as IKeyValueTableRegistry<T> | undefined;
         const fields = this.getKeyValueFields();
         const includes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
 
-        if (!tables || (columns.length > 0 && !includes)) {
+        if (!registry || (columns.length > 0 && !includes)) {
             return { includes, items: [] };
         }
 
         return {
             includes,
-            items: tables.select(fields).map((selection) => {
+            items: registry.select(fields).map((selection) => {
                 const parentKey = selection.table.parentKey || 'id';
                 let appended = false;
 

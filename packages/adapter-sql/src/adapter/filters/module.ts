@@ -25,7 +25,7 @@ export class FiltersAdapter extends FiltersBaseAdapter {
         this.options = options;
 
         if (options.keyValueTables) {
-            this.setKeyValueTables(new KeyValueTableRegistry(options.keyValueTables));
+            this.setKeyValueTableRegistry(new KeyValueTableRegistry(options.keyValueTables));
         }
     }
 

@@ -79,16 +79,16 @@ describe('src/adapter/key-value-table', () => {
     describe('KeyValueTableRegistry', () => {
         it('resolves undotted keys only', () => {
             const t1 = build();
-            const tables = new KeyValueTableRegistry([t1]);
+            const registry = new KeyValueTableRegistry([t1]);
 
-            expect(tables.size).toBe(1);
-            expect(tables.resolve('clientId')).toEqual({
+            expect(registry.size).toBe(1);
+            expect(registry.resolve('clientId')).toEqual({
                 table: t1, 
                 key: 'clientId', 
                 name: 'clientId', 
             });
-            expect(tables.resolve('realm.clientId')).toBeUndefined();
-            expect(tables.resolve('id')).toBeUndefined();
+            expect(registry.resolve('realm.clientId')).toBeUndefined();
+            expect(registry.resolve('id')).toBeUndefined();
         });
 
         it('refuses intersecting names', () => {
@@ -102,36 +102,36 @@ describe('src/adapter/key-value-table', () => {
                 apply: () => {},
                 names: ['value'],
             });
-            const tables = new KeyValueTableRegistry([build(custom('clientId')), build(custom('tokenUrl'))]);
+            const registry = new KeyValueTableRegistry([build(custom('clientId')), build(custom('tokenUrl'))]);
 
-            expect(tables.resolve('clientId')?.key).toEqual('value');
-            expect(tables.resolve('tokenUrl')?.key).toEqual('value');
+            expect(registry.resolve('clientId')?.key).toEqual('value');
+            expect(registry.resolve('tokenUrl')?.key).toEqual('value');
         });
 
         it('refuses a key two custom mounts answer', () => {
             const custom = () => ({ resolve: (k: string) => (k === 'x' ? k : undefined), apply: () => {} });
-            const tables = new KeyValueTableRegistry([build(custom()), build(custom())]);
+            const registry = new KeyValueTableRegistry([build(custom()), build(custom())]);
 
-            expectOverlap(() => tables.resolve('x'));
+            expectOverlap(() => registry.resolve('x'));
         });
 
         it('asserts no overlap', () => {
-            const tables = new KeyValueTableRegistry([build()]);
+            const registry = new KeyValueTableRegistry([build()]);
 
-            expectOverlap(() => tables.assertNoOverlap(['id', 'clientId']));
-            expect(() => tables.assertNoOverlap(['id'])).not.toThrow();
+            expectOverlap(() => registry.assertNoOverlap(['id', 'clientId']));
+            expect(() => registry.assertNoOverlap(['id'])).not.toThrow();
         });
 
         it('selects names', () => {
             const t1 = build(flat(['clientId', 'clientSecret']));
-            const tables = new KeyValueTableRegistry([t1]);
+            const registry = new KeyValueTableRegistry([t1]);
 
-            expect(tables.select([])).toEqual([{ table: t1, names: ['clientId', 'clientSecret'] }]);
-            expect(tables.select([{ name: 'clientSecret', operator: '-' }]))
+            expect(registry.select([])).toEqual([{ table: t1, names: ['clientId', 'clientSecret'] }]);
+            expect(registry.select([{ name: 'clientSecret', operator: '-' }]))
                 .toEqual([{ table: t1, names: ['clientId'] }]);
-            expect(tables.select([{ name: 'id' }, { name: 'clientId' }]))
+            expect(registry.select([{ name: 'id' }, { name: 'clientId' }]))
                 .toEqual([{ table: t1, names: ['clientId'] }]);
-            expect(tables.select([{ name: 'id' }])).toEqual([]);
+            expect(registry.select([{ name: 'id' }])).toEqual([]);
         });
 
         it('selects all rows when the mount has no names', () => {
@@ -148,12 +148,12 @@ describe('src/adapter/key-value-table', () => {
                     captured = { ...values };
                 },
             });
-            const tables = new KeyValueTableRegistry([t1]);
-            const [selection] = tables.select([{ name: 'clientSecret', operator: '-' }]);
+            const registry = new KeyValueTableRegistry([t1]);
+            const [selection] = registry.select([{ name: 'clientSecret', operator: '-' }]);
 
             expect(selection!.names).toBeUndefined();
 
-            tables.mount([{ id: 1 }], selection!, [
+            registry.mount([{ id: 1 }], selection!, [
                 {
                     fk: 1,
                     name: 'clientId',
@@ -180,10 +180,10 @@ describe('src/adapter/key-value-table', () => {
                 apply: () => {},
             };
             const t1 = build(mount);
-            const tables = new KeyValueTableRegistry([t1]);
+            const registry = new KeyValueTableRegistry([t1]);
 
-            expect(tables.select([{ name: 'clientId' }])).toEqual([{ table: t1, names: ['client_id'] }]);
-            expect(tables.select([{ name: 'tokenUrl', operator: '-' }]))
+            expect(registry.select([{ name: 'clientId' }])).toEqual([{ table: t1, names: ['client_id'] }]);
+            expect(registry.select([{ name: 'tokenUrl', operator: '-' }]))
                 .toEqual([{ table: t1, names: ['client_id'] }]);
         });
 
@@ -201,7 +201,7 @@ describe('src/adapter/key-value-table', () => {
                     captured = values;
                 },
             });
-            const tables = new KeyValueTableRegistry([t1]);
+            const registry = new KeyValueTableRegistry([t1]);
             const rows = [
                 {
                     fk: 1, 
@@ -215,7 +215,7 @@ describe('src/adapter/key-value-table', () => {
                 },
             ];
 
-            tables.mount([{ id: 1 }], { table: t1, names: undefined }, rows, {
+            registry.mount([{ id: 1 }], { table: t1, names: undefined }, rows, {
                 parentOf: (r) => r.id,
                 parentOfRow: (r) => r.fk,
                 nameOfRow: (r) => r.name,
@@ -229,10 +229,10 @@ describe('src/adapter/key-value-table', () => {
 
         it('skips a row whose name is outside the selection', () => {
             const t1 = build(flat(['clientId', 'tokenUrl']));
-            const tables = new KeyValueTableRegistry([t1]);
+            const registry = new KeyValueTableRegistry([t1]);
             const records: Record<string, unknown>[] = [{ id: 1 }];
 
-            tables.mount(records, { table: t1, names: ['clientId'] }, [
+            registry.mount(records, { table: t1, names: ['clientId'] }, [
                 {
                     fk: 1, 
                     name: 'clientId', 
@@ -254,10 +254,10 @@ describe('src/adapter/key-value-table', () => {
 
         it('matches parent ids across number, bigint and string keys', () => {
             const t1 = build(flat(['clientId']));
-            const tables = new KeyValueTableRegistry([t1]);
+            const registry = new KeyValueTableRegistry([t1]);
             const records: Record<string, unknown>[] = [{ id: 1 }, { id: 2n }];
 
-            tables.mount(records, { table: t1, names: ['clientId'] }, [
+            registry.mount(records, { table: t1, names: ['clientId'] }, [
                 {
                     fk: '1',
                     name: 'clientId',
@@ -280,10 +280,10 @@ describe('src/adapter/key-value-table', () => {
 
         it('matches binary parent ids by their hex form', () => {
             const t1 = build(flat(['clientId']));
-            const tables = new KeyValueTableRegistry([t1]);
+            const registry = new KeyValueTableRegistry([t1]);
             const records: Record<string, unknown>[] = [{ id: Buffer.from([10, 11]) }];
 
-            tables.mount(records, { table: t1, names: ['clientId'] }, [
+            registry.mount(records, { table: t1, names: ['clientId'] }, [
                 {
                     fk: new Uint8Array([10, 11]),
                     name: 'clientId',
@@ -300,7 +300,7 @@ describe('src/adapter/key-value-table', () => {
 
         it('mounts decoded rows and null for the missing', () => {
             const t1 = build(flat(['clientId', 'tokenUrl']));
-            const tables = new KeyValueTableRegistry([t1]);
+            const registry = new KeyValueTableRegistry([t1]);
             const records: Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
             const rows = [{
                 fk: 1, 
@@ -313,7 +313,7 @@ describe('src/adapter/key-value-table', () => {
                 nameOfRow: (r) => r.name,
             };
 
-            tables.mount(records, { table: t1, names: ['clientId', 'tokenUrl'] }, rows, read);
+            registry.mount(records, { table: t1, names: ['clientId', 'tokenUrl'] }, rows, read);
 
             expect(records[0]).toEqual({
                 id: 1, 

@@ -21,7 +21,7 @@ import type {
  * [and <key> in (...) | and <key> not in (...)]`, placeholders numbered from 1.
  */
 export function createKeyValueLoad(
-    tables: IKeyValueTableRegistry<KeyValueTable>,
+    registry: IKeyValueTableRegistry<KeyValueTable>,
     selection: KeyValueSelection<KeyValueTable>,
     context: KeyValueLoadContext,
 ) : KeyValueLoad {
@@ -73,7 +73,7 @@ export function createKeyValueLoad(
             return { sql: `select * from ${name} where ${conditions.join(' and ')}`, params };
         },
         merge(records, rows) {
-            tables.mount(records, selection, rows, {
+            registry.mount(records, selection, rows, {
                 parentOf: (record) => readKeyValueParent(record, parentKey, parents.dropped),
                 parentOfRow: (row) => row[table.foreignKey],
                 nameOfRow: (row) => row[keyColumn],

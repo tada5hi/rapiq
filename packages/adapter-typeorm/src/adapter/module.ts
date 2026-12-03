@@ -56,21 +56,21 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * One registry per adapter, shared by every sub-adapter and by the
      * filters of the to-many `EXISTS` subquery.
      */
-    protected readonly keyValueTables : IKeyValueTableRegistry<KeyValueTable> | undefined;
+    protected readonly keyValueTableRegistry : IKeyValueTableRegistry<KeyValueTable> | undefined;
 
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
         this.queryBuilder = options.queryBuilder;
-        this.keyValueTables = this.buildKeyValueTables(options.keyValueTables);
+        this.keyValueTableRegistry = this.buildKeyValueTableRegistry(options.keyValueTables);
 
         this.relations = new RelationsAdapter(options.queryBuilder, options.relations);
         this.fields = new FieldsAdapter(options.queryBuilder, this.relations);
-        this.fields.setKeyValueTables(this.keyValueTables);
+        this.fields.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.filters = new FiltersAdapter(options.queryBuilder, this.relations);
-        this.filters.setKeyValueTables(this.keyValueTables);
+        this.filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.pagination = new PaginationAdapter(options.queryBuilder);
         this.sorts = new SortsAdapter(options.queryBuilder, this.relations);
-        this.sorts.setKeyValueTables(this.keyValueTables);
+        this.sorts.setKeyValueTableRegistry(this.keyValueTableRegistry);
     }
 
     /**
@@ -81,7 +81,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * a served key the root stores itself (a column or a relation) is
      * refused.
      */
-    protected buildKeyValueTables(tables: KeyValueTable[] | undefined) : IKeyValueTableRegistry<KeyValueTable> | undefined {
+    protected buildKeyValueTableRegistry(tables: KeyValueTable[] | undefined) : IKeyValueTableRegistry<KeyValueTable> | undefined {
         if (!tables) {
             return undefined;
         }
@@ -224,10 +224,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                 limit: this.pagination.limit,
                 offset: this.pagination.offset,
             },
-            hydrate: this.keyValueTables ?
+            hydrate: this.keyValueTableRegistry ?
                 createKeyValueHydrate({
                     queryBuilder: this.queryBuilder,
-                    tables: this.keyValueTables,
+                    registry: this.keyValueTableRegistry,
                     selections: this.fields.getKeyValueSelections(),
                     added: this.fields.getKeyValueParentKeys(),
                 }) :
@@ -400,7 +400,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         const filters = new FiltersAdapter(queryBuilder, relations);
 
         // served keys correlate with this builder's own alias.
-        filters.setKeyValueTables(this.keyValueTables);
+        filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
 
         query.filters.accept(new FiltersVisitor(filters, { caseSensitive: options.caseSensitive }));
 

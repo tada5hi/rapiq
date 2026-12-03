@@ -17,7 +17,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     protected value : Record<string, `${SortDirection}`>;
 
-    protected keyValueTables : IKeyValueTableRegistry | undefined;
+    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
 
     // -----------------------------------------------------------
 
@@ -64,8 +64,8 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
     /**
      * @experimental
      */
-    setKeyValueTables(tables: IKeyValueTableRegistry | undefined) {
-        this.keyValueTables = tables;
+    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
+        this.keyValueTableRegistry = registry;
     }
 
     /**
@@ -73,7 +73,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      * is refused.
      */
     add(input: string, value: `${SortDirection}`) {
-        if (this.keyValueTables && this.keyValueTables.resolve(input)) {
+        if (this.keyValueTableRegistry && this.keyValueTableRegistry.resolve(input)) {
             throw AdapterError.keyNotAllowed(input);
         }
 

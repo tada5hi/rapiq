@@ -49,13 +49,13 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     /**
      * One registry per adapter, shared by every sub-adapter.
      */
-    protected readonly keyValueTables : IKeyValueTableRegistry<KeyValueTable> | undefined;
+    protected readonly keyValueTableRegistry : IKeyValueTableRegistry<KeyValueTable> | undefined;
 
     // -----------------------------------------------------------
 
     constructor(options: AdapterOptions) {
         this.options = options;
-        this.keyValueTables = options.keyValueTables ?
+        this.keyValueTableRegistry = options.keyValueTables ?
             new KeyValueTableRegistry(options.keyValueTables) :
             undefined;
 
@@ -67,7 +67,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
-        this.fields.setKeyValueTables(this.keyValueTables);
+        this.fields.setKeyValueTableRegistry(this.keyValueTableRegistry);
 
         // forward the full DialectOptions rather than hand-picking known
         // members: FiltersContainerOptions is `{ rootAlias? } & DialectOptions`,
@@ -75,7 +75,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         // (this is how `mod` went missing here while `FiltersAdapter`
         // itself supported it all along).
         this.filters = new FiltersAdapter(this.relations, { ...options, keyValueTables: undefined });
-        this.filters.setKeyValueTables(this.keyValueTables);
+        this.filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
 
         this.pagination = new PaginationAdapter();
 
@@ -83,7 +83,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
-        this.sorts.setKeyValueTables(this.keyValueTables);
+        this.sorts.setKeyValueTableRegistry(this.keyValueTableRegistry);
     }
 
     // -----------------------------------------------------------
@@ -145,8 +145,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             relations: this.relations.getPaths(),
         };
 
-        if (this.keyValueTables) {
-            output.loads = this.buildKeyValueLoads(this.keyValueTables, columns);
+        if (this.keyValueTableRegistry) {
+            output.loads = this.buildKeyValueLoads(this.keyValueTableRegistry, columns);
         }
 
         return output;
@@ -156,7 +156,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
      * One load per key-value table with names to read (see
      * `FieldsBaseAdapter.planKeyValueLoads`).
      */
-    protected buildKeyValueLoads(tables: IKeyValueTableRegistry<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
+    protected buildKeyValueLoads(registry: IKeyValueTableRegistry<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
         const { items } = this.fields.planKeyValueLoads<KeyValueTable>(columns);
         const parents : KeyValueLoadParents = {
             appended: items.filter((item) => item.appended).map((item) => item.parentKey),
@@ -164,7 +164,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             dropped: new WeakMap<ObjectLiteral, ObjectLiteral>(),
         };
 
-        return items.map((item) => createKeyValueLoad(tables, item.selection, {
+        return items.map((item) => createKeyValueLoad(registry, item.selection, {
             escapeField: this.options.escapeField,
             paramPlaceholder: this.options.paramPlaceholder,
             renderCondition: (table, condition, offset) => this.renderKeyValueCondition(table, condition, offset),
