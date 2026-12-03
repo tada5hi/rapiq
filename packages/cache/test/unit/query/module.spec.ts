@@ -145,6 +145,39 @@ describe('src/query/module.ts', () => {
             expect(tags).toEqual(['user', 'user:u1']);
         });
 
+        it('should keep every ordinary relation tag next to a keyed relation', () => {
+            const keyedRegistry = new SchemaRegistry();
+
+            keyedRegistry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id'] },
+                filters: { allowed: ['id', 'realm.name', 'attributes.department'] },
+                relations: { allowed: ['realm', 'attributes'], keyed: ['attributes'] },
+            }));
+            keyedRegistry.add(defineSchema({
+                name: 'realm',
+                fields: { allowed: ['id', 'name'] },
+                filters: { allowed: ['id', 'name'] },
+            }));
+
+            const tags = collectQueryTags({
+                query: defineQuery<any>({
+                    relations: ['attributes', 'realm'],
+                    fields: ['id', 'attributes.app.theme', 'realm.name'],
+                    filters: eq('realm.name', 'master'),
+                }),
+                schema: 'user',
+                registry: keyedRegistry,
+                value: [{
+                    id: 'u1', 
+                    realm: { id: 'r1', name: 'master' }, 
+                    attributes: { department: 'sales' }, 
+                }],
+            });
+
+            expect(tags).toEqual(['user', 'realm', 'user:u1', 'realm:r1']);
+        });
+
         it('should accept a schema instance as well as a name', () => {
             const tags = collectQueryTags({
                 query: defineQuery<Role>({}),
@@ -711,6 +744,56 @@ describe('src/query/module.ts', () => {
             await rememberQuery(cache, input, read);
             await rememberQuery(cache, input, read);
             expect(reads).toEqual(2);
+        });
+
+        it('should bypass the cache for a query including a keyed relation of the root schema', async () => {
+            const keyedRegistry = new SchemaRegistry();
+
+            keyedRegistry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id'] },
+                relations: { allowed: ['realm', 'attributes'], keyed: ['attributes'] },
+            }));
+            keyedRegistry.add(defineSchema({ name: 'realm' }));
+
+            const cache = new TaggedCache({ driver: new MemoryCacheDriver() });
+            let reads = 0;
+            const read = async () => {
+                reads++;
+
+                return [];
+            };
+
+            for (const query of [
+                defineQuery<any>({ relations: ['attributes'] }),
+                defineQuery<any>({ relations: ['realm', 'attributes'], fields: ['id', 'attributes.department'] }),
+            ]) {
+                reads = 0;
+
+                const input = {
+                    key: 'users', 
+                    query, 
+                    schema: 'user', 
+                    registry: keyedRegistry,
+                };
+
+                await rememberQuery(cache, input, read);
+                await rememberQuery(cache, input, read);
+                expect(reads).toEqual(2);
+            }
+
+            reads = 0;
+
+            const ordinary = {
+                key: 'users-realm', 
+                query: defineQuery<any>({ relations: ['realm'] }), 
+                schema: 'user', 
+                registry: keyedRegistry,
+            };
+
+            await rememberQuery(cache, ordinary, read);
+            await rememberQuery(cache, ordinary, read);
+            expect(reads).toEqual(1);
         });
 
         it('should invalidate an elemMatch read through the relation collection tag', async () => {

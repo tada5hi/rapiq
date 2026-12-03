@@ -140,15 +140,39 @@ export function collectQueryTags<T = unknown>(input: QueryTagsInput<T>) : string
 }
 
 /**
+ * Whether the query includes a keyed relation of the root schema. The
+ * entries of a keyed relation may be gated per actor (which names a
+ * caller may read), which the cache key cannot carry. A fieldset of a
+ * keyed relation implies its include, so the includes cover it.
+ */
+function includesKeyedRelation(query: IQuery, registry: SchemaRegistry, input: Schema | string) : boolean {
+    const schema = registry.get(input);
+
+    if (typeof schema === 'undefined') {
+        return false;
+    }
+
+    return query.relations.value.some((relation) => {
+        const [head] = toIssuePath(relation.name);
+
+        return typeof head !== 'undefined' && schema.relations.isKeyed(head);
+    });
+}
+
+/**
  * Read through the cache when the query may be shared, straight from the
- * source otherwise.
+ * source otherwise: a query that is not cacheable ({@link isCacheable}) or
+ * includes a keyed relation of the root schema.
  */
 export async function rememberQuery<T>(
     cache: Pick<ITaggedCache, 'remember'>,
     input: RememberQueryInput<T>,
     read: () => Promise<T>,
 ) : Promise<T> {
-    if (!isCacheable(input.query)) {
+    if (
+        !isCacheable(input.query) ||
+        includesKeyedRelation(input.query, input.registry, input.schema)
+    ) {
         return read();
     }
 
