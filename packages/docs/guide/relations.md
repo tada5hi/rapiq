@@ -115,7 +115,19 @@ defineSchema({
 });
 ```
 
-At load time only a verdict of exactly `true` keeps a key. A condition verdict gates the value of a requested field, so for a loaded key it drops the key, as do a falsy verdict and a key the record omits. The gate is synchronous whenever the hook is; an async hook makes it return a Promise, which `hydrate` awaits and `merge` hands back. Without a fields hook no gate is bound and the whole map is read. The gate is request-bound, so a query carrying one is not shared by [`@rapiq/cache`](/packages/cache) (`isCacheable` answers `false`), and it never reaches the wire.
+At load time the gate keeps a key under the parse-time rule: a truthy verdict accepts it. A condition verdict gates the value of a requested field, so for a loaded key it drops the key, as do a falsy verdict and a key the record omits. The gate is synchronous whenever the hook is. An async hook needs the async entry points: behind `parseAsync()` / `decodeAsync()` the gate returns a Promise, which `hydrate` awaits and `merge` hands back; behind a synchronous `parse()` it throws `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` when called, as a named key would at parse time. Without a fields hook no gate is bound and the whole map is read.
+
+Where the gate exists and who honours it:
+
+- Only parser output carries it. `defineQuery`, a hand-built `Query` and a standalone relations sub-parser carry none, so a whole-map read of such a query is not gated.
+- [`mergeQueries`](/guide/merging-queries) keeps a gate from either side: merging a server query that names `attributes` with a parsed client query keeps the client's gate. When both sides carry one, a key survives only if both keep it.
+- [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations), [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations) and [@rapiq/adapter-memory](/packages/adapter-memory) honour it. [@rapiq/adapter-prisma](/packages/adapter-prisma) and [@rapiq/adapter-drizzle](/packages/adapter-drizzle) refuse a relation carrying one with `featureUnsupported('relations:key-gate')`.
+- The closure captures the request context, so a query carrying one is request-bound: [`@rapiq/cache`](/packages/cache) does not share it (`isCacheable` answers `false`), it never reaches the wire, and a parsed `Query` must not be reused across requests.
+
+Two consequences of the rules above:
+
+- A named key the hook rejects next to an include (`include=attributes&fields[attributes]=salary`) leaves the fieldset without keys of the relation, so the include reads the whole map, gated: the rejected key stays out, the others the gate keeps are read.
+- A mapping alias applies to the head of a key only: an alias whose source is itself a dotted keyed key (`mapping: { 'attributes.foo': 'attributes.bar' }`) is ignored, and `attributes.foo` stays the key `foo`. An alias of the head that lands inside the relation (`mapping: { custom: 'attributes.app' }`) continues it: `custom.salary` reads `attributes.app.salary`.
 
 ### Read shape
 

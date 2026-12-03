@@ -191,7 +191,7 @@ Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEA
 
 `exists()` on a to-many relation is constantly true: it asks whether a *value is present*, and a collection is possibly empty, never absent. That matches [@rapiq/adapter-memory](/packages/adapter-memory).
 
-[Keyed relations](/guide/relations#keyed-relations) are not supported by this adapter.
+[Keyed relations](/guide/relations#keyed-relations) are not supported by this adapter. A query whose relation carries a parser-bound key gate (`Relation.validateKeys`) is refused at execute time with `featureUnsupported('relations:key-gate')`.
 
 ## Verification
 
