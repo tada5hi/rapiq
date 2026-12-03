@@ -9,6 +9,7 @@ import {
     ErrorCode,
     and,
     defineSchema,
+    elemMatch,
     eq,
 } from '@rapiq/core';
 import { SchemaTableMismatchError, assertSchemaMatchesTable } from '../../src';
@@ -82,6 +83,19 @@ describe('src/schema/assert.ts', () => {
         });
 
         expect(keysOf(() => assertSchemaMatchesTable(schema, datamodel, 'users'))).toEqual(['items']);
+    });
+
+    it('should accept a bare relation as a filter key (an array operator target)', () => {
+        const schema = defineSchema<any>({
+            name: 'user',
+            filters: {
+                allowed: ['items', 'age'],
+                default: elemMatch('items', eq('title', 'book')),
+            },
+            relations: { allowed: ['items'] },
+        });
+
+        expect(() => assertSchemaMatchesTable(schema, datamodel, 'users')).not.toThrow();
     });
 
     it('should validate a filters default condition tree', () => {

@@ -88,6 +88,15 @@ export function assertSchemaMatchesModel<
     };
     // a filters default is a condition tree, not a key list: walk it
     // and validate every leaf field like a filters allow-list entry.
+    // a filter key may also name a relation itself: the target of an
+    // array operator (`elemMatch(items, ...)`, `size(items, 2)`).
+    const checkFilterKey = (key: unknown) => {
+        if (typeof key === 'string' && relations.has(key)) {
+            return;
+        }
+
+        checkColumnKey(key);
+    };
     const checkCondition = (condition: ICondition) => {
         if (isFilters(condition)) {
             for (const child of condition.value) {
@@ -98,14 +107,16 @@ export function assertSchemaMatchesModel<
         }
 
         if (isFilter(condition)) {
-            checkColumnKey(condition.field);
+            checkFilterKey(condition.field);
         }
     };
 
     checkColumnKeys(schema.fields.default);
     checkColumnKeys(schema.fields.allowed);
 
-    checkColumnKeys(schema.filters.allowed);
+    for (const key of schema.filters.allowed || []) {
+        checkFilterKey(key);
+    }
 
     if (schema.filters.default) {
         checkCondition(schema.filters.default);
