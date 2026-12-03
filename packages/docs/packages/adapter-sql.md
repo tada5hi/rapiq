@@ -237,6 +237,7 @@ const output = applyFieldConditions(query.fields, rows);
 `keyValueTables` serves undotted root keys from `(name, value)` rows of a side table. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flat(names)` (exported from this package) mounts each stored key as a flat property:
 
 ```typescript
+import { eq } from '@rapiq/core';
 import { Adapter, flat, pg } from '@rapiq/adapter-sql';
 
 const adapter = new Adapter({
@@ -246,7 +247,7 @@ const adapter = new Adapter({
         table: 'provider_attribute',
         foreignKey: 'provider_id',
         parentKey: 'id',
-        where: { kind: 'internal' },
+        condition: eq('kind', 'internal'),
         mount: flat(['clientId', 'tokenUrl']),
         decode: (row) => row.value,
         // a parser coerces a numeric-looking value: compare its text.
@@ -276,9 +277,9 @@ for (const load of fragments.loads ?? []) {
 }
 ```
 
-`build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). A parent key the adapter appended to `columns` only for the loads stays on the records until the last load of the execute has merged, in whatever order the loads run, so each `build` can read it; that last merge removes it. A `null` in the descriptor's `where` or in an `encode` result's `where` matches through `is null`, in the loads and in the filters alike. The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`. `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
+`build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). A parent key the adapter appended to `columns` only for the loads stays on the records until the last load of the execute has merged, in whatever order the loads run, so each `build` can read it; that last merge removes it. The descriptor's `condition` and the `condition` an `encode` result carries are ordinary rapiq conditions (`eq`, `inArray`, `and`, `eq(column, null)`, ...) whose fields are columns of the side table; they render through the same plan rules as a filter (a `null` equality as `is null`, negation as the null-inclusive complement), in the loads and in the filters alike. They fold case unless the execute is case-sensitive throughout (`caseSensitive: true`); a `caseSensitive` field list names root keys and does not reach them. A served name inside them is a side-table column, never another key-value lookup. The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`. `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 
-The registry behind this (`KeyValueTables`, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, the parent-key helpers `readKeyValueParent` and `stripKeyValueParent`, and the sub-adapter methods `setKeyValueTables`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueExists`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flat()` and `fragments.loads` are the stable surface.
+The registry behind this (`KeyValueTables`, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, the parent-key helpers `readKeyValueParent` and `stripKeyValueParent`, and the sub-adapter methods `setKeyValueTables`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueScope`, `createKeyValueScope`, and `collectKeyValueConditionFields`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flat()` and `fragments.loads` are the stable surface.
 
 ## Grouped queries {#grouped-queries}
 

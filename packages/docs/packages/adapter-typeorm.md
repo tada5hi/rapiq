@@ -150,18 +150,19 @@ Dotted field paths resolve against the entity metadata segment by segment: only 
 Some entities keep part of their properties in a side table of `(name, value)` rows: an identity provider with a `clientId` and a `tokenUrl` stored as rows next to the provider, say. A key-value table serves those names as ordinary root keys of the parent's schema, so a client can select and filter them like columns. Describe the table once and hand it to the adapter:
 
 ```typescript
+import { eq } from '@rapiq/core';
 import { TypeormAdapter } from '@rapiq/adapter-typeorm';
 import { flat } from '@rapiq/adapter-sql';
 
 const internal = {
     target: ProviderAttribute,            // entity of the side table
     foreignKey: 'providerId',             // column property pointing at the parent
-    where: { kind: 'internal' },          // equalities every row of this table satisfies
+    condition: eq('kind', 'internal'),    // condition every row of this table satisfies
     mount: flat(['clientId', 'tokenUrl']),
     decode: (row) => row.value,           // stored row -> value on the entity
     encode: (operand) => (operand === null || typeof operand === 'object' ?
         undefined :
-        { value: String(operand), where: { valueType: 'string' } }), // filter operand -> stored value
+        { value: String(operand), condition: eq('valueType', 'string') }), // filter operand -> stored value
 };
 
 const queryBuilder = dataSource.getRepository(Provider).createQueryBuilder('provider');
@@ -178,10 +179,10 @@ await hydrate(entities);
 | `target` | The entity of the side table. |
 | `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. For the same reason a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` is refused with `featureUnsupported('key-value:embedded-column')`. |
 | `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
-| `where` | Equalities every row of the table satisfies (property names of `target`). Rows outside it are invisible to rapiq. A `null` value matches through `IS NULL`. |
+| `condition` | A rapiq condition every row of the table satisfies (`eq('kind', 'internal')`, `and(...)`, `inArray(...)`, `eq('deletedAt', null)`, ...), its fields property names of `target`. Rows outside it are invisible to rapiq. It renders through the same plan rules as a filter (a `null` equality as `IS NULL`, negation as the null-inclusive complement) and folds case unless the execute is `caseSensitive: true`. A served name inside it is a column of `target`, never another key-value lookup. |
 | `mount` | Which names the table serves and where decoded values land. `flat(names)` mounts each stored key as a flat property under the same name. `flat` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
-| `decode` | Turns a stored row into the value mounted on the entity. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the `where` keys, even when one of those is declared `select: false`; any other `select: false` column is not loaded. |
-| `encode` | Turns a filter operand into the stored `value` (and optional extra `where` equalities for that operand, `null` matching through `IS NULL`); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
+| `decode` | Turns a stored row into the value mounted on the entity. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the fields of `condition`, even when one of those is declared `select: false`; any other `select: false` column is not loaded. |
+| `encode` | Turns a filter operand into the stored `value` (and an optional `condition` on the row for that operand, e.g. `eq('valueType', 'boolean')`, rendered like the table's `condition`); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
 
 Only **undotted root keys** are served. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
 
