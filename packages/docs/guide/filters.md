@@ -144,6 +144,10 @@ negation **null-inclusively** (a `CASE` wrapper collapses SQL's three-valued `UN
 false), so a record with `age = NULL` matches `not(gt('age', 65))` on every backend, the
 same verdict `@rapiq/adapter-memory` produces.
 
+## Keyed relations
+
+`filter[attributes.department]=sales` filters on one key of a [keyed relation](/guide/relations#keyed-relations). Everything after `attributes.` is the key, dots included, and the filters `validate` hook sees `field: 'attributes.department'` on the parent schema. Two keyed filters match independently, each on its own row.
+
 ## Nested fields
 
 `relation.field` keys filter on related records. The relation must be listed in the schema's `filters.relations` (which defaults to `relations.allowed`); it does not have to be requested via [relations](/guide/relations), and an include of another relation does not drop the filter. A relation outside the list is a `keyPathNotAllowed` violation (dropped, or thrown under `throwOnFailure`). Without any list every name the registry resolves (directly or through `schemaMapping`) is permitted, unless the schema is [strict](/guide/schemas#strict-mode); declare `relations.allowed` (or `filters.relations`) to restrict traversal. A name the registry cannot resolve is a `keyPathInvalid` parse error. Array operators that target a relation directly (`$size`, `$all`, `$elemMatch` in mongo; `size()`, `elemMatch()` in the expression dialect) are checked against the same list. Their target counts as a relation when the registry resolves it or the schema declares it in `schemaMapping`, `relations.allowed` or `filters.relations`, unless it is listed in `filters.arrays` (see [Array columns](#array-columns)). The field validates against the related schema through [`schemaMapping`](/guide/schemas#the-registry-relations).

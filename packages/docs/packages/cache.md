@@ -53,6 +53,8 @@ new CacheInvalidationSubscriber({
 
 A criteria write names no row: a delete bumps the parent collection only, and an update bumps the new parent only when it sets the foreign key, never the old one.
 
+A [keyed relation](/guide/relations#keyed-relations) has no schema of its own, so tag derivation skips it; a write to its side table bumps the parent through the subscriber above.
+
 ## Shared stores
 
 The memory driver serves one process. For a store shared between processes use [@rapiq/cache-redis](/packages/cache-redis), which implements the same `ICacheDriver` contract and runs the same contract suite.

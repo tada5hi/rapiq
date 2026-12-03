@@ -116,6 +116,10 @@ A gate also resists composition: a [merge](/guide/merging-queries) collision tha
 
 Names stored as `(name, value)` rows of a side table can be served as ordinary root keys, selected through a follow-up load and filtered with `eq`, `ne`, `in`, `nin` and null checks. See [Key-value table fields](/packages/adapter-typeorm#key-value-table-fields) (TypeORM) and [Key-value tables](/packages/adapter-sql#key-value-tables) (plain SQL).
 
+## Keyed relations
+
+`fields[attributes]=department,app.theme` selects named keys of a [keyed relation](/guide/relations#keyed-relations) and implies its include; the keys reach the parent schema's `fields.validate` / `validateMany` hooks as `attributes.<key>`.
+
 ## On violation
 
 Disallowed or invalid field input is dropped silently; with [`throwOnFailure`](/guide/schemas#failure-behavior-drop-vs-throw) it fails the parse instead (`FieldsParseError` from `parseFields`, the general `ParseError` from a whole-query parse, each carrying the rejection on its [issue trace](/guide/errors#issue-traces)).

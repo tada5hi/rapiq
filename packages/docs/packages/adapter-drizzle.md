@@ -191,6 +191,8 @@ Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEA
 
 `exists()` on a to-many relation is constantly true: it asks whether a *value is present*, and a collection is possibly empty, never absent. That matches [@rapiq/adapter-memory](/packages/adapter-memory).
 
+[Keyed relations](/guide/relations#keyed-relations) are not supported by this adapter.
+
 ## Verification
 
 The default test suite already executes every emitted config through a real drizzle engine: in-memory SQLite via `better-sqlite3`, no codegen, no server. `npm run test:db` replays the same parity matrix against PostgreSQL when `DB_TYPE=postgres` names a live server (CI runs it), which is the only place `ilike` exists and the case contract can be measured. Every condition is cross-checked against [@rapiq/adapter-memory](/packages/adapter-memory); the dialect-specific claims on this page are measurements from that suite rather than assumptions.

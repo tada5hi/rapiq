@@ -178,6 +178,8 @@ const one = redact(entity);
 
 Records with nothing to hide are passed through **by reference**; only affected records are replaced by a shallow redacted copy. Both helpers take the same options as `compileFilters` as their last argument (e.g. `{ caseSensitive: [...] }`), so a gate evaluates exactly like the equivalent filter would.
 
+A [keyed relation](/guide/relations#keyed-relations) works when the objects carry the map (`attributes.department` resolves as a nested property), but a literal dotted key such as `app.theme` cannot be addressed, since a dotted key splits into path segments.
+
 ## Sorting & pagination
 
 - Multi-key stable sort; absent values sort last ascending, first descending (pg semantics).

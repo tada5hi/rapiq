@@ -281,6 +281,12 @@ for (const load of fragments.loads ?? []) {
 
 The registry behind this (the `IKeyValueTableRegistry` contract and its `KeyValueTableRegistry` implementation, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, the parent-key helpers `readKeyValueParent` and `stripKeyValueParent`, and the sub-adapter methods `setKeyValueTableRegistry`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueScope`, `createKeyValueScope`, and `collectKeyValueConditionFields`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flat()` and `fragments.loads` are the stable surface.
 
+### Keyed relations
+
+`nested(relation)` (exported from this package) mounts the stored keys as a map under a root [keyed relation](/guide/relations#keyed-relations): `attributes.<key>` resolves to the stored key `<key>`, dots kept, and `apply` sets `entity.attributes` to the map. `relation` must be a non-empty, undotted root relation, otherwise `featureUnsupported('key-value:nested-relation')` is thrown. A nested mount overlapping a flat name or another nested mount is a `key-value:overlap` fault.
+
+The relation is served entirely by the table and is never joined, in record reads and grouped reads alike; the relations the adapter would have joined are reported by `getKeyValueRelations()` (experimental). A hand-built query using `attributes.x` as a relation is refused with `featureUnsupported('relations:keyed-child')`. An include loads every row of the parent (`names` unset); a fieldset narrows the load to the named keys. `merge` mounts `{}` for a parent without rows; a requested key without a row is absent. See the [TypeORM adapter](/packages/adapter-typeorm#keyed-relations) for the `hydrate` gate.
+
 ## Grouped queries {#grouped-queries}
 
 `execute()` refuses a query carrying [groups or aggregates](/guide/grouping) (`featureUnsupported('groups')`). `executeGrouped(query)` renders it instead and returns the usual fragments plus `groupBy`:

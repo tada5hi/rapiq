@@ -63,6 +63,52 @@ defineSchema<User>({
 | `mapping` | Alias → relation translation applied before validation. |
 | `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): may this actor traverse this relation? See below. |
 
+## Keyed relations
+
+Operator-defined data (custom attributes stored as `(name, value)` rows, say) is exposed as one map under a relation, `attributes: { department: 'sales', beta: true }`. Its names are created at runtime, so the schema cannot list them. Declare the relation as keyed on the **root** schema of the query:
+
+```typescript
+defineSchema<User>({
+    name: 'user',
+    relations: {
+        allowed: ['attributes'],
+        keyed: ['attributes'],
+    },
+});
+```
+
+A keyed relation is still a relation: it must be permitted like any other (`allowed`, or a filters `relations` list) and passes the relation hooks. It needs no registered schema. A `keyed` declaration on a schema that is not the root of a query is inert. [`describe()`](/guide/schemas) lists it in `relations.keyed` and not in `relations.schemas`.
+
+The key is **everything after `attributes.`, dots included**: `attributes.app.theme` names the key `app.theme`. A key segment named `__proto__`, `constructor` or `prototype` is refused, in all three dialects.
+
+| Request | Result |
+|---|---|
+| `include=attributes` | the whole map; the relation gate applies |
+| `fields[attributes]=department,app.theme` | only those keys; it implies the include (the relation gate still applies) |
+| `fields[attributes]=-salary` | an exclusion-only fieldset: the whole map minus `salary` |
+| `filter[attributes.department]=sales&filter[attributes.location]=berlin` | one condition per key, each matched on its own row, so the two keys may sit on two different rows |
+| `sort=attributes.x` | refused with `keyNotAllowed` (silently dropped in a non-strict parse) |
+| `include=attributes.x` | refused: a keyed relation cannot be entered further |
+
+Only equality-style operators are served by the backends that read the map from a key-value table; see [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations) and [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations).
+
+### Gating keys
+
+Concrete keys reach the **parent** schema's hooks as `attributes.<key>`: the `fields.validateMany` / `fields.validate` hooks receive the key, and the filters `validate` hook receives a leaf with `field: 'attributes.<key>'`. A key the hook rejects never enters the AST. Nobody requested the names of a whole-map read (`include=attributes`), so the parse-time hooks cannot see them; the adapter gates those when it loads them, through the `validate` option of `hydrate`, which receives query keys (`attributes.<key>`). Reuse the same function for both:
+
+```typescript
+const { hydrate } = adapter.execute(query);
+const entities = await queryBuilder.getMany();
+
+await hydrate(entities, { validate: (keys) => gate(keys, ctx, scope) });
+```
+
+`validate` may return the kept keys or a verdict record like `fields.validateMany`; only `true` keeps a key, a condition verdict drops it.
+
+### Read shape
+
+A parent without rows reads `attributes: {}`. A requested key without a row is absent from the map, unlike a flat [key-value field](/guide/fields#key-value-table-fields), which mounts `null`.
+
 ## Validate hooks
 
 Allow-lists are static; `validate` / `validateMany` decide **per request**. Every parse/decode call may carry a context (typically the authenticated actor), and the hook answers for each requested relation with that context in hand. The general contract (verdicts, the scope argument, batching, sync/async) lives at [Validate hooks and parse context](/guide/schemas#validate-hooks-parse-context).

@@ -216,6 +216,27 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 - `hydrate` sends the ids of all given entities in one `IN` list. That suits a paginated read; an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 - A write to the side table must invalidate the parent in a [result cache](/packages/cache#key-value-tables); `@rapiq/cache` handles it when told about the table.
 
+### Keyed relations
+
+A [keyed relation](/guide/relations#keyed-relations) exposes the table as one map, `attributes: { department: 'sales' }`. Mount it with `nested('attributes')` (from `@rapiq/adapter-sql`, root relations only) instead of `flat(...)`:
+
+```typescript
+import { nested } from '@rapiq/adapter-sql';
+
+const attributes = { ...internal, mount: nested('attributes') };
+const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [attributes] });
+const { hydrate } = adapter.execute(query);
+
+const [entities, total] = await queryBuilder.getManyAndCount();
+await hydrate(entities, { validate: (keys) => gate(keys, ctx, scope) });
+```
+
+- `include=attributes` loads every row of the parent; a fieldset naming keys loads only those, and implies the include. Filters render as one `EXISTS` per key, as for flat names.
+- A relation a mount serves is **never joined**, even if it is a real `@OneToMany`, and a caller's own join of it is overwritten by the mounted map. A relation no mount serves is joined as before: an unmounted keyed relation returns whatever the backend joins.
+- `hydrate(entities, { validate })` gates a whole-map read. `validate` receives the loaded names as query keys (`attributes.<key>`) and may return the kept keys or a verdict record (only `true` keeps a key; a condition verdict drops it). A narrowed read is gated at parse time and skips it. A throwing `validate` propagates, and tables mounted before it stay mounted.
+- Read shape: `attributes: {}` for a parent without rows; a requested key without a row is absent from the map (flat fields mount `null`).
+- A hand-built query naming `attributes.x` as a relation is refused with `featureUnsupported('relations:keyed-child')`; a sort on a key is refused as for flat names.
+
 ## Deriving schemas from entities
 
 Instead of hand-maintaining a [`Schema`](/guide/schemas) per resource, derive it from the TypeORM entity metadata. `defineSchemaRegistryWithDataSource` walks all entities of a data source and returns a populated `SchemaRegistry`: one schema per entity, cross-linked automatically:
@@ -313,6 +334,8 @@ assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
 ```
 
 Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). Only undotted root keys are served, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
+
+A keyed relation (`relations.keyed`) must be served by a `nested` mount: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyed:<name>`, and a nested mount whose relation the schema does not declare keyed as `<TargetName>.mount:<relation>`. A served keyed relation need not exist as an entity relation. Keyed keys in `sorts` or `indexes` are mismatches.
 
 ### Declared indexes
 
