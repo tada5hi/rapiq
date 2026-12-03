@@ -58,29 +58,40 @@ function settle(validateKeys: RelationKeysValidator, keys: string[]) : Set<strin
  * (`Relation.validateKeys`): the map under a gated relation keeps only
  * the keys the gate answers with, asked as `<relation>.<key>`. A
  * relation whose keys the fieldset names was gated at parse time and is
- * left alone. The gate must answer synchronously; a Promise is refused
- * with `AdapterError.featureUnsupported('relations:async-key-gate')`.
- * Undefined when no relation carries a gate.
+ * left alone. A whole-map read of an included relation also drops the
+ * keys the fieldset excludes (`fields[attributes]=-salary`), before the
+ * gate sees the rest, as the SQL backends never load them. The gate must
+ * answer synchronously; a Promise is refused with
+ * `AdapterError.featureUnsupported('relations:async-key-gate')`.
+ * Undefined when no relation carries a gate or an exclusion.
  */
 export function createRelationKeyGate<T = Record<string, any>>(
     relations: IRelation[],
     fields: IField[],
 ) : RelationKeyGate<T> | undefined {
-    const gates : [string, RelationKeysValidator][] = [];
+    const gates : [string, RelationKeysValidator | undefined, Set<string>][] = [];
 
     for (const relation of relations) {
         const { name, validateKeys } = relation;
-
-        if (!validateKeys) {
-            continue;
-        }
-
         const prefix = `${name}.`;
+
         const named = fields.some((field) => field.operator !== FieldOperator.EXCLUDE &&
             field.name.startsWith(prefix));
 
-        if (!named) {
-            gates.push([name, validateKeys]);
+        if (named) {
+            continue;
+        }
+
+        const excluded = new Set<string>();
+
+        for (const field of fields) {
+            if (field.operator === FieldOperator.EXCLUDE && field.name.startsWith(prefix)) {
+                excluded.add(field.name.substring(prefix.length));
+            }
+        }
+
+        if (validateKeys || excluded.size > 0) {
+            gates.push([name, validateKeys, excluded]);
         }
     }
 
@@ -92,7 +103,7 @@ export function createRelationKeyGate<T = Record<string, any>>(
         apply(records) {
             let output = records;
 
-            for (const [name, validateKeys] of gates) {
+            for (const [name, validateKeys, excluded] of gates) {
                 const prefix = `${name}.`;
                 const keys = new Set<string>();
 
@@ -101,12 +112,14 @@ export function createRelationKeyGate<T = Record<string, any>>(
 
                     if (isObject(map)) {
                         for (const key of Object.keys(map)) {
-                            keys.add(prefix + key);
+                            if (!excluded.has(key)) {
+                                keys.add(prefix + key);
+                            }
                         }
                     }
                 }
 
-                const kept = settle(validateKeys, [...keys]);
+                const kept = validateKeys ? settle(validateKeys, [...keys]) : keys;
 
                 output = output.map((record) => {
                     const map = isObject(record) ? (record as Record<string, unknown>)[name] : undefined;

@@ -50,6 +50,27 @@ describe('keyed relation entries', () => {
         expect(rows.filter((row) => matches(row)).map((row) => row.id)).toEqual([]);
     });
 
+    it('should drop an excluded key from the whole map of an ungated relation', () => {
+        const { data } = applyQuery(new Query({
+            relations: new Relations([new Relation('attributes')]),
+            fields: new Fields([new Field('attributes.department', FieldOperator.EXCLUDE)]),
+        }), rows);
+
+        expect(data).toEqual([
+            { id: 1, attributes: { 'app.theme': 'dark' } },
+            { id: 2, attributes: { 'app.theme': 'light' } },
+        ]);
+    });
+
+    it('should drop an excluded key next to a root pick', () => {
+        const { data } = applyQuery(new Query({
+            relations: new Relations([new Relation('attributes')]),
+            fields: new Fields([new Field('id'), new Field('attributes.department', FieldOperator.EXCLUDE)]),
+        }), rows);
+
+        expect(data[0]).toEqual({ id: 1, attributes: { 'app.theme': 'dark' } });
+    });
+
     describe('deferred key gate', () => {
         const query = (validateKeys: RelationKeysValidator, fields: Field[] = []) => new Query({
             relations: new Relations([new Relation('attributes', validateKeys)]),
@@ -106,6 +127,21 @@ describe('keyed relation entries', () => {
             );
 
             expect(data[0]!.attributes).not.toHaveProperty('department');
+        });
+
+        it('should drop an excluded key from the whole map, before asking the gate', () => {
+            const validateKeys = vi.fn((keys: string[]) => keys);
+
+            const { data } = applyQuery(
+                query(validateKeys, [new Field('attributes.department', FieldOperator.EXCLUDE)]),
+                rows,
+            );
+
+            expect(data).toEqual([
+                { id: 1, attributes: { 'app.theme': 'dark' } },
+                { id: 2, attributes: { 'app.theme': 'light' } },
+            ]);
+            expect(validateKeys).toHaveBeenCalledWith(['attributes.app.theme']);
         });
 
         it('should not call the gate for named keys', () => {
