@@ -78,11 +78,14 @@ defineSchema<User>({
 ```
 
 - Any include from the client replaces the default, even one naming another relation (`include=items` reads `items` only).
-- Like `fields.default`, a default entry counts as allowed: the client may also include it explicitly, and declaring `default` without `allowed` makes the default the allow-list. A default entry is a canonical relation name (no `mapping`), and its parents are included like for an explicit include.
+- Entries are **root relation names** of the schema: a dotted path (`realm.owner`), a `mapping` alias or a name outside the relation name grammar is refused with a `SchemaError` when the schema is defined.
+- Like `fields.default`, a default entry counts as allowed: the client may also include it explicitly. Being allowed, it also extends the relation allow-list that filters and sorts traversal falls back to (`filters.relations` and `sorts.relations` default to `relations.allowed`). Declaring `default` on a schema without `allowed` makes the default the allow-list: every other relation is then refused for includes, filters and sorts alike.
 - Defaults are server-authored and bypass the relations `validate` / `validateMany` hooks, the same as the fields, filters and sorts defaults (hooks on defaults are tracked in [#1017](https://github.com/tada5hi/rapiq/issues/1017)). Otherwise a default include acts like an explicit one: it gates fields input addressing a relation, the related schema's field defaults are projected, and a [keyed](#keyed-relations) default gets its key gate.
+- The bypass covers the include only. A client filter traversing the same relation still records its traversal for the hooks, so when the hook refuses that relation, the relation is pruned from the query, the default include with it.
+- A client cannot ask for "no includes" while a default exists: a blank `include` reads as absent and gets the default.
 - Only the root schema of a parse applies its default; a related schema's `default` does not chain.
 - A grouped read hydrates no relation, so it drops a default include no filter traverses, without an error under `throwOnFailure`.
-- Schema-aware encoding never writes the default onto the wire; the receiving parse applies it.
+- Schema-aware encoding of a query without includes never writes the default onto the wire; the receiving parse applies it. Re-encoding a decoded query writes the default explicitly, since the decoded query carries it as an ordinary include.
 - [`describe()`](/guide/schemas) lists it in `relations.default` and folds it into `relations.allowed`.
 
 ## Keyed relations
