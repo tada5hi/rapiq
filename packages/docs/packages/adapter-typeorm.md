@@ -335,7 +335,7 @@ assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
 
 Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A `flatKeyValueMount()` mount serves undotted root keys only, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
 
-A keyed relation (`relations.keyed`) must be served by a table mounted with `nestedKeyValueMount()`: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyed:<name>`, and a nested mount whose relation the schema does not declare keyed as `<TargetName>.mount:<relation>`. A served keyed relation need not exist as an entity relation. Keyed keys in `sorts` or `indexes` are mismatches.
+A keyed relation (`relations.keyed`) must be served by a table mounted with `nestedKeyValueMount()`: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyed:<name>`, and a nested mount whose relation the schema does not declare keyed, or whose relation names a column of the entity (the map would replace it), as `<TargetName>.mount:<relation>`. A served keyed relation need not exist as an entity relation. Keyed keys in `sorts` or `indexes` are mismatches.
 
 ### Declared indexes
 

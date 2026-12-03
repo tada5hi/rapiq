@@ -233,6 +233,19 @@ export function assertSchemaMatchesEntity<
                     invalid.add(`${target.name}.mount:${relation}`);
                 }
 
+                // the map is assigned to the entity under the relation's
+                // name: it must not replace a column (`id`) or an
+                // embedded one (`profile`).
+                if (typeof relation !== 'undefined') {
+                    const shadowsColumn = [...columns].some(
+                        (column) => column === relation || column.startsWith(`${relation}.`),
+                    );
+
+                    if (shadowsColumn) {
+                        invalid.add(`${target.name}.mount:${relation}`);
+                    }
+                }
+
                 // names served by a closed mount must be reachable
                 // through an allow-list (unless that list is unset), and
                 // never shadow a column or relation of the entity.

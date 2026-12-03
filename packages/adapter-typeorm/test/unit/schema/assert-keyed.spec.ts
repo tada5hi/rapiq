@@ -86,6 +86,12 @@ describe('src/schema/assert.ts (keyed relations)', () => {
         expect(grabKeys(run({ relations: { allowed: ['attributes'] } }, [createTable('attributes')]))).toEqual(['UserAttribute.mount:attributes']);
     });
 
+    it('should report a nested mount whose relation shares the name of a column', () => {
+        expect(grabKeys(run({ relations: { allowed: ['id'], keyed: ['id'] } }, [createTable('id')]))).toEqual(['UserAttribute.mount:id']);
+        expect(grabKeys(run({ relations: { allowed: ['profile'], keyed: ['profile'] } }, [createTable('profile')])))
+            .toContain('UserAttribute.mount:profile');
+    });
+
     it('should report both sides of a mismatched relation name', () => {
         expect(grabKeys(run({ relations: { allowed: ['attributes', 'extras'], keyed: ['attributes'] } }, [createTable('extras')])).sort()).toEqual([
             'UserAttribute.mount:extras',
