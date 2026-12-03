@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     Field,
     Fields,
     FilterCompoundOperator,
@@ -19,6 +20,7 @@ import {
     Sorts,
     eq,
     inArray,
+    isBaseError,
 } from '@rapiq/core';
 import { createAdapterOptions } from '../data';
 import { DrizzleAdapter, buildDrizzleConfig } from '../../src';
@@ -147,5 +149,18 @@ describe('src/adapter/module.ts', () => {
         const query = new Query({ filters: new Filters(FilterCompoundOperator.AND, [eq('age', 18)]) });
 
         expect(buildDrizzleConfig(query, createAdapterOptions()).config).toEqual({ where: { age: { eq: 18 } } });
+    });
+
+    it('should refuse a relation carrying a key gate', () => {
+        const query = new Query({ relations: new Relations([new Relation('items', (keys: string[]) => keys)]) });
+
+        try {
+            new DrizzleAdapter(createAdapterOptions()).execute(query);
+            expect.fail('a key gate must be refused');
+        } catch (e) {
+            expect(isBaseError(e)).toBeTruthy();
+            expect((e as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+            expect((e as { feature?: string }).feature).toEqual('relations:key-gate');
+        }
     });
 });
