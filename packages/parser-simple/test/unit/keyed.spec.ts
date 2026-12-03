@@ -214,6 +214,8 @@ describe('simple keyed relations', () => {
                 { schema: 'user' },
             );
 
+            // one batch: the keys belong to the parent record, so they share
+            // it with the root's implicit projection (#1017).
             expect(validateMany).toHaveBeenCalledTimes(1);
 
             const [names, context, position] = validateMany.mock.calls[0]!;
@@ -223,6 +225,8 @@ describe('simple keyed relations', () => {
                 'attributes.app.theme',
                 'attributes.department',
                 'attributes.salary',
+                'id',
+                'name',
             ]);
             expect(context).toBeUndefined();
             expect(position).toEqual({
@@ -248,6 +252,41 @@ describe('simple keyed relations', () => {
 
             expect(query.fields.value.map((field) => field.name)).not.toContain('attributes.salary');
             expect(query.relations.value).toEqual([]);
+        });
+
+        it('never fails closed on the keys of a keyed relation the hook empties', () => {
+            const parser = new SimpleParser(buildRegistry({
+                fields: (names) => Object.fromEntries(names.map((name) => [
+                    name,
+                    name !== 'attributes.salary' && name !== 'attributes.department',
+                ])),
+            }));
+
+            // a dotted key is no projection level of its own: rejecting
+            // `department` empties no level while `app.theme` survives.
+            const kept = parser.parse({ fields: { attributes: 'department,app.theme' } }, { schema: 'user' });
+
+            expect(kept.fields.value.map((field) => field.name)).toEqual(['id', 'name', 'attributes.app.theme']);
+
+            // every named key rejected next to an include: the whole map is
+            // read through the bound gate, which keeps the denied keys out.
+            const query = parser.parse({
+                relations: ['attributes'],
+                fields: { attributes: 'salary,department' },
+            }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'name']);
+
+            const gate = query.relations.value[0]!.validateKeys as (keys: string[]) => string[];
+
+            expect(gate(['attributes.salary', 'attributes.department', 'attributes.location']))
+                .toEqual(['attributes.location']);
+
+            // a throwing policy still refuses a requested key it rejects.
+            expect(issueCodes(() => parser.parse(
+                { fields: { attributes: 'salary' } },
+                { schema: 'user', throwOnFailure: true },
+            ))).toEqual([ErrorCode.KEY_VALIDATE_REJECTED]);
         });
 
         it('drops the keyed fields when the relations hook rejects the relation', () => {
@@ -501,7 +540,8 @@ describe('simple keyed relations', () => {
             ]);
             expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
             expect(validateMany).toHaveBeenCalledTimes(1);
-            expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
+            expect([...validateMany.mock.calls[0]![0]]
+                .filter((name) => name.startsWith('attributes.')).sort()).toEqual([
                 'attributes.app.salary',
                 'attributes.app.ui.theme',
             ]);
@@ -521,7 +561,8 @@ describe('simple keyed relations', () => {
                 ['attributes.app.mode', undefined],
                 ['attributes.app.ui.size', FieldOperator.EXCLUDE],
             ]);
-            expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
+            expect([...validateMany.mock.calls[0]![0]]
+                .filter((name) => name.startsWith('attributes.')).sort()).toEqual([
                 'attributes.app.mode',
                 'attributes.app.salary',
             ]);
@@ -591,8 +632,13 @@ describe('simple keyed relations', () => {
 
             const query = parser.parse({ relations: ['attributes', 'realm'] }, { schema: 'user', context });
 
-            expect(validateMany).not.toHaveBeenCalled();
+            // the parse judges the implicit projection (#1017), never a key
+            // of the keyed relation: nobody named one.
+            expect(validateMany.mock.calls.flatMap(([names]) => names)
+                .filter((name) => name.startsWith('attributes.'))).toEqual([]);
             expect(gateOf(query, 'realm')).toBeUndefined();
+
+            validateMany.mockClear();
 
             const gate = gateOf(query, 'attributes')!;
 
@@ -638,7 +684,14 @@ describe('simple keyed relations', () => {
 
             const parser = new SimpleParser(registry);
 
-            const sync = gateOf(parser.parse({ relations: ['attributes'] }, { schema: 'user' }), 'attributes')!;
+            // the implicit projection meets the async hook at parse time.
+            expect(() => parser.parse({ relations: ['attributes'] }, { schema: 'user' }))
+                .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER }));
+
+            const sync = gateOf(parser.parse(
+                { relations: ['attributes'] },
+                { schema: 'user', parameters: ['relations'] },
+            ), 'attributes')!;
 
             expect(() => sync(['attributes.a'])).toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER }));
 

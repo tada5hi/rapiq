@@ -38,9 +38,10 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
 /**
  * A key validation obligation of the fields parameter. `implicit` marks a
  * name the schema added to the projection (its `default` or `allowed`
- * expansion) rather than one the client requested.
+ * expansion) rather than one the client requested. `keyed` marks a key of
+ * a keyed relation, whose level never fails closed (see `refuseEmptied`).
  */
-type FieldObligation = PendingKeyValidation & { implicit?: boolean };
+type FieldObligation = PendingKeyValidation & { implicit?: boolean, keyed?: boolean };
 
 /**
  * The projection level a field name belongs to, as a comparable key: the
@@ -291,6 +292,12 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * refused instead (#1017): each silently dropped name of an emptied level
      * is recorded as `KEY_VALIDATE_REJECTED`, whatever the failure policy.
      * A name the scope already reported is not recorded twice.
+     *
+     * A keyed relation is exempt: its keys are free-form names, so their
+     * dotted segments are no projection level, and an emptied fieldset of
+     * one widens nothing unchecked. Without an include none is implied;
+     * with one the whole map is read through the deferred key gate, which
+     * runs the same hooks and keeps every denied key out.
      */
     protected refuseEmptied(
         before: IFields[],
@@ -321,6 +328,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         for (const entry of pending) {
             if (
+                entry.keyed ||
                 recorded.has(entry.path) ||
                 !rejected.includes(entry.path) ||
                 !emptied.has(levelOf(entry.path))
@@ -394,7 +402,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     >(
         input: unknown,
         scope: ResolutionScope<`${Parameter.FIELDS}`, RECORD>,
-        pending: PendingKeyValidation[],
+        pending: FieldObligation[],
     ) : IFields {
         const { schema } = scope;
 
@@ -557,7 +565,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 continue;
             }
 
-            const childPending : PendingKeyValidation[] = [];
+            const childPending : FieldObligation[] = [];
             const relationOutput = this.parseWithScope(grouped[key], child, childPending);
 
             output.value.push(...relationOutput.value.map(
@@ -614,7 +622,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         groups: Record<string, string[]>,
         scope: FieldsScope<RECORD>,
         child: FieldsScope<RECORD>,
-        pending: PendingKeyValidation[],
+        pending: FieldObligation[],
         prefix?: string,
     ) : Field[] {
         const output : Field[] = [];
@@ -660,6 +668,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                         path: name,
                         schema: scope.schema,
                         throwOnFailure: scope.throwOnFailure,
+                        keyed: true,
                     });
                 }
             }

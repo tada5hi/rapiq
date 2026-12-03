@@ -153,7 +153,7 @@ Where the gate exists and who honours it:
 
 Two consequences of the rules above:
 
-- A named key the hook rejects next to an include (`include=attributes&fields[attributes]=salary`) leaves the fieldset without keys of the relation, so the include reads the whole map, gated: the rejected key stays out, the others the gate keeps are read.
+- A named key the hook rejects next to an include (`include=attributes&fields[attributes]=salary`) leaves the fieldset without keys of the relation, so the include reads the whole map, gated: the rejected key stays out, the others the gate keeps are read. Unlike a column level, an emptied keyed fieldset never fails the parse closed (see [fields schema options](/guide/fields#schema-options)), and without an include it implies none.
 - A mapping alias applies to the head of a key only: an alias whose source is itself a dotted keyed key (`mapping: { 'attributes.foo': 'attributes.bar' }`) is ignored, and `attributes.foo` stays the key `foo`. An alias of the head that lands inside the relation (`mapping: { custom: 'attributes.app' }`) continues it: `custom.salary` reads `attributes.app.salary`.
 
 ### Read shape
