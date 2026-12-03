@@ -5,7 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { SchemaRegistry, defineSchema } from '@rapiq/core';
 import type { DataSource } from 'typeorm';
+import { EntityManager } from 'typeorm';
 import { isCacheError } from '../../../src';
 import type { CacheInvalidationKeyValueTable } from '../../../src/typeorm';
 import { CacheInvalidationSubscriber } from '../../../src/typeorm';
@@ -27,14 +29,17 @@ describe('src/typeorm/module.ts (key-value tables)', () => {
 
     let errors : unknown[];
 
-    async function setup(keyValueTables: CacheInvalidationKeyValueTable[]) {
+    async function setup(
+        keyValueTables: CacheInvalidationKeyValueTable[],
+        schemas: SchemaRegistry = registry,
+    ) {
         const subscriber = new CacheInvalidationSubscriber({
             cache: {
                 invalidate: async (tags) => {
                     calls.push(tags);
                 },
             },
-            registry,
+            registry: schemas,
             resolveSchemaName,
             keyValueTables,
             onError: (e) => {
@@ -218,6 +223,37 @@ describe('src/typeorm/module.ts (key-value tables)', () => {
                 'role:realmId=x',
             ]));
         });
+    });
+
+    it('should bump the parent without loading it when its schema leads no index', async () => {
+        const bare = new SchemaRegistry();
+
+        bare.add(defineSchema({ name: 'article', fields: { allowed: ['id', 'title'] } }));
+
+        await setup([{ target: ArticleAttributeEntity, foreignKey: 'articleId' }], bare);
+
+        // the fixture inserts of realm and role find no schema in `bare`
+        errors = [];
+
+        const findOne = vi.spyOn(EntityManager.prototype, 'findOne');
+
+        try {
+            await dataSource.getRepository(ArticleAttributeEntity).save({
+                id: 'aa1',
+                name: 'clientId',
+                value: 'c1',
+                articleId: 'a1',
+            });
+
+            expect(findOne).not.toHaveBeenCalled();
+        } finally {
+            findOne.mockRestore();
+        }
+
+        expect(calls).toHaveLength(1);
+        expect(calls[0]).toEqual(expect.arrayContaining(['article', 'article:a1']));
+        expect(calls[0]!.some((tag) => tag.includes('='))).toBe(false);
+        expect(errors).toEqual([]);
     });
 
     it('should report a foreign key without a many-to-one once and keep the write', async () => {
