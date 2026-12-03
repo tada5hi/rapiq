@@ -435,7 +435,8 @@ describe('src/adapter/module.ts (key-value tables)', () => {
             'not exists (select 1 from "user_attributes" "user_kv1" ' +
             'where "user_kv1"."user_id" = "user"."id" ' +
             'and "user_kv1"."clientId" is null ' +
-            'and "user_kv1"."name" = $1)',
+            'and "user_kv1"."name" = $1 ' +
+            'and "user_kv1"."value" is not null)',
         );
     });
 

@@ -342,4 +342,81 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
             expect(paths.filter((path: string) => path === 'secret')).toHaveLength(1);
         });
     });
+
+    describe('dotted defaults and excludes', () => {
+        function buildDottedRegistry(itemHook: (name: string) => boolean) : SchemaRegistry {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'item',
+                fields: {
+                    allowed: ['id', 'secret'], 
+                    default: ['id'], 
+                    validate: itemHook, 
+                },
+            }));
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'items.secret'], default: ['id', 'items.secret'] },
+                relations: { allowed: ['items'] },
+                schemaMapping: { items: 'item' },
+            }));
+
+            return registry;
+        }
+
+        it('should judge a dotted default by the related schema\'s hook', () => {
+            const itemHook = vi.fn((name: string) => name !== 'secret');
+            const registry = buildDottedRegistry(itemHook);
+            const parser = new SimpleParser(registry);
+
+            const query = parser.parse({ relations: ['items'] }, { schema: 'user' });
+
+            expect(fieldNames(query.fields)).toEqual(['id', 'items.id']);
+            expect(itemHook).toHaveBeenCalledWith('secret', undefined, expect.objectContaining({ path: 'items' }));
+
+            // without the include the denial empties the items level: fail closed
+            expectRejected(
+                () => parser.parse({}, { schema: 'user' }),
+                { code: ErrorCode.KEY_VALIDATE_REJECTED },
+            );
+        });
+
+        it('should keep a dotted default the related schema\'s hook accepts', () => {
+            const parser = new SimpleParser(buildDottedRegistry(() => true));
+
+            expect(fieldNames(parser.parse({}, { schema: 'user' }).fields)).toEqual(['id', 'items.secret']);
+        });
+
+        it('should keep a client exclude out of the fallback projection', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'item',
+                fields: { allowed: ['id', 'secret'], validate: (name: string) => name !== 'secret' },
+            }));
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'name', 'secret'], validate: (name: string) => name === 'name' },
+                relations: { allowed: ['items'] },
+                schemaMapping: { items: 'item' },
+            }));
+
+            const scoped = new SimpleFieldsParser(registry);
+
+            let names : string[] = [];
+
+            try {
+                names = fieldNames(scoped.parse([['-name'], { items: ['secret'] }], {
+                    schema: 'user',
+                    relations: new Relations([new Relation('items')]),
+                }));
+            } catch (e) {
+                // refusing the request is fine; resurrecting the exclude is not
+                expect(e).toBeDefined();
+            }
+
+            expect(names).not.toContain('name');
+        });
+    });
 });

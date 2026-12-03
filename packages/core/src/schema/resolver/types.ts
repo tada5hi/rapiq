@@ -83,11 +83,14 @@ export type KeyResolution<
  * What an element scope (the interior of an array operator on a target
  * that is no registered relation) admits:
  *
- * - `array`: a JSON array column; every valid (dotted) key is an opaque
- *   path into the element.
- * - `relation`: a declared relation whose schema is not registered; a
- *   single-segment key is a column of the related row, a dotted key would
- *   join on from it and is refused (`schemaUnresolvable`).
+ * - `array`: a JSON array column listed in the filters `arrays` option
+ *   (or any target of an unbound scope); every valid (dotted) key is an
+ *   opaque path into the element.
+ * - `relation`: a declared relation whose schema is not registered, or a
+ *   target the schema does not declare at all (it may be a relation the
+ *   schema never declared); a single-segment key is a column of the
+ *   element, a dotted key would join on from it and is refused
+ *   (`schemaUnresolvable`).
  */
 export type ElementScopeMode = 'array' | 'relation';
 

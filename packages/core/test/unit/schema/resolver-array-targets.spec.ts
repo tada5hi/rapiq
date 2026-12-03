@@ -111,7 +111,7 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
     describe('descendElement', () => {
         it('should resolve a dotted interior key as an opaque element path', () => {
             const obligationSink : PendingKeyValidation[] = [];
-            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'post', {
+            const scope = ResolutionScope.for(buildRegistry({ arrays: ['id'] }), Parameter.FILTERS, 'post', {
                 throwOnFailure: true,
                 obligationSink,
             });
@@ -131,7 +131,7 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
         });
 
         it('should refuse an invalid identifier inside an element scope', () => {
-            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'post');
+            const scope = ResolutionScope.for(buildRegistry({ arrays: ['id'] }), Parameter.FILTERS, 'post');
             const interior = scope.descendElement('id') as ResolutionScope<'filters'>;
 
             expect(interior.resolveKey('author.1x')).toMatchObject({
@@ -141,7 +141,7 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
         });
 
         it('should keep element scopes at every nesting depth', () => {
-            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'post');
+            const scope = ResolutionScope.for(buildRegistry({ arrays: ['tags'] }), Parameter.FILTERS, 'post');
             const interior = scope.descendElement('tags') as ResolutionScope<'filters'>;
             const nested = interior.descendElement('author') as ResolutionScope<'filters'>;
 
@@ -155,6 +155,34 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
             const itself = ResolutionScope.forElement(interior);
 
             expect(itself.resolveKey('author.userId')).toMatchObject({ success: true, name: 'author.userId' });
+        });
+
+        it('should refuse a dotted interior key on a target arrays does not declare', () => {
+            // the target may be a relation the schema never declared: the
+            // SQL backends would join every dotted interior key from it.
+            const obligationSink : PendingKeyValidation[] = [];
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'post', { obligationSink });
+            const interior = scope.descendElement('tags') as ResolutionScope<'filters'>;
+
+            expect(interior.resolveKey('name').success).toBeTruthy();
+            expect(interior.resolveKey('author.userId')).toEqual({
+                success: false,
+                code: KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE,
+                input: 'author.userId',
+                segment: 'author',
+            });
+            expect(interior.resolveKey('author', 'author', { relationTarget: true })).toMatchObject({
+                success: false,
+                code: KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE,
+            });
+            expect(obligationSink).toEqual([]);
+        });
+
+        it('should keep the opaque element interior for an unbound scope', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS);
+            const interior = scope.descendElement('tags') as ResolutionScope<'filters'>;
+
+            expect(interior.resolveKey('author.userId')).toMatchObject({ success: true, name: 'author.userId' });
         });
 
         it('should bind a relation target to its schema and gate every hop', () => {
@@ -220,7 +248,12 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
             expect(() => thrown.resolveKey('author', 'author', { relationTarget: true })).toThrow(FiltersParseError);
 
             // an array column interior keeps accepting array-operator targets
-            const array = scope.descendElement('tags') as ResolutionScope<'filters'>;
+            const declared = ResolutionScope.for(
+                buildRegistry({ arrays: ['tags'] }, { relations: { allowed: ['postTags', 'comments'] } }),
+                Parameter.FILTERS,
+                'post',
+            );
+            const array = declared.descendElement('tags') as ResolutionScope<'filters'>;
 
             expect(array.resolveKey('sub', 'sub', { relationTarget: true }).success).toBeTruthy();
         });
@@ -298,7 +331,7 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
 
             local.add(defineSchema({
                 name: 'node',
-                filters: { allowed: ['children', 'labels', 'name'] },
+                filters: { allowed: ['children', 'labels', 'name'], arrays: ['labels'] },
                 relations: { allowed: ['children'] },
                 schemaMapping: { children: 'node' },
             }));
@@ -326,7 +359,7 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
         });
 
         it('should refuse an empty dotted segment inside an array element scope', () => {
-            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'post');
+            const scope = ResolutionScope.for(buildRegistry({ arrays: ['tags'] }), Parameter.FILTERS, 'post');
             const interior = scope.descendElement('tags') as ResolutionScope<'filters'>;
 
             for (const key of ['a..b', 'a.', '.a', '.']) {

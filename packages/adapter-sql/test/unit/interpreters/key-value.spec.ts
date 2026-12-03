@@ -67,6 +67,14 @@ function folded(n: number, value: number, type: number) : string {
     return `(lower("user_kv${n}"."value") = lower($${value}) and "user_kv${n}"."value_type" = $${type})`;
 }
 
+/**
+ * The presence check of a null filter: a row whose value is NULL reads as
+ * null, as `decode` mounts it, so only a non-null value counts as present.
+ */
+function present(n: number) : string {
+    return `"user_kv${n}"."value" is not null`;
+}
+
 function plain(n: number, value: number, type: number) : string {
     return `("user_kv${n}"."value" = $${value} and "user_kv${n}"."value_type" = $${type})`;
 }
@@ -166,7 +174,7 @@ describe('key-value table filters', () => {
 
     it('renders in with null as exists or not exists', () => {
         expect(render(inArray('clientId', ['a', null]))).toEqual([
-            `(${kv(1, 1, folded(1, 3, 4))} or not ${kv(2, 5)})`,
+            `(${kv(1, 1, folded(1, 3, 4))} or not ${kv(2, 5, present(2))})`,
             ['internal', 'clientId', 'a', 'string', 'internal', 'clientId'],
         ]);
     });
@@ -180,28 +188,28 @@ describe('key-value table filters', () => {
 
     it('renders nin with null as not exists and exists', () => {
         expect(render(nin('clientId', ['a', null]))).toEqual([
-            `(not ${kv(1, 1, folded(1, 3, 4))} and ${kv(2, 5)})`,
+            `(not ${kv(1, 1, folded(1, 3, 4))} and ${kv(2, 5, present(2))})`,
             ['internal', 'clientId', 'a', 'string', 'internal', 'clientId'],
         ]);
     });
 
-    it('renders is null as not exists on the name only', () => {
+    it('renders is null as not exists of a non-null value', () => {
         expect(render(eq('clientId', null))).toEqual([
-            `not ${kv(1, 1)}`,
+            `not ${kv(1, 1, present(1))}`,
             ['internal', 'clientId'],
         ]);
     });
 
-    it('renders is not null as exists on the name only', () => {
+    it('renders is not null as exists of a non-null value', () => {
         expect(render(not(eq('clientId', null)))).toEqual([
-            kv(1, 1),
+            kv(1, 1, present(1)),
             ['internal', 'clientId'],
         ]);
 
         adapter.clear();
 
         expect(render(ne('clientId', null))).toEqual([
-            kv(1, 1),
+            kv(1, 1, present(1)),
             ['internal', 'clientId'],
         ]);
     });
@@ -297,7 +305,7 @@ describe('key-value table filters', () => {
 
         const [sql] = render(eq('clientId', null));
 
-        expect(sql).toEqual(`not ${kv(1, 1).replace('"user_attributes"', '"public"."user_attributes"')}`);
+        expect(sql).toEqual(`not ${kv(1, 1, present(1)).replace('"user_attributes"', '"public"."user_attributes"')}`);
     });
 
     it('keeps namespacing through child adapters', () => {

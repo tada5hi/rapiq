@@ -657,9 +657,10 @@ export class ResolutionScope<
      * that schema, gated per hop exactly like a dotted path ({@link descend}).
      * Every other target yields an element scope, so an interior key can
      * never reach a relation around the schema policy (#1005): an `array`
-     * one for a JSON array column (listed in the filters `arrays` option or
-     * undeclared), a `relation` one, admitting no dotted key, for a declared
-     * relation whose schema is not registered. The interior of an element
+     * one for a JSON array column listed in the filters `arrays` option (or
+     * any target of an unbound scope), a `relation` one, admitting no dotted
+     * key, for every other target: a declared relation whose schema is not
+     * registered, or a target the schema does not declare at all. The interior of an element
      * scope keeps its mode. A relation refused by the policy comes back as
      * the failure, recorded or thrown under this scope's failure policy.
      */
@@ -682,7 +683,7 @@ export class ResolutionScope<
                 return this.fail(KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE, name, name);
             }
 
-            return ResolutionScope.forElement(this, name);
+            return ResolutionScope.forElement(this, name, this.undeclaredElementMode());
         }
 
         const verdict = this.descend(name, { optional: true });
@@ -697,14 +698,23 @@ export class ResolutionScope<
 
         // no schema for this target: an answer, not a violation.
         if (verdict.code === KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE) {
-            return ResolutionScope.forElement(
-                this,
-                name,
-                this.isDeclaredRelation(name) ? 'relation' : 'array',
-            );
+            return ResolutionScope.forElement(this, name, this.undeclaredElementMode());
         }
 
         return verdict;
+    }
+
+    /**
+     * The mode of the interior of an array operator on a target this
+     * scope does not declare as a JSON array column (the filters `arrays`
+     * option) and whose schema is not registered. Such a target may be a
+     * relation the schema never declared, and the SQL backends join every
+     * dotted interior key from it, so a bound scope admits no dotted key
+     * there (`relation`). Only an unbound scope, which gates no key at any
+     * depth, keeps the opaque `array` interior.
+     */
+    protected undeclaredElementMode() : ElementScopeMode {
+        return this.isUnbound() ? 'array' : 'relation';
     }
 
     /**
@@ -918,8 +928,13 @@ export class ResolutionScope<
     /**
      * Verdict for a leaf that names a keyed relation itself: refused below
      * the parameter root (`pathNotPermitted`, see
-     * {@link isNestedKeyedRelation}), and refused as a sort key at the
-     * root (`keyNotPermitted`), since a map of named values has no order.
+     * {@link isNestedKeyedRelation}), and refused at the root
+     * (`keyNotPermitted`) for every parameter but relations: the keyed
+     * relation is no column, so a bare `fields=attributes` or
+     * `filters[attributes]` would address the whole map around the key
+     * gate (a column read the backend cannot serve), and a map of named
+     * values has no order to sort by. Its entries are addressed as
+     * `attributes.<key>`, the map itself through the relations parameter.
      */
     protected checkKeyedLeaf(name: string) : KeyResolutionErrorCode | undefined {
         if (this.isNestedKeyedRelation(name)) {
@@ -927,7 +942,7 @@ export class ResolutionScope<
         }
 
         if (
-            (this.parameter === Parameter.SORTS || this.parameter === Parameter.SORT) &&
+            this.parameter !== Parameter.RELATIONS &&
             this.isKeyedRelation(name)
         ) {
             return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
