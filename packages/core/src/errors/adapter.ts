@@ -27,7 +27,8 @@ export class AdapterError extends BaseError {
 
     /**
      * A filter operator the backend cannot render, optionally for one
-     * key only (e.g. an ordering operator on a key-value served key).
+     * key only (e.g. an ordering operator on a key the backend can
+     * compare for equality only).
      */
     static operatorUnsupported(operator: string, key?: string) {
         return new this({
@@ -52,8 +53,8 @@ export class AdapterError extends BaseError {
     }
 
     /**
-     * A key the adapter refuses to serve, for example one answered by
-     * two key-value tables or one also stored on the entity itself.
+     * A key the adapter refuses for a parameter it cannot serve the
+     * key in, for example a sort on a key not stored as a column.
      */
     static keyNotAllowed(key: string) {
         return new this({

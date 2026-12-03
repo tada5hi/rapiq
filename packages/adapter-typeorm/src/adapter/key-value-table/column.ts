@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError, ErrorCode, ErrorMessage } from '@rapiq/core';
+import { AdapterError, ErrorCode } from '@rapiq/core';
 import type { EntityMetadata } from 'typeorm';
 
 /**
@@ -21,7 +21,7 @@ export function findKeyValueColumnName(metadata: EntityMetadata, property: strin
         // a descriptor naming no column of its target is a server
         // configuration fault, not a client error.
         throw new AdapterError({
-            message: ErrorMessage.keyValueTablePropertyMissing(metadata.name, property),
+            message: `The key-value table ${metadata.name} has no property ${property}.`,
             code: ErrorCode.NONE,
         });
     }
