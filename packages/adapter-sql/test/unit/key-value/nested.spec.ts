@@ -16,6 +16,7 @@ import {
     Relation,
     Relations,
     and,
+    elemMatch,
     eq,
 } from '@rapiq/core';
 import type { KeyValueMount, KeyValueRowReader, KeyValueTable } from '../../../src';
@@ -477,6 +478,22 @@ describe('src/adapter/key-value (nested mount)', () => {
             expectUnsupported(
                 () => createAdapter().execute(query({ relations: ['attributes.x'] })),
                 'relations:keyed-child',
+            );
+        });
+
+        it('refuses an array operator on a served relation in a hand-built query', () => {
+            // the relation is never joined, so its alias must not be
+            // referenced by a rendered condition.
+            expectUnsupported(
+                () => createAdapter().execute(query({ filters: elemMatch('attributes', eq('name', 'x')) })),
+                'relations:keyed-join',
+            );
+            expectUnsupported(
+                () => createAdapter().execute(query({
+                    relations: ['attributes'],
+                    filters: elemMatch('attributes', eq('name', 'x')),
+                })),
+                'relations:keyed-join',
             );
         });
 
