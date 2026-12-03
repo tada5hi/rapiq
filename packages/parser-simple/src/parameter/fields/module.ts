@@ -271,19 +271,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const fields = new Fields();
 
         if (data.length > 0) {
-            for (let value of data) {
-                let operator: FieldOperator | undefined;
-
-                const character = value.substring(0, 1);
-
-                if (
-                    character === FieldOperator.INCLUDE ||
-                    character === FieldOperator.EXCLUDE
-                ) {
-                    operator = character;
-
-                    value = value.substring(1);
-                }
+            for (const datum of data) {
+                const { operator, value } = this.splitOperator(datum);
 
                 const resolved = scope.resolveKey(value);
 
@@ -442,18 +431,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         for (const [group, values] of Object.entries(groups)) {
             for (const value of values) {
-                let key = group === DEFAULT_ID ? value : `${group}.${value}`;
-                let operator: FieldOperator | undefined;
-
-                const character = key.substring(0, 1);
-
-                if (
-                    character === FieldOperator.INCLUDE ||
-                    character === FieldOperator.EXCLUDE
-                ) {
-                    operator = character;
-                    key = key.substring(1);
-                }
+                const { operator, value: key } = this.splitOperator(
+                    group === DEFAULT_ID ? value : `${group}.${value}`,
+                );
 
                 const resolved = child.resolveKey(key);
 
@@ -477,6 +457,23 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         return output;
+    }
+
+    /**
+     * Split a leading include (`+`) or exclude (`-`) operator off a raw
+     * field value.
+     */
+    protected splitOperator(input: string) : { operator?: FieldOperator, value: string } {
+        const character = input.substring(0, 1);
+
+        if (
+            character === FieldOperator.INCLUDE ||
+            character === FieldOperator.EXCLUDE
+        ) {
+            return { operator: character, value: input.substring(1) };
+        }
+
+        return { value: input };
     }
 
     protected normalize<
