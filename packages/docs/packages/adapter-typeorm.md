@@ -305,6 +305,7 @@ Validated keys: `fields.default` and `fields.allowed`, `filters.allowed` and the
 - Plain keys must be column property paths, embedded paths like `profile.firstName` included.
 - Dotted keys that aren't a column path must be headed by a relation. Only the head is checked; the remainder belongs to the related entity, so validate that schema against its own entity.
 - `relations.allowed` keys must be relation property names (dotted keys headed by a relation).
+- `filters.arrays` entries must be column property names, not relations: an entry that is a relation or no column at all is reported as `<schema>.filters.arrays:<name>`.
 
 On a mismatch the helper throws a `SchemaEntityMismatchError` (code `schemaEntityMismatch`, a `SchemaError` subclass) that collects **every** offending key rather than stopping at the first, and exposes `schema`, `entity` and `keys` as properties:
 

@@ -12,6 +12,8 @@ import type {
     FiltersOptions,
     FiltersSchemaDescription,
 } from './types';
+import { SchemaError } from '../../../errors';
+import { isPathDeclared } from '../../../utils';
 import { BaseSchema } from '../../base';
 
 export class FiltersSchema<
@@ -59,6 +61,28 @@ export class FiltersSchema<
         this.setDefault(this.options.default);
         this.setAllowed(this.options.allowed);
         this.setCaseSensitive(this.options.caseSensitive);
+
+        this.assertArrays();
+    }
+
+    /**
+     * An `arrays` entry is a JSON array column, never a relation: one this
+     * schema's own `relations` option also lists is refused, since the
+     * resolver would otherwise read it as a column and skip its relation
+     * gating. The owning schema checks its relation declarations as well.
+     */
+    protected assertArrays() : void {
+        const { arrays, relations } = this.options;
+
+        if (!arrays || !relations) {
+            return;
+        }
+
+        for (const name of arrays) {
+            if (isPathDeclared(name, relations)) {
+                throw SchemaError.arrayColumnRelation(name, 'filters.relations');
+            }
+        }
     }
 
     // ---------------------------------------------------------

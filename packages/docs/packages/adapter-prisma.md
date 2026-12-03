@@ -173,6 +173,8 @@ assertSchemaMatchesModel(schema, datamodel, 'User');
 // throws SchemaModelMismatchError carrying EVERY offending key
 ```
 
+A `filters.arrays` entry that is a relation field or no field of the model is reported as `<schema>.filters.arrays:<name>`.
+
 ## Preserving an application-owned predicate
 
 Rapiq filters **narrow** a query, they never replace it. Hand the adapter a baseline argument object and the client's conditions are conjoined with your tenant or authorization scope:

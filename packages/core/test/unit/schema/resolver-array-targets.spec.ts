@@ -7,11 +7,13 @@
 
 import type { PendingKeyValidation } from '../../../src';
 import {
+    ErrorCode,
     FiltersParseError,
     KeyResolutionErrorCode,
     MAX_TRAVERSAL_DEPTH,
     Parameter,
     ResolutionScope,
+    SchemaError,
     SchemaRegistry,
     defineFiltersSchema,
     defineSchema,
@@ -271,7 +273,7 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
 
         it('should treat a listed array column as an element scope even when a schema shares its name', () => {
             const obligationSink : PendingKeyValidation[] = [];
-            const local = buildRegistry({ arrays: ['author'] }, { relations: { allowed: ['postTags', 'author'] } });
+            const local = buildRegistry({ arrays: ['author'] });
             const scope = ResolutionScope.for(local, Parameter.FILTERS, 'post', { obligationSink });
 
             expect(scope.checkArrayTarget('author')).toBeUndefined();
@@ -370,6 +372,48 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
             }
 
             expect(interior.resolveKey('a.b.c').success).toBeTruthy();
+        });
+    });
+
+    describe('definition', () => {
+        const cases : [string, Record<string, any>][] = [
+            ['relations.allowed', { relations: { allowed: ['comments'] } }],
+            ['a relations.allowed path', { relations: { allowed: ['comments.author'] } }],
+            ['relations.default', { relations: { default: ['comments'] } }],
+            ['relations.keyed', { relations: { keyed: ['comments'] } }],
+            ['filters.relations', { filters: { arrays: ['comments'], relations: ['comments'] } }],
+            ['schemaMapping', { schemaMapping: { comments: 'comment' } }],
+        ];
+
+        it.each(cases)('should refuse an arrays entry that %s declares a relation', (_, input) => {
+            const define = () => defineSchema({
+                name: 'post',
+                ...input,
+                filters: { arrays: ['comments'], ...input.filters },
+            });
+
+            expect(define).toThrow(SchemaError);
+
+            try {
+                define();
+            } catch (e) {
+                expect((e as SchemaError).code).toBe(ErrorCode.KEY_INVALID);
+                expect((e as SchemaError).message).toContain('comments');
+            }
+        });
+
+        it('should refuse an arrays entry its standalone filters schema declares a relation', () => {
+            expect(() => defineFiltersSchema({ arrays: ['comments'], relations: ['comments'] }))
+                .toThrow(SchemaError);
+        });
+
+        it('should accept an arrays entry no relation declaration names', () => {
+            expect(() => defineSchema({
+                name: 'post',
+                filters: { arrays: ['tags', 'comment'] },
+                relations: { allowed: ['comments', 'tagsOwner.tags'] },
+                schemaMapping: { owner: 'user' },
+            })).not.toThrow();
         });
     });
 

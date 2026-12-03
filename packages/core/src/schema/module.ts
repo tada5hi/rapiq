@@ -31,7 +31,12 @@ import type {
 import { Parameter } from '../constants';
 import { SchemaError } from '../errors';
 import type { ObjectLiteral } from '../types';
-import { assertKnownInputKeys, normalizeParameter, resolveAliasedKey } from '../utils';
+import {
+    assertKnownInputKeys,
+    isPathDeclared,
+    normalizeParameter,
+    resolveAliasedKey,
+} from '../utils';
 import { BaseSchema } from './base';
 
 const SCHEMA_INPUT_KEYS : string[] = [
@@ -149,6 +154,8 @@ export class Schema<
         }
 
         this.extendSchemasOptions();
+
+        this.assertArrays();
     }
 
     // ---------------------------------------------------------
@@ -247,6 +254,39 @@ export class Schema<
     }
 
     // ---------------------------------------------------------
+
+    /**
+     * A filters `arrays` entry is a JSON array column, never a relation:
+     * the resolver reads a listed name as a column, so one this schema
+     * also declares a relation (`relations.allowed`/`default`/`keyed` or
+     * `schemaMapping`) would escape its relation gating and the relations
+     * hook while a backend still joins it. Refused at definition time.
+     */
+    private assertArrays() {
+        const { arrays } = this.filters;
+
+        if (!arrays) {
+            return;
+        }
+
+        for (const name of arrays) {
+            let declaration : string | undefined;
+
+            if (this.relations.default && isPathDeclared(name, this.relations.default)) {
+                declaration = 'relations.default';
+            } else if (this.relations.allowed && isPathDeclared(name, this.relations.allowed)) {
+                declaration = 'relations.allowed';
+            } else if (this.relations.isKeyed(name)) {
+                declaration = 'relations.keyed';
+            } else if (this.hasSchemaMapping(name)) {
+                declaration = 'schemaMapping';
+            }
+
+            if (declaration) {
+                throw SchemaError.arrayColumnRelation(name, declaration);
+            }
+        }
+    }
 
     private extendSchemasOptions() {
         this.extendSchemaOptions(this.fields);

@@ -68,7 +68,7 @@ export type FiltersOptions<
      * includable, and the reverse. Undeclared on both: every relation
      * is permitted unless the schema is strict. A JSON array column
      * named like a registered schema belongs in {@link arrays}; listing
-     * it here keeps working.
+     * it here instead keeps working, listing it in both is refused.
      */
     relations?: (SimpleResourceKeys<T> | SimpleArrayLeafKeys<T>)[],
     /**
@@ -79,7 +79,10 @@ export type FiltersOptions<
      * listed name is an array column, never a relation, even when a
      * registered schema shares its name. The interior of an array
      * operator on such a column is an element scope: dotted keys are
-     * opaque element sub-paths and never reach a relation.
+     * opaque element sub-paths and never reach a relation. A name the
+     * schema also declares a relation (`relations.allowed`, `default`,
+     * `keyed`, {@link relations} or `schemaMapping`) is refused with a
+     * `SchemaError` at definition time.
      */
     arrays?: ArrayKeys<T>[],
 };

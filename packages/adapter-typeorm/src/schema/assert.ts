@@ -24,7 +24,8 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * Verify that every key referenced by the schema exists on the entity:
  * plain keys must be column property paths (embedded paths included),
  * dotted keys must be headed by a relation, and `relations.allowed`
- * and `relations.default` keys must be relation property names. Turns
+ * and `relations.default` keys must be relation property names, and
+ * `filters.arrays` entries must be columns, not relations. Turns
  * silent schema/entity drift (e.g. a renamed column) into a boot-time
  * failure instead of a dead allow-list entry or a runtime adapter error.
  *
@@ -163,6 +164,16 @@ export function assertSchemaMatchesEntity<
 
     if (schema.filters.default) {
         checkCondition(schema.filters.default);
+    }
+
+    // an arrays entry is read as a JSON array column, never a relation:
+    // a relation listed there would escape its relation gating while
+    // the backend still joins it, and a name that is no column at all
+    // backs no array.
+    for (const name of schema.filters.arrays || []) {
+        if (relations.has(name) || !columns.has(name)) {
+            invalid.add(`${schema.name}.filters.arrays:${name}`);
+        }
     }
 
     // a served name, root or `<relation>.<key>`, backs neither a sort

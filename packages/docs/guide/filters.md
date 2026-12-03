@@ -169,7 +169,8 @@ const postSchema = defineSchema<Post>({
 
 - **Declared:** an array operator may target a relation (checked against `filters.relations`, as above) or a listed column. Any other target, e.g. `elemMatch(id, …)`, is a `keyNotAllowed` violation (dropped, or thrown under `throwOnFailure`; the expression dialect always rejects). `arrays: []` refuses every non-relation target.
 - **Undeclared:** every non-relation target is permitted, unless the schema is [strict](/guide/schemas#strict-mode).
-- **Collisions:** a listed name is always an array column, never a relation, even when a registered schema or `schemaMapping` entry shares its name. A JSON column named like a registered schema therefore belongs in `arrays` (listing it in `filters.relations` keeps working).
+- **Collisions:** a listed name is always an array column, never a relation, even when a registered schema shares its name. A JSON column named like a registered schema therefore belongs in `arrays`.
+- **Never a relation:** a listed column is no relation, so its relation gating and the relations `validate` hook would not apply to it. Listing a name the schema also declares a relation (in `relations.allowed`, `relations.default`, `relations.keyed`, `filters.relations` or `schemaMapping`) throws a `SchemaError` (code `keyInvalid`) when the schema is defined. With a typed schema, `arrays` admits only keys holding an array of scalars, dates, nested arrays or index-signature records: an array of records with declared keys reads as a to-many relation, so type such a JSON column's element as `Record<string, any>` to list it. [`assertSchemaMatchesEntity`](/packages/adapter-typeorm#validating-schemas-against-entities) and [`assertSchemaMatchesModel`](/packages/adapter-prisma#schema-derivation) report an entry that is a relation or no column of the entity or model.
 
 Where an array operator's interior resolves depends on its target:
 
