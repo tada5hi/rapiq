@@ -231,7 +231,7 @@ const [entities, total] = await queryBuilder.getManyAndCount();
 await hydrate(entities, { validate: (keys) => gate(keys, ctx, scope) });
 ```
 
-- `include=attributes` loads every row of the parent; a fieldset naming keys loads only those, and implies the include. Filters render as one `EXISTS` per key, as for flat names.
+- `include=attributes` loads every row of the parent; a fieldset naming keys loads only those, and implies the include. An exclusion-only fieldset (`fields[attributes]=-salary`) loads the whole map except the excluded keys. Filters render as one `EXISTS` per key, as for flat names.
 - A relation a mount serves is **never joined**, even if it is a real `@OneToMany`, and a caller's own join of it is overwritten by the mounted map. A relation no mount serves is joined as before: an unmounted keyed relation returns whatever the backend joins.
 - `hydrate(entities, { validate })` gates a whole-map read. `validate` receives the loaded names as query keys (`attributes.<key>`) and may return the kept keys or a verdict record (only `true` keeps a key; a condition verdict drops it). A narrowed read is gated at parse time and skips it. A throwing `validate` propagates, and tables mounted before it stay mounted.
 - Read shape: `attributes: {}` for a parent without rows; a requested key without a row is absent from the map (flat fields mount `null`).
