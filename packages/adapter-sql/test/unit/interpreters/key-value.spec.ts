@@ -46,36 +46,29 @@ const table : KeyValueTable = {
 
 /**
  * `exists (...)` over the n-th key-value subquery: the table condition
- * (folded like any filter unless the query is case-sensitive) and the
- * name take the first two placeholders from `start`.
+ * (always case-sensitive: server-authored) and the name take the first
+ * two placeholders from `start`.
  */
-function kv(n: number, start: number, operands?: string, sensitive = false) : string {
+function kv(n: number, start: number, operands?: string) : string {
     const alias = `"user_kv${n}"`;
-    const kind = sensitive ?
-        `${alias}."kind" = $${start}` :
-        `lower(${alias}."kind") = lower($${start})`;
 
     return `exists (select 1 from "user_attributes" ${alias} ` +
         `where ${alias}."user_id" = "user"."id" ` +
-        `and ${kind} ` +
+        `and ${alias}."kind" = $${start} ` +
         `and ${alias}."name" = $${start + 1}` +
         `${operands ? ` and ${operands}` : ''})`;
 }
 
+/**
+ * Only the value comparison follows the fold policy; the operand
+ * condition is always case-sensitive.
+ */
 function folded(n: number, value: number, type: number) : string {
-    return `(lower("user_kv${n}"."value") = lower($${value}) and lower("user_kv${n}"."value_type") = lower($${type}))`;
+    return `(lower("user_kv${n}"."value") = lower($${value}) and "user_kv${n}"."value_type" = $${type})`;
 }
 
-/**
- * A non-string operand compares its value exactly; the operand
- * condition still folds unless the query is case-sensitive.
- */
-function plain(n: number, value: number, type: number, sensitive = false) : string {
-    const valueType = sensitive ?
-        `"user_kv${n}"."value_type" = $${type}` :
-        `lower("user_kv${n}"."value_type") = lower($${type})`;
-
-    return `("user_kv${n}"."value" = $${value} and ${valueType})`;
+function plain(n: number, value: number, type: number) : string {
+    return `("user_kv${n}"."value" = $${value} and "user_kv${n}"."value_type" = $${type})`;
 }
 
 function expectAdapterError(fn: () => unknown, code: string) {
@@ -114,9 +107,9 @@ describe('key-value table filters', () => {
         expect(render(eq('clientId', 'a'))).toEqual([
             'exists (select 1 from "user_attributes" "user_kv1" ' +
             'where "user_kv1"."user_id" = "user"."id" ' +
-            'and lower("user_kv1"."kind") = lower($1) ' +
+            'and "user_kv1"."kind" = $1 ' +
             'and "user_kv1"."name" = $2 ' +
-            'and (lower("user_kv1"."value") = lower($3) and lower("user_kv1"."value_type") = lower($4)))',
+            'and (lower("user_kv1"."value") = lower($3) and "user_kv1"."value_type" = $4))',
             ['internal', 'clientId', 'a', 'string'],
         ]);
     });
@@ -146,7 +139,7 @@ describe('key-value table filters', () => {
         const [sql] = render(eq('clientId', 'a'), true);
 
         expect(sql).not.toContain('lower(');
-        expect(sql).toEqual(kv(1, 1, plain(1, 3, 4, true), true));
+        expect(sql).toEqual(kv(1, 1, plain(1, 3, 4)));
     });
 
     it('does not fold a non-string operand', () => {

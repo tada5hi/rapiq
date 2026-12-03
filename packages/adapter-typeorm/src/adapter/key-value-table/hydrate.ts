@@ -13,7 +13,6 @@ import {
     collectKeyValueConditionFields,
     readKeyValueParent,
     stripKeyValueParent,
-    toKeyValueCaseSensitive,
 } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import { FiltersAdapter } from '../filters';
@@ -39,11 +38,6 @@ type KeyValueHydrateContext = {
      * removed from each entity after the merge.
      */
     added: string[],
-    /**
-     * The execute()'s case sensitivity; a table `condition` renders by
-     * the same plan rules as in the filters.
-     */
-    caseSensitive?: string[] | boolean,
 };
 
 /**
@@ -156,11 +150,12 @@ async function loadRows(
 
     if (table.condition) {
         // the same plan rules as the filter `exists`, with fields
-        // resolved against the target.
+        // resolved against the target; server-authored, so compared
+        // case-sensitively like there.
         const filters = new FiltersAdapter(queryBuilder, new RelationsAdapter(queryBuilder));
         const scope = filters.createKeyValueScope(table, alias);
 
-        new FiltersVisitor(scope, { caseSensitive: toKeyValueCaseSensitive(context.caseSensitive) })
+        new FiltersVisitor(scope, { caseSensitive: true })
             .visitFilters(table.condition);
 
         scope.execute();

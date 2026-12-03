@@ -151,7 +151,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
 
         expect(output.loads![0]!.build([1, 2])).toEqual({
-            sql: 'select * from "user_attributes" where "user_id" in ($1, $2) and lower("kind") = lower($3) and "name" in ($4)',
+            sql: 'select * from "user_attributes" where "user_id" in ($1, $2) and "kind" = $3 and "name" in ($4)',
             params: [1, 2, 'internal', 'clientId'],
         });
     });
@@ -166,7 +166,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         expect(output.loads![0]!.names).toBeUndefined();
         expect(output.loads![0]!.build([1])).toEqual({
-            sql: 'select * from "user_attributes" where "user_id" in ($1) and lower("kind") = lower($2) and "name" not in ($3)',
+            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" not in ($3)',
             params: [1, 'internal', 'clientSecret'],
         });
     });
@@ -369,9 +369,30 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         expect(output.loads![0]!.build([1])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1) ' +
-                'and (lower("kind") = lower($2) and "deleted_at" is null) and "name" in ($3)',
+                'and ("kind" = $2 and "deleted_at" is null) and "name" in ($3)',
             params: [1, 'internal', 'clientId'],
         });
+    });
+
+    it('renders the descriptor and operand conditions case-sensitively under the default fold policy', () => {
+        const output = createAdapter().execute(defineQuery({
+            fields: ['id', 'clientId'],
+            filters: eq('clientId', 'a'),
+        }));
+
+        expect(output.where).toEqual(
+            'exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."kind" = $1 ' +
+            'and "user_kv1"."name" = $2 ' +
+            'and (lower("user_kv1"."value") = lower($3) and "user_kv1"."value_type" = $4))',
+        );
+        expect(output.where).not.toContain('lower("user_kv1"."kind")');
+
+        const load = output.loads![0]!.build([1]);
+
+        expect(load.sql).toEqual('select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" in ($3)');
+        expect(load.sql).not.toContain('lower(');
     });
 
     it('renders an in descriptor condition in the load and the filter alike', () => {

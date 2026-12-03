@@ -37,18 +37,6 @@ const MATCH_OPERATORS : Record<MatchPlan['pattern']['mode'], string> = {
     regex: 'regex',
 };
 
-/**
- * The case sensitivity a key-value table condition renders with. A
- * field list names root keys, not columns of the side table, so only
- * a query that is case-sensitive throughout keeps the condition
- * case-sensitive.
- *
- * @experimental
- */
-export function toKeyValueCaseSensitive(input: VisitorOptions['caseSensitive']) : boolean {
-    return input === true;
-}
-
 const COMPARE_SYMBOLS : Record<PlanCompareOperator, string> = {
     eq: '=',
     lt: '<',
@@ -411,13 +399,13 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
 
     /**
      * Interpret a key-value table condition into `adapter` by the plan
-     * rules (case folding, complement law).
+     * rules (complement law). It is server-authored (a partition or a
+     * type tag), never client input, so it compares case-sensitively
+     * whatever the execute's `caseSensitive`: a `lower()` would keep the
+     * side table's `(kind, name, fk)` key from serving the correlation.
      */
     protected renderInto(adapter: IFiltersAdapter, condition: ICondition) : void {
-        new FiltersVisitor(adapter, {
-            ...this.options,
-            caseSensitive: toKeyValueCaseSensitive(this.options.caseSensitive),
-        }).visitFilters(condition);
+        new FiltersVisitor(adapter, { ...this.options, caseSensitive: true }).visitFilters(condition);
     }
 
     protected encodeKeyValue(resolved: KeyValueResolved, field: string, value: unknown) : KeyValueOperand {
