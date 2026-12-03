@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { RelationKeysValidator, Relations } from '../../../parameter';
+import type { Relations } from '../../../parameter';
 import type { FiltersSchema, Schema } from '../../../schema';
 import type { ObjectLiteral } from '../../../types';
 
@@ -50,25 +50,4 @@ export type FiltersValidationOptions = {
      * Absolute path prefix carried through nested filter values.
      */
     path?: string[],
-    /**
-     * The gate of the keyed relations of the root schema (see
-     * {@link bindKeyedFiltersGate}): a leaf on a key of one
-     * (`attributes.salary`) is dropped unless the parent schema's fields
-     * hook accepts the key, before the filters hook runs. A value the
-     * client may not read can then not be probed through a filter either.
-     */
-    keyedGate?: KeyedFiltersGate,
-};
-
-export type KeyedFiltersGate = {
-    /**
-     * Whether `field` (a resolved, root-level filter field) is a key of a
-     * keyed relation of the root schema.
-     */
-    isKeyed: (field: string) => boolean,
-    /**
-     * The parent schema's fields hook, bound as a key gate: the accepted
-     * keys of `keys`, the keys given as `<relation>.<key>`.
-     */
-    validate: RelationKeysValidator,
 };

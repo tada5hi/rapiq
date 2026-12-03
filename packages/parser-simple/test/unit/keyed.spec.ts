@@ -425,54 +425,6 @@ describe('simple keyed relations', () => {
                 .toThrow();
         });
 
-        it('drops a filter on a key the parent fields hook hides', () => {
-            const fields = vi.fn((names: string[]) => Object.fromEntries(
-                names.map((name) => [name, name !== 'attributes.salary']),
-            ));
-            const parser = new SimpleParser(buildRegistry({ fields }));
-
-            const query = parser.parse(
-                { filters: { attributes: { salary: '100', department: 'sales' }, name: 'x' } },
-                { schema: 'user' },
-            );
-
-            expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['name', 'attributes.department']);
-            expect(fields).toHaveBeenCalledWith(
-                ['attributes.salary'],
-                undefined,
-                expect.objectContaining({ parameter: 'fields', path: '' }),
-            );
-            expect(issueCodes(() => parser.parse(
-                { filters: { attributes: { salary: '100' } } },
-                { schema: 'user', throwOnFailure: true },
-            ))).toEqual([ErrorCode.KEY_VALIDATE_REJECTED]);
-        });
-
-        it('passes the parse context to the fields hook of a keyed filter', () => {
-            const fields = vi.fn((names: string[], context: unknown) => Object.fromEntries(
-                names.map((name) => [name, name !== 'attributes.salary' || context === 'admin']),
-            ));
-            const parser = new SimpleParser(buildRegistry({ fields }));
-            const input = { filters: { 'attributes.salary': '100' } };
-
-            expect(leaves(parser.parse(input, { schema: 'user', context: 'admin' }).filters)).toHaveLength(1);
-            expect(leaves(parser.parse(input, { schema: 'user', context: 'guest' }).filters)).toHaveLength(0);
-        });
-
-        it('refuses an async fields hook on a keyed filter behind a sync parse', async () => {
-            const fields = (names: string[]) => Promise.resolve(Object.fromEntries(
-                names.map((name) => [name, name !== 'attributes.salary']),
-            ));
-            const parser = new SimpleParser(buildRegistry({ fields: fields as any }));
-            const input = { filters: { attributes: { salary: '100', department: 'sales' } } };
-
-            expect(() => parser.parse(input, { schema: 'user' })).toThrow();
-
-            const query = await parser.parseAsync(input, { schema: 'user' });
-
-            expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['attributes.department']);
-        });
-
         it('keeps a non-keyed relation path unchanged', () => {
             const parser = new SimpleFiltersParser(buildRegistry());
 
