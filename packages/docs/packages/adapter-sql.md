@@ -232,6 +232,55 @@ const output = applyFieldConditions(query.fields, rows);
 
 `compileFieldConditions(query.fields)` is the single-record form: it compiles the gates once into a reusable `(record) => redacted` function. Skipping this step fails open: consumers receive the gated column unredacted.
 
+## Key-value tables
+
+`keyValueTables` serves undotted root keys from `(name, value)` rows of a side table. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flat(names)` (exported from this package) mounts each stored key as a flat property:
+
+```typescript
+import { eq } from '@rapiq/core';
+import { Adapter, flat, pg } from '@rapiq/adapter-sql';
+
+const adapter = new Adapter({
+    ...pg,
+    rootAlias: 'provider',
+    keyValueTables: [{
+        table: 'provider_attribute',
+        foreignKey: 'provider_id',
+        parentKey: 'id',
+        condition: eq('kind', 'internal'),
+        mount: flat(['clientId', 'tokenUrl']),
+        decode: (row) => row.value,
+        // a parser coerces a numeric-looking value: compare its text.
+        encode: (operand) => (operand === null || typeof operand === 'object' ?
+            undefined :
+            { value: String(operand) }),
+    }],
+});
+
+const fragments = adapter.execute(query);
+```
+
+A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A [field visibility gate](#field-visibility-gates) whose condition reads a served key is refused with `featureUnsupported('fields:condition-key-value')`, whether or not the key is selected too: the gate runs against the fetched row, which never carries it. A sort on a served key is refused with `keyNotAllowed`; a group or an aggregate over one with `featureUnsupported('groups:key-value')` / `featureUnsupported('aggregates:key-value')`. Filtering a served key requires `rootAlias`; without it `featureUnsupported('filters:key-value-without-root-alias')` is thrown. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A name two tables serve, or a served name `assertNoOverlap` finds among the entity's own keys, is a configuration fault: `featureUnsupported('key-value:overlap')`.
+
+::: warning Keep secrets out of the implicit selection
+A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none, and that expansion does not run the `validate` / `validateMany` hooks. A served secret listed in `fields.allowed` is then loaded for every such request. Declare a `fields.default` that leaves it out. A served name allowed in `filters` can be probed by equality like any column.
+:::
+
+`fragments.loads` exists only when `keyValueTables` is configured. Each `KeyValueLoad` is one follow-up read for a page of records:
+
+```typescript
+const rows = await driver.query(assemble(fragments));
+
+for (const load of fragments.loads ?? []) {
+    const { sql, params } = load.build(rows.map((row) => row.id));
+    load.merge(rows, await driver.query(sql, params));
+}
+```
+
+`build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). A parent key the adapter appended to `columns` only for the loads stays on the records until the last load of the execute has merged, in whatever order the loads run, so each `build` can read it; that last merge removes it. The descriptor's `condition` and the `condition` an `encode` result carries are ordinary rapiq conditions (`eq`, `inArray`, `and`, `eq(column, null)`, ...) whose fields are columns of the side table; they render through the same plan rules as a filter (a `null` equality as `is null`, negation as the null-inclusive complement), in the loads and in the filters alike. They are server-authored (a partition or a type tag), so they always compare case-sensitively, whatever the execute's `caseSensitive`: `"kind" = ?`, never `lower("kind")`, so the side table's `(kind, name, fk)` key can serve the correlation. Only the comparison of a served key's value follows the fold policy. A served name inside them is a side-table column, never another key-value lookup. The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`. `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
+
+The registry behind this (the `IKeyValueTableRegistry` contract and its `KeyValueTableRegistry` implementation, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, the parent-key helpers `readKeyValueParent` and `stripKeyValueParent`, and the sub-adapter methods `setKeyValueTableRegistry`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueScope`, `createKeyValueScope`, and `collectKeyValueConditionFields`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flat()` and `fragments.loads` are the stable surface.
+
 ## Grouped queries {#grouped-queries}
 
 `execute()` refuses a query carrying [groups or aggregates](/guide/grouping) (`featureUnsupported('groups')`). `executeGrouped(query)` renders it instead and returns the usual fragments plus `groupBy`:

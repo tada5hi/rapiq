@@ -8,6 +8,7 @@ import type { FiltersContainerOptions } from './types';
 
 import { AdapterError } from '@rapiq/core';
 
+import { KeyValueTableRegistry } from '../key-value';
 import type { RelationsAdapter } from '../relations';
 import { FiltersBaseAdapter } from './base';
 
@@ -22,6 +23,10 @@ export class FiltersAdapter extends FiltersBaseAdapter {
     ) {
         super(relations);
         this.options = options;
+
+        if (options.keyValueTables) {
+            this.setKeyValueTableRegistry(new KeyValueTableRegistry(options.keyValueTables));
+        }
     }
 
     // -----------------------------------------------------------
@@ -85,9 +90,11 @@ export class FiltersAdapter extends FiltersBaseAdapter {
     // -----------------------------------------------------------
 
     child() : this {
+        // the registry arrives through setChildAttributes; building
+        // it again from the options would only be thrown away.
         const child = new FiltersAdapter(
             this.relations as unknown as RelationsAdapter,
-            this.options,
+            { ...this.options, keyValueTables: undefined },
         );
 
         this.setChildAttributes(child);

@@ -7,10 +7,13 @@
 
 import type { EntityMetadata } from 'typeorm';
 import { ArticleEntity } from './article';
+import { ArticleAttributeEntity } from './article-attribute';
 import { AuditEntity } from './audit';
 import { NoteEntity } from './note';
 import { RealmEntity } from './realm';
 import { RoleEntity } from './role';
+import { RoleAttributeEntity } from './role-attribute';
+import { RoleFlagEntity } from './role-flag';
 import { TagEntity } from './tag';
 import { UserRoleEntity } from './user-role';
 
@@ -22,6 +25,9 @@ export const entities = [
     TagEntity,
     NoteEntity,
     AuditEntity,
+    ArticleAttributeEntity,
+    RoleAttributeEntity,
+    RoleFlagEntity,
 ];
 
 const SCHEMA_NAMES : Record<string, string> = {
@@ -42,11 +48,14 @@ export function resolveSchemaName(metadata: EntityMetadata) : string | undefined
 }
 
 export {
+    ArticleAttributeEntity,
     ArticleEntity,
     AuditEntity,
     NoteEntity,
     RealmEntity,
+    RoleAttributeEntity,
     RoleEntity,
+    RoleFlagEntity,
     TagEntity,
     UserRoleEntity,
 };

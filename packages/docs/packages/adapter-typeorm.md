@@ -145,6 +145,77 @@ Skipping the post-fetch call ships the gated value to the client, so treat this 
 
 Dotted field paths resolve against the entity metadata segment by segment: only real relations join. A path into an [embedded entity](https://typeorm.io/docs/entity/embedded-entities/) (`@Column(() => Profile)`), e.g. `profile.firstName`, is dotted without anything to join: it renders against its parent alias with the embedded column's database name (`"user"."profileFirstname"`) instead of producing a bogus `LEFT JOIN`. This applies uniformly to filters, sorts and field selection, and composes with relations: `role.profile.firstName` joins only `role` and resolves the embedded remainder against that join's alias.
 
+## Key-value table fields
+
+Some entities keep part of their properties in a side table of `(name, value)` rows: an identity provider with a `clientId` and a `tokenUrl` stored as rows next to the provider, say. A key-value table serves those names as ordinary root keys of the parent's schema, so a client can select and filter them like columns. Describe the table once and hand it to the adapter:
+
+```typescript
+import { eq } from '@rapiq/core';
+import { TypeormAdapter } from '@rapiq/adapter-typeorm';
+import { flat } from '@rapiq/adapter-sql';
+
+const internal = {
+    target: ProviderAttribute,            // entity of the side table
+    foreignKey: 'providerId',             // column property pointing at the parent
+    condition: eq('kind', 'internal'),    // condition every row of this table satisfies
+    mount: flat(['clientId', 'tokenUrl']),
+    decode: (row) => row.value,           // stored row -> value on the entity
+    encode: (operand) => (operand === null || typeof operand === 'object' ?
+        undefined :
+        { value: String(operand), condition: eq('valueType', 'string') }), // filter operand -> stored value
+};
+
+const queryBuilder = dataSource.getRepository(Provider).createQueryBuilder('provider');
+
+const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+const { hydrate } = adapter.execute(query);
+
+const [entities, total] = await queryBuilder.getManyAndCount();
+await hydrate(entities);
+```
+
+| Property | Meaning |
+|---|---|
+| `target` | The entity of the side table. |
+| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. A `keyColumn` naming a relation is refused with `featureUnsupported('key-value:relation-key-column')` for the same reason. For the same reason a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` is refused with `featureUnsupported('key-value:embedded-column')`. |
+| `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
+| `condition` | A rapiq condition every row of the table satisfies (`eq('kind', 'internal')`, `and(...)`, `inArray(...)`, `eq('deletedAt', null)`, ...), its fields property names of `target`. Rows outside it are invisible to rapiq. It renders through the same plan rules as a filter (a `null` equality as `IS NULL`, negation as the null-inclusive complement) and always compares case-sensitively, whatever the execute's `caseSensitive`, so the side table's `(kind, name, fk)` key can serve the correlation; an `encode` result's `condition` does too. Only the comparison of the served value follows the [case policy](#case-folding-column-types). A served name inside it is a column of `target`, never another key-value lookup. |
+| `mount` | Which names the table serves and where decoded values land. `flat(names)` mounts each stored key as a flat property under the same name. `flat` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
+| `decode` | Turns a stored row into the value mounted on the entity. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the fields of `condition`, even when one of those is declared `select: false`; any other `select: false` column is not loaded. |
+| `encode` | Turns a filter operand into the stored `value` (and an optional `condition` on the row for that operand, e.g. `eq('valueType', 'boolean')`, rendered like the table's `condition`); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
+
+Only **undotted root keys** are served. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
+
+### Selecting
+
+A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per table** for the whole page (`foreignKey IN (ids)`) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A requested name without a row mounts `null`. Call `hydrate` after the root query has run; with no entities, or when nothing served was requested, it does nothing. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again. That includes a `select: false` parent column under the builder's default alias-wide select, which TypeORM would otherwise leave out, and a column the same adapter added on an earlier `execute()` of the builder.
+
+Soft-deleted key-value rows count as absent unless the builder is `withDeleted`.
+
+::: warning Keep secrets out of the implicit selection
+A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none, and that expansion does not run the `validate` / `validateMany` hooks. A served secret (a `clientSecret`, say) listed in `fields.allowed` is then loaded for every such request. Declare a `fields.default` that leaves it out. Likewise, a served name allowed in `filters` can be probed by equality like any column, so keep a secret out of `filters.allowed`.
+:::
+
+### Filtering
+
+A filter on a served key renders as a correlated `EXISTS` over the side table, so the root rows are never fanned out and `getManyAndCount` keeps counting parents. Supported operators are `eq`, `ne`, `in`, `nin`, `null` and `not-null`, and `not()` is the exact complement. Every other operator is refused with `AdapterError` (`operatorUnsupported`). Case folding follows the usual [case policy](#case-folding-column-types), so the value column must be a text column. A soft-deleted side-table row counts as absent, and a `target` that is a single-table-inheritance child entity only sees the rows of its own discriminator values, in the filters exactly as in `hydrate`.
+
+### What is refused
+
+| Request | Result |
+|---|---|
+| Sort on a served key | `keyNotAllowed` |
+| A served key in `groups` or `aggregates` | `featureUnsupported('groups:key-value')` / `featureUnsupported('aggregates:key-value')` |
+| A [field condition gate](#field-visibility-gates) whose condition uses a served key, whether or not that key is selected too | `featureUnsupported('fields:condition-key-value')` |
+| A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
+| An operator outside the table above | `operatorUnsupported` |
+
+### Limits
+
+- A schema-qualified `table` is split on `.`, so a table name containing a literal dot cannot be expressed.
+- `hydrate` sends the ids of all given entities in one `IN` list. That suits a paginated read; an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
+- A write to the side table must invalidate the parent in a [result cache](/packages/cache#key-value-tables); `@rapiq/cache` handles it when told about the table.
+
 ## Deriving schemas from entities
 
 Instead of hand-maintaining a [`Schema`](/guide/schemas) per resource, derive it from the TypeORM entity metadata. `defineSchemaRegistryWithDataSource` walks all entities of a data source and returns a populated `SchemaRegistry`: one schema per entity, cross-linked automatically:
@@ -230,6 +301,18 @@ try {
 ```
 
 Schemas produced by `defineSchemaWithEntity` don't need this: their structure comes from the metadata in the first place. The helper targets curated, hand-written schemas kept next to derived ones.
+
+### Key-value tables
+
+A schema that exposes key-value names lists them in `allowed`, and none of them is a column. Pass the same descriptors so they are accepted as keys and checked against the entity:
+
+```typescript
+assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
+    keyValueTables: [internal],
+});
+```
+
+Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). Only undotted root keys are served, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
 
 ### Declared indexes
 

@@ -6,11 +6,13 @@
  */
 
 import { AdapterError, toDate } from '@rapiq/core';
-import type { DialectOptions, TemporalKind } from '@rapiq/adapter-sql';
-import { FiltersBaseAdapter } from '@rapiq/adapter-sql';
+import type { DialectOptions, KeyValueTableBase, TemporalKind } from '@rapiq/adapter-sql';
+import { FiltersBaseAdapter, escapeTableName } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
+import type { KeyValueTable } from './key-value';
+import { findKeyValueColumnName } from './key-value/column';
 import type { RelationsAdapter } from './relations';
 
 /**
@@ -287,11 +289,9 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
     }
 
     override castText(input: string, field?: string) : string {
-        const { mainAlias } = this.queryBuilder.expressionMap;
-
         // citext is not case-foldable because its native LIKE already folds.
         // Casting it to text would silently make matching case-sensitive.
-        if (field && mainAlias?.hasMetadata && findColumnByPropertyPath(mainAlias.metadata, field)?.type === 'citext') {
+        if (field && this.resolveColumn(field)?.type === 'citext') {
             return input;
         }
 
@@ -321,9 +321,14 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
     /**
      * The column a (possibly relation-dotted) property path addresses,
      * or undefined when the builder carries no entity metadata or the
-     * path resolves to none.
+     * path resolves to none. Inside a key-value scope the path is a
+     * property of the key-value table's target.
      */
     protected resolveColumn(path: string) {
+        if (this.keyValueScope) {
+            return this.keyValueMetadata(this.keyValueScope.table).findColumnWithPropertyPath(path);
+        }
+
         const { mainAlias } = this.queryBuilder.expressionMap;
 
         if (!mainAlias || !mainAlias.hasMetadata) {
@@ -470,6 +475,66 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         }
 
         return column.databaseName;
+    }
+
+    /**
+     * The key-value table's path (schema included) as the driver
+     * escapes it, read from the target's entity metadata.
+     */
+    protected override keyValueTableName(table: KeyValueTableBase) : string {
+        const { tablePath } = this.keyValueMetadata(table);
+
+        return escapeTableName(tablePath, (segment) => this.escapeField(segment));
+    }
+
+    /**
+     * A key-value table column is named by its property on the target
+     * entity (`userId` -> `user_id`).
+     */
+    protected override keyValueColumn(table: KeyValueTableBase, column: string) : string {
+        return findKeyValueColumnName(this.keyValueMetadata(table), column);
+    }
+
+    /**
+     * A soft-deleted key-value row counts as absent, as it does for
+     * `hydrate`, unless the bound builder reads `withDeleted`. A target
+     * that is a single-table-inheritance child only sees rows of its own
+     * discriminator values (its own and its children's), the
+     * restriction typeorm adds to the `hydrate` query of that entity.
+     */
+    protected override applyKeyValueRowConditions(scope: this, table: KeyValueTableBase, alias: string) : void {
+        const metadata = this.keyValueMetadata(table);
+        const { deleteDateColumn, discriminatorColumn } = metadata;
+
+        if (deleteDateColumn && !this.queryBuilder.expressionMap.withDeleted) {
+            scope.whereRaw(`${alias}.${this.escapeField(deleteDateColumn.databaseName)} IS NULL`);
+        }
+
+        if (!discriminatorColumn || !metadata.parentEntityMetadata) {
+            return;
+        }
+
+        const values = [
+            ...metadata.childEntityMetadatas
+                .filter((child) => child.discriminatorColumn)
+                .map((child) => child.discriminatorValue),
+            metadata.discriminatorValue,
+        ];
+
+        scope.whereRaw(
+            `${alias}.${this.escapeField(discriminatorColumn.databaseName)} IN (${scope.buildParamsPlaceholders(values).join(', ')})`,
+            ...values,
+        );
+    }
+
+    protected keyValueMetadata(table: KeyValueTableBase) : EntityMetadata {
+        const { target } = table as Partial<KeyValueTable>;
+
+        if (typeof target === 'undefined') {
+            throw AdapterError.featureUnsupported('filters:key-value-target');
+        }
+
+        return this.queryBuilder.connection.getMetadata(target);
     }
 
     child(): this {

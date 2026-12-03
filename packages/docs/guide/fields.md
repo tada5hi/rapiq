@@ -89,6 +89,8 @@ defineSchema<User>({
 | `mapping` | Alias → field translation applied before validation. |
 | `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): accept, reject, or gate a field per actor. |
 
+The hooks judge the fields a client names. A request without a `fields` parameter expands `default` (or, without one, `allowed`) without calling them, so keep a field that must stay hidden out of that implicit set by declaring a `default` that omits it.
+
 ## Row-scoped fields
 
 A `validate` / `validateMany` hook may answer with a condition instead of a boolean. The field stays selected, but the condition lands on the `Field` node as `Field.condition` and marks the column **visible only on rows satisfying it**:
@@ -109,6 +111,10 @@ defineSchema<User, Actor>({
 The gate never removes a row; it only blanks a column on the rows that fail it. `@rapiq/adapter-memory` applies it while projecting; the SQL backends project the column and rely on a post-fetch pass. Details and the fail-open caveat: [Condition verdicts](/guide/schemas#condition-verdicts).
 
 A gate also resists composition: a [merge](/guide/merging-queries) collision that would replace a gated field with an ungated one (or with a different gate) throws a `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently widening disclosure.
+
+## Key-value table fields
+
+Names stored as `(name, value)` rows of a side table can be served as ordinary root keys, selected through a follow-up load and filtered with `eq`, `ne`, `in`, `nin` and null checks. See [Key-value table fields](/packages/adapter-typeorm#key-value-table-fields) (TypeORM) and [Key-value tables](/packages/adapter-sql#key-value-tables) (plain SQL).
 
 ## On violation
 

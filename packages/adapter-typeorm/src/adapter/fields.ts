@@ -5,17 +5,55 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyValueSelection } from '@rapiq/adapter-sql';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
+import type { KeyValueTable } from './key-value';
 import type { RelationsAdapter } from './relations';
 
 export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     protected queryBuilder : SelectQueryBuilder<any>;
 
+    /**
+     * The key-value table loads of the last execute().
+     */
+    protected keyValueSelections : KeyValueSelection<KeyValueTable>[];
+
+    /**
+     * Root properties execute() added to the select only for the
+     * key-value loads.
+     */
+    protected keyValueParentKeys : string[];
+
+    /**
+     * Parent key columns this adapter added to the caller's select with
+     * `addSelect`, kept across executions on the same builder: a later
+     * execute finds them selected and still owns (and strips) them.
+     */
+    protected keyValueAddedSelects : Set<string>;
+
     constructor(queryBuilder: SelectQueryBuilder<any>, relations: RelationsAdapter) {
         super(relations);
 
         this.queryBuilder = queryBuilder;
+        this.keyValueSelections = [];
+        this.keyValueParentKeys = [];
+        this.keyValueAddedSelects = new Set<string>();
+    }
+
+    override clear() {
+        super.clear();
+
+        this.keyValueSelections = [];
+        this.keyValueParentKeys = [];
+    }
+
+    getKeyValueSelections() : KeyValueSelection<KeyValueTable>[] {
+        return [...this.keyValueSelections];
+    }
+
+    getKeyValueParentKeys() : string[] {
+        return [...this.keyValueParentKeys];
     }
 
     rootAlias(): string | undefined {
@@ -64,8 +102,107 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             return !selected.has(column.substring(0, index));
         });
 
-        if (columns.length > 0) {
-            this.queryBuilder.select(columns);
+        this.prepareKeyValueLoads(columns);
+
+        if (columns.length === 0) {
+            return;
         }
+
+        this.queryBuilder.select(columns);
+
+        // the select is replaced: nothing added earlier is left.
+        this.keyValueAddedSelects.clear();
+    }
+
+    /**
+     * Pick the key-value loads. Entities carry the parent id under the
+     * parent key, but TypeORM hydrates no column a sparse select omits
+     * (a primary column becomes a virtual select only): when served
+     * names are requested and the select lacks the parent key, or would
+     * be empty and so select every column, `<alias>.<parentKey>` is
+     * appended (mutating `columns`) and recorded for `hydrate`.
+     */
+    protected prepareKeyValueLoads(columns: string[]) {
+        this.keyValueSelections = [];
+        this.keyValueParentKeys = [];
+
+        const plan = this.planKeyValueLoads<KeyValueTable>(columns);
+
+        this.keyValueSelections = plan.items.map((item) => item.selection);
+
+        if (!plan.includes) {
+            this.keepCallerSelectParentKeys();
+
+            return;
+        }
+
+        for (const item of plan.items) {
+            if (item.appended) {
+                this.keyValueParentKeys.push(item.parentKey);
+            }
+        }
+    }
+
+    /**
+     * No select from the query: the builder keeps the caller's select,
+     * which is every column unless the caller narrowed it. A narrowed
+     * select lacking the parent key gets it added and recorded; so does
+     * an alias-wide select when the parent column is `select: false`,
+     * which alias-wide selection skips. A parent column an earlier
+     * execute added stays recorded.
+     */
+    protected keepCallerSelectParentKeys() {
+        const { alias } = this.queryBuilder;
+        const { selects } = this.queryBuilder.expressionMap;
+
+        if (selects.length === 0) {
+            return;
+        }
+
+        const selectsAll = selects.some((select) => select.selection === alias);
+
+        for (const selection of this.keyValueSelections) {
+            const parentKey = selection.table.parentKey || 'id';
+            const column = this.buildField(parentKey);
+
+            if (this.keyValueParentKeys.includes(parentKey)) {
+                continue;
+            }
+
+            // read live: addSelect may replace the array.
+            const selected = this.queryBuilder.expressionMap.selects.some((select) => select.selection === column);
+
+            if (selected) {
+                if (this.keyValueAddedSelects.has(column)) {
+                    this.keyValueParentKeys.push(parentKey);
+                }
+
+                continue;
+            }
+
+            if (selectsAll && !this.isHiddenRootColumn(parentKey)) {
+                continue;
+            }
+
+            this.queryBuilder.addSelect(column);
+            this.keyValueAddedSelects.add(column);
+            this.keyValueParentKeys.push(parentKey);
+        }
+    }
+
+    /**
+     * Whether a root property is a `select: false` column, which an
+     * alias-wide selection leaves out.
+     */
+    protected isHiddenRootColumn(property: string) : boolean {
+        const { mainAlias } = this.queryBuilder.expressionMap;
+
+        if (!mainAlias || !mainAlias.hasMetadata) {
+            return false;
+        }
+
+        const column = mainAlias.metadata.findColumnWithPropertyPath(property);
+
+        return !!column && !column.isSelect;
     }
 }

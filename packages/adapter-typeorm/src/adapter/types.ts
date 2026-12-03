@@ -8,6 +8,7 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
+import type { KeyValueTable } from './key-value';
 
 
 
@@ -59,6 +60,13 @@ export type TypeormAdapterOptions = {
      */
     queryBuilder: SelectQueryBuilder<any>,
     relations?: RelationsAdapterOptions,
+    /**
+     * Tables serving undotted root keys from (name, value) rows: a
+     * filter on a served key renders as a correlated `exists`, a sort
+     * on one is refused. A served key the root entity also stores as a
+     * column or relation is refused at construction.
+     */
+    keyValueTables?: KeyValueTable[],
 };
 
 export type TypeormAdapterOutput = {
@@ -69,10 +77,19 @@ export type TypeormAdapterOutput = {
     pagination: {
         limit: number | undefined,
         offset: number | undefined,
-    }
+    },
+    /**
+     * Load the requested key-value table names for the fetched
+     * entities and mount them (a requested name without a row mounts
+     * `null`): one query per table, on the bound builder's connection
+     * and query runner. A parent key added to the select only for this
+     * load is removed from each entity again. A no-op when nothing
+     * served was requested.
+     */
+    hydrate: (entities: ObjectLiteral[]) => Promise<void>,
 };
 
-export type TypeormGroupedOutput = TypeormAdapterOutput & {
+export type TypeormGroupedOutput = Omit<TypeormAdapterOutput, 'hydrate'> & {
     /**
      * Apply to the builder's `getRawMany()` result: keeps only the
      * query's output keys, in query order, and reads `count` and

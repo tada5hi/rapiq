@@ -41,6 +41,9 @@ export const ErrorMessage = {
 
     operatorUnsupported: (operator: string) => `The operator ${operator} is not supported.`,
 
+    operatorUnsupportedForKey: (operator: string, key: string) => `The filter operator ${operator} is not supported ` +
+        `for the key ${key}.`,
+
     featureUnsupported: (feature: string) => `The feature ${feature} is not supported.`,
 
     mergeConflict: (parameter: string) => `Merging would combine two different ${parameter} definitions.`,

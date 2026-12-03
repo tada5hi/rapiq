@@ -36,6 +36,23 @@ import { CacheInvalidationSubscriber } from '@rapiq/cache/typeorm';
 
 The same entry exports `isTransactionActive(dataSource, manager?)`, the check a read must pass before it goes through the cache: a read inside an open transaction calls the database directly. See [what is not cached](/guide/cache#what-is-not-cached).
 
+### Key-value tables
+
+A write to a [key-value table](/packages/adapter-typeorm#key-value-table-fields) is an update of the parent row the table serves. Name each table to the subscriber:
+
+```typescript
+new CacheInvalidationSubscriber({
+    cache,
+    registry,
+    resolveSchemaName,
+    keyValueTables: [{ target: ProviderAttribute, foreignKey: 'providerId' }],
+});
+```
+
+`foreignKey` is the join column (property or database name) of the `@ManyToOne` on `target` that names the parent. An attribute write bumps the parent's collection and record tags, and, when the parent's schema declares `indexes`, its scoped tags (the parent row is loaded through the write's query runner to read them). A `foreignKey` matching no `@ManyToOne` is reported to `onError` once, at the first write of that table.
+
+A criteria write names no row: a delete bumps the parent collection only, and an update bumps the new parent only when it sets the foreign key, never the old one.
+
 ## Shared stores
 
 The memory driver serves one process. For a store shared between processes use [@rapiq/cache-redis](/packages/cache-redis), which implements the same `ICacheDriver` contract and runs the same contract suite.

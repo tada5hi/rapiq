@@ -5,8 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { FieldOperator } from '@rapiq/core';
+import { AdapterError, FieldOperator } from '@rapiq/core';
 import { parseField } from '../../helpers';
+import type {
+    IKeyValueTableRegistry,
+    KeyValueLoadPlan,
+    KeyValueSelectField,
+    KeyValueTableBase,
+} from '../key-value';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 
@@ -22,6 +28,14 @@ export abstract class FieldsBaseAdapter<
      */
     protected value : { name: string, operator?: `${FieldOperator}` }[];
 
+    /**
+     * Requested keys served by a key-value table, kept with their
+     * operator; they never reach the selection columns.
+     */
+    protected keyValueFields : KeyValueSelectField[];
+
+    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
+
     // -----------------------------------------------------------
 
     protected constructor(
@@ -29,12 +43,85 @@ export abstract class FieldsBaseAdapter<
     ) {
         this.relations = relations;
         this.value = [];
+        this.keyValueFields = [];
     }
 
     // -----------------------------------------------------------
 
     clear() {
         this.value = [];
+        this.keyValueFields = [];
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * @experimental
+     */
+    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
+        this.keyValueTableRegistry = registry;
+    }
+
+    /**
+     * Whether a key-value table serves `input`.
+     *
+     * @experimental
+     */
+    isKeyValueField(input: string) : boolean {
+        return !!this.keyValueTableRegistry && !!this.keyValueTableRegistry.resolve(input);
+    }
+
+    /**
+     * The requested keys a key-value table serves (wire names).
+     *
+     * @experimental
+     */
+    getKeyValueFields() : KeyValueSelectField[] {
+        return [...this.keyValueFields];
+    }
+
+    /**
+     * Pick the key-value loads for the selection `columns`. Records
+     * carry the parent id under the bare parent key: when a served name
+     * is included and the selection lacks `<root>.<parentKey>`, the
+     * column is appended (mutating `columns`) and the item marked
+     * `appended`, so the load can remove it again. Column includes
+     * without a served one load nothing, exactly as an unnamed column
+     * is not selected.
+     *
+     * @experimental
+     */
+    planKeyValueLoads<T extends KeyValueTableBase = KeyValueTableBase>(columns: string[]) : KeyValueLoadPlan<T> {
+        const registry = this.keyValueTableRegistry as IKeyValueTableRegistry<T> | undefined;
+        const fields = this.getKeyValueFields();
+        const includes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
+
+        if (!registry || (columns.length > 0 && !includes)) {
+            return { includes, items: [] };
+        }
+
+        return {
+            includes,
+            items: registry.select(fields).map((selection) => {
+                const parentKey = selection.table.parentKey || 'id';
+                let appended = false;
+
+                if (includes) {
+                    const column = this.buildField(parentKey);
+
+                    if (!columns.includes(column)) {
+                        columns.push(column);
+                        appended = true;
+                    }
+                }
+
+                return {
+                    selection,
+                    parentKey,
+                    appended,
+                };
+            }),
+        };
     }
 
     // -----------------------------------------------------------
@@ -52,6 +139,18 @@ export abstract class FieldsBaseAdapter<
     // -----------------------------------------------------------
 
     add(input: string, operator?: `${FieldOperator}`, options: FieldAddOptions = {}) {
+        if (this.isKeyValueField(input)) {
+            // a gate operand is force-projected for a post-fetch check;
+            // a served key is no column the statement could project.
+            if (options.operand) {
+                throw AdapterError.featureUnsupported('fields:condition-key-value');
+            }
+
+            this.keyValueFields.push({ name: input, operator });
+
+            return;
+        }
+
         const name = this.buildField(input, {
             // Only a genuine client pick narrows an included relation to a
             // sparse selection (#847): excluded fields select nothing, and

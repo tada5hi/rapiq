@@ -69,9 +69,10 @@ describe('src/schema/*.ts', () => {
         const schema = defineSchemaWithEntity(User, dataSource);
 
         expect(schema.name).toEqual('user');
-        expect(schema.relations.allowed).toEqual(['role', 'realm']);
+        expect(schema.relations.allowed).toEqual(['role', 'realm', 'attributes']);
         expect(schema.mapSchema('role')).toEqual('role');
         expect(schema.mapSchema('realm')).toEqual('realm');
+        expect(schema.mapSchema('attributes')).toEqual('userAttribute');
 
         expect(schema.filters.allowedIsUndefined).toBeTruthy();
         expect(schema.strict).toBeUndefined();

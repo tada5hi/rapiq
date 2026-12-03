@@ -6,7 +6,7 @@
  */
 
 import type { SchemaRegistry } from '@rapiq/core';
-import type { EntityMetadata } from 'typeorm';
+import type { EntityMetadata, EntityTarget } from 'typeorm';
 import type { ITaggedCache, ScopedTagValueNormalizer } from '../types';
 
 /**
@@ -17,6 +17,22 @@ import type { ITaggedCache, ScopedTagValueNormalizer } from '../types';
 export type CacheInvalidationSchemaTarget = {
     name: string,
     schema: false,
+};
+
+/**
+ * A `(name, value)` side table serving fields of its parent (structurally
+ * the descriptor `@rapiq/adapter-typeorm` takes). A write to one of its
+ * rows is an update of the parent: the parent's collection tag, the record
+ * tag of `row[foreignKey]` and, when the parent schema declares `indexes`,
+ * its scoped tags are bumped.
+ */
+export type CacheInvalidationKeyValueTable = {
+    target: EntityTarget<any>,
+    /**
+     * The join column (property or database name) of the `@ManyToOne` on
+     * `target` that names the parent row.
+     */
+    foreignKey: string,
 };
 
 export type CacheInvalidationSubscriberOptions = {
@@ -46,6 +62,12 @@ export type CacheInvalidationSubscriberOptions = {
      * function total. Default: the value as written.
      */
     normalizeScopedValue?: ScopedTagValueNormalizer,
+    /**
+     * Key-value tables whose writes bump their parent row. A `foreignKey`
+     * matching no `@ManyToOne` join column of its target is reported to
+     * `onError` once, at the first write of that table.
+     */
+    keyValueTables?: CacheInvalidationKeyValueTable[],
     /**
      * Where a failed bump is reported. Default: dropped. A hook never
      * rethrows, since a failure there would fail the request after its

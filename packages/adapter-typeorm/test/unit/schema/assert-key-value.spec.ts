@@ -1,0 +1,242 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import { and, defineSchema, eq } from '@rapiq/core';
+import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
+import { flat } from '@rapiq/adapter-sql';
+import type { DataSource } from 'typeorm';
+import type { KeyValueTable } from '../../../src';
+import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
+import { createUnconnectedDataSource } from '../../data/factory';
+import {
+    Account,
+    AccountFlag,
+    AccountSecret,
+    Badge,
+} from '../../data/entity/account';
+import { User } from '../../data/entity/user';
+import { UserAttribute } from '../../data/entity/user-attribute';
+
+function createTable(
+    overrides: Partial<KeyValueTable<UserAttribute>> = {},
+) : KeyValueTable<UserAttribute> {
+    return {
+        target: UserAttribute,
+        foreignKey: 'userId',
+        condition: eq('kind', 'internal'),
+        mount: flat(['clientId', 'tokenUrl']),
+        decode: (row) => row.value,
+        encode: (operand) => ({ value: String(operand) }),
+        ...overrides,
+    };
+}
+
+function grabKeys(fn: () => void) : string[] {
+    try {
+        fn();
+    } catch (e) {
+        expect(e).toBeInstanceOf(SchemaEntityMismatchError);
+
+        return (e as SchemaEntityMismatchError).keys;
+    }
+
+    throw new Error('Expected a SchemaEntityMismatchError to be thrown.');
+}
+
+describe('src/schema/assert.ts (key-value tables)', () => {
+    let dataSource : DataSource;
+
+    beforeAll(async () => {
+        dataSource = await createUnconnectedDataSource();
+    });
+
+    const run = (
+        options: SchemaOptions,
+        keyValueTables?: KeyValueTable<any>[],
+    ) => () => assertSchemaMatchesEntity(
+        defineSchema({ name: 'user', ...options }),
+        dataSource.getMetadata(User),
+        { keyValueTables },
+    );
+
+    it('should accept served names in fields and filters only with the table', () => {
+        const options : SchemaOptions = {
+            fields: { allowed: ['id', 'clientId'] },
+            filters: { allowed: ['clientId', 'tokenUrl'] },
+        };
+
+        expect(run(options, [createTable()])).not.toThrow();
+        expect(grabKeys(run(options))).toEqual(['clientId', 'tokenUrl']);
+    });
+
+    it('should accept the data source overload with options', () => {
+        const schema = defineSchema({
+            name: 'user',
+            filters: { allowed: ['clientId'] },
+        });
+
+        expect(() => assertSchemaMatchesEntity(
+            schema,
+            User,
+            dataSource,
+            { keyValueTables: [createTable()] },
+        )).not.toThrow();
+    });
+
+    it('should accept a served name in a filters default', () => {
+        expect(run({ filters: { default: eq('clientId', 'a') } }, [createTable()]))
+            .not.toThrow();
+    });
+
+    it('should report a served name in sorts and indexes', () => {
+        expect(grabKeys(run({ sorts: { allowed: ['clientId'] } }, [createTable()])))
+            .toEqual(['clientId']);
+        expect(grabKeys(run({ indexes: [['clientId']] }, [createTable()])))
+            .toEqual(['clientId']);
+    });
+
+    it('should report a served name missing from both allow-lists', () => {
+        expect(grabKeys(run({
+            fields: { allowed: ['id', 'clientId'] },
+            filters: { allowed: ['clientId'] },
+        }, [createTable({ mount: flat(['clientId', 'tokenUrl']) })])))
+            .toEqual(['tokenUrl']);
+    });
+
+    it('should skip coverage when an allow-list is unset', () => {
+        expect(run({ filters: { allowed: ['clientId'] } }, [createTable()])).not.toThrow();
+    });
+
+    it('should skip coverage of a table without names', () => {
+        const mount = { ...flat(['clientId']), names: undefined };
+
+        expect(run({
+            fields: { allowed: ['id'] },
+            filters: { allowed: ['id'] },
+        }, [createTable({ mount })])).not.toThrow();
+    });
+
+    it('should report a served name that is also a column or relation', () => {
+        expect(grabKeys(run({}, [createTable({ mount: flat(['email']) })])))
+            .toEqual(['email']);
+        expect(grabKeys(run({}, [createTable({ mount: flat(['realm']) })])))
+            .toEqual(['realm']);
+    });
+
+    it('should report table properties missing on the target', () => {
+        expect(grabKeys(run({}, [createTable({ foreignKey: 'nope' })])))
+            .toEqual(['UserAttribute.nope']);
+        expect(grabKeys(run({}, [createTable({ keyColumn: 'nope' })])))
+            .toEqual(['UserAttribute.nope']);
+        expect(grabKeys(run({}, [createTable({ valueColumn: 'nope' })])))
+            .toEqual(['UserAttribute.nope']);
+        expect(grabKeys(run({}, [createTable({ condition: and(eq('kind', 'internal'), eq('nope', 1)) })])))
+            .toEqual(['UserAttribute.nope']);
+    });
+
+    it('should report an unknown parent key and a missing mount', () => {
+        expect(grabKeys(run({}, [createTable({ parentKey: 'nope' })])))
+            .toEqual(['User.nope']);
+        expect(grabKeys(run({}, [createTable({ mount: undefined as any })])))
+            .toEqual(['UserAttribute.mount']);
+    });
+
+    it('should never serve a dotted name', () => {
+        const dotted = createTable({ mount: flat(['a.b']) });
+
+        expect(grabKeys(run({ sorts: { allowed: ['a.b'] } }, [dotted])))
+            .toContain('a.b');
+        expect(grabKeys(run({ indexes: [['a.b']] }, [dotted])))
+            .toContain('a.b');
+        expect(grabKeys(run({}, [dotted])))
+            .toEqual(['UserAttribute.mount:a.b']);
+    });
+
+    it('should accept a served name through fields.default alone', () => {
+        expect(run({ fields: { default: ['clientId'] } }, [createTable()]))
+            .not.toThrow();
+    });
+
+    it('should accept the default column properties', () => {
+        expect(run({}, [createTable({
+            keyColumn: 'name',
+            valueColumn: 'value',
+            parentKey: 'id',
+        })])).not.toThrow();
+    });
+
+    it('should report a foreign key that is a relation, not a column property', async () => {
+        expect(grabKeys(run({}, [createTable({ foreignKey: 'user' })])))
+            .toEqual(['UserAttribute.user']);
+
+        const accounts = await createUnconnectedDataSource({
+            type: 'better-sqlite3',
+            database: ':memory:',
+            entities: [Account, AccountFlag],
+        });
+
+        expect(grabKeys(() => assertSchemaMatchesEntity(
+            defineSchema({ name: 'account' }),
+            accounts.getMetadata(Account),
+            {
+                keyValueTables: [{
+                    target: AccountFlag,
+                    foreignKey: 'account',
+                    mount: flat(['color']),
+                    decode: (row: ObjectLiteral) => row.value,
+                    encode: (operand: unknown) => ({ value: String(operand) }),
+                }],
+            },
+        ))).toEqual(['AccountFlag.account']);
+    });
+
+    it('should report a parent key inside an embedded', () => {
+        expect(grabKeys(run({}, [createTable({ parentKey: 'profile.firstName' })])))
+            .toEqual(['User.parentKey']);
+    });
+
+    it('should report an inferred parent key inside an embedded', async () => {
+        const badges = await createUnconnectedDataSource({
+            type: 'better-sqlite3',
+            database: ':memory:',
+            entities: [Badge, AccountSecret],
+        });
+
+        expect(grabKeys(() => assertSchemaMatchesEntity(
+            defineSchema({ name: 'badge' }),
+            badges.getMetadata(Badge),
+            {
+                keyValueTables: [{
+                    target: AccountSecret,
+                    foreignKey: 'accountCode',
+                    mount: flat(['apiKey']),
+                    decode: (row: ObjectLiteral) => row.value,
+                    encode: (operand: unknown) => ({ value: String(operand) }),
+                }],
+            },
+        ))).toEqual(['Badge.parentKey']);
+    });
+
+    it('should report a key column that is a relation, not a column property', () => {
+        expect(grabKeys(run({}, [createTable({ keyColumn: 'user' })])))
+            .toEqual(['UserAttribute.user']);
+    });
+
+    it('should report an unknown condition field', () => {
+        expect(grabKeys(run({}, [createTable({ condition: and(eq('kind', 'internal'), eq('scope', null)) })])))
+            .toEqual(['UserAttribute.scope']);
+    });
+
+    it('should report a dotted foreign key, key column or value column', () => {
+        expect(grabKeys(run({}, [createTable({ foreignKey: 'meta.parentId' })])))
+            .toEqual(['UserAttribute.meta.parentId']);
+        expect(grabKeys(run({}, [createTable({ keyColumn: 'meta.name' })])))
+            .toEqual(['UserAttribute.meta.name']);
+        expect(grabKeys(run({}, [createTable({ valueColumn: 'meta.value' })])))
+            .toEqual(['UserAttribute.meta.value']);
+    });
+});

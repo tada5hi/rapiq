@@ -1,0 +1,452 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    Aggregates,
+    ErrorCode,
+    Field,
+    Fields,
+    Groups,
+    Query,
+    and,
+    defineQuery,
+    eq,
+    inArray,
+    isBaseError,
+} from '@rapiq/core';
+import type { KeyValueTable } from '../../../src';
+import { Adapter, flat, pg } from '../../../src';
+import { columnGroup, countAggregate } from '../../data/grouped';
+
+const table : KeyValueTable = {
+    table: 'user_attributes',
+    foreignKey: 'user_id',
+    condition: eq('kind', 'internal'),
+    mount: flat(['clientId', 'tokenUrl']),
+    decode: (row) => row.value,
+    encode: (v) => (typeof v === 'string' || typeof v === 'number' ?
+        { value: String(v), condition: eq('value_type', typeof v) } :
+        undefined),
+};
+
+function createAdapter() {
+    return new Adapter({
+        ...pg,
+        rootAlias: 'user',
+        keyValueTables: [table],
+    });
+}
+
+function expectAdapterError(fn: () => unknown, code: string, feature?: string) {
+    let error : unknown;
+
+    try {
+        fn();
+    } catch (e) {
+        error = e;
+    }
+
+    expect(isBaseError(error)).toBe(true);
+    expect((error as { code?: string }).code).toEqual(code);
+
+    if (feature) {
+        expect((error as { feature?: string }).feature).toEqual(feature);
+    }
+}
+
+const rows = [
+    {
+        user_id: 1, 
+        kind: 'internal', 
+        name: 'clientId', 
+        value: 'a',
+    },
+    {
+        user_id: 2, 
+        kind: 'internal', 
+        name: 'clientId', 
+        value: 'b',
+    },
+];
+
+describe('src/adapter/module.ts (key-value tables)', () => {
+    it('loads a served field next to its columns', () => {
+        const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
+
+        expect(output.columns).toEqual(['"user"."id"']);
+        expect(output.loads).toHaveLength(1);
+        expect(output.loads![0]!.names).toEqual(['clientId']);
+
+        const records = [{ id: 1 }, { id: 3 }];
+
+        output.loads![0]!.merge(records, rows);
+
+        expect(records).toEqual([
+            { id: 1, clientId: 'a' },
+            { id: 3, clientId: null },
+        ]);
+    });
+
+    it('selects only the parent key for a served-only fieldset and drops it after the merge', () => {
+        const output = createAdapter().execute(defineQuery({ fields: ['clientId'] }));
+
+        expect(output.columns).toEqual(['"user"."id"']);
+
+        const records = [{ id: 1 }, { id: 2 }];
+
+        output.loads![0]!.merge(records, rows);
+
+        expect(records).toEqual([{ clientId: 'a' }, { clientId: 'b' }]);
+    });
+
+    it('appends the parent key to a sparse fieldset and drops it after the merge', () => {
+        const output = createAdapter().execute(defineQuery({ fields: ['name', 'clientId'] }));
+
+        expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
+
+        const records = [{ id: 1, name: 'x' }];
+
+        output.loads![0]!.merge(records, rows);
+
+        expect(records).toEqual([{ name: 'x', clientId: 'a' }]);
+    });
+
+    it('loads every served name without a fieldset', () => {
+        const output = createAdapter().execute(defineQuery({}));
+
+        expect(output.columns).toEqual([]);
+        expect(output.loads![0]!.names).toEqual(['clientId', 'tokenUrl']);
+
+        const records = [{ id: 1, name: 'x' }];
+
+        output.loads![0]!.merge(records, rows);
+
+        expect(records).toEqual([{
+            id: 1, 
+            name: 'x', 
+            clientId: 'a', 
+            tokenUrl: null,
+        }]);
+    });
+
+    it('loads nothing for a column-only fieldset', () => {
+        const output = createAdapter().execute(defineQuery({ fields: ['name'] }));
+
+        expect(output.columns).toEqual(['"user"."name"']);
+        expect(output.loads).toEqual([]);
+    });
+
+    it('loads nothing when every served name is excluded', () => {
+        const output = createAdapter().execute(defineQuery({ fields: ['-clientId', '-tokenUrl'] }));
+
+        expect(output.columns).toEqual([]);
+        expect(output.loads).toEqual([]);
+    });
+
+    it('builds the load statement', () => {
+        const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
+
+        expect(output.loads![0]!.build([1, 2])).toEqual({
+            sql: 'select * from "user_attributes" where "user_id" in ($1, $2) and "kind" = $3 and "name" in ($4)',
+            params: [1, 2, 'internal', 'clientId'],
+        });
+    });
+
+    it('excludes names in the load of a mount without names', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, mount: { resolve: (key) => key, apply: () => {} } }],
+        });
+        const output = adapter.execute(new Query({ fields: new Fields([new Field('clientSecret', '-')]) }));
+
+        expect(output.loads![0]!.names).toBeUndefined();
+        expect(output.loads![0]!.build([1])).toEqual({
+            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" not in ($3)',
+            params: [1, 'internal', 'clientSecret'],
+        });
+    });
+
+    it('builds a load statement matching nothing for no parent ids', () => {
+        const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
+
+        expect(output.loads![0]!.build([])).toEqual({
+            sql: 'select * from "user_attributes" where 1 = 0',
+            params: [],
+        });
+    });
+
+    it('has no loads without key-value tables', () => {
+        const output = new Adapter({ ...pg, rootAlias: 'user' })
+            .execute(defineQuery({ fields: ['id', 'clientId'] }));
+
+        expect(output).not.toHaveProperty('loads');
+        expect(output.columns).toEqual(['"user"."id"', '"user"."clientId"']);
+    });
+
+    it('refuses a sort on a served key', () => {
+        expectAdapterError(
+            () => createAdapter().execute(defineQuery({ sorts: ['clientId'] })),
+            ErrorCode.KEY_NOT_ALLOWED,
+        );
+    });
+
+    it('refuses a field gate reading a served key', () => {
+        const query = new Query({ fields: new Fields([new Field('name', undefined, eq('clientId', 'x'))]) });
+
+        expectAdapterError(
+            () => createAdapter().execute(query),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'fields:condition-key-value',
+        );
+    });
+
+    it('refuses a field gate reading a served key that is also selected', () => {
+        const query = new Query({
+            fields: new Fields([
+                new Field('name', undefined, eq('clientId', 'x')),
+                new Field('clientId'),
+            ]),
+        });
+
+        expectAdapterError(
+            () => createAdapter().execute(query),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'fields:condition-key-value',
+        );
+    });
+
+    it('keeps a gate on a served field with column operands', () => {
+        const query = new Query({ fields: new Fields([new Field('clientId', undefined, eq('name', 'x'))]) });
+        const output = createAdapter().execute(query);
+
+        expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
+        expect(output.loads![0]!.names).toEqual(['clientId']);
+    });
+
+    it('refuses a group on a served key', () => {
+        const query = new Query({ groups: new Groups([columnGroup('clientId')]) });
+
+        expectAdapterError(
+            () => createAdapter().executeGrouped(query),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'groups:key-value',
+        );
+    });
+
+    it('refuses an aggregate on a served key', () => {
+        const query = new Query({
+            groups: new Groups([columnGroup('name')]),
+            aggregates: new Aggregates([countAggregate('clientId')]),
+        });
+
+        expectAdapterError(
+            () => createAdapter().executeGrouped(query),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'aggregates:key-value',
+        );
+    });
+
+    it('renders a served filter in a grouped query as exists', () => {
+        const query = new Query({
+            groups: new Groups([columnGroup('name')]),
+            filters: defineQuery({ filters: eq('clientId', 'a') }).filters,
+        });
+
+        const output = createAdapter().executeGrouped(query);
+
+        expect(output.where).toContain('exists (select 1 from "user_attributes" "user_kv1"');
+        expect(output.params).toEqual(['internal', 'clientId', 'a', 'string']);
+    });
+
+    it('finds the parent of a record after another load dropped the appended key', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [table, {
+                ...table,
+                table: 'user_settings',
+                where: undefined,
+                mount: flat(['theme']),
+            }],
+        });
+        const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
+
+        expect(output.columns).toEqual(['"user"."id"']);
+        expect(output.loads).toHaveLength(2);
+
+        const records = [{ id: 1 }];
+
+        output.loads![0]!.merge(records, rows);
+        output.loads![1]!.merge(records, [{
+            user_id: 1, 
+            name: 'theme', 
+            value: 'dark', 
+        }]);
+
+        expect(records).toEqual([{ clientId: 'a', theme: 'dark' }]);
+    });
+
+    it('keeps the appended parent key until the last load of the documented loop merged', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [table, {
+                ...table,
+                table: 'user_settings',
+                where: undefined,
+                mount: flat(['theme']),
+            }],
+        });
+        const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
+
+        const store : Record<string, Record<string, unknown>[]> = {
+            user_attributes: rows,
+            user_settings: [{
+                user_id: 1, 
+                name: 'theme', 
+                value: 'dark', 
+            }],
+        };
+        const run = ({ sql, params }: { sql: string, params: unknown[] }) => {
+            const name = /from "(\w+)"/.exec(sql)![1]!;
+
+            return store[name]!.filter((row) => params.includes(row.user_id));
+        };
+
+        const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
+
+        for (const load of output.loads ?? []) {
+            const result = run(load.build(records.map((record) => record.id)));
+
+            load.merge(records, result);
+        }
+
+        expect(records).toEqual([
+            { clientId: 'a', theme: 'dark' },
+            { clientId: 'b', theme: null },
+        ]);
+    });
+
+    it('drops the appended parent key once every load merged, in any order', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [table, {
+                ...table,
+                table: 'user_settings',
+                where: undefined,
+                mount: flat(['theme']),
+            }],
+        });
+        const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
+        const records : Record<string, unknown>[] = [{ id: 1 }];
+
+        output.loads![1]!.merge(records, [{
+            user_id: 1, 
+            name: 'theme', 
+            value: 'dark', 
+        }]);
+
+        expect(records[0]!.id).toEqual(1);
+
+        output.loads![0]!.merge(records, rows);
+
+        expect(records).toEqual([{ clientId: 'a', theme: 'dark' }]);
+    });
+
+    it('renders a null descriptor equality as is null in the load', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, condition: and(eq('kind', 'internal'), eq('deleted_at', null)) }],
+        });
+        const output = adapter.execute(defineQuery({ fields: ['id', 'clientId'] }));
+
+        expect(output.loads![0]!.build([1])).toEqual({
+            sql: 'select * from "user_attributes" where "user_id" in ($1) ' +
+                'and ("kind" = $2 and "deleted_at" is null) and "name" in ($3)',
+            params: [1, 'internal', 'clientId'],
+        });
+    });
+
+    it('renders the descriptor and operand conditions case-sensitively under the default fold policy', () => {
+        const output = createAdapter().execute(defineQuery({
+            fields: ['id', 'clientId'],
+            filters: eq('clientId', 'a'),
+        }));
+
+        expect(output.where).toEqual(
+            'exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."kind" = $1 ' +
+            'and "user_kv1"."name" = $2 ' +
+            'and (lower("user_kv1"."value") = lower($3) and "user_kv1"."value_type" = $4))',
+        );
+        expect(output.where).not.toContain('lower("user_kv1"."kind")');
+
+        const load = output.loads![0]!.build([1]);
+
+        expect(load.sql).toEqual('select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" in ($3)');
+        expect(load.sql).not.toContain('lower(');
+    });
+
+    it('renders an in descriptor condition in the load and the filter alike', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, condition: inArray('kind', ['internal', 'system']) }],
+        });
+        const output = adapter.execute(
+            defineQuery({ fields: ['id', 'clientId'], filters: eq('clientId', 1) }),
+            { caseSensitive: true },
+        );
+
+        expect(output.loads![0]!.build([7])).toEqual({
+            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" in($2, $3) and "name" in ($4)',
+            params: [7, 'internal', 'system', 'clientId'],
+        });
+
+        expect(output.where).toEqual(
+            'exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."kind" in($1, $2) ' +
+            'and "user_kv1"."name" = $3 ' +
+            'and ("user_kv1"."value" = $4 and "user_kv1"."value_type" = $5))',
+        );
+        expect(output.params).toEqual(['internal', 'system', 'clientId', '1', 'number']);
+    });
+
+    it('resolves descriptor condition fields against the side table, never a served key', () => {
+        // `clientId` names a column of the side table here, so it must
+        // not turn into a nested key-value `exists`.
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, condition: eq('clientId', null) }],
+        });
+        const output = adapter.execute(defineQuery({ filters: eq('tokenUrl', null) }));
+
+        expect(output.where).toEqual(
+            'not exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."clientId" is null ' +
+            'and "user_kv1"."name" = $1)',
+        );
+    });
+
+    it('reflects only the latest query in its loads', () => {
+        const adapter = createAdapter();
+
+        adapter.execute(defineQuery({ fields: ['clientId'] }));
+
+        const output = adapter.execute(defineQuery({ fields: ['tokenUrl'] }));
+
+        expect(output.loads).toHaveLength(1);
+        expect(output.loads![0]!.names).toEqual(['tokenUrl']);
+    });
+});

@@ -19,14 +19,23 @@ import type {
     NullCheckPlan,
     OneOfPlan,
     PlanCompareOperator,
+    SizePlan,
 } from '@rapiq/core';
 import {
+    AdapterError,
     interpretPlan,
     planCondition,
 } from '@rapiq/core';
-import type { IFiltersAdapter } from '../adapter';
+import type { IFiltersAdapter, KeyValueOperand, KeyValueResolved } from '../adapter';
 import { LIKE_ESCAPE_CHARACTER, escapeLikePattern } from '../helpers';
 import type { VisitorOptions } from './types';
+
+const MATCH_OPERATORS : Record<MatchPlan['pattern']['mode'], string> = {
+    starts: 'startsWith',
+    ends: 'endsWith',
+    contains: 'contains',
+    regex: 'regex',
+};
 
 const COMPARE_SYMBOLS : Record<PlanCompareOperator, string> = {
     eq: '=',
@@ -98,12 +107,24 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
     }
 
     nullCheck(plan: NullCheckPlan): IFiltersAdapter {
+        const resolved = this.resolveKeyValue(plan.field);
+
+        if (resolved) {
+            return this.keyValue(plan, resolved);
+        }
+
         return this.adapter.whereRaw(
             `${this.adapter.buildField(plan.field)} is ${plan.negated ? 'not ' : ''}null`,
         );
     }
 
     compare(plan: ComparePlan): IFiltersAdapter {
+        const resolved = this.resolveKeyValue(plan.field);
+
+        if (resolved) {
+            return this.keyValue(plan, resolved);
+        }
+
         const fold = plan.caseFold && this.isCaseFoldableField(plan.field);
         const value = this.bindValue(plan.field, plan.value);
 
@@ -135,6 +156,12 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
      * the exact complement.
      */
     oneOf(plan: OneOfPlan): IFiltersAdapter {
+        const resolved = this.resolveKeyValue(plan.field);
+
+        if (resolved) {
+            return this.keyValue(plan, resolved);
+        }
+
         const values = plan.values.map((value) => this.bindValue(plan.field, value));
         const field = this.adapter.buildField(plan.field);
         const nullCondition = `${field} is ${plan.negated ? 'not ' : ''}null`;
@@ -181,6 +208,8 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
      * `regexp` stays reserved for the `regex` operator.
      */
     match(plan: MatchPlan): IFiltersAdapter {
+        this.refuseKeyValue(plan.field, MATCH_OPERATORS[plan.pattern.mode]);
+
         if (plan.pattern.mode !== 'regex') {
             const escaped = escapeLikePattern(
                 plan.pattern.text,
@@ -215,6 +244,8 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
     }
 
     mod(plan: ModPlan): IFiltersAdapter {
+        this.refuseKeyValue(plan.field, 'mod');
+
         const divisorPlaceholder = this.adapter.buildParamPlaceholder();
         const remainderPlaceholder = this.adapter.buildParamPlaceholder();
         const sql = this.adapter.mod(this.adapter.buildField(plan.field), divisorPlaceholder, remainderPlaceholder);
@@ -222,12 +253,24 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
         return this.adapter.whereRaw(sql, plan.divisor, plan.remainder);
     }
 
-    // no `size` handler: an array-length check needs per-dialect
-    // JSON-array support (json_array_length/JSON_LENGTH/cardinality).
+    /**
+     * An array-length check needs per-dialect JSON-array support
+     * (json_array_length/JSON_LENGTH/cardinality), so `size` stays
+     * unsupported; on a served key it is refused like any operator
+     * the key-value rendering has no row for.
+     */
+    size(plan: SizePlan): IFiltersAdapter {
+        this.refuseKeyValue(plan.field, 'size');
+
+        throw AdapterError.featureUnsupported('filters:size');
+    }
+
     // no `itself` declaration: a joined relation row is not a scalar
     // column, so SQL has no rendering for the element itself.
 
     elemMatch(plan: ElemMatchPlan): IFiltersAdapter {
+        this.refuseKeyValue(plan.field, 'elemMatch');
+
         const oldPrefix = this.adapter.getFieldPrefix();
 
         this.adapter.setFieldPrefix(`${oldPrefix}${plan.field}.`);
@@ -236,6 +279,152 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             return interpretPlan(plan.condition, this);
         } finally {
             this.adapter.setFieldPrefix(oldPrefix);
+        }
+    }
+
+    // -----------------------------------------------------------
+
+    protected resolveKeyValue(field: string) : KeyValueResolved | undefined {
+        return this.adapter.resolveKeyValue?.(field);
+    }
+
+    /**
+     * Render a plan on a key-value served key as correlated `exists`
+     * subqueries. An `exists` is never UNKNOWN, so each negated form is
+     * the exact complement of its positive twin by construction.
+     */
+    protected keyValue(
+        plan: NullCheckPlan | ComparePlan | OneOfPlan,
+        resolved: KeyValueResolved,
+    ) : IFiltersAdapter {
+        if (plan.kind === 'null-check') {
+            const [sql, params] = this.buildKeyValueExists(resolved);
+
+            return this.adapter.whereRaw(plan.negated ? sql : `not ${sql}`, ...params);
+        }
+
+        if (plan.kind === 'compare') {
+            if (plan.op !== 'eq') {
+                throw AdapterError.operatorUnsupported(plan.op, plan.field);
+            }
+
+            const [sql, params] = this.buildKeyValueExists(
+                resolved,
+                [this.encodeKeyValue(resolved, plan.field, plan.value)],
+                [plan.caseFold && typeof plan.value === 'string'],
+            );
+
+            return this.adapter.whereRaw(plan.negated ? `not ${sql}` : sql, ...params);
+        }
+
+        // fold per operand: only an original string is compared
+        // case-insensitively; a custom encode may turn `true` into
+        // 'TRUE', which must still match exactly.
+        const [sql, params] = this.buildKeyValueExists(
+            resolved,
+            plan.values.map((value) => this.encodeKeyValue(resolved, plan.field, value)),
+            plan.values.map((value) => plan.caseFold && typeof value === 'string'),
+        );
+
+        if (!plan.includesNull) {
+            return this.adapter.whereRaw(plan.negated ? `not ${sql}` : sql, ...params);
+        }
+
+        const [nullSql, nullParams] = this.buildKeyValueExists(resolved);
+
+        return this.adapter.whereRaw(
+            plan.negated ?
+                `(not ${sql} and ${nullSql})` :
+                `(${sql} or not ${nullSql})`,
+            ...params,
+            ...nullParams,
+        );
+    }
+
+    /**
+     * Render `exists (select 1 from <table> <kv> where <kv>.<fk> =
+     * <root>.<parentKey> [and <condition>] and <kv>.<key> = ?
+     * [and (<operands>)])`. The table's `condition` and each operand's
+     * `condition` are interpreted through the plan like any filter,
+     * with fields resolved against the key-value table. `fold[i]`
+     * case-folds the i-th operand's value comparison.
+     */
+    protected buildKeyValueExists(
+        resolved: KeyValueResolved,
+        operands?: KeyValueOperand[],
+        fold: boolean[] = [],
+    ) : [string, unknown[]] {
+        if (!this.adapter.buildKeyValueScope) {
+            throw AdapterError.featureUnsupported('filters:key-value');
+        }
+
+        const { table } = resolved;
+        const { adapter: scope, from } = this.adapter.buildKeyValueScope(resolved);
+
+        if (table.condition) {
+            this.renderInto(scope, table.condition);
+        }
+
+        scope.where(table.keyColumn || 'name', '=', resolved.key);
+
+        if (operands && operands.length > 0) {
+            const valueColumn = scope.buildField(table.valueColumn || 'value');
+            const groups = scope.child();
+
+            operands.forEach((operand, index) => {
+                const group = groups.child();
+                const placeholder = group.buildParamPlaceholder();
+
+                group.whereRaw(
+                    fold[index] ?
+                        `${group.caseFold(valueColumn)} = ${group.caseFold(placeholder)}` :
+                        `${valueColumn} = ${placeholder}`,
+                    operand.value,
+                );
+
+                if (operand.condition) {
+                    this.renderInto(group, operand.condition);
+                }
+
+                groups.merge(group, 'and');
+            });
+
+            scope.merge(groups, 'or');
+        }
+
+        const [where, params] = scope.getQueryAndParameters();
+
+        return [`exists (select 1 from ${from} where ${where})`, params];
+    }
+
+    /**
+     * Interpret a key-value table condition into `adapter` by the plan
+     * rules (complement law). It is server-authored (a partition or a
+     * type tag), never client input, so it compares case-sensitively
+     * whatever the execute's `caseSensitive`: a `lower()` would keep the
+     * side table's `(kind, name, fk)` key from serving the correlation.
+     */
+    protected renderInto(adapter: IFiltersAdapter, condition: ICondition) : void {
+        new FiltersVisitor(adapter, { ...this.options, caseSensitive: true }).visitFilters(condition);
+    }
+
+    protected encodeKeyValue(resolved: KeyValueResolved, field: string, value: unknown) : KeyValueOperand {
+        const operand = resolved.table.encode(value, resolved.name);
+
+        if (typeof operand === 'undefined') {
+            throw AdapterError.keyValueInvalid(field);
+        }
+
+        return operand;
+    }
+
+    /**
+     * Refuse an operator the key-value rendering has no form for
+     * (ranges, the like family, regex, mod, size, elemMatch).
+     */
+    protected refuseKeyValue(field: string, operator: string) : void {
+        if (this.resolveKeyValue(field)) {
+            throw AdapterError.operatorUnsupported(operator, field);
         }
     }
 

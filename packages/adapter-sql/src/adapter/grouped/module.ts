@@ -34,6 +34,10 @@ function buildGroupExpression(
         throw AdapterError.featureUnsupported('groups:unresolved');
     }
 
+    if (filters.resolveKeyValue?.(lowering.field)) {
+        throw AdapterError.featureUnsupported('groups:key-value');
+    }
+
     if (typeof lowering.fn === 'undefined') {
         return filters.buildField(lowering.field);
     }
@@ -71,6 +75,10 @@ function buildAggregateExpression(
 
     if (!lowering) {
         throw AdapterError.featureUnsupported('aggregates:unresolved');
+    }
+
+    if (lowering.field && filters.resolveKeyValue?.(lowering.field)) {
+        throw AdapterError.featureUnsupported('aggregates:key-value');
     }
 
     switch (lowering.fn) {

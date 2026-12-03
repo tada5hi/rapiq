@@ -122,7 +122,10 @@ IFieldVisitor<IFieldsAdapter> {
 
                 const column = [...prefix, operand].join('.');
 
-                if (selected.has(column)) {
+                // a served operand is refused by `add` even when it is
+                // selected: the gate would run against the fetched row,
+                // which never carries it.
+                if (selected.has(column) && !this.adapter.isKeyValueField?.(column)) {
                     continue;
                 }
 

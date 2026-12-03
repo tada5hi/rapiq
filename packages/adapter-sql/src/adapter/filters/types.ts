@@ -6,6 +6,7 @@
  */
 
 import type { DialectOptions, TemporalKind  } from '../../dialect';
+import type { KeyValueResolved, KeyValueTable } from '../key-value';
 import type { ISubAdapter } from '../types';
 
 
@@ -61,6 +62,28 @@ export interface IFiltersAdapter extends ISubAdapter {
      */
     isNumeric?(field: string) : boolean;
 
+    /**
+     * The key-value table serving an undotted root field, or undefined
+     * when the field is an ordinary column (or sits under a prefix).
+     * Optional so an implementation predating key-value tables keeps
+     * compiling.
+     *
+     * @experimental
+     */
+    resolveKeyValue?(field: string) : KeyValueResolved | undefined;
+
+    /**
+     * The scope of a correlated `exists (...)` over the key-value table
+     * serving one name: an adapter whose fields are columns of that
+     * table (correlated to this adapter's root row already) and the
+     * `from` clause (`<table> <alias>`). The caller renders the
+     * table's `condition`, the key equality and the operands into the
+     * adapter. Placeholders continue this adapter's numbering.
+     *
+     * @experimental
+     */
+    buildKeyValueScope?(resolved: KeyValueResolved) : KeyValueScope;
+
     merge<
         T extends IFiltersAdapter,
     >(
@@ -76,4 +99,19 @@ export interface IFiltersAdapter extends ISubAdapter {
 
 export type FiltersContainerOptions = {
     rootAlias?: string,
+    /**
+     * Tables serving undotted root keys from (name, value) rows.
+     */
+    keyValueTables?: KeyValueTable[],
 } & DialectOptions;
+
+/**
+ * @experimental
+ */
+export type KeyValueScope = {
+    adapter: IFiltersAdapter,
+    /**
+     * `<table> <alias>`, escaped.
+     */
+    from: string,
+};
