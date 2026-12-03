@@ -8,6 +8,10 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import {
     ErrorCode,
+    Field,
+    FieldOperator,
+    Fields,
+    Query,
     SchemaRegistry,
     defineQuery,
     defineSchema,
@@ -163,9 +167,16 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             })));
         }
 
+        // alpha and gamma belong to a realm, beta and none to none.
+        const realm = await dataSource.getRepository(Realm).save({ name: 'kvrealm' });
+
+        await users.update({ first_name: 'alpha' }, { realm_id: realm.id });
+        await users.update({ first_name: 'gamma' }, { realm_id: realm.id });
+
         await dataSource.getRepository(Account).save([
             { code: 'acme', label: 'Acme' },
             { code: 'zeta', label: 'Zeta' },
+            { code: 'omega', label: 'Omega' },
         ]);
         await dataSource.getRepository(AccountSetting).save([
             {
@@ -178,7 +189,15 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 name: 'color', 
                 value: 'blue', 
             },
+            {
+                accountCode: 'omega',
+                name: 'color',
+                value: 'gray',
+            },
         ]);
+
+        // omega's only row is soft-deleted.
+        await dataSource.getRepository(AccountSetting).softDelete({ accountCode: 'omega' });
     });
 
     afterAll(async () => {
@@ -377,6 +396,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
     describe('parent key differing from its column', () => {
         const buildAccounts = () => dataSource.getRepository(Account)
             .createQueryBuilder('account')
+            .where('account.code IN (:...codes)', { codes: ['acme', 'zeta'] })
             .orderBy('account.label', 'ASC');
 
         it('should filter on the stored parent column', async () => {
@@ -417,6 +437,136 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 { code: 'zeta', color: 'blue' },
             ]);
         });
+    });
+
+    describe('soft-deleted key-value rows', () => {
+        const buildAccounts = () => dataSource.getRepository(Account)
+            .createQueryBuilder('account')
+            .orderBy('account.label', 'ASC');
+
+        const labels = async (
+            condition: Parameters<typeof eq>[1] | null,
+            queryBuilder = buildAccounts(),
+        ) => {
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
+
+            adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('color', condition) }));
+
+            return (await queryBuilder.getMany()).map((entity) => entity.label);
+        };
+
+        it('should not match a soft-deleted row', async () => {
+            expect(await labels('gray')).toEqual([]);
+        });
+
+        it('should treat a soft-deleted row as absent for null', async () => {
+            expect(await labels(null)).toEqual(['Omega']);
+        });
+
+        it('should not hydrate a soft-deleted row', async () => {
+            const queryBuilder = buildAccounts();
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
+            const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['label', 'color'] }));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity }))).toEqual([
+                { label: 'Acme', color: 'red' },
+                { label: 'Omega', color: null },
+                { label: 'Zeta', color: 'blue' },
+            ]);
+        });
+
+        it('should read soft-deleted rows with a withDeleted builder', async () => {
+            expect(await labels('gray', buildAccounts().withDeleted())).toEqual(['Omega']);
+
+            const queryBuilder = buildAccounts().withDeleted();
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
+            const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['color'] }));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity }))).toEqual([
+                { color: 'red' },
+                { color: 'gray' },
+                { color: 'blue' },
+            ]);
+        });
+    });
+
+    it('should add the parent key to a caller-owned select and strip it again', async () => {
+        const queryBuilder = build().select(['user.first_name']);
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+        const output = adapter.execute(defineQuery<ObjectLiteral>({}));
+        const entities = await queryBuilder.getMany();
+
+        await output.hydrate(entities);
+
+        expect(entities.map((entity) => definedKeys(entity))).toEqual(
+            entities.map(() => ['clientId', 'first_name', 'tokenUrl']),
+        );
+
+        for (const entity of entities) {
+            expect(entity.clientId).toEqual(expected(entity.first_name, 'clientId'));
+            expect(entity.tokenUrl).toEqual(expected(entity.first_name, 'tokenUrl'));
+        }
+    });
+
+    it('should hydrate the served field next to a joined include while paging', async () => {
+        // typeorm's two-query paging of a joined read orders by selected
+        // columns only: order by the parent key (seeded in name order).
+        const queryBuilder = build().orderBy('user.id', 'ASC');
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+        const output = adapter.execute(defineQuery<ObjectLiteral>({
+            fields: ['clientId'],
+            relations: ['realm'],
+            pagination: { limit: 2 },
+        }));
+
+        const [entities, total] = await queryBuilder.getManyAndCount();
+
+        await output.hydrate(entities);
+
+        expect(total).toEqual(4);
+        expect(entities).toHaveLength(2);
+        expect(entities.map((entity) => entity.clientId)).toEqual(['a1', 'b1']);
+        expect(entities.map((entity) => entity.realm?.name ?? null)).toEqual(['kvrealm', null]);
+        expect(entities.map((entity) => entity.id)).toEqual([undefined, undefined]);
+    });
+
+    it('should load the other served names next to every column for an exclusion', async () => {
+        const entities = await load(new Query({ fields: new Fields([new Field('clientId', FieldOperator.EXCLUDE)]) }));
+
+        expect(entities).toHaveLength(4);
+
+        for (const entity of entities) {
+            expect(entity.id).toBeDefined();
+            expect(entity.email).toBeDefined();
+            expect(entity.clientId).toBeUndefined();
+            expect(entity.tokenUrl).toEqual(expected(entity.first_name, 'tokenUrl'));
+        }
+
+        expect(sideQueries()[0]!.parameters).toContain('tokenUrl');
+        expect(sideQueries()[0]!.parameters).not.toContain('clientId');
+    });
+
+    it('should refuse a parent key inside an embedded', () => {
+        let error : unknown;
+
+        try {
+            // eslint-disable-next-line no-new
+            new TypeormAdapter({
+                queryBuilder: build(),
+                keyValueTables: [{ ...internal, parentKey: 'profile.firstName' }],
+            });
+        } catch (e) {
+            error = e;
+        }
+
+        expect(isBaseError(error)).toBe(true);
+        expect((error as { feature?: string }).feature).toEqual('key-value:embedded-parent-key');
     });
 
     it('should refuse a root with a composite primary key without parentKey', async () => {

@@ -131,7 +131,8 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         this.keyValueSelections = tables.select(fields);
 
         if (!hasIncludes) {
-            // no select: TypeORM selects every column.
+            this.keepCallerSelectParentKeys();
+
             return;
         }
 
@@ -143,6 +144,37 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
                 columns.push(column);
                 this.keyValueParentKeys.push(parentKey);
             }
+        }
+    }
+
+    /**
+     * No select from the query: the builder keeps the caller's select,
+     * which is every column unless the caller narrowed it. A narrowed
+     * select lacking the parent key gets it added and recorded.
+     */
+    protected keepCallerSelectParentKeys() {
+        const { alias } = this.queryBuilder;
+        const { selects } = this.queryBuilder.expressionMap;
+
+        const selectsAll = selects.some((select) => select.selection === alias);
+
+        if (selects.length === 0 || selectsAll) {
+            return;
+        }
+
+        for (const selection of this.keyValueSelections) {
+            const parentKey = selection.table.parentKey || 'id';
+            const column = this.buildField(parentKey);
+
+            // read live: addSelect may replace the array.
+            const selected = this.queryBuilder.expressionMap.selects.some((select) => select.selection === column);
+
+            if (selected) {
+                continue;
+            }
+
+            this.queryBuilder.addSelect(column);
+            this.keyValueParentKeys.push(parentKey);
         }
     }
 }

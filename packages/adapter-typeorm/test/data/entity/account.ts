@@ -11,6 +11,7 @@
 
 import {
     Column,
+    DeleteDateColumn,
     Entity,
     PrimaryGeneratedColumn,
     Unique,
@@ -21,6 +22,7 @@ import {
  * that is neither the primary column nor named like its column:
  * `Account.code` is stored as `account_code`. Not part of the shared
  * entity list in `../factory.ts`; specs build their own data source.
+ * `AccountSetting` is soft-deletable: a deleted row counts as absent.
  */
 @Entity()
 export class Account {
@@ -57,4 +59,7 @@ export class AccountSetting {
 
     @Column({ type: 'text', nullable: true })
     value: string | null;
+
+    @DeleteDateColumn({ name: 'deleted_at', nullable: true })
+    deletedAt: Date | null;
 }

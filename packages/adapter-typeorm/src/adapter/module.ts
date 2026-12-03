@@ -26,6 +26,16 @@ import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
 import { PaginationAdapter } from './pagination';
 
+/**
+ * Entities carry the parent id under the bare parent key, so a parent
+ * key inside an embedded (`profile.code`) is refused.
+ */
+function assertParentKey(parentKey: string | undefined) {
+    if (parentKey && parentKey.includes('.')) {
+        throw AdapterError.featureUnsupported('key-value:embedded-parent-key');
+    }
+}
+
 export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     public readonly relations : RelationsAdapter;
 
@@ -76,6 +86,8 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         const { mainAlias } = this.queryBuilder.expressionMap;
 
         if (!mainAlias || !mainAlias.hasMetadata) {
+            tables.forEach((table) => assertParentKey(table.parentKey));
+
             return new KeyValueTables(tables);
         }
 
@@ -83,6 +95,8 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const registry = new KeyValueTables(tables.map((table) => {
             if (table.parentKey) {
+                assertParentKey(table.parentKey);
+
                 return table;
             }
 
@@ -90,7 +104,11 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                 throw AdapterError.featureUnsupported('key-value:composite-key');
             }
 
-            return { ...table, parentKey: metadata.primaryColumns[0]!.propertyPath };
+            const parentKey = metadata.primaryColumns[0]!.propertyPath;
+
+            assertParentKey(parentKey);
+
+            return { ...table, parentKey };
         }));
 
         registry.assertNoOverlap([
@@ -347,6 +365,12 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
             .from(metadata.target, subAlias)
             .setParameters(this.queryBuilder.getParameters());
 
+        // typeorm reads it when it joins, and for the main alias; the
+        // served-key filters read it while rendering.
+        if (expressionMap.withDeleted) {
+            queryBuilder.withDeleted();
+        }
+
         const relations = new RelationsAdapter(queryBuilder, this.options.relations);
         const filters = new FiltersAdapter(queryBuilder, relations);
 
@@ -357,11 +381,6 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         if (!relations.joinsToMany()) {
             return undefined;
-        }
-
-        // typeorm reads it when it joins, and for the main alias.
-        if (expressionMap.withDeleted) {
-            queryBuilder.withDeleted();
         }
 
         relations.execute();

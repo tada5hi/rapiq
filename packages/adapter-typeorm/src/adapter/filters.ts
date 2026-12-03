@@ -495,6 +495,24 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         return findKeyValueColumnName(this.keyValueMetadata(resolved), column);
     }
 
+    /**
+     * A soft-deleted key-value row counts as absent, as it does for
+     * `hydrate`, unless the bound builder reads `withDeleted`.
+     */
+    protected override keyValueExtraConditions(resolved: KeyValueResolved, alias: string) : string[] {
+        if (this.queryBuilder.expressionMap.withDeleted) {
+            return [];
+        }
+
+        const { deleteDateColumn } = this.keyValueMetadata(resolved);
+
+        if (!deleteDateColumn) {
+            return [];
+        }
+
+        return [`${alias}.${this.escapeField(deleteDateColumn.databaseName)} IS NULL`];
+    }
+
     protected keyValueMetadata(resolved: KeyValueResolved) : EntityMetadata {
         const { target } = resolved.table as Partial<KeyValueTable>;
 

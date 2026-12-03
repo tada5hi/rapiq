@@ -122,6 +122,12 @@ async function loadRows(
         .select(alias)
         .from(metadata.target, alias);
 
+    // a soft-deleted row counts as absent, as it does for the filters,
+    // unless the bound builder reads deleted rows.
+    if (root.expressionMap.withDeleted) {
+        queryBuilder.withDeleted();
+    }
+
     const column = (property: string) => `${queryBuilder.escape(alias)}.${queryBuilder.escape(findKeyValueColumnName(metadata, property))}`;
 
     queryBuilder.where(`${column(table.foreignKey)} IN (:...kv_ids)`, { kv_ids: ids });

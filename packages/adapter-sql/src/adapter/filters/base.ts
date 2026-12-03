@@ -327,6 +327,7 @@ export abstract class FiltersBaseAdapter<
             conditions.push(`${column(key)} = ${bind(value)}`);
         }
 
+        conditions.push(...this.keyValueExtraConditions(resolved, this.escapeField(alias)));
         conditions.push(`${column(table.keyColumn || 'name')} = ${bind(resolved.key)}`);
 
         if (operands && operands.length > 0) {
@@ -377,6 +378,15 @@ export abstract class FiltersBaseAdapter<
      */
     protected keyValueColumn(_resolved: KeyValueResolved, column: string) : string {
         return column;
+    }
+
+    /**
+     * Further parameterless conditions on the key-value row inside the
+     * `exists`, for example a soft-delete check a backend with entity
+     * metadata applies. `alias` is the escaped alias of the row.
+     */
+    protected keyValueExtraConditions(_resolved: KeyValueResolved, _alias: string) : string[] {
+        return [];
     }
 
     // -----------------------------------------------------------
