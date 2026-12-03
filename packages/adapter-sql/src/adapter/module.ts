@@ -12,15 +12,17 @@ import type {
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery } from '@rapiq/core';
-import { AdapterError, isGroupedQuery } from '@rapiq/core';
+import type { IQuery, ObjectLiteral } from '@rapiq/core';
+import { AdapterError, FieldOperator, isGroupedQuery } from '@rapiq/core';
 import { QueryVisitor } from '../visitor';
 
 
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
 import { buildGroupedClauses } from './grouped';
+import type { KeyValueLoad, KeyValueTable } from './key-value-table';
 import { KeyValueTables } from './key-value-table';
+import { createKeyValueLoad } from './key-value-table/load';
 import { PaginationAdapter } from './pagination';
 import { RelationsAdapter } from './relations';
 import { SortsAdapter } from './sort';
@@ -41,7 +43,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     /**
      * One registry per adapter, shared by every sub-adapter.
      */
-    protected readonly keyValueTables : KeyValueTables | undefined;
+    protected readonly keyValueTables : KeyValueTables<KeyValueTable> | undefined;
 
     // -----------------------------------------------------------
 
@@ -59,6 +61,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
+        this.fields.setKeyValueTables(this.keyValueTables);
 
         // forward the full DialectOptions rather than hand-picking known
         // members: FiltersContainerOptions is `{ rootAlias? } & DialectOptions`,
@@ -74,6 +77,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
+        this.sorts.setKeyValueTables(this.keyValueTables);
     }
 
     // -----------------------------------------------------------
@@ -123,9 +127,10 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         query.accept(new QueryVisitor(this, { caseSensitive: options.caseSensitive }));
 
         const [where, params] = this.filters.getQueryAndParameters();
+        const columns = this.fields.getColumns();
 
-        return {
-            columns: this.fields.getColumns(),
+        const output : SqlFragments = {
+            columns,
             where,
             params,
             orderBy: this.sorts.getOrderBy(),
@@ -133,6 +138,52 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             offset: this.pagination.offset,
             relations: this.relations.getPaths(),
         };
+
+        if (this.keyValueTables) {
+            output.loads = this.buildKeyValueLoads(this.keyValueTables, columns);
+        }
+
+        return output;
+    }
+
+    /**
+     * One load per key-value table with names to read. Records carry
+     * the parent id under the bare parent key: a sparse selection that
+     * lacks it gets `<root>.<parentKey>` appended (mutating `columns`),
+     * which the load's merge removes again.
+     */
+    protected buildKeyValueLoads(tables: KeyValueTables<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
+        const fields = this.fields.getKeyValueFields();
+        const hasIncludes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
+
+        // column includes without a served one: nothing served was
+        // requested, exactly as an unnamed column is not selected.
+        if (columns.length > 0 && !hasIncludes) {
+            return [];
+        }
+
+        const sparse = columns.length > 0 || hasIncludes;
+        const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
+
+        return tables.select(fields).map((selection) => {
+            let dropParentKey = false;
+
+            if (sparse) {
+                const parentKey = this.fields.buildField(selection.table.parentKey || 'id');
+
+                if (!columns.includes(parentKey)) {
+                    columns.push(parentKey);
+                    dropParentKey = true;
+                }
+            }
+
+            return createKeyValueLoad(tables, selection, {
+                escapeField: this.options.escapeField,
+                paramPlaceholder: this.options.paramPlaceholder,
+                dropParentKey,
+                dropped,
+            });
+        });
     }
 
     /**

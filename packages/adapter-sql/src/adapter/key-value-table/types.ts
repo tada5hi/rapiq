@@ -67,3 +67,39 @@ export type KeyValueSelectField = {
     name: string,
     operator?: `${FieldOperator}`,
 };
+
+/**
+ * One follow-up read of a key-value table for a page of records
+ * (`SqlFragments.loads`). The caller runs `build(ids)` with the parent
+ * ids of the fetched records and hands the rows to `merge`.
+ */
+export type KeyValueLoad = {
+    /**
+     * The stored names to load; undefined loads every row under the
+     * table's `where`.
+     */
+    names: string[] | undefined,
+    build(parentIds: unknown[]): { sql: string, params: unknown[] },
+    /**
+     * Mount the decoded rows onto `records` (a requested name without a
+     * row mounts `null`) and drop a parent key the adapter appended to
+     * the selection only for this load.
+     */
+    merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void,
+};
+
+export type KeyValueLoadContext = {
+    escapeField: (input: string) => string,
+    paramPlaceholder: (index: number) => string,
+    /**
+     * The parent key was appended to the selection for the load only
+     * and is removed from each record after the merge.
+     */
+    dropParentKey: boolean,
+    /**
+     * Parent keys already removed from a record, shared by the loads of
+     * one execute(): a later load still finds a record's parent after an
+     * earlier merge dropped the key.
+     */
+    dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
+};

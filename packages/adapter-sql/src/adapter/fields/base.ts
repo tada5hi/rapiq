@@ -5,8 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { FieldOperator } from '@rapiq/core';
+import { AdapterError, FieldOperator } from '@rapiq/core';
 import { parseField } from '../../helpers';
+import type { KeyValueSelectField, KeyValueTables } from '../key-value-table';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 
@@ -22,6 +23,14 @@ export abstract class FieldsBaseAdapter<
      */
     protected value : { name: string, operator?: `${FieldOperator}` }[];
 
+    /**
+     * Requested keys served by a key-value table, kept with their
+     * operator; they never reach the selection columns.
+     */
+    protected keyValueFields : KeyValueSelectField[];
+
+    protected keyValueTables : KeyValueTables | undefined;
+
     // -----------------------------------------------------------
 
     protected constructor(
@@ -29,12 +38,27 @@ export abstract class FieldsBaseAdapter<
     ) {
         this.relations = relations;
         this.value = [];
+        this.keyValueFields = [];
     }
 
     // -----------------------------------------------------------
 
     clear() {
         this.value = [];
+        this.keyValueFields = [];
+    }
+
+    // -----------------------------------------------------------
+
+    setKeyValueTables(tables: KeyValueTables | undefined) {
+        this.keyValueTables = tables;
+    }
+
+    /**
+     * The requested keys a key-value table serves (wire names).
+     */
+    getKeyValueFields() : KeyValueSelectField[] {
+        return [...this.keyValueFields];
     }
 
     // -----------------------------------------------------------
@@ -52,6 +76,18 @@ export abstract class FieldsBaseAdapter<
     // -----------------------------------------------------------
 
     add(input: string, operator?: `${FieldOperator}`, options: FieldAddOptions = {}) {
+        if (this.keyValueTables && this.keyValueTables.resolve(input)) {
+            // a gate operand is force-projected for a post-fetch check;
+            // a served key is no column the statement could project.
+            if (options.operand) {
+                throw AdapterError.featureUnsupported('fields:condition-key-value');
+            }
+
+            this.keyValueFields.push({ name: input, operator });
+
+            return;
+        }
+
         const name = this.buildField(input, {
             // Only a genuine client pick narrows an included relation to a
             // sparse selection (#847): excluded fields select nothing, and

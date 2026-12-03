@@ -7,13 +7,17 @@ import type { ISortsAdapter } from './types';
  */
 
 import type { SortDirection } from '@rapiq/core';
+import { AdapterError } from '@rapiq/core';
 import { parseField } from '../../helpers';
+import type { KeyValueTables } from '../key-value-table';
 import type { RelationsBaseAdapter } from '../relations';
 
 export abstract class SortsBaseAdapter implements ISortsAdapter {
     protected relations: RelationsBaseAdapter;
 
     protected value : Record<string, `${SortDirection}`>;
+
+    protected keyValueTables : KeyValueTables | undefined;
 
     // -----------------------------------------------------------
 
@@ -57,7 +61,19 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     // -----------------------------------------------------------
 
+    setKeyValueTables(tables: KeyValueTables | undefined) {
+        this.keyValueTables = tables;
+    }
+
+    /**
+     * A key served by a key-value table has no column to order by and
+     * is refused.
+     */
     add(input: string, value: `${SortDirection}`) {
+        if (this.keyValueTables && this.keyValueTables.resolve(input)) {
+            throw AdapterError.keyNotAllowed(input);
+        }
+
         const name = this.normalizeField(input);
 
         this.value[name] = value;
