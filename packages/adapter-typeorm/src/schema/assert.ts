@@ -15,7 +15,7 @@ import {
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
 import type { KeyValueTable } from '../adapter';
-import { isKeyValueRelationProperty } from '../adapter/key-value-table/column';
+import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value-table/column';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
 import type { AssertSchemaMatchesEntityOptions } from './types';
 
@@ -230,6 +230,12 @@ export function assertSchemaMatchesEntity<
                 if (!target.findColumnWithPropertyPath(property)) {
                     invalid.add(`${target.name}.${property}`);
                 }
+            }
+
+            // the loads read these off each row by name: an embedded
+            // path is no own property of the row.
+            for (const property of findKeyValueEmbeddedProperties(table)) {
+                invalid.add(`${target.name}.${property}`);
             }
 
             // the loads read the foreign key off each row by its

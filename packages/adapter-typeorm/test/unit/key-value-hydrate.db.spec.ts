@@ -679,4 +679,49 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             expect((error as { feature?: string }).feature).toEqual('key-value:relation-foreign-key');
         }
     });
+
+    it('should refuse a dotted foreign key, key column or value column', () => {
+        for (const property of ['foreignKey', 'keyColumn', 'valueColumn']) {
+            let error : unknown;
+
+            try {
+                // eslint-disable-next-line no-new
+                new TypeormAdapter({
+                    queryBuilder: build(),
+                    keyValueTables: [{ ...internal, [property]: 'meta.parentId' }],
+                });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isBaseError(error)).toBe(true);
+            expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+            expect((error as { feature?: string }).feature).toEqual('key-value:embedded-column');
+        }
+    });
+
+    it('should never read an excluded name of a mount without names', async () => {
+        const open : KeyValueTable<UserAttribute> = {
+            ...internal,
+            mount: {
+                resolve: (key) => (['clientId', 'tokenUrl'].includes(key) ? key : undefined),
+                apply: (entity, values) => {
+                    Object.assign(entity, values);
+                },
+            },
+        };
+
+        const entities = await load(new Query({ fields: new Fields([new Field('tokenUrl', FieldOperator.EXCLUDE)]) }), [open]);
+        const side = sideQueries();
+
+        expect(side).toHaveLength(1);
+        expect(side[0]!.query).toMatch(/NOT IN/i);
+        expect(side[0]!.parameters).toContain('tokenUrl');
+
+        // without names nothing is null-filled: a missing row stays unset.
+        for (const entity of entities) {
+            expect(entity.clientId ?? null).toEqual(expected(entity.first_name, 'clientId'));
+            expect(entity.tokenUrl).toBeUndefined();
+        }
+    });
 });

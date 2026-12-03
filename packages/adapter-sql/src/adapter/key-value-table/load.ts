@@ -18,7 +18,7 @@ import type {
 /**
  * Build the plain SQL load of one key-value table selection:
  * `select * from <table> where <fk> in (...) [and <col> = ?]...
- * [and <key> in (...)]`, placeholders numbered from 1.
+ * [and <key> in (...) | and <key> not in (...)]`, placeholders numbered from 1.
  */
 export function createKeyValueLoad(
     tables: KeyValueTables<KeyValueTable>,
@@ -56,6 +56,12 @@ export function createKeyValueLoad(
 
             if (selection.names) {
                 conditions.push(`${escapeField(keyColumn)} in (${selection.names.map((item) => bind(item)).join(', ')})`);
+            }
+
+            // a mount without names reads every row but the excluded;
+            // the mount skips them again as a second guard.
+            if (!selection.names && selection.excluded && selection.excluded.length > 0) {
+                conditions.push(`${escapeField(keyColumn)} not in (${selection.excluded.map((item) => bind(item)).join(', ')})`);
             }
 
             return { sql: `select * from ${name} where ${conditions.join(' and ')}`, params };

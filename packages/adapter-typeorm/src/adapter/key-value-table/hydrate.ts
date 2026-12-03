@@ -127,5 +127,11 @@ async function loadRows(
         queryBuilder.andWhere(`${column(table.keyColumn || 'name')} IN (:...kv_names)`, { kv_names: selection.names });
     }
 
+    // a mount without names reads every row but the excluded; the
+    // mount skips them again as a second guard.
+    if (!selection.names && selection.excluded && selection.excluded.length > 0) {
+        queryBuilder.andWhere(`${column(table.keyColumn || 'name')} NOT IN (:...kv_excluded)`, { kv_excluded: selection.excluded });
+    }
+
     return queryBuilder.getMany();
 }

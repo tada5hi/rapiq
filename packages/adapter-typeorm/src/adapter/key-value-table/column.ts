@@ -47,3 +47,21 @@ export function isKeyValueRelationProperty(metadata: EntityMetadata, property: s
 
     return found.isVirtual || found.propertyPath !== property;
 }
+
+/**
+ * The descriptor properties the loads read off each row by name: an
+ * embedded path (`meta.parentId`) is no own property of the row.
+ *
+ * @internal
+ */
+export function findKeyValueEmbeddedProperties(table: {
+    foreignKey: string,
+    keyColumn?: string,
+    valueColumn?: string,
+}) : string[] {
+    return [
+        table.foreignKey,
+        table.keyColumn || 'name',
+        table.valueColumn || 'value',
+    ].filter((property) => typeof property === 'string' && property.includes('.'));
+}

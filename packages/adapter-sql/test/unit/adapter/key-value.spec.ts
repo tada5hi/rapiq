@@ -154,6 +154,21 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         });
     });
 
+    it('excludes names in the load of a mount without names', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, mount: { resolve: (key) => key, apply: () => {} } }],
+        });
+        const output = adapter.execute(new Query({ fields: new Fields([new Field('clientSecret', '-')]) }));
+
+        expect(output.loads![0]!.names).toBeUndefined();
+        expect(output.loads![0]!.build([1])).toEqual({
+            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" not in ($3)',
+            params: [1, 'internal', 'clientSecret'],
+        });
+    });
+
     it('builds a load statement matching nothing for no parent ids', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
 

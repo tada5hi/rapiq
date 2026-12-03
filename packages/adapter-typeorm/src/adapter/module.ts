@@ -21,7 +21,7 @@ import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
 import type { KeyValueTable } from './key-value-table';
-import { isKeyValueRelationProperty } from './key-value-table/column';
+import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from './key-value-table/column';
 import { createKeyValueHydrate } from './key-value-table/hydrate';
 import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
@@ -75,7 +75,8 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
     /**
      * Build the registry. A `foreignKey` must be a column property of
-     * the target, not a relation. With root metadata, a table without
+     * the target, not a relation, and neither it nor `keyColumn` or
+     * `valueColumn` may be an embedded path. With root metadata, a table without
      * `parentKey` correlates on the root's single primary column, and
      * a served key the root stores itself (a column or a relation) is
      * refused.
@@ -88,6 +89,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         const { connection } = this.queryBuilder;
 
         for (const table of tables) {
+            if (findKeyValueEmbeddedProperties(table).length > 0) {
+                throw AdapterError.featureUnsupported('key-value:embedded-column');
+            }
+
             if (
                 typeof table.target !== 'undefined' &&
                 connection.hasMetadata(table.target) &&

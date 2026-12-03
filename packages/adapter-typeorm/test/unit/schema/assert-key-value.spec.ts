@@ -193,4 +193,13 @@ describe('src/schema/assert.ts (key-value tables)', () => {
         expect(grabKeys(run({}, [createTable({ parentKey: 'profile.firstName' })])))
             .toEqual(['User.parentKey']);
     });
+
+    it('should report a dotted foreign key, key column or value column', () => {
+        expect(grabKeys(run({}, [createTable({ foreignKey: 'meta.parentId' })])))
+            .toEqual(['UserAttribute.meta.parentId']);
+        expect(grabKeys(run({}, [createTable({ keyColumn: 'meta.name' })])))
+            .toEqual(['UserAttribute.meta.name']);
+        expect(grabKeys(run({}, [createTable({ valueColumn: 'meta.value' })])))
+            .toEqual(['UserAttribute.meta.value']);
+    });
 });
