@@ -131,8 +131,23 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
+        const pruned = this.prune(output, rejected, conditions);
+        const fallback = this.fallback(pruned, output, rejected, options, ledger, issueCollector);
+
+        if (!fallback) {
+            return { output: pruned, scope };
+        }
+
+        const fallbackConditions = new Map<string, ICondition>();
+        const fallbackRejected = applyKeySchemaValidation(fallback.pending, options.context, {
+            throwOnFailure: false,
+            errors: FieldsParseError,
+            conditions: fallbackConditions,
+            issueCollector,
+        });
+
         return {
-            output: this.fallback(this.prune(output, rejected, conditions), output, rejected, options, ledger, issueCollector),
+            output: this.prune(fallback.output, fallbackRejected, fallbackConditions),
             scope,
         };
     }
@@ -160,8 +175,23 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
+        const pruned = this.prune(output, rejected, conditions);
+        const fallback = this.fallback(pruned, output, rejected, options, ledger, issueCollector);
+
+        if (!fallback) {
+            return { output: pruned, scope };
+        }
+
+        const fallbackConditions = new Map<string, ICondition>();
+        const fallbackRejected = await applyKeySchemaValidationAsync(fallback.pending, options.context, {
+            throwOnFailure: false,
+            errors: FieldsParseError,
+            conditions: fallbackConditions,
+            issueCollector,
+        });
+
         return {
-            output: this.fallback(this.prune(output, rejected, conditions), output, rejected, options, ledger, issueCollector),
+            output: this.prune(fallback.output, fallbackRejected, fallbackConditions),
             scope,
         };
     }
@@ -175,9 +205,11 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * the filters parser's defaults fallback. The rejected names are
      * subtracted from the fallback: unlike an allow-list failure, a validate
      * hook can deny a field the allow-list expansion would re-materialize,
-     * and a denial must never resurrect. Defaults are server-authored and
-     * bypass the hooks, so the re-derivation runs no validator and records
-     * no obligations (nothing resolves client input).
+     * and a denial must never resurrect. Every other name of the
+     * re-derivation is implicit, so it is returned with its pending hook
+     * obligations (silent ones, see `parseWithScope`) for the caller to
+     * evaluate; nothing resolves client input, so no relation obligation
+     * is recorded. Returns `undefined` when no fallback applies.
      */
     protected fallback<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -188,16 +220,20 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         options: SimpleFieldsParseOptions<RECORD>,
         ledger: RelationLedger,
         issueCollector?: IIssueCollector,
-    ) : IFields {
+    ) : { output: IFields, pending: PendingKeyValidation[] } | undefined {
         if (pruned.value.length > 0 || parsed.value.length === 0) {
-            return pruned;
+            return undefined;
         }
 
-        const output = this.parseWithScope(undefined, this.scopeFor(options, ledger, issueCollector), []);
+        const pending : PendingKeyValidation[] = [];
+        const output = this.parseWithScope(undefined, this.scopeFor(options, ledger, issueCollector), pending);
 
-        return new Fields(output.value.filter(
-            (field) => !rejected.includes(field.name),
-        ));
+        return {
+            output: new Fields(output.value.filter(
+                (field) => !rejected.includes(field.name),
+            )),
+            pending: pending.filter((entry) => !rejected.includes(entry.path)),
+        };
     }
 
     protected scopeFor<
@@ -328,6 +364,26 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             default: schema.default,
             allowed: schema.allowed,
         });
+
+        // the schema expands `default` (or `allowed`) into the projection when
+        // the client names nothing or only `+`/`-` modifiers. Those names reach
+        // the response too, so the hooks judge them as well (#1017). The client
+        // never asked for them, so a rejection drops the name silently instead
+        // of failing the request, whatever the scope's failure policy.
+        const requested = new Set(pending.map((entry) => entry.path));
+
+        for (const field of output.value) {
+            if (requested.has(field.name)) {
+                continue;
+            }
+
+            pending.push({
+                key: field.name,
+                path: field.name,
+                schema,
+                throwOnFailure: false,
+            });
+        }
 
         const keys = Object.keys(normalized);
 

@@ -255,7 +255,7 @@ describe('src/parameter/fields/module.ts', () => {
             expect(conditionOf(output, 'secret')).toBe(secretCondition);
         });
 
-        it('should not ask about excluded fields or defaults', () => {
+        it('should not ask about excluded fields, only the rest of the expansion', () => {
             const validateMany = vi.fn((names: string[]) => Object.fromEntries(
                 names.map((name) => [name, true]),
             ));
@@ -269,7 +269,8 @@ describe('src/parameter/fields/module.ts', () => {
             const output = parser.parse(['-secret'], { schema });
 
             expect(fieldNames(output)).toEqual(['id', 'name']);
-            expect(validateMany).not.toHaveBeenCalled();
+            expect(validateMany).toHaveBeenCalledTimes(1);
+            expect(validateMany.mock.calls[0][0]).toEqual(['id', 'name']);
         });
     });
 

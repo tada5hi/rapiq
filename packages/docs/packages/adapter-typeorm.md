@@ -192,8 +192,8 @@ A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` r
 
 Soft-deleted key-value rows count as absent unless the builder is `withDeleted`.
 
-::: warning Keep secrets out of the implicit selection
-A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none, and that expansion does not run the `validate` / `validateMany` hooks. A served secret (a `clientSecret`, say) listed in `fields.allowed` is then loaded for every such request. Declare a `fields.default` that leaves it out. Likewise, a served name allowed in `filters` can be probed by equality like any column, so keep a secret out of `filters.allowed`.
+::: warning Gate secrets, in fields and in filters
+A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none. The `validate` / `validateMany` hooks judge that expansion like a requested fieldset, so a hook that denies a served secret (a `clientSecret`, say) keeps it unloaded for every request. Without a hook, a secret listed in `fields.allowed` loads for any request that omits `fields`: declare a `fields.default` that leaves it out. Likewise, a served name allowed in `filters` can be probed by equality like any column, so keep a secret out of `filters.allowed`.
 :::
 
 ### Filtering
