@@ -157,6 +157,17 @@ export class CacheError extends BaseError {
     }
 
     /**
+     * A key-value table whose `foreignKey` is the join column of no
+     * `@ManyToOne` on it: its writes cannot name the parent row to bump.
+     */
+    static keyValueParentUnresolvable(table: string, foreignKey: string) {
+        return new this({
+            message: `The key-value table "${table}" has no many-to-one relation joined on "${foreignKey}", so its writes cannot invalidate the parent row.`,
+            code: ErrorCode.SCHEMA_UNRESOLVABLE,
+        });
+    }
+
+    /**
      * A `normalizeScopedValue` hook answered something no scoped tag can
      * carry (see `isScopedTagValue`).
      */

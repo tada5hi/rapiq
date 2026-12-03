@@ -29,7 +29,7 @@ import {
 } from '../tag';
 import type { ITaggedCache, ScopedTagValue, ScopedTagValueNormalizer } from '../types';
 import { CACHE_INVALIDATION_PENDING_KEY } from './constants';
-import type { CacheInvalidationSubscriberOptions } from './types';
+import type { CacheInvalidationKeyValueTable, CacheInvalidationSubscriberOptions } from './types';
 
 /**
  * The write side for TypeORM: bumps the tags of every written row, after
@@ -64,6 +64,15 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
      */
     protected cascades : WeakMap<EntityMetadata, CascadeDependency[]>;
 
+    protected keyValueTables : CacheInvalidationKeyValueTable[];
+
+    /**
+     * Per entity: the parent a key-value table row belongs to, or `null`
+     * for an entity that is no key-value table (or whose parent could not
+     * be resolved, which was reported once).
+     */
+    protected keyValueParents : WeakMap<EntityMetadata, KeyValueParent | null>;
+
     constructor(options: CacheInvalidationSubscriberOptions) {
         this.cache = options.cache;
         this.registry = options.registry;
@@ -71,12 +80,15 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
         this.normalizeScopedValue = options.normalizeScopedValue;
         this.onError = options.onError ?? (() => {});
         this.cascades = new WeakMap();
+        this.keyValueTables = options.keyValueTables ?? [];
+        this.keyValueParents = new WeakMap();
     }
 
     async afterInsert(event: InsertEvent<ObjectLiteral>) : Promise<void> {
         await this.collect(event.queryRunner, [
             ...this.buildRowTags(event.metadata, event.entity, true),
             ...this.buildJunctionTags(event.metadata, event.entityId ?? event.entity),
+            ...await this.buildKeyValueParentTags(event.queryRunner, event.metadata, [event.entity]),
         ]);
     }
 
@@ -98,6 +110,13 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
             tags.push(...this.buildNullScopeTags(event.metadata));
         }
 
+        // a moved key-value row changes its old and its new parent.
+        tags.push(...await this.buildKeyValueParentTags(
+            event.queryRunner,
+            event.metadata,
+            [event.entity, event.databaseEntity],
+        ));
+
         await this.collect(event.queryRunner, tags);
     }
 
@@ -108,6 +127,7 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
             ...this.buildRowTags(event.metadata, row),
             ...this.buildJunctionTags(event.metadata, event.entityId ?? row),
             ...this.buildCascadeTags(event.dataSource.entityMetadatas, event.metadata, row),
+            ...await this.buildKeyValueParentTags(event.queryRunner, event.metadata, [row]),
         ]);
     }
 
@@ -121,23 +141,21 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
      * hands the key alone, which is enough for the row's own tags.
      */
     async afterSoftRemove(event: SoftRemoveEvent<ObjectLiteral>) : Promise<void> {
-        await this.collect(
-            event.queryRunner,
-            this.buildRowTags(
-                event.metadata,
-                event.databaseEntity ?? event.entity ?? this.readIdRow(event.metadata, event.entityId),
-            ),
-        );
+        const row = event.databaseEntity ?? event.entity ?? this.readIdRow(event.metadata, event.entityId);
+
+        await this.collect(event.queryRunner, [
+            ...this.buildRowTags(event.metadata, row),
+            ...await this.buildKeyValueParentTags(event.queryRunner, event.metadata, [row]),
+        ]);
     }
 
     async afterRecover(event: RecoverEvent<ObjectLiteral>) : Promise<void> {
-        await this.collect(
-            event.queryRunner,
-            this.buildRowTags(
-                event.metadata,
-                event.databaseEntity ?? event.entity ?? this.readIdRow(event.metadata, event.entityId),
-            ),
-        );
+        const row = event.databaseEntity ?? event.entity ?? this.readIdRow(event.metadata, event.entityId);
+
+        await this.collect(event.queryRunner, [
+            ...this.buildRowTags(event.metadata, row),
+            ...await this.buildKeyValueParentTags(event.queryRunner, event.metadata, [row]),
+        ]);
     }
 
     async afterTransactionCommit(event: TransactionCommitEvent) : Promise<void> {
@@ -259,6 +277,128 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
         }
 
         return tags;
+    }
+
+    /**
+     * A key-value table row is part of its parent's served fields, so its
+     * write is an update of the parent: the parent's collection tag, the
+     * record tag of every parent a row names, and, when the parent schema
+     * declares index-leading columns, the scoped tags of the parent row.
+     * That row is loaded through the write's query runner, so it sees the
+     * uncommitted state of the transaction (soft-deleted rows included). A
+     * row naming no parent (a criteria delete) bumps the collection alone.
+     */
+    protected async buildKeyValueParentTags(
+        queryRunner: QueryRunner,
+        metadata: EntityMetadata,
+        rows: (ObjectLiteral | undefined | null)[],
+    ) : Promise<string[]> {
+        const parent = this.resolveKeyValueParent(metadata);
+
+        if (!parent) {
+            return [];
+        }
+
+        const target = this.resolveSchemaTarget(parent.metadata);
+
+        if (typeof target === 'undefined') {
+            return [];
+        }
+
+        // looked up silently: `buildRowTags` reports a schema the registry lacks.
+        const schema = target.registered ? this.registry.get(target.name) : undefined;
+        const load = !!schema && leadingColumns(schema).length > 0;
+
+        const tags : string[] = [];
+        const seen = new Set<unknown>();
+
+        for (const row of rows) {
+            if (typeof row === 'undefined' || row === null) {
+                continue;
+            }
+
+            const value = this.readColumn(metadata, row, parent.column.propertyName);
+
+            if (typeof value === 'undefined' || value === null || seen.has(value)) {
+                continue;
+            }
+
+            seen.add(value);
+
+            const reference = parent.column.referencedColumn!.createValueMap(value) as ObjectLiteral;
+            let parentRow : ObjectLiteral = reference;
+
+            if (load) {
+                try {
+                    const loaded = await queryRunner.manager.findOne(parent.metadata.target, {
+                        where: reference,
+                        withDeleted: true,
+                    });
+
+                    if (loaded) {
+                        parentRow = loaded;
+                    }
+                } catch (e) {
+                    this.onError(e);
+                }
+            }
+
+            tags.push(...this.buildRowTags(parent.metadata, parentRow));
+        }
+
+        if (tags.length === 0) {
+            tags.push(...this.buildRowTags(parent.metadata, undefined));
+        }
+
+        return tags;
+    }
+
+    /**
+     * The parent of a key-value table: the `@ManyToOne` on it whose join
+     * column is the declared `foreignKey` (property or database name).
+     * Resolved once per entity; a `foreignKey` without such a relation is
+     * reported once and the table bumps no parent.
+     */
+    protected resolveKeyValueParent(metadata: EntityMetadata) : KeyValueParent | undefined {
+        const cached = this.keyValueParents.get(metadata);
+
+        if (typeof cached !== 'undefined') {
+            return cached ?? undefined;
+        }
+
+        let output : KeyValueParent | null = null;
+
+        const table = this.keyValueTables.find((candidate) => {
+            try {
+                return metadata.connection.hasMetadata(candidate.target) &&
+                    metadata.connection.getMetadata(candidate.target) === metadata;
+            } catch {
+                return false;
+            }
+        });
+
+        if (table) {
+            for (const relation of metadata.manyToOneRelations) {
+                const column = relation.joinColumns.find((joinColumn) => joinColumn.referencedColumn && (
+                    joinColumn.propertyName === table.foreignKey ||
+                    joinColumn.databaseName === table.foreignKey
+                ));
+
+                if (column) {
+                    output = { metadata: relation.inverseEntityMetadata, column };
+
+                    break;
+                }
+            }
+
+            if (!output) {
+                this.onError(CacheError.keyValueParentUnresolvable(metadata.name, table.foreignKey));
+            }
+        }
+
+        this.keyValueParents.set(metadata, output);
+
+        return output ?? undefined;
     }
 
     /**
@@ -656,6 +796,17 @@ type CascadeDependency = {
 };
 
 type ColumnMetadata = RelationMetadata['joinColumns'][number];
+
+type KeyValueParent = {
+    /**
+     * The parent entity.
+     */
+    metadata: EntityMetadata,
+    /**
+     * The join column on the key-value table naming the parent row.
+     */
+    column: ColumnMetadata,
+};
 
 type JoinColumn = {
     relation: RelationMetadata,
