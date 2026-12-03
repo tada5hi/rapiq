@@ -62,4 +62,7 @@ export const ErrorMessage = {
     outputValueUnreadable: (key: string) => `The driver row carries no readable value for the output key ${key}.`,
 
     functionInvalid: (name: string, reason: string) => `The function ${name} is invalid: ${reason}.`,
+
+    keyValueTablePropertyMissing: (table: string, property: string) => `The key-value table ${table} ` +
+        `has no property ${property}.`,
 } as const;

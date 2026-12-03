@@ -5,13 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError, ErrorCode, toDate } from '@rapiq/core';
+import { AdapterError, toDate } from '@rapiq/core';
 import type { DialectOptions, KeyValueResolved, TemporalKind } from '@rapiq/adapter-sql';
 import { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
 import type { KeyValueTable } from './key-value-table';
+import { findKeyValueColumnName } from './key-value-table/column';
 import type { RelationsAdapter } from './relations';
 
 /**
@@ -491,19 +492,7 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * entity (`userId` -> `user_id`).
      */
     protected override keyValueColumn(resolved: KeyValueResolved, column: string) : string {
-        const metadata = this.keyValueMetadata(resolved);
-        const found = metadata.findColumnWithPropertyPath(column);
-
-        if (!found) {
-            // a descriptor naming no column of its target is a server
-            // configuration fault, not a client error.
-            throw new AdapterError({
-                message: `The key-value table ${metadata.name} has no property ${column}.`,
-                code: ErrorCode.NONE,
-            });
-        }
-
-        return found.databaseName;
+        return findKeyValueColumnName(this.keyValueMetadata(resolved), column);
     }
 
     protected keyValueMetadata(resolved: KeyValueResolved) : EntityMetadata {
