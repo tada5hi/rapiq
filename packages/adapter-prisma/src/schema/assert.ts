@@ -23,7 +23,8 @@ const RELATION_KIND = 'object';
  * plain keys must be scalar or enum field names, dotted keys must be
  * headed by a relation (the remainder belongs to the related model's
  * own schema), and `relations.allowed` and `relations.default` keys
- * must be relation field names. Turns silent schema/model drift (e.g.
+ * must be relation field names, and `filters.arrays` entries must be
+ * scalar fields, not relations. Turns silent schema/model drift (e.g.
  * a renamed field) into a boot-time failure instead of a dead
  * allow-list entry or a runtime validation error.
  *
@@ -120,6 +121,15 @@ export function assertSchemaMatchesModel<
 
     if (schema.filters.default) {
         checkCondition(schema.filters.default);
+    }
+
+    // an arrays entry is read as a JSON array column, never a relation:
+    // a relation listed there would escape its relation gating, and a
+    // name that is no scalar field backs no array.
+    for (const name of schema.filters.arrays || []) {
+        if (!columns.has(name)) {
+            invalid.add(`${schema.name}.filters.arrays:${name}`);
+        }
     }
 
     checkColumnKeys(schema.sorts.allowed);

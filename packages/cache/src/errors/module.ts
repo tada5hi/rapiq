@@ -158,11 +158,14 @@ export class CacheError extends BaseError {
 
     /**
      * A key-value table whose `foreignKey` is the join column of no
-     * `@ManyToOne` on it: its writes cannot name the parent row to bump.
+     * `@ManyToOne` on it and that names no resolvable `parent` for a plain
+     * column: its writes cannot name the parent row to bump.
      */
     static keyValueParentUnresolvable(table: string, foreignKey: string) {
         return new this({
-            message: `The key-value table "${table}" has no many-to-one relation joined on "${foreignKey}", so its writes cannot invalidate the parent row.`,
+            message: `The key-value table "${table}" has no many-to-one relation joined on "${foreignKey}" ` +
+                'and no parent entity (with a single primary column or a parentKey) for it as a plain column, ' +
+                'so its writes cannot invalidate the parent row.',
             code: ErrorCode.SCHEMA_UNRESOLVABLE,
         });
     }

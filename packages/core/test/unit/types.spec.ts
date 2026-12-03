@@ -30,12 +30,15 @@ describe('src/types.ts', () => {
             id: string,
             title: string | null,
             tags: string[],
-            labels: { kind: string, meta: { code: number } }[] | null,
+            dates?: Date[],
+            labels: Record<string, any>[] | null,
             matrix: number[][],
+            comments: { id: string, body: string }[],
+            author: { id: string, name: string } | null,
         };
 
-        it('should admit arrays of scalars, objects and arrays', () => {
-            const keys: ArrayKeys<Doc>[] = ['tags', 'labels', 'matrix'];
+        it('should admit arrays of scalars, index-signature bags and arrays', () => {
+            const keys: ArrayKeys<Doc>[] = ['tags', 'dates', 'labels', 'matrix'];
 
             // @ts-expect-error a scalar column is no array
             const invalid: ArrayKeys<Doc>[] = ['title'];
@@ -44,11 +47,25 @@ describe('src/types.ts', () => {
             expect(invalid).toBeDefined();
         });
 
+        it('should exclude to-many and to-one relations', () => {
+            // @ts-expect-error an array of records is a to-many relation
+            const toMany: ArrayKeys<Doc>[] = ['comments'];
+
+            // @ts-expect-error a record is a to-one relation
+            const toOne: ArrayKeys<Doc>[] = ['author'];
+
+            expect(toMany).toBeDefined();
+            expect(toOne).toBeDefined();
+        });
+
         it('should type the filters arrays option', () => {
             const schema = defineSchema<Doc>({ filters: { arrays: ['labels', 'tags'] } });
 
             // @ts-expect-error a scalar column is no array column
             defineSchema<Doc>({ filters: { arrays: ['id'] } });
+
+            // @ts-expect-error a to-many relation is no array column
+            defineSchema<Doc>({ filters: { arrays: ['comments'] } });
 
             expect(schema.filters.arrays).toEqual(['labels', 'tags']);
         });

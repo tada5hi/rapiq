@@ -315,7 +315,9 @@ export abstract class FiltersBaseAdapter<
      * `table` (qualified by `alias`, bare without one): conditions
      * rendered into it address the side table, never the root, and a
      * served key in them is not routed to a key-value table again.
-     * It shares the placeholder numbering of this adapter.
+     * It shares the placeholder numbering of this adapter. The filter
+     * `exists` and a key-value load (`KeyValueLoader.where`) render
+     * into it.
      *
      * @experimental
      */

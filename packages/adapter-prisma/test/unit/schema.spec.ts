@@ -212,6 +212,24 @@ describe('src/schema/assert.ts', () => {
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'User')).not.toThrow();
     });
 
+    it('should report a filters arrays entry that is a relation or no field', () => {
+        const schema = defineSchema<any>({
+            name: 'user',
+            filters: { allowed: ['age'], arrays: ['items', 'ghost', 'address'] },
+        });
+
+        try {
+            assertSchemaMatchesModel(schema, datamodel, 'User');
+            expect.unreachable();
+        } catch (error: any) {
+            expect(error.code).toEqual(ErrorCode.SCHEMA_ENTITY_MISMATCH);
+            expect(error.keys).toEqual([
+                'user.filters.arrays:items',
+                'user.filters.arrays:ghost',
+            ]);
+        }
+    });
+
     it('should validate a filters default condition tree', () => {
         const schema = defineSchema<any>({
             name: 'user',

@@ -122,17 +122,27 @@ export type SimpleArrayLeafKeys<
 }[keyof T & string];
 
 /**
- * The keys of `T` holding an array of any element type: scalars, objects
- * or nested arrays. Used to declare JSON array columns (`filters.arrays`),
- * whose array-operator interiors address the elements by opaque paths. A
- * to-many relation is structurally identical at the type level and is
- * admitted too; list only column-backed keys there.
+ * The keys of `T` holding an array whose elements are no relation
+ * records: scalars, dates, index-signature bags or nested arrays. Used to
+ * declare JSON array columns (`filters.arrays`), whose array-operator
+ * interiors address the elements by opaque paths. An array of records
+ * with declared keys is structurally a to-many relation and is excluded,
+ * since listing a relation there would switch off its relation gating; a
+ * JSON column of such objects is typed with an index-signature element
+ * (`Record<string, any>[]`) to be listed. Not recursive: one level of
+ * conditional types per key.
  */
 export type ArrayKeys<
     T extends Record<PropertyKey, any>,
 > = {
-    [Key in keyof T & string]: NonNullable<T[Key]> extends ReadonlyArray<any> ?
-        Key :
+    [Key in keyof T & string]: NonNullable<T[Key]> extends ReadonlyArray<infer ELEMENT> ?
+        (
+            NonNullable<ELEMENT> extends ReadonlyArray<any> ?
+                Key :
+                [IsRecordKeyValue<NonNullable<ELEMENT>>] extends [never] ?
+                    Key :
+                    never
+        ) :
         never
 }[keyof T & string];
 

@@ -7,18 +7,11 @@
 
 import { AdapterError } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
-import type { IKeyValueTableRegistry, KeyValueSelection } from '@rapiq/adapter-sql';
-import {
-    FiltersVisitor,
-    collectKeyValueConditionFields,
-    gateKeyValueSelection,
-    readKeyValueParent,
-    stripKeyValueParent,
-} from '@rapiq/adapter-sql';
+import type { IKeyValueTableRegistry, KeyValueLoader, KeyValueSelection } from '@rapiq/adapter-sql';
+import { collectKeyValueConditionFields, createKeyValueLoaders } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import { FiltersAdapter } from '../filters';
 import { RelationsAdapter } from '../relations';
-import { findKeyValueColumnName } from './column';
 import type { KeyValueTable } from './types';
 
 /**
@@ -36,16 +29,17 @@ type KeyValueHydrateContext = {
     selections: KeyValueSelection<KeyValueTable>[],
     /**
      * Root properties added to the select only for the loads; they are
-     * removed from each entity after the merge.
+     * removed from each entity after the last merge.
      */
     added: string[],
 };
 
 /**
- * Build `hydrate()`: one query per selection over the target entity
- * (`foreignKey IN (ids)`, the table `condition`, `keyColumn IN (names)`
- * unless every row loads), mounted through the registry. The rows carry
- * the target's selected columns plus `foreignKey`, `keyColumn`,
+ * Build `hydrate()`: the adapter-sql loaders, run one after the other,
+ * each as a query over the target entity (`foreignKey IN (ids)`). The
+ * loader decides the rows (the table `condition`, the names) and gates
+ * and mounts them; this side owns the TypeORM statement. The rows carry the
+ * target's selected columns plus `foreignKey`, `keyColumn`,
  * `valueColumn` and the `condition` fields, even when declared
  * `select: false`.
  *
@@ -54,67 +48,30 @@ type KeyValueHydrateContext = {
 export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
     entities: ObjectLiteral[],
 ) => Promise<void> {
-    const selections = [...context.selections];
-    const added = [...context.added];
-
-    // parent keys already stripped from an entity, so a repeated
-    // hydrate of the same entities still finds their parents.
-    const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
-
-    const parentOf = (entity: ObjectLiteral, key: string) => readKeyValueParent(entity, key, dropped);
+    const loaders = createKeyValueLoaders(context.registry, context.selections, context.added);
 
     return async (entities) => {
-        if (entities.length === 0 || selections.length === 0) {
+        if (entities.length === 0) {
             return;
         }
 
-        for (const selection of selections) {
-            const { table } = selection;
-            const parentKey = table.parentKey || 'id';
-            const keyColumn = table.keyColumn || 'name';
+        for (const loader of loaders) {
+            const ids = loader.parentIds(entities);
+            const rows = ids.length > 0 ?
+                await loadRows(context.queryBuilder, loader, ids) :
+                [];
 
-            const ids = new Set<unknown>();
-
-            for (const entity of entities) {
-                const id = parentOf(entity, parentKey);
-
-                if (id !== null && typeof id !== 'undefined') {
-                    ids.add(id);
-                }
-            }
-
-            let rows : ObjectLiteral[] = [];
-
-            if (ids.size > 0) {
-                rows = await loadRows(context, selection, [...ids]);
-            }
-
-            // a whole-map read runs the loaded names through the
-            // relation's key gate before anything is mounted.
-            const gated = await gateKeyValueSelection(selection, rows, (row) => row[keyColumn]);
-
-            context.registry.mount(entities, gated, rows, {
-                parentOf: (entity) => parentOf(entity, parentKey),
-                parentOfRow: (row) => row[table.foreignKey],
-                nameOfRow: (row) => row[keyColumn],
-            });
-        }
-
-        for (const key of added) {
-            for (const entity of entities) {
-                stripKeyValueParent(entity, key, dropped);
-            }
+            await loader.merge(entities, rows);
         }
     };
 }
 
 async function loadRows(
-    context: KeyValueHydrateContext,
-    selection: KeyValueSelection<KeyValueTable>,
+    root: SelectQueryBuilder<any>,
+    loader: KeyValueLoader<KeyValueTable>,
     ids: unknown[],
 ) : Promise<ObjectLiteral[]> {
-    const root = context.queryBuilder;
-    const { table } = selection;
+    const { table } = loader.selection;
 
     if (typeof table.target === 'undefined') {
         throw AdapterError.featureUnsupported('fields:key-value-target');
@@ -123,6 +80,8 @@ async function loadRows(
     const metadata = root.connection.getMetadata(table.target);
     const alias = 'kv';
 
+    // getMany() applies the target's single-table-inheritance
+    // discriminator itself.
     const queryBuilder = root.createQueryBuilder()
         .select(alias)
         .from(metadata.target, alias);
@@ -151,32 +110,16 @@ async function loadRows(
         queryBuilder.withDeleted();
     }
 
-    const column = (property: string) => `${queryBuilder.escape(alias)}.${queryBuilder.escape(findKeyValueColumnName(metadata, property))}`;
+    // fields are properties of the target, rendered as its columns.
+    const scope = new FiltersAdapter(queryBuilder, new RelationsAdapter(queryBuilder))
+        .createKeyValueScope(table, alias);
 
-    queryBuilder.where(`${column(table.foreignKey)} IN (:...kv_ids)`, { kv_ids: ids });
+    // an array parameter stays bound on every driver; sqlite inlines a
+    // single numeric one.
+    queryBuilder.where(`${scope.buildField(table.foreignKey)} IN (:...kv_ids)`, { kv_ids: ids });
 
-    if (table.condition) {
-        // the same plan rules as the filter `exists`, with fields
-        // resolved against the target; server-authored, so compared
-        // case-sensitively like there.
-        const filters = new FiltersAdapter(queryBuilder, new RelationsAdapter(queryBuilder));
-        const scope = filters.createKeyValueScope(table, alias);
-
-        new FiltersVisitor(scope, { caseSensitive: true })
-            .visitFilters(table.condition);
-
-        scope.execute();
-    }
-
-    if (selection.names) {
-        queryBuilder.andWhere(`${column(table.keyColumn || 'name')} IN (:...kv_names)`, { kv_names: selection.names });
-    }
-
-    // a mount without names reads every row but the excluded; the
-    // mount skips them again as a second guard.
-    if (!selection.names && selection.excluded && selection.excluded.length > 0) {
-        queryBuilder.andWhere(`${column(table.keyColumn || 'name')} NOT IN (:...kv_excluded)`, { kv_excluded: selection.excluded });
-    }
+    loader.where(scope);
+    scope.execute();
 
     return queryBuilder.getMany();
 }

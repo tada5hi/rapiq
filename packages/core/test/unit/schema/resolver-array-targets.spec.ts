@@ -7,11 +7,13 @@
 
 import type { PendingKeyValidation } from '../../../src';
 import {
+    ErrorCode,
     FiltersParseError,
     KeyResolutionErrorCode,
     MAX_TRAVERSAL_DEPTH,
     Parameter,
     ResolutionScope,
+    SchemaError,
     SchemaRegistry,
     defineFiltersSchema,
     defineSchema,
@@ -271,7 +273,7 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
 
         it('should treat a listed array column as an element scope even when a schema shares its name', () => {
             const obligationSink : PendingKeyValidation[] = [];
-            const local = buildRegistry({ arrays: ['author'] }, { relations: { allowed: ['postTags', 'author'] } });
+            const local = buildRegistry({ arrays: ['author'] });
             const scope = ResolutionScope.for(local, Parameter.FILTERS, 'post', { obligationSink });
 
             expect(scope.checkArrayTarget('author')).toBeUndefined();
@@ -370,6 +372,120 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
             }
 
             expect(interior.resolveKey('a.b.c').success).toBeTruthy();
+        });
+    });
+
+    describe('reserved names', () => {
+        const RESERVED = ['__proto__', 'constructor', 'prototype', '__proto__.x', 'a.constructor', 'a.prototype.b'];
+
+        it('should refuse a reserved segment inside an array element scope', () => {
+            const scope = ResolutionScope.for(buildRegistry({ arrays: ['tags'] }), Parameter.FILTERS, 'post');
+            const interior = scope.descendElement('tags') as ResolutionScope<'filters'>;
+
+            for (const key of RESERVED) {
+                expect(interior.resolveKey(key)).toMatchObject({
+                    success: false,
+                    code: KeyResolutionErrorCode.KEY_INVALID,
+                });
+            }
+
+            expect(interior.resolveKey('proto.x').success).toBeTruthy();
+        });
+
+        it('should refuse a reserved name inside a relation element scope', () => {
+            const local = buildRegistry({}, { relations: { allowed: ['postTags', 'comments'] } });
+            const scope = ResolutionScope.for(local, Parameter.FILTERS, 'post');
+            const interior = scope.descendElement('comments') as ResolutionScope<'filters'>;
+
+            for (const key of ['__proto__', 'constructor', 'prototype']) {
+                expect(interior.resolveKey(key)).toMatchObject({
+                    success: false,
+                    code: KeyResolutionErrorCode.KEY_INVALID,
+                });
+            }
+
+            expect(interior.resolveKey('body').success).toBeTruthy();
+        });
+    });
+
+    describe('chained alias', () => {
+        // x aliases items, and items aliases realm: the canonical name a
+        // resolution returns must not be mapped a second time (#1019).
+        function buildChainedRegistry() : SchemaRegistry {
+            const local = new SchemaRegistry();
+
+            local.add(defineSchema({
+                name: 'user',
+                filters: {
+                    allowed: ['id', 'items', 'realm'],
+                    mapping: { x: 'items', items: 'realm' },
+                },
+                relations: { allowed: ['items', 'realm'] },
+                schemaMapping: { items: 'item' },
+            }));
+            local.add(defineSchema({ name: 'item', filters: { allowed: ['id'] } }));
+            local.add(defineSchema({ name: 'realm', filters: { allowed: ['id', 'secret'] } }));
+
+            return local;
+        }
+
+        it('should descend the canonical target of an array operator without mapping it again', () => {
+            const scope = ResolutionScope.for(buildChainedRegistry(), Parameter.FILTERS, 'user');
+            const resolved = scope.resolveKey('x', 'x', { relationTarget: true });
+
+            expect(resolved).toMatchObject({ success: true, name: 'items' });
+
+            const interior = scope.descendElement('items') as ResolutionScope<'filters'>;
+
+            expect(interior).toBeInstanceOf(ResolutionScope);
+            expect(interior.path).toEqual(['items']);
+            expect(interior.resolveKey('id').success).toBeTruthy();
+            expect(interior.resolveKey('secret')).toMatchObject({
+                success: false,
+                code: KeyResolutionErrorCode.KEY_NOT_PERMITTED,
+            });
+        });
+    });
+
+    describe('definition', () => {
+        const cases : [string, Record<string, any>][] = [
+            ['relations.allowed', { relations: { allowed: ['comments'] } }],
+            ['a relations.allowed path', { relations: { allowed: ['comments.author'] } }],
+            ['relations.default', { relations: { default: ['comments'] } }],
+            ['relations.keyed', { relations: { keyed: ['comments'] } }],
+            ['filters.relations', { filters: { arrays: ['comments'], relations: ['comments'] } }],
+            ['schemaMapping', { schemaMapping: { comments: 'comment' } }],
+        ];
+
+        it.each(cases)('should refuse an arrays entry that %s declares a relation', (_, input) => {
+            const define = () => defineSchema({
+                name: 'post',
+                ...input,
+                filters: { arrays: ['comments'], ...input.filters },
+            });
+
+            expect(define).toThrow(SchemaError);
+
+            try {
+                define();
+            } catch (e) {
+                expect((e as SchemaError).code).toBe(ErrorCode.KEY_INVALID);
+                expect((e as SchemaError).message).toContain('comments');
+            }
+        });
+
+        it('should refuse an arrays entry its standalone filters schema declares a relation', () => {
+            expect(() => defineFiltersSchema({ arrays: ['comments'], relations: ['comments'] }))
+                .toThrow(SchemaError);
+        });
+
+        it('should accept an arrays entry no relation declaration names', () => {
+            expect(() => defineSchema({
+                name: 'post',
+                filters: { arrays: ['tags', 'comment'] },
+                relations: { allowed: ['comments', 'tagsOwner.tags'] },
+                schemaMapping: { owner: 'user' },
+            })).not.toThrow();
         });
     });
 

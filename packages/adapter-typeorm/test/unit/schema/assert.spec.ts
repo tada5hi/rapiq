@@ -280,6 +280,23 @@ describe('src/schema/assert.ts', () => {
             .toEqual(['renamedAway']);
     });
 
+    it('should report a filters arrays entry that is a relation or no column', () => {
+        const schema = defineSchema({
+            name: 'user',
+            filters: { allowed: ['id'], arrays: ['attributes', 'ghost', 'email'] },
+        });
+
+        const error = grabError(() => assertSchemaMatchesEntity(
+            schema,
+            dataSource.getMetadata(User),
+        ));
+
+        expect(error.keys).toEqual([
+            'user.filters.arrays:attributes',
+            'user.filters.arrays:ghost',
+        ]);
+    });
+
     it('should aggregate offending keys across parameters', () => {
         const schema = defineSchema({
             name: 'drifted',

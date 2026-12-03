@@ -59,6 +59,12 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
     protected onError : (error: unknown) => void;
 
     /**
+     * Whether `onError` was configured. A configuration fault without one
+     * is thrown instead of dropped.
+     */
+    protected reportsErrors : boolean;
+
+    /**
      * Per entity: the tags a removed row of it bumps on the children the
      * database changes without a hook (`onDelete` CASCADE or SET NULL).
      */
@@ -79,6 +85,7 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
         this.resolveSchemaName = options.resolveSchemaName;
         this.normalizeScopedValue = options.normalizeScopedValue;
         this.onError = options.onError ?? (() => {});
+        this.reportsErrors = typeof options.onError !== 'undefined';
         this.cascades = new WeakMap();
         this.keyValueTables = options.keyValueTables ?? [];
         this.keyValueParents = new WeakMap();
@@ -307,7 +314,10 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
 
         // looked up silently: `buildRowTags` reports a schema the registry lacks.
         const schema = target.registered ? this.registry.get(target.name) : undefined;
-        const load = !!schema && leadingColumns(schema).length > 0;
+        // a reference by a non-primary `parentKey` carries no record id:
+        // the parent is loaded to learn it.
+        const load = (!!schema && leadingColumns(schema).length > 0) ||
+            !parent.referenced.isPrimary;
 
         const tags : string[] = [];
         const seen = new Set<unknown>();
@@ -330,7 +340,7 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
                 typeof value === 'object' &&
                 value !== null
             ) {
-                value = parent.column.referencedColumn!.getEntityValue(value);
+                value = parent.referenced.getEntityValue(value);
             }
 
             if (typeof value === 'undefined' || value === null || seen.has(value)) {
@@ -339,7 +349,7 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
 
             seen.add(value);
 
-            const reference = parent.column.referencedColumn!.createValueMap(value) as ObjectLiteral;
+            const reference = parent.referenced.createValueMap(value) as ObjectLiteral;
             let parentRow : ObjectLiteral = reference;
 
             if (load) {
@@ -369,9 +379,10 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
 
     /**
      * The parent of a key-value table: the `@ManyToOne` on it whose join
-     * column is the declared `foreignKey` (property or database name).
-     * Resolved once per entity; a `foreignKey` without such a relation is
-     * reported once and the table bumps no parent.
+     * column is the declared `foreignKey` (property or database name),
+     * else the declared `parent` of a plain `foreignKey` column. Resolved
+     * once per entity; a table resolving neither way is reported once to
+     * `onError` and bumps no parent, or, without `onError`, throws.
      */
     protected resolveKeyValueParent(metadata: EntityMetadata) : KeyValueParent | undefined {
         const cached = this.keyValueParents.get(metadata);
@@ -399,20 +410,84 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
                 ));
 
                 if (column) {
-                    output = { metadata: relation.inverseEntityMetadata, column };
+                    output = {
+                        metadata: relation.inverseEntityMetadata,
+                        column,
+                        referenced: column.referencedColumn!,
+                    };
 
                     break;
                 }
             }
 
+            if (!output && typeof table.parent !== 'undefined') {
+                output = this.resolveKeyValueColumnParent(metadata, table) ?? null;
+            }
+
             if (!output) {
-                this.onError(CacheError.keyValueParentUnresolvable(metadata.name, table.foreignKey));
+                const error = CacheError.keyValueParentUnresolvable(metadata.name, table.foreignKey);
+
+                // a configuration fault: without a report sink it fails the
+                // write rather than leave the parent's reads stale silently.
+                if (!this.reportsErrors) {
+                    throw error;
+                }
+
+                this.onError(error);
             }
         }
 
         this.keyValueParents.set(metadata, output);
 
         return output ?? undefined;
+    }
+
+    /**
+     * The parent of a key-value table whose `foreignKey` is a plain column
+     * (property or database name, no `@ManyToOne`): the entity `parent`
+     * names, the column `foreignKey` holds being its `parentKey` or its
+     * single primary column. Undefined when one of them is missing.
+     */
+    protected resolveKeyValueColumnParent(
+        metadata: EntityMetadata,
+        table: CacheInvalidationKeyValueTable,
+    ) : KeyValueParent | undefined {
+        const column = metadata.columns.find((candidate) => !candidate.relationMetadata && (
+            candidate.propertyName === table.foreignKey ||
+            candidate.databaseName === table.foreignKey
+        ));
+
+        if (!column || typeof table.parent === 'undefined') {
+            return undefined;
+        }
+
+        let parent : EntityMetadata;
+
+        try {
+            parent = metadata.connection.getMetadata(table.parent);
+        } catch {
+            return undefined;
+        }
+
+        let referenced : ColumnMetadata | undefined;
+
+        if (typeof table.parentKey === 'undefined') {
+            referenced = parent.primaryColumns.length === 1 ?
+                parent.primaryColumns[0] :
+                undefined;
+        } else {
+            referenced = parent.findColumnWithPropertyPath(table.parentKey);
+        }
+
+        if (!referenced) {
+            return undefined;
+        }
+
+        return {
+            metadata: parent,
+            column,
+            referenced,
+        };
     }
 
     /**
@@ -817,9 +892,14 @@ type KeyValueParent = {
      */
     metadata: EntityMetadata,
     /**
-     * The join column on the key-value table naming the parent row.
+     * The column on the key-value table naming the parent row: a join
+     * column, or a plain column.
      */
     column: ColumnMetadata,
+    /**
+     * The column of the parent the value of {@link column} holds.
+     */
+    referenced: ColumnMetadata,
 };
 
 type JoinColumn = {

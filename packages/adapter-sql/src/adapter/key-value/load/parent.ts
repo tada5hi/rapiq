@@ -14,7 +14,7 @@ import type { ObjectLiteral } from '@rapiq/core';
  * and a column the select omits stays an own property holding
  * `undefined`.
  *
- * @experimental
+ * @internal
  */
 export function readKeyValueParent(
     record: ObjectLiteral,
@@ -33,7 +33,7 @@ export function readKeyValueParent(
  * from `record`, keeping its value in `dropped` for a later load of
  * the same record.
  *
- * @experimental
+ * @internal
  */
 export function stripKeyValueParent(
     record: ObjectLiteral,

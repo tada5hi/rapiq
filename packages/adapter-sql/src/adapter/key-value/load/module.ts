@@ -5,74 +5,112 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { escapeTableName } from '../../../helpers';
+import type { ObjectLiteral } from '@rapiq/core';
+import { FiltersVisitor } from '../../../visitor';
+import type { IFiltersAdapter } from '../../filters';
 import { gateKeyValueSelection } from './gate';
 import { readKeyValueParent, stripKeyValueParent } from './parent';
 import type { IKeyValueTableRegistry, KeyValueSelection } from '../registry';
-import type { KeyValueTable } from '../table';
-import type { KeyValueLoad, KeyValueLoadContext } from './types';
+import type { KeyValueTableBase } from '../table';
+import type { KeyValueLoader } from './types';
 
 /**
- * Build the plain SQL load of one key-value table selection:
- * `select * from <table> where <fk> in (...) [and <condition>]
- * [and <key> in (...) | and <key> not in (...)]`, placeholders numbered from 1.
+ * The parent keys the loaders of one execute() share.
  */
-export function createKeyValueLoad(
-    registry: IKeyValueTableRegistry<KeyValueTable>,
-    selection: KeyValueSelection<KeyValueTable>,
-    context: KeyValueLoadContext,
-) : KeyValueLoad {
+type KeyValueLoadParents = {
+    /**
+     * Parent keys appended to the selection for the loads only; the
+     * last merge removes them from each record.
+     */
+    appended: string[],
+    /**
+     * Loaders that have not merged yet.
+     */
+    pending: number,
+    /**
+     * Parent keys already removed from a record: a repeated merge
+     * still finds a record's parent after the key was dropped.
+     */
+    dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
+};
+
+/**
+ * The loaders of one execute(), one per selection. `appended` lists the
+ * parent keys the adapter added to the root selection only for the
+ * loads: the last merge of the set removes them from each record, in
+ * whatever order the loaders run.
+ *
+ * @experimental
+ */
+export function createKeyValueLoaders<T extends KeyValueTableBase = KeyValueTableBase>(
+    registry: IKeyValueTableRegistry<T>,
+    selections: KeyValueSelection<T>[],
+    appended: string[],
+) : KeyValueLoader<T>[] {
+    const parents : KeyValueLoadParents = {
+        appended: [...appended],
+        pending: selections.length,
+        dropped: new WeakMap<ObjectLiteral, ObjectLiteral>(),
+    };
+
+    return selections.map((selection) => createKeyValueLoader(registry, selection, parents));
+}
+
+function createKeyValueLoader<T extends KeyValueTableBase>(
+    registry: IKeyValueTableRegistry<T>,
+    selection: KeyValueSelection<T>,
+    parents: KeyValueLoadParents,
+) : KeyValueLoader<T> {
     const { table } = selection;
     const parentKey = table.parentKey || 'id';
     const keyColumn = table.keyColumn || 'name';
-    const { escapeField, parents } = context;
     let merged = false;
 
+    const parentOf = (record: ObjectLiteral) => readKeyValueParent(record, parentKey, parents.dropped);
+
     return {
-        names: selection.names,
-        build(parentIds) {
-            const name = escapeTableName(table.table, escapeField);
+        selection,
+        parentIds(records) {
+            const ids = new Set<unknown>();
 
-            if (parentIds.length === 0) {
-                return { sql: `select * from ${name} where 1 = 0`, params: [] };
-            }
+            for (const record of records) {
+                const id = parentOf(record);
 
-            const params : unknown[] = [];
-            const bind = (value: unknown) => {
-                params.push(value);
-
-                return context.paramPlaceholder(params.length);
-            };
-
-            const conditions = [
-                `${escapeField(table.foreignKey)} in (${parentIds.map((id) => bind(id)).join(', ')})`,
-            ];
-
-            if (table.condition) {
-                const [sql, values] = context.renderCondition(table, table.condition, params.length);
-
-                if (sql) {
-                    conditions.push(sql);
-                    params.push(...values);
+                if (id !== null && typeof id !== 'undefined') {
+                    ids.add(id);
                 }
             }
 
+            return [...ids];
+        },
+        where(scope: IFiltersAdapter) {
+            if (table.condition) {
+                // the same plan rules as the filter `exists`;
+                // server-authored, so compared case-sensitively like
+                // there.
+                new FiltersVisitor(scope, { caseSensitive: true }).visitFilters(table.condition);
+            }
+
             if (selection.names) {
-                conditions.push(`${escapeField(keyColumn)} in (${selection.names.map((item) => bind(item)).join(', ')})`);
+                scope.whereRaw(
+                    `${scope.buildField(keyColumn)} in (${scope.buildParamsPlaceholders(selection.names).join(', ')})`,
+                    ...selection.names,
+                );
             }
 
             // a mount without names reads every row but the excluded;
             // the mount skips them again as a second guard.
             if (!selection.names && selection.excluded && selection.excluded.length > 0) {
-                conditions.push(`${escapeField(keyColumn)} not in (${selection.excluded.map((item) => bind(item)).join(', ')})`);
+                scope.whereRaw(
+                    `${scope.buildField(keyColumn)} not in (${scope.buildParamsPlaceholders(selection.excluded).join(', ')})`,
+                    ...selection.excluded,
+                );
             }
-
-            return { sql: `select * from ${name} where ${conditions.join(' and ')}`, params };
         },
         merge(records, rows) {
-            const finish = (gated: KeyValueSelection<KeyValueTable>) => {
+            const finish = (gated: KeyValueSelection<T>) => {
                 registry.mount(records, gated, rows, {
-                    parentOf: (record) => readKeyValueParent(record, parentKey, parents.dropped),
+                    parentOf,
                     parentOfRow: (row) => row[table.foreignKey],
                     nameOfRow: (row) => row[keyColumn],
                 });
