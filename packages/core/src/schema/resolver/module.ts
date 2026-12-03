@@ -884,6 +884,30 @@ export class ResolutionScope<
     }
 
     /**
+     * The schema declaring the keyed relations of this scope, when it is
+     * the parameter root and declares any: the parent whose hooks gate
+     * every key of them. Undefined otherwise.
+     */
+    keyedBase() : Schema<RECORD> | undefined {
+        if (
+            this.element ||
+            this.keyed ||
+            this.depth > 0 ||
+            this.path.length > 0
+        ) {
+            return undefined;
+        }
+
+        const base = this.resolveBase();
+
+        if (!base || !base.relations.keyed || base.relations.keyed.length === 0) {
+            return undefined;
+        }
+
+        return base;
+    }
+
+    /**
      * Whether `name` is a keyed relation of this scope's record: declared
      * in the root schema's `relations.keyed`. Only relations of the
      * parameter root can be keyed, so a descended scope answers `false`.

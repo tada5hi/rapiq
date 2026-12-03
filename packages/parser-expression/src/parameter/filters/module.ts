@@ -34,6 +34,7 @@ import {
     applyFiltersSchemaValidationAsync,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
+    bindKeyedFiltersGate,
     buildFiltersDefaults,
     isFilter,
     isFilters,
@@ -244,6 +245,7 @@ export class ExpressionFiltersParser extends BaseParser<
         const validated = applyFiltersSchemaValidation(expr, scope.schema, options.context, {
             issueCollector,
             throwOnFailure: options.throwOnFailure,
+            keyedGate: bindKeyedFiltersGate(scope, options.context, { sync: true }),
         });
 
         return {
@@ -271,7 +273,11 @@ export class ExpressionFiltersParser extends BaseParser<
             expr,
             scope.schema,
             options.context,
-            { issueCollector, throwOnFailure: options.throwOnFailure },
+            {
+                issueCollector,
+                throwOnFailure: options.throwOnFailure,
+                keyedGate: bindKeyedFiltersGate(scope, options.context),
+            },
         );
 
         return {

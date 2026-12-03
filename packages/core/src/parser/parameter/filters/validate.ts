@@ -1,4 +1,4 @@
-import type { FiltersValidationOptions } from './types';
+import type { FiltersValidationOptions, KeyedFiltersGate } from './types';
 /*
  * Copyright (c) 2026.
  * Author Peter Placzek (tada5hi)
@@ -18,6 +18,7 @@ import {
 import type { ICondition, IFilter, IFilters } from '../../../parameter';
 import { FilterFieldOperator } from '../../../schema';
 import type { FiltersSchema } from '../../../schema';
+import type { ResolutionScope } from '../../../schema/resolver';
 import { toIssuePath } from '../../../utils';
 import { Parameter } from '../../../constants';
 import {
@@ -29,6 +30,7 @@ import {
 import type { IssueInput } from '../../../errors';
 
 import { FiltersParseError } from './error';
+import { bindRelationKeysValidator } from '../validate';
 
 function appendFilterPath(path: string[], field: string) : string[] {
     return field === ITSELF ? path : [...path, ...toIssuePath(field)];
@@ -98,6 +100,65 @@ function isPromiseLike(input: unknown) : input is PromiseLike<unknown> {
 }
 
 /**
+ * Bind the keyed-key gate of a filters parse (see
+ * {@link FiltersValidationOptions.keyedGate}) for the root scope `scope`:
+ * the fields hook of the schema declaring the keyed relations, with the
+ * parse's `context`. Undefined when the scope's schema declares no keyed
+ * relation or no fields hook. `sync` (a synchronous `parse()`) refuses a
+ * hook answering with a Promise, as everywhere else.
+ */
+export function bindKeyedFiltersGate(
+    scope: ResolutionScope<'filters', any>,
+    context: unknown,
+    options: { sync?: boolean } = {},
+) : KeyedFiltersGate | undefined {
+    const base = scope.keyedBase();
+
+    if (!base) {
+        return undefined;
+    }
+
+    const validate = bindRelationKeysValidator(base.fields, context, options);
+
+    if (!validate) {
+        return undefined;
+    }
+
+    return {
+        isKeyed: (field) => {
+            const index = field.indexOf('.');
+
+            return index !== -1 && scope.isKeyedRelation(field.substring(0, index));
+        },
+        validate,
+    };
+}
+
+/**
+ * Whether the keyed gate refuses the root-level `leaf`: a leaf on a key
+ * of a keyed relation the parent's fields hook does not accept. Answers a
+ * Promise only for an async hook behind an async parse.
+ */
+function isKeyedLeafRefused(
+    leaf: IFilter<string, unknown>,
+    options: FiltersValidationOptions,
+) : boolean | PromiseLike<boolean> {
+    const gate = options.keyedGate;
+
+    if (!gate || !gate.isKeyed(leaf.field)) {
+        return false;
+    }
+
+    const kept = gate.validate([leaf.field]);
+
+    if (isPromiseLike(kept)) {
+        return Promise.resolve(kept).then((value) => !value.includes(leaf.field));
+    }
+
+    return !kept.includes(leaf.field);
+}
+
+/**
  * Apply a filter schema's leaf validator without flattening or otherwise
  * changing the compound tree. Returning `undefined` from the validator drops
  * only that leaf; replacement conditions (a leaf or a whole compound, e.g.
@@ -126,20 +187,42 @@ export function applyFiltersSchemaValidation(
     context?: unknown,
     options: FiltersValidationOptions = {},
 ) : ICondition | undefined {
-    if (!schema.hasValidator()) {
+    if (!schema.hasValidator() && !options.keyedGate) {
         return input;
     }
 
     if (isFilter(input)) {
         let leaf = input;
 
+        const refused = isKeyedLeafRefused(input, options);
+
+        if (isPromiseLike(refused)) {
+            void Promise.resolve(refused).catch(() => undefined);
+
+            throw SchemaError.validatorAsyncRequiresAsyncParser();
+        }
+
+        if (refused) {
+            rejectLeaf(input, schema, options);
+
+            return undefined;
+        }
+
+        if (!schema.hasValidator()) {
+            return input;
+        }
+
         if (
             input.operator === FilterFieldOperator.ELEM_MATCH &&
             isCondition(input.value)
         ) {
+            // interior fields are relative to the element, never a key of
+            // a keyed relation of the root (an array operator on one is
+            // refused at resolution).
             const nestedOptions = {
                 ...options,
                 path: appendFilterPath(options.path ?? [], input.field),
+                keyedGate: undefined,
             };
             const interior = applyFiltersSchemaValidation(input.value, schema, context, nestedOptions);
 
@@ -215,20 +298,34 @@ export async function applyFiltersSchemaValidationAsync(
     context?: unknown,
     options: FiltersValidationOptions = {},
 ) : Promise<ICondition | undefined> {
-    if (!schema.hasValidator()) {
+    if (!schema.hasValidator() && !options.keyedGate) {
         return input;
     }
 
     if (isFilter(input)) {
         let leaf = input;
 
+        if (await isKeyedLeafRefused(input, options)) {
+            rejectLeaf(input, schema, options);
+
+            return undefined;
+        }
+
+        if (!schema.hasValidator()) {
+            return input;
+        }
+
         if (
             input.operator === FilterFieldOperator.ELEM_MATCH &&
             isCondition(input.value)
         ) {
+            // interior fields are relative to the element, never a key of
+            // a keyed relation of the root (an array operator on one is
+            // refused at resolution).
             const nestedOptions = {
                 ...options,
                 path: appendFilterPath(options.path ?? [], input.field),
+                keyedGate: undefined,
             };
             const interior = await applyFiltersSchemaValidationAsync(input.value, schema, context, nestedOptions);
 

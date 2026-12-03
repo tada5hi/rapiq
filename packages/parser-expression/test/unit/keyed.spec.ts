@@ -343,3 +343,46 @@ describe('expression keyed relations', () => {
         });
     });
 });
+
+describe('keyed filter keys and the parent fields hook', () => {
+    function buildHookRegistry() : SchemaRegistry {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            fields: {
+                validateMany: (names: string[]) => Object.fromEntries(
+                    names.map((name) => [name, name !== 'attributes.salary']),
+                ),
+            },
+            filters: { allowed: ['id', 'name'] },
+            relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        }));
+
+        return registry;
+    }
+
+    function fieldsOf(input: unknown) : string[] {
+        const output : string[] = [];
+        const walk = (node: any) => {
+            if (isFilter(node)) {
+                output.push(node.field);
+            } else if (node && Array.isArray(node.value)) {
+                node.value.forEach(walk);
+            }
+        };
+
+        walk(input);
+
+        return output;
+    }
+
+    it('drops a filter on a key the parent fields hook hides', async () => {
+        const parser = new ExpressionParser(buildHookRegistry());
+
+        expect(fieldsOf(parser.parse({ filters: "and(eq(attributes.salary,'1'),eq(attributes.department,'sales'),eq(name,'x'))" }, { schema: 'user' }).filters))
+            .toEqual(['attributes.department', 'name']);
+        expect(fieldsOf((await parser.parseAsync({ filters: "and(eq(attributes.salary,'1'),eq(attributes.department,'sales'),eq(name,'x'))" }, { schema: 'user' })).filters))
+            .toEqual(['attributes.department', 'name']);
+    });
+});

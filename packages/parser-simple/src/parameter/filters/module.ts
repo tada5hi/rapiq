@@ -21,6 +21,7 @@ import {
     applyFiltersSchemaValidationAsync,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
+    bindKeyedFiltersGate,
     buildFiltersDefaults,
     isObject,
     parseKey,
@@ -134,12 +135,14 @@ export class SimpleFiltersParser extends BaseParser<
         const parsed = this.run(input, scope);
 
         let items: ICondition[] = parsed;
+        const keyedGate = bindKeyedFiltersGate(scope, options.context, { sync: true });
 
         if (items.length > 0) {
             items = items
                 .map((item) => applyFiltersSchemaValidation(item, scope.schema, options.context, {
                     issueCollector,
                     throwOnFailure: options.throwOnFailure,
+                    keyedGate,
                 }))
                 .filter((item): item is ICondition => typeof item !== 'undefined');
         }
@@ -168,11 +171,13 @@ export class SimpleFiltersParser extends BaseParser<
         const parsed = this.run(input, scope);
 
         let items: ICondition[] = [];
+        const keyedGate = bindKeyedFiltersGate(scope, options.context);
 
         for (const item of parsed) {
             const validated = await applyFiltersSchemaValidationAsync(item, scope.schema, options.context, {
                 issueCollector,
                 throwOnFailure: options.throwOnFailure,
+                keyedGate,
             });
 
             if (validated) {
