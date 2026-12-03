@@ -35,6 +35,11 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  *
  * Pass `keyValueTables` to accept the names those tables serve and to
  * verify the tables themselves (see {@link AssertSchemaMatchesEntityOptions}).
+ * A keyed relation (`relations.keyed`) must be served by a nested
+ * mount of one of them, reported as `<schema>.relations.keyed:<name>`
+ * otherwise; a nested mount serving a relation the schema does not
+ * declare keyed is reported as `<Target>.mount:<relation>`. A served
+ * keyed relation need not exist as an entity relation.
  *
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
@@ -97,9 +102,14 @@ export function assertSchemaMatchesEntity<
     const invalid = new Set<string>();
 
     const tables : KeyValueTable<any>[] = options?.keyValueTables || [];
+    // a nested mount serves its relation as a whole (`<relation>.<key>`
+    // keys); every other mount serves undotted root names only.
+    const isServedRelation = (name: string) => tables.some(
+        (table) => !!table.mount && table.mount.relation === name,
+    );
     const isServed = (key: string) => tables.some(
-        (table) => !key.includes('.') &&
-            !!table.mount &&
+        (table) => !!table.mount &&
+            (typeof table.mount.relation !== 'undefined' || !key.includes('.')) &&
             table.mount.resolve(key) !== undefined,
     );
 
@@ -177,8 +187,18 @@ export function assertSchemaMatchesEntity<
     // relation keys resolve against relations only — the first
     // (or sole) segment must be a relation property name.
     for (const key of schema.relations.allowed || []) {
-        if (!relations.has(headOf(key))) {
+        if (!relations.has(headOf(key)) && !isServedRelation(key)) {
             invalid.add(key);
+        }
+    }
+
+    // a keyed relation is read from the table of a nested mount: one
+    // without such a mount would be joined and return raw rows.
+    const keyed = schema.relations.keyed || [];
+
+    for (const name of keyed) {
+        if (!isServedRelation(name)) {
+            invalid.add(`${schema.name}.relations.keyed:${name}`);
         }
     }
 
@@ -192,6 +212,14 @@ export function assertSchemaMatchesEntity<
             if (!table.mount) {
                 invalid.add(`${target.name}.mount`);
             } else {
+                // a nested mount serves a relation the schema must
+                // declare keyed: its keys resolve only through it.
+                const { relation } = table.mount;
+
+                if (typeof relation !== 'undefined' && !keyed.includes(relation)) {
+                    invalid.add(`${target.name}.mount:${relation}`);
+                }
+
                 // names served by a closed mount must be reachable
                 // through an allow-list (unless that list is unset), and
                 // never shadow a column or relation of the entity.

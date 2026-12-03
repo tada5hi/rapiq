@@ -64,6 +64,8 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         this.keyValueTableRegistry = this.buildKeyValueTableRegistry(options.keyValueTables);
 
         this.relations = new RelationsAdapter(options.queryBuilder, options.relations);
+        // a relation a key-value mount serves is loaded, never joined.
+        this.relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.fields = new FieldsAdapter(options.queryBuilder, this.relations);
         this.fields.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.filters = new FiltersAdapter(options.queryBuilder, this.relations);
@@ -397,6 +399,9 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         }
 
         const relations = new RelationsAdapter(queryBuilder, this.options.relations);
+
+        relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
+
         const filters = new FiltersAdapter(queryBuilder, relations);
 
         // served keys correlate with this builder's own alias.

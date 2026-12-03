@@ -1,0 +1,99 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import { defineSchema, eq } from '@rapiq/core';
+import type { SchemaOptions } from '@rapiq/core';
+import { flat, nested } from '@rapiq/adapter-sql';
+import type { DataSource } from 'typeorm';
+import type { KeyValueTable } from '../../../src';
+import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
+import { createUnconnectedDataSource } from '../../data/factory';
+import { User } from '../../data/entity/user';
+import { UserAttribute } from '../../data/entity/user-attribute';
+
+function createTable(relation: string) : KeyValueTable<UserAttribute> {
+    return {
+        target: UserAttribute,
+        foreignKey: 'userId',
+        condition: eq('kind', 'custom'),
+        mount: nested(relation),
+        decode: (row) => row.value,
+        encode: (operand) => ({ value: String(operand) }),
+    };
+}
+
+function grabKeys(fn: () => void) : string[] {
+    try {
+        fn();
+    } catch (e) {
+        expect(e).toBeInstanceOf(SchemaEntityMismatchError);
+
+        return (e as SchemaEntityMismatchError).keys;
+    }
+
+    throw new Error('Expected a SchemaEntityMismatchError to be thrown.');
+}
+
+describe('src/schema/assert.ts (keyed relations)', () => {
+    let dataSource : DataSource;
+
+    beforeAll(async () => {
+        dataSource = await createUnconnectedDataSource();
+    });
+
+    const run = (
+        options: SchemaOptions,
+        keyValueTables?: KeyValueTable<any>[],
+    ) => () => assertSchemaMatchesEntity(
+        defineSchema({ name: 'user', ...options }),
+        dataSource.getMetadata(User),
+        { keyValueTables },
+    );
+
+    it('should accept a keyed relation a nested mount serves', () => {
+        expect(run({ relations: { allowed: ['attributes'], keyed: ['attributes'] } }, [createTable('attributes')])).not.toThrow();
+    });
+
+    it('should accept a keyed relation that is no entity relation when a mount serves it', () => {
+        expect(run({
+            fields: { allowed: ['id', 'extras.department'] },
+            filters: { allowed: ['extras.department', 'extras.app.theme'] },
+            relations: { allowed: ['extras'], keyed: ['extras'] },
+        }, [createTable('extras')])).not.toThrow();
+    });
+
+    it('should report a keyed relation no mount serves', () => {
+        expect(grabKeys(run({ relations: { allowed: ['attributes'], keyed: ['attributes'] } }))).toEqual(['user.relations.keyed:attributes']);
+
+        // a flat mount over the same entity does not serve it.
+        const internal : KeyValueTable<UserAttribute> = {
+            ...createTable('attributes'),
+            condition: eq('kind', 'internal'),
+            mount: flat(['clientId']),
+        };
+
+        expect(grabKeys(run({
+            fields: { allowed: ['id', 'clientId'] },
+            relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        }, [internal]))).toEqual(['user.relations.keyed:attributes']);
+    });
+
+    it('should report a nested mount whose relation is not keyed', () => {
+        expect(grabKeys(run({ relations: { allowed: ['attributes'] } }, [createTable('attributes')]))).toEqual(['UserAttribute.mount:attributes']);
+    });
+
+    it('should report both sides of a mismatched relation name', () => {
+        expect(grabKeys(run({ relations: { allowed: ['attributes', 'extras'], keyed: ['attributes'] } }, [createTable('extras')])).sort()).toEqual([
+            'UserAttribute.mount:extras',
+            'user.relations.keyed:attributes',
+        ]);
+    });
+
+    it('should still report an unknown relation that is not keyed', () => {
+        expect(grabKeys(run({ relations: { allowed: ['attributes', 'extras'], keyed: ['attributes'] } }, [createTable('attributes')]))).toEqual(['extras']);
+    });
+});

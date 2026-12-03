@@ -69,6 +69,19 @@ export type TypeormAdapterOptions = {
     keyValueTables?: KeyValueTable[],
 };
 
+export type TypeormAdapterHydrateOptions = {
+    /**
+     * Gate for a whole-map read (`include` of a keyed relation without
+     * key fields, or any other load of every row of a table): called
+     * once per table and `hydrate` call with the loaded names as query
+     * keys (`attributes.department` for a nested mount, the bare name
+     * for a flat one), it returns the names to keep. The parse-time
+     * hooks never see these names, since nobody requested them.
+     * Narrowed reads are gated at parse time and skip it.
+     */
+    validate?: (names: string[]) => string[] | Promise<string[]>,
+};
+
 export type TypeormAdapterOutput = {
     /**
      * The pagination actually applied to the query builder,
@@ -84,9 +97,11 @@ export type TypeormAdapterOutput = {
      * `null`): one query per table, on the bound builder's connection
      * and query runner. A parent key added to the select only for this
      * load is removed from each entity again. A no-op when nothing
-     * served was requested.
+     * served was requested. A keyed relation (`nested()` mount) mounts
+     * a map per entity: `{}` without rows, a requested key without a
+     * row absent.
      */
-    hydrate: (entities: ObjectLiteral[]) => Promise<void>,
+    hydrate: (entities: ObjectLiteral[], options?: TypeormAdapterHydrateOptions) => Promise<void>,
 };
 
 export type TypeormGroupedOutput = Omit<TypeormAdapterOutput, 'hydrate'> & {
