@@ -180,6 +180,36 @@ describe('Relation.validateKeys', () => {
         await expect(result).resolves.toEqual(['attributes.b']);
     });
 
+    it('should settle a pending left gate when the right gate throws', async () => {
+        const pending = Promise.withResolvers<string[]>();
+        const left = () => pending.promise;
+        const right = () => {
+            throw new Error('right failed');
+        };
+
+        const unhandled = vi.fn();
+
+        process.on('unhandledRejection', unhandled);
+
+        try {
+            const composed = mergeQueries(
+                new Query({ relations: new Relations([new Relation('attributes', left)]) }),
+                new Query({ relations: new Relations([new Relation('attributes', right)]) }),
+            ).relations.value[0]!.validateKeys!;
+
+            expect(() => composed(['attributes.a'])).toThrow('right failed');
+
+            pending.reject(new Error('left failed'));
+            await new Promise((resolve) => {
+                setTimeout(resolve, 10);
+            });
+
+            expect(unhandled).not.toHaveBeenCalled();
+        } finally {
+            process.off('unhandledRejection', unhandled);
+        }
+    });
+
     it('should keep the gate when pruning other relations', () => {
         const output = pruneRelationsByRelations(
             new Relations([new Relation('attributes', gate), new Relation('realm')]),

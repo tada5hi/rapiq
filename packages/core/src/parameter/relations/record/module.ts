@@ -43,7 +43,20 @@ export function composeRelationKeysValidators(
 
     return (keys) => {
         const a = left(keys);
-        const b = right(keys);
+
+        let b : ReturnType<RelationKeysValidator>;
+
+        try {
+            b = right(keys);
+        } catch (e) {
+            // the right gate failed before the left one settled: keep a
+            // pending left result from rejecting unhandled.
+            if (isPromiseLike(a)) {
+                Promise.resolve(a).catch(() => undefined);
+            }
+
+            throw e;
+        }
 
         const intersect = (x: string[], y: string[]) => {
             const kept = new Set(y);
