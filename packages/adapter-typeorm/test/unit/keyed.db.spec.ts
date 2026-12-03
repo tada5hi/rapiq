@@ -136,6 +136,16 @@ function buildRegistry(
     return registry;
 }
 
+/**
+ * The batches of a fields hook that carry keys of the keyed relation: the
+ * parse also judges the implicit root projection (#1017), which names none.
+ */
+function keyedBatches(mock: { mock: { calls: unknown[][] } }) : string[][] {
+    return mock.mock.calls
+        .map(([names]) => (Array.isArray(names) ? names : [names]) as string[])
+        .filter((names) => names.some((name) => name.startsWith('attributes.')));
+}
+
 describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
     let dataSource : DataSource;
     let logger : RecordingLogger;
@@ -327,9 +337,12 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
 
         const entities = byName(await load(parse({ relations: ['attributes'] }, buildRegistry(validateMany))));
 
+        // the parse judged the implicit root projection only.
+        expect(validateMany.mock.calls[0]![0]).toEqual(['id', 'first_name']);
+
         // one call per hydrate: the loaded names of every parent at once.
-        expect(validateMany).toHaveBeenCalledTimes(1);
-        expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
+        expect(keyedBatches(validateMany)).toHaveLength(1);
+        expect([...keyedBatches(validateMany)[0]!].sort()).toEqual([
             'attributes.app.theme',
             'attributes.department',
             'attributes.location',
@@ -351,7 +364,15 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
 
         const entities = byName(await load(parse({}, buildRegistry(validateMany, ['attributes']))));
 
-        expect(validateMany).toHaveBeenCalledTimes(1);
+        // gated once, at load time: the parse judged the root columns only.
+        expect(validateMany.mock.calls[0]![0]).toEqual(['id', 'first_name']);
+        expect(keyedBatches(validateMany)).toHaveLength(1);
+        expect([...keyedBatches(validateMany)[0]!].sort()).toEqual([
+            'attributes.app.theme',
+            'attributes.department',
+            'attributes.location',
+            'attributes.salary',
+        ]);
         expect(entities.alpha!.attributes).toEqual({
             department: 'sales',
             location: 'berlin',
@@ -369,8 +390,8 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
             buildRegistry(validateMany),
         )));
 
-        expect(validateMany).toHaveBeenCalledTimes(1);
-        expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
+        expect(keyedBatches(validateMany)).toHaveLength(1);
+        expect([...keyedBatches(validateMany)[0]!].sort()).toEqual([
             'attributes.app.theme',
             'attributes.department',
             'attributes.salary',
@@ -393,7 +414,7 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
 
     it('should await an async schema hook', async () => {
         const registry = buildRegistry(async (names) => Object.fromEntries(names
-            .map((name) => [name, name === 'attributes.location'])));
+            .map((name) => [name, !name.startsWith('attributes.') || name === 'attributes.location'])));
 
         const entities = byName(await load(await parseAsync({ relations: ['attributes'] }, registry)));
 
@@ -402,11 +423,13 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
     });
 
     it('should gate through a per-key schema validate', async () => {
-        const validate = vi.fn((name: string) => name === 'attributes.department' || name === 'attributes.app.theme');
+        const validate = vi.fn((name: string) => !name.startsWith('attributes.') ||
+            name === 'attributes.department' ||
+            name === 'attributes.app.theme');
 
         const entities = byName(await load(parse({ relations: ['attributes'] }, buildRegistry({ validate }))));
 
-        expect(validate).toHaveBeenCalledTimes(4);
+        expect(keyedBatches(validate)).toHaveLength(4);
         expect(entities.alpha!.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
         expect(entities.gamma!.attributes).toEqual({ department: 'hr' });
     });
@@ -456,7 +479,22 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
             throw new Error('denied');
         });
 
-        await expect(load(parse({ relations: ['attributes'] }, registry))).rejects.toThrow('denied');
+        // the parse already runs the hook on the implicit root projection
+        // (#1017), so the server error surfaces there, unconverted.
+        expect(() => parse({ relations: ['attributes'] }, registry)).toThrow('denied');
+
+        // a hook throwing on the loaded keys only propagates from the load.
+        const gated = buildRegistry((names) => {
+            const loaded = names.some((name) => name.startsWith('attributes.'));
+
+            if (loaded) {
+                throw new Error('denied');
+            }
+
+            return Object.fromEntries(names.map((name) => [name, true]));
+        });
+
+        await expect(load(parse({ relations: ['attributes'] }, gated))).rejects.toThrow('denied');
     });
 
     it('should match a parent through two keys on two different rows', async () => {
