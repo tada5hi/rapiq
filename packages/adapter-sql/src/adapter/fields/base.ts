@@ -63,6 +63,15 @@ export abstract class FieldsBaseAdapter<
     }
 
     /**
+     * Whether a key-value table serves `input`.
+     *
+     * @experimental
+     */
+    isKeyValueField(input: string) : boolean {
+        return !!this.keyValueTables && !!this.keyValueTables.resolve(input);
+    }
+
+    /**
      * The requested keys a key-value table serves (wire names).
      *
      * @experimental
@@ -130,7 +139,7 @@ export abstract class FieldsBaseAdapter<
     // -----------------------------------------------------------
 
     add(input: string, operator?: `${FieldOperator}`, options: FieldAddOptions = {}) {
-        if (this.keyValueTables && this.keyValueTables.resolve(input)) {
+        if (this.isKeyValueField(input)) {
             // a gate operand is force-projected for a post-fetch check;
             // a served key is no column the statement could project.
             if (options.operand) {

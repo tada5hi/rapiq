@@ -239,10 +239,12 @@ export function assertSchemaMatchesEntity<
                 invalid.add(`${target.name}.${property}`);
             }
 
-            // the loads read the foreign key off each row by its
-            // property, which a relation leaves unset.
-            if (isKeyValueRelationProperty(target, table.foreignKey)) {
-                invalid.add(`${target.name}.${table.foreignKey}`);
+            // the loads read the foreign key and the stored name off
+            // each row by their property, which a relation leaves unset.
+            for (const property of [table.foreignKey, table.keyColumn || 'name']) {
+                if (isKeyValueRelationProperty(target, property)) {
+                    invalid.add(`${target.name}.${property}`);
+                }
             }
 
             if (table.parentKey) {
@@ -252,7 +254,9 @@ export function assertSchemaMatchesEntity<
                 } else if (!columns.has(table.parentKey)) {
                     invalid.add(`${metadata.name}.${table.parentKey}`);
                 }
-            } else if (primary.length !== 1) {
+            } else if (primary.length !== 1 || primary[0]!.includes('.')) {
+                // the adapter infers the single primary column, and
+                // refuses it inside an embedded like an explicit key.
                 invalid.add(`${metadata.name}.parentKey`);
             }
         }

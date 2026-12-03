@@ -93,12 +93,18 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                 throw AdapterError.featureUnsupported('key-value:embedded-column');
             }
 
-            if (
-                typeof table.target !== 'undefined' &&
-                connection.hasMetadata(table.target) &&
-                isKeyValueRelationProperty(connection.getMetadata(table.target), table.foreignKey)
-            ) {
-                throw AdapterError.featureUnsupported('key-value:relation-foreign-key');
+            if (typeof table.target !== 'undefined' && connection.hasMetadata(table.target)) {
+                const target = connection.getMetadata(table.target);
+
+                if (isKeyValueRelationProperty(target, table.foreignKey)) {
+                    throw AdapterError.featureUnsupported('key-value:relation-foreign-key');
+                }
+
+                // the loads read the stored name off each row by its
+                // property, which a relation leaves unset.
+                if (isKeyValueRelationProperty(target, table.keyColumn || 'name')) {
+                    throw AdapterError.featureUnsupported('key-value:relation-key-column');
+                }
             }
         }
 

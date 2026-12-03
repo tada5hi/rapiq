@@ -10,12 +10,15 @@
  */
 
 import {
+    ChildEntity,
     Column,
     DeleteDateColumn,
     Entity,
     JoinColumn,
     ManyToOne,
+    PrimaryColumn,
     PrimaryGeneratedColumn,
+    TableInheritance,
     Unique,
 } from 'typeorm';
 
@@ -114,4 +117,83 @@ export class AccountSecret {
         nullable: true, 
     })
     scope: string | null;
+}
+
+/**
+ * Single-table-inheritance key-value fixture: `AccountPublicEntry` and
+ * `AccountPrivateEntry` share the `account_entry` table, told apart by
+ * `type`. A key-value table targeting one child must never see the
+ * rows of its sibling.
+ */
+@TableInheritance({
+    column: {
+        name: 'type',
+        type: 'varchar',
+        length: 32,
+    },
+})
+@Entity()
+export class AccountEntry {
+    @PrimaryGeneratedColumn()
+    id: number;
+
+    @Column({
+        name: 'account_code',
+        type: 'varchar',
+        length: 32,
+    })
+    accountCode: string;
+
+    @Column({ type: 'varchar', length: 128 })
+    name: string;
+
+    @Column({ type: 'text', nullable: true })
+    value: string | null;
+}
+
+@ChildEntity('public')
+export class AccountPublicEntry extends AccountEntry {}
+
+@ChildEntity('private')
+export class AccountPrivateEntry extends AccountEntry {}
+
+/**
+ * A parent whose key-value parent key is a `select: false` column:
+ * an alias-wide selection leaves `code` out.
+ */
+@Entity()
+export class Vault {
+    @PrimaryGeneratedColumn()
+    id: number;
+
+    @Column({
+        name: 'vault_code',
+        type: 'varchar',
+        length: 32,
+        unique: true,
+        select: false,
+    })
+    code: string;
+
+    @Column({ type: 'varchar', length: 64 })
+    label: string;
+}
+
+export class BadgeIdentity {
+    @PrimaryColumn({ type: 'varchar', length: 32 })
+    id: string;
+}
+
+/**
+ * A root whose single primary column sits inside an embedded
+ * (`identity.id`): an inferred parent key is refused like an explicit
+ * embedded one.
+ */
+@Entity()
+export class Badge {
+    @Column(() => BadgeIdentity)
+    identity: BadgeIdentity;
+
+    @Column({ type: 'varchar', length: 64 })
+    label: string;
 }

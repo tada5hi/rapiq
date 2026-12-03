@@ -12,7 +12,12 @@ import type { DataSource } from 'typeorm';
 import type { KeyValueTable } from '../../../src';
 import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
-import { Account, AccountFlag } from '../../data/entity/account';
+import {
+    Account,
+    AccountFlag,
+    AccountSecret,
+    Badge,
+} from '../../data/entity/account';
 import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
 
@@ -192,6 +197,38 @@ describe('src/schema/assert.ts (key-value tables)', () => {
     it('should report a parent key inside an embedded', () => {
         expect(grabKeys(run({}, [createTable({ parentKey: 'profile.firstName' })])))
             .toEqual(['User.parentKey']);
+    });
+
+    it('should report an inferred parent key inside an embedded', async () => {
+        const badges = await createUnconnectedDataSource({
+            type: 'better-sqlite3',
+            database: ':memory:',
+            entities: [Badge, AccountSecret],
+        });
+
+        expect(grabKeys(() => assertSchemaMatchesEntity(
+            defineSchema({ name: 'badge' }),
+            badges.getMetadata(Badge),
+            {
+                keyValueTables: [{
+                    target: AccountSecret,
+                    foreignKey: 'accountCode',
+                    mount: flat(['apiKey']),
+                    decode: (row: ObjectLiteral) => row.value,
+                    encode: (operand: unknown) => ({ value: String(operand) }),
+                }],
+            },
+        ))).toEqual(['Badge.parentKey']);
+    });
+
+    it('should report a key column that is a relation, not a column property', () => {
+        expect(grabKeys(run({}, [createTable({ keyColumn: 'user' })])))
+            .toEqual(['UserAttribute.user']);
+    });
+
+    it('should report an unknown condition field', () => {
+        expect(grabKeys(run({}, [createTable({ condition: and(eq('kind', 'internal'), eq('scope', null)) })])))
+            .toEqual(['UserAttribute.scope']);
     });
 
     it('should report a dotted foreign key, key column or value column', () => {

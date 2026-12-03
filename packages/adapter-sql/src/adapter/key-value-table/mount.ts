@@ -16,7 +16,22 @@ export function flat(names: string[]): KeyValueMount {
     return {
         resolve: (key) => (served.includes(key) ? key : undefined),
         apply: (entity, values) => {
-            Object.assign(entity, values);
+            for (const [key, value] of Object.entries(values)) {
+                // assigning `__proto__` would run the prototype setter
+                // and replace the entity's prototype.
+                if (key === '__proto__') {
+                    Object.defineProperty(entity, key, {
+                        value,
+                        enumerable: true,
+                        writable: true,
+                        configurable: true,
+                    });
+
+                    continue;
+                }
+
+                entity[key] = value;
+            }
         },
         names: served,
     };

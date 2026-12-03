@@ -205,18 +205,19 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         );
     });
 
-    it('neither projects nor refuses a gate operand that is also selected as a served field', () => {
+    it('refuses a field gate reading a served key that is also selected', () => {
         const query = new Query({
             fields: new Fields([
                 new Field('name', undefined, eq('clientId', 'x')),
                 new Field('clientId'),
             ]),
         });
-        const output = createAdapter().execute(query);
 
-        expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
-        expect(output.loads).toHaveLength(1);
-        expect(output.loads![0]!.names).toEqual(['clientId']);
+        expectAdapterError(
+            () => createAdapter().execute(query),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'fields:condition-key-value',
+        );
     });
 
     it('keeps a gate on a served field with column operands', () => {

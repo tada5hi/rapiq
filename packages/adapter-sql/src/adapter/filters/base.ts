@@ -358,9 +358,7 @@ export abstract class FiltersBaseAdapter<
 
         adapter.whereRaw(`${adapter.buildField(table.foreignKey)} = ${parent}`);
 
-        for (const condition of this.keyValueExtraConditions(table, this.escapeField(alias))) {
-            adapter.whereRaw(condition);
-        }
+        this.applyKeyValueRowConditions(adapter, table, this.escapeField(alias));
 
         return {
             adapter,
@@ -393,12 +391,14 @@ export abstract class FiltersBaseAdapter<
     }
 
     /**
-     * Further parameterless conditions on the key-value row inside the
-     * `exists`, for example a soft-delete check a backend with entity
-     * metadata applies. `alias` is the escaped alias of the row.
+     * Add further conditions on the key-value row inside the `exists`
+     * to `scope` (`whereRaw`, placeholders from `scope`), for example
+     * the soft-delete check or the single-table-inheritance
+     * discriminator a backend with entity metadata applies. `alias` is
+     * the escaped alias of the row.
      */
-    protected keyValueExtraConditions(_table: KeyValueTableBase, _alias: string) : string[] {
-        return [];
+    protected applyKeyValueRowConditions(_scope: this, _table: KeyValueTableBase, _alias: string) : void {
+        // plain SQL descriptors carry no row conditions of their own.
     }
 
     // -----------------------------------------------------------

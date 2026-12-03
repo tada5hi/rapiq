@@ -31,10 +31,14 @@ import type {
 import type { KeyValueTable } from '../../src';
 import { TypeormAdapter } from '../../src';
 import {
-    Account, 
-    AccountFlag, 
-    AccountSecret, 
+    Account,
+    AccountEntry,
+    AccountFlag,
+    AccountPrivateEntry,
+    AccountPublicEntry,
+    AccountSecret,
     AccountSetting,
+    Vault,
 } from '../data/entity/account';
 import { Realm } from '../data/entity/realm';
 import { Role } from '../data/entity/role';
@@ -137,7 +141,20 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         logger = new RecordingLogger();
         dataSource = createDataSource({
             ...createDataSourceOptions(),
-            entities: [Role, RoleDetail, User, UserAttribute, Realm, Account, AccountSetting, AccountSecret],
+            entities: [
+                Role,
+                RoleDetail,
+                User,
+                UserAttribute,
+                Realm,
+                Account,
+                AccountSetting,
+                AccountSecret,
+                AccountEntry,
+                AccountPublicEntry,
+                AccountPrivateEntry,
+                Vault,
+            ],
             logger,
         } as DataSourceOptions);
         await dataSource.initialize();
@@ -205,6 +222,23 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
         // omega's only row is soft-deleted.
         await dataSource.getRepository(AccountSetting).softDelete({ accountCode: 'omega' });
+
+        await dataSource.getRepository(Vault).save([
+            { code: 'acme', label: 'Acme vault' },
+            { code: 'zeta', label: 'Zeta vault' },
+        ]);
+
+        // zeta's only `motto` is a row of the sibling child entity.
+        await dataSource.getRepository(AccountPublicEntry).save({
+            accountCode: 'acme',
+            name: 'motto',
+            value: 'hello',
+        });
+        await dataSource.getRepository(AccountPrivateEntry).save({
+            accountCode: 'zeta',
+            name: 'motto',
+            value: 'hidden',
+        });
 
         // the unscoped row is the live one; the scoped row must not leak.
         await dataSource.getRepository(AccountSecret).save([
@@ -497,6 +531,31 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             ]);
         });
 
+        it('should select a select: false parent key under an alias-wide select', async () => {
+            const queryBuilder = dataSource.getRepository(Vault)
+                .createQueryBuilder('vault')
+                .orderBy('vault.label', 'ASC');
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
+            const output = adapter.execute(defineQuery<ObjectLiteral>({}));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity, id: undefined }))).toEqual([
+                {
+                    label: 'Acme vault', 
+                    color: 'red', 
+                    id: undefined, 
+                },
+                {
+                    label: 'Zeta vault', 
+                    color: 'blue', 
+                    id: undefined, 
+                },
+            ]);
+            expect(entities.every((entity) => !('code' in entity))).toBe(true);
+        });
+
         it('should keep a requested parent key', async () => {
             const queryBuilder = buildAccounts();
             const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
@@ -603,6 +662,51 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         });
     });
 
+    describe('single-table-inheritance targets', () => {
+        const entry : KeyValueTable<AccountPublicEntry> = {
+            target: AccountPublicEntry,
+            foreignKey: 'accountCode',
+            parentKey: 'code',
+            mount: flat(['motto']),
+            decode: (row) => row.value,
+            encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+        };
+
+        const buildAccounts = () => dataSource.getRepository(Account)
+            .createQueryBuilder('account')
+            .where('account.code IN (:...codes)', { codes: ['acme', 'zeta'] })
+            .orderBy('account.label', 'ASC');
+
+        it('should filter only the rows of the target child entity', async () => {
+            const labels = async (value: string | null) => {
+                const queryBuilder = buildAccounts();
+
+                new TypeormAdapter({ queryBuilder, keyValueTables: [entry] })
+                    .execute(defineQuery<ObjectLiteral>({ filters: eq('motto', value) }));
+
+                return (await queryBuilder.getMany()).map((entity) => entity.label);
+            };
+
+            expect(await labels('hello')).toEqual(['Acme']);
+            expect(await labels('hidden')).toEqual([]);
+            expect(await labels(null)).toEqual(['Zeta']);
+        });
+
+        it('should hydrate only the rows of the target child entity', async () => {
+            const queryBuilder = buildAccounts();
+            const output = new TypeormAdapter({ queryBuilder, keyValueTables: [entry] })
+                .execute(defineQuery<ObjectLiteral>({ fields: ['label', 'motto'] }));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity }))).toEqual([
+                { label: 'Acme', motto: 'hello' },
+                { label: 'Zeta', motto: null },
+            ]);
+        });
+    });
+
     describe('soft-deleted key-value rows', () => {
         const buildAccounts = () => dataSource.getRepository(Account)
             .createQueryBuilder('account')
@@ -675,6 +779,22 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         for (const entity of entities) {
             expect(entity.clientId).toEqual(expected(entity.first_name, 'clientId'));
             expect(entity.tokenUrl).toEqual(expected(entity.first_name, 'tokenUrl'));
+        }
+    });
+
+    it('should keep stripping an added parent key when the adapter executes again', async () => {
+        const queryBuilder = build().select(['user.first_name']);
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+
+        for (let i = 0; i < 2; i++) {
+            const output = adapter.execute(defineQuery<ObjectLiteral>({}));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => definedKeys(entity))).toEqual(
+                entities.map(() => ['clientId', 'first_name', 'tokenUrl']),
+            );
         }
     });
 
@@ -798,6 +918,23 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
             expect((error as { feature?: string }).feature).toEqual('key-value:relation-foreign-key');
         }
+    });
+
+    it('should refuse a key column that is a relation, not a column property', () => {
+        let error : unknown;
+
+        try {
+            // eslint-disable-next-line no-new
+            new TypeormAdapter({
+                queryBuilder: build(),
+                keyValueTables: [{ ...internal, keyColumn: 'user' }],
+            });
+        } catch (e) {
+            error = e;
+        }
+
+        expect(isBaseError(error)).toBe(true);
+        expect((error as { feature?: string }).feature).toEqual('key-value:relation-key-column');
     });
 
     it('should refuse a dotted foreign key, key column or value column', () => {

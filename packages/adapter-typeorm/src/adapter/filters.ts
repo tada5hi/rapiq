@@ -497,20 +497,34 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
 
     /**
      * A soft-deleted key-value row counts as absent, as it does for
-     * `hydrate`, unless the bound builder reads `withDeleted`.
+     * `hydrate`, unless the bound builder reads `withDeleted`. A target
+     * that is a single-table-inheritance child only sees rows of its own
+     * discriminator values (its own and its children's), the
+     * restriction typeorm adds to the `hydrate` query of that entity.
      */
-    protected override keyValueExtraConditions(table: KeyValueTableBase, alias: string) : string[] {
-        if (this.queryBuilder.expressionMap.withDeleted) {
-            return [];
+    protected override applyKeyValueRowConditions(scope: this, table: KeyValueTableBase, alias: string) : void {
+        const metadata = this.keyValueMetadata(table);
+        const { deleteDateColumn, discriminatorColumn } = metadata;
+
+        if (deleteDateColumn && !this.queryBuilder.expressionMap.withDeleted) {
+            scope.whereRaw(`${alias}.${this.escapeField(deleteDateColumn.databaseName)} IS NULL`);
         }
 
-        const { deleteDateColumn } = this.keyValueMetadata(table);
-
-        if (!deleteDateColumn) {
-            return [];
+        if (!discriminatorColumn || !metadata.parentEntityMetadata) {
+            return;
         }
 
-        return [`${alias}.${this.escapeField(deleteDateColumn.databaseName)} IS NULL`];
+        const values = [
+            ...metadata.childEntityMetadatas
+                .filter((child) => child.discriminatorColumn)
+                .map((child) => child.discriminatorValue),
+            metadata.discriminatorValue,
+        ];
+
+        scope.whereRaw(
+            `${alias}.${this.escapeField(discriminatorColumn.databaseName)} IN (${scope.buildParamsPlaceholders(values).join(', ')})`,
+            ...values,
+        );
     }
 
     protected keyValueMetadata(table: KeyValueTableBase) : EntityMetadata {

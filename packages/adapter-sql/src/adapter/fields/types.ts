@@ -20,6 +20,14 @@ export type FieldAddOptions = {
 
 export interface IFieldsAdapter extends ISubAdapter {
     add(input: string, operator?: `${FieldOperator}`, options?: FieldAddOptions): void;
+
+    /**
+     * Whether a key-value table serves `input`. Optional so an
+     * implementation predating key-value tables keeps compiling.
+     *
+     * @experimental
+     */
+    isKeyValueField?(input: string): boolean;
 }
 
 

@@ -47,6 +47,33 @@ describe('src/adapter/key-value-table', () => {
             mount.apply(entity, { clientId: 'a' });
             expect(entity).toEqual({ clientId: 'a' });
         });
+
+        it('mounts __proto__ as an own property without replacing the prototype', () => {
+            class Entity {
+                id = 1;
+            }
+
+            const entity = new Entity() as Entity & Record<string, unknown>;
+            const values : Record<string, unknown> = Object.create(null);
+
+            const proto = '__proto__';
+
+            values[proto] = { polluted: true };
+            flat(['__proto__']).apply(entity, values);
+
+            expect(Object.getPrototypeOf(entity)).toBe(Entity.prototype);
+            expect(Object.getOwnPropertyDescriptor(entity, '__proto__')?.value).toEqual({ polluted: true });
+            expect((entity as Record<string, unknown>).polluted).toBeUndefined();
+
+            // a missing row mounts null, which must not null the prototype.
+            const missing : Record<string, unknown> = Object.create(null);
+
+            missing[proto] = null;
+            flat(['__proto__']).apply(entity, missing);
+
+            expect(Object.getPrototypeOf(entity)).toBe(Entity.prototype);
+            expect(Object.getOwnPropertyDescriptor(entity, '__proto__')?.value).toBeNull();
+        });
     });
 
     describe('KeyValueTables', () => {
@@ -67,6 +94,18 @@ describe('src/adapter/key-value-table', () => {
         it('refuses intersecting names', () => {
             // a server configuration fault, not a client key refusal.
             expectOverlap(() => new KeyValueTables([build(flat(['a', 'b'])), build(flat(['b']))]));
+        });
+
+        it('accepts a stored name two custom mounts share under different keys', () => {
+            const custom = (key: string) => ({
+                resolve: (k: string) => (k === key ? 'value' : undefined),
+                apply: () => {},
+                names: ['value'],
+            });
+            const tables = new KeyValueTables([build(custom('clientId')), build(custom('tokenUrl'))]);
+
+            expect(tables.resolve('clientId')?.key).toEqual('value');
+            expect(tables.resolve('tokenUrl')?.key).toEqual('value');
         });
 
         it('refuses a key two custom mounts answer', () => {

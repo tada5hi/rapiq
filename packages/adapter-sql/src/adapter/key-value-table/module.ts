@@ -59,15 +59,23 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
     protected items: T[];
 
     constructor(tables: T[]) {
-        const seen = new Set<string>();
-
+        // `names` are stored names, local to their table: only a name
+        // its own mount also answers as a key is a public key, and
+        // only a public key another table answers too collides.
+        // Collisions among keys no mount enumerates surface in
+        // `resolve`.
         for (const table of tables) {
             for (const name of table.mount.names || []) {
-                if (seen.has(name)) {
-                    throw overlap();
+                if (typeof table.mount.resolve(name) === 'undefined') {
+                    continue;
                 }
 
-                seen.add(name);
+                const shared = tables.some((other) => other !== table &&
+                    typeof other.mount.resolve(name) !== 'undefined');
+
+                if (shared) {
+                    throw overlap();
+                }
             }
         }
 

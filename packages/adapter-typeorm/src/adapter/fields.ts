@@ -25,12 +25,20 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      */
     protected keyValueParentKeys : string[];
 
+    /**
+     * Parent key columns this adapter added to the caller's select with
+     * `addSelect`, kept across executions on the same builder: a later
+     * execute finds them selected and still owns (and strips) them.
+     */
+    protected keyValueAddedSelects : Set<string>;
+
     constructor(queryBuilder: SelectQueryBuilder<any>, relations: RelationsAdapter) {
         super(relations);
 
         this.queryBuilder = queryBuilder;
         this.keyValueSelections = [];
         this.keyValueParentKeys = [];
+        this.keyValueAddedSelects = new Set<string>();
     }
 
     override clear() {
@@ -96,9 +104,14 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
         this.prepareKeyValueLoads(columns);
 
-        if (columns.length > 0) {
-            this.queryBuilder.select(columns);
+        if (columns.length === 0) {
+            return;
         }
+
+        this.queryBuilder.select(columns);
+
+        // the select is replaced: nothing added earlier is left.
+        this.keyValueAddedSelects.clear();
     }
 
     /**
@@ -133,31 +146,63 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     /**
      * No select from the query: the builder keeps the caller's select,
      * which is every column unless the caller narrowed it. A narrowed
-     * select lacking the parent key gets it added and recorded.
+     * select lacking the parent key gets it added and recorded; so does
+     * an alias-wide select when the parent column is `select: false`,
+     * which alias-wide selection skips. A parent column an earlier
+     * execute added stays recorded.
      */
     protected keepCallerSelectParentKeys() {
         const { alias } = this.queryBuilder;
         const { selects } = this.queryBuilder.expressionMap;
 
-        const selectsAll = selects.some((select) => select.selection === alias);
-
-        if (selects.length === 0 || selectsAll) {
+        if (selects.length === 0) {
             return;
         }
+
+        const selectsAll = selects.some((select) => select.selection === alias);
 
         for (const selection of this.keyValueSelections) {
             const parentKey = selection.table.parentKey || 'id';
             const column = this.buildField(parentKey);
 
+            if (this.keyValueParentKeys.includes(parentKey)) {
+                continue;
+            }
+
             // read live: addSelect may replace the array.
             const selected = this.queryBuilder.expressionMap.selects.some((select) => select.selection === column);
 
             if (selected) {
+                if (this.keyValueAddedSelects.has(column)) {
+                    this.keyValueParentKeys.push(parentKey);
+                }
+
+                continue;
+            }
+
+            if (selectsAll && !this.isHiddenRootColumn(parentKey)) {
                 continue;
             }
 
             this.queryBuilder.addSelect(column);
+            this.keyValueAddedSelects.add(column);
             this.keyValueParentKeys.push(parentKey);
         }
+    }
+
+    /**
+     * Whether a root property is a `select: false` column, which an
+     * alias-wide selection leaves out.
+     */
+    protected isHiddenRootColumn(property: string) : boolean {
+        const { mainAlias } = this.queryBuilder.expressionMap;
+
+        if (!mainAlias || !mainAlias.hasMetadata) {
+            return false;
+        }
+
+        const column = mainAlias.metadata.findColumnWithPropertyPath(property);
+
+        return !!column && !column.isSelect;
     }
 }
