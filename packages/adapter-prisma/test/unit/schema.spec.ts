@@ -10,6 +10,7 @@ import {
     SchemaRegistry,
     and,
     defineSchema,
+    elemMatch,
     eq,
 } from '@rapiq/core';
 import {
@@ -196,6 +197,19 @@ describe('src/schema/assert.ts', () => {
             expect(error.code).toEqual(ErrorCode.SCHEMA_ENTITY_MISMATCH);
             expect(error.keys).toEqual(['attributes']);
         }
+    });
+
+    it('should accept a bare relation as a filter key (an array operator target)', () => {
+        const schema = defineSchema<any>({
+            name: 'user',
+            filters: {
+                allowed: ['items', 'age'],
+                default: elemMatch('items', eq('title', 'book')),
+            },
+            relations: { allowed: ['items'] },
+        });
+
+        expect(() => assertSchemaMatchesModel(schema, datamodel, 'User')).not.toThrow();
     });
 
     it('should report a filters arrays entry that is a relation or no field', () => {

@@ -121,7 +121,9 @@ export type KeyValidationVerdictRecord = Record<string, KeyValidationVerdict>;
  * entry points. Rejections follow the schema failure policy: dropped by
  * default, thrown (`ErrorCode.KEY_VALIDATE_REJECTED`) under
  * `throwOnFailure`. Schema defaults are server-authored and bypass
- * the hook.
+ * the relations and sorts hooks; a fields hook judges the fields a
+ * default expands into the projection too, dropping a rejected one
+ * silently.
  *
  * Mutually exclusive with {@link KeyValidatorMany} on the same
  * sub-schema.
@@ -139,9 +141,10 @@ export type KeyValidator<CONTEXT = any> = (
  * a consumer can compile an authorization policy once instead of once
  * per key.
  *
- * `names` holds client-requested keys only, never schema defaults,
- * never excluded fields (`-email`), never keys the allow-list already
- * rejected. It is the requested key set, not the effective projection.
+ * `names` never holds excluded fields (`-email`) or keys the
+ * allow-list already rejected. For relations and sorts it holds
+ * client-requested keys only; for fields it also holds the names the
+ * schema expands into the projection (`default` or `allowed`).
  *
  * Mutually exclusive with {@link KeyValidator} on the same sub-schema:
  * declaring both throws `ErrorCode.SCHEMA_KEY_VALIDATOR_CONFLICT` when

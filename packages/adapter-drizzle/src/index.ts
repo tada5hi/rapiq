@@ -23,5 +23,7 @@ export type {
     Selection,
     Where,
 } from './adapter';
+export * from './errors';
 export * from './metadata';
 export * from './provider';
+export * from './schema';
