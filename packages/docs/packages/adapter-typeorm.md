@@ -178,10 +178,10 @@ await hydrate(entities);
 | `target` | The entity of the side table. |
 | `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. For the same reason a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` is refused with `featureUnsupported('key-value:embedded-column')`. |
 | `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
-| `where` | Equalities every row of the table satisfies (property names of `target`). Rows outside it are invisible to rapiq. |
+| `where` | Equalities every row of the table satisfies (property names of `target`). Rows outside it are invisible to rapiq. A `null` value matches through `IS NULL`. |
 | `mount` | Which names the table serves and where decoded values land. `flat(names)` mounts each stored key as a flat property under the same name. `flat` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
-| `decode` | Turns a stored row into the value mounted on the entity. |
-| `encode` | Turns a filter operand into the stored `value` (and optional extra `where` equalities for that operand); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
+| `decode` | Turns a stored row into the value mounted on the entity. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the `where` keys, even when one of those is declared `select: false`; any other `select: false` column is not loaded. |
+| `encode` | Turns a filter operand into the stored `value` (and optional extra `where` equalities for that operand, `null` matching through `IS NULL`); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
 
 Only **undotted root keys** are served. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
 
