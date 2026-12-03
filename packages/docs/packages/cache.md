@@ -59,7 +59,7 @@ An attribute write bumps the parent's collection and record tags, and, when the 
 
 A criteria write names no row: a delete bumps the parent collection only, and an update bumps the new parent only when it sets the foreign key, never the old one.
 
-A [key-value relation](/guide/relations#key-value-relations) has no schema of its own, so tag derivation skips it; a write to its side table bumps the parent through the subscriber above. A query whose key-value relation carries a key gate (bound by the parser when the schema declares a fields hook) is not cacheable, since a whole-map read is gated per actor (see [What is not cached](/guide/cache#what-is-not-cached)); without a gate it caches like any other query.
+A [key-value relation](/guide/relations#key-value-relations) has no schema of its own, so tag derivation skips it; a write to its side table bumps the parent through the subscriber above. A query whose key-value relation carries a key gate (bound by the parser when the schema declares a fields hook) is not cacheable when it reads the whole map, since that read is gated per actor (see [What is not cached](/guide/cache#what-is-not-cached)); without a gate, or with a fieldset naming its keys, it caches like any other query.
 
 ## Shared stores
 

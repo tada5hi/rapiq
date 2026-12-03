@@ -746,6 +746,26 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             ]);
         });
 
+        it('should read withDeleted at execute(), like the filters', async () => {
+            // the filters rendered their soft-delete clause at execute(): a
+            // later withDeleted() must not make hydrate() read other rows.
+            const queryBuilder = buildAccounts();
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [setting] });
+            const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['label', 'color'] }));
+
+            queryBuilder.withDeleted();
+
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity }))).toEqual([
+                { label: 'Acme', color: 'red' },
+                { label: 'Omega', color: null },
+                { label: 'Zeta', color: 'blue' },
+            ]);
+        });
+
         it('should read soft-deleted rows with a withDeleted builder', async () => {
             expect(await labels('gray', buildAccounts().withDeleted())).toEqual(['Omega']);
 

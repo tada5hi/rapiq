@@ -104,7 +104,7 @@ defineSchema<User>({
 
 A key-value relation is still a relation: it must be permitted like any other (`allowed`, or a filters `relations` list) and passes the relation hooks. It needs no registered schema. A relation a schema declares as key-value is key-value only where that schema is the root of the query; reached from another root (`include=user.attributes` on a `user_role` query) it is refused for every parameter, even when a registered schema is mapped to it. [`describe()`](/guide/schemas) lists it in `relations.keyValue` and not in `relations.schemas`.
 
-The key is **everything after `attributes.`, dots included**: `attributes.app.theme` names the key `app.theme`. A key segment named `__proto__`, `constructor` or `prototype` is refused, in all three dialects.
+The key is **everything after `attributes.`, dots included**: `attributes.app.theme` names the key `app.theme`. Each segment of the key must be an identifier (`[a-zA-Z_][a-zA-Z0-9_]*`), and a segment named `__proto__`, `constructor` or `prototype` is refused, in all three dialects. A stored key outside that grammar (`first-name`, `2fa`) cannot be named in fields or filters, while a whole-map read still returns it; keep stored key names to identifiers if clients must address them.
 
 | Request | Result |
 |---|---|
@@ -150,7 +150,7 @@ Where the gate exists and who honours it:
 - [`mergeQueries`](/guide/merging-queries) keeps a gate from either side: merging a server query that names `attributes` with a parsed client query keeps the client's gate. When both sides carry one, a key survives only if both keep it.
 - Merging a gate bound by a synchronous `parse()` with one bound by `parseAsync()` over an async hook throws `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` when the combined gate is called, even if the caller awaits it: the synchronous side refuses the async hook. Parse both sides the same way.
 - [@rapiq/adapter-typeorm](/packages/adapter-typeorm#key-value-relations), [@rapiq/adapter-sql](/packages/adapter-sql#key-value-relations) and [@rapiq/adapter-memory](/packages/adapter-memory) honour it. [@rapiq/adapter-prisma](/packages/adapter-prisma) and [@rapiq/adapter-drizzle](/packages/adapter-drizzle) refuse a relation carrying one with `featureUnsupported('relations:key-gate')`, Prisma's `count()` included (it serializes through the same `execute`).
-- The closure captures the request context, so a query carrying one is request-bound: [`@rapiq/cache`](/packages/cache) does not share it (`isCacheable` answers `false`), it never reaches the wire, and a parsed `Query` must not be reused across requests.
+- The closure captures the request context, so a query carrying one is request-bound: it never reaches the wire, and a parsed `Query` must not be reused across requests. [`@rapiq/cache`](/packages/cache) does not share a whole-map read through it (`isCacheable` answers `false`); a fieldset naming keys of the relation never consults the gate and stays cacheable.
 
 Two consequences of the rules above:
 

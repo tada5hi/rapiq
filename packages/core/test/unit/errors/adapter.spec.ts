@@ -29,7 +29,7 @@ describe('src/errors/adapter.ts', () => {
         it('keeps the message text byte-identical', () => {
             const error = AdapterError.featureUnsupported('regexp');
 
-            expect(error.message).toBe('The feature regexp is not supported by the dialect.');
+            expect(error.message).toBe('The feature regexp is not supported by this adapter.');
         });
     });
 

@@ -103,7 +103,7 @@ describe('src/adapter/module.ts (executeGrouped)', () => {
         const adapter = new Adapter({ ...pg, rootAlias: 'event' });
 
         expect(() => adapter.execute(buildIssueQuery()))
-            .toThrow('The feature groups is not supported by the dialect.');
+            .toThrow('The feature groups is not supported by this adapter.');
     });
 
     it.each([
@@ -113,7 +113,7 @@ describe('src/adapter/module.ts (executeGrouped)', () => {
         const adapter = new Adapter({ ...dialect, rootAlias: 'event' });
 
         expect(() => adapter.executeGrouped(buildIssueQuery()))
-            .toThrow('The feature groups:bucket is not supported by the dialect.');
+            .toThrow('The feature groups:bucket is not supported by this adapter.');
     });
 
     it('should group by bare columns on mssql', () => {

@@ -49,6 +49,9 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
     entities: ObjectLiteral[],
 ) => Promise<void> {
     const loaders = createKeyValueLoaders(context.registry, context.selections, context.added);
+    // read at execute(), like the filters' soft-delete clause: a later
+    // withDeleted() call must not make the loads disagree with them.
+    const { withDeleted } = context.queryBuilder.expressionMap;
 
     return async (entities) => {
         if (entities.length === 0) {
@@ -58,7 +61,7 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
         for (const loader of loaders) {
             const ids = loader.parentIds(entities);
             const rows = ids.length > 0 ?
-                await loadRows(context.queryBuilder, loader, ids) :
+                await loadRows(context.queryBuilder, loader, ids, withDeleted) :
                 [];
 
             await loader.merge(entities, rows);
@@ -70,6 +73,7 @@ async function loadRows(
     root: SelectQueryBuilder<any>,
     loader: KeyValueLoader<KeyValueTable>,
     ids: unknown[],
+    withDeleted: boolean,
 ) : Promise<ObjectLiteral[]> {
     const { table } = loader.selection;
 
@@ -105,8 +109,8 @@ async function loadRows(
     }
 
     // a soft-deleted row counts as absent, as it does for the filters,
-    // unless the bound builder reads deleted rows.
-    if (root.expressionMap.withDeleted) {
+    // unless the bound builder read deleted rows at execute().
+    if (withDeleted) {
         queryBuilder.withDeleted();
     }
 
