@@ -25,7 +25,7 @@ import {
     gt,
     isBaseError,
 } from '@rapiq/core';
-import { flat, nested } from '@rapiq/adapter-sql';
+import { flatKeyValueMount, nestedKeyValueMount } from '@rapiq/adapter-sql';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type {
     DataSource,
@@ -66,7 +66,7 @@ const internal : KeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'internal'),
-    mount: flat(['clientId']),
+    mount: flatKeyValueMount(['clientId']),
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
@@ -75,7 +75,7 @@ const custom : KeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'custom'),
-    mount: nested('attributes'),
+    mount: nestedKeyValueMount('attributes'),
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
@@ -273,7 +273,7 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
     it('should combine a keyed filter with a filter across a to-many relation', async () => {
         // the keyed relation under another name, so the entity relation
         // `attributes` stays a real to-many join (rendered as EXISTS).
-        const extras : KeyValueTable<UserAttribute> = { ...custom, mount: nested('extras') };
+        const extras : KeyValueTable<UserAttribute> = { ...custom, mount: nestedKeyValueMount('extras') };
 
         const queryBuilder = build();
         const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [extras] });

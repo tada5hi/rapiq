@@ -152,13 +152,13 @@ Some entities keep part of their properties in a side table of `(name, value)` r
 ```typescript
 import { eq } from '@rapiq/core';
 import { TypeormAdapter } from '@rapiq/adapter-typeorm';
-import { flat } from '@rapiq/adapter-sql';
+import { flatKeyValueMount } from '@rapiq/adapter-sql';
 
 const internal = {
     target: ProviderAttribute,            // entity of the side table
     foreignKey: 'providerId',             // column property pointing at the parent
     condition: eq('kind', 'internal'),    // condition every row of this table satisfies
-    mount: flat(['clientId', 'tokenUrl']),
+    mount: flatKeyValueMount(['clientId', 'tokenUrl']),
     decode: (row) => row.value,           // stored row -> value on the entity
     encode: (operand) => (operand === null || typeof operand === 'object' ?
         undefined :
@@ -180,11 +180,11 @@ await hydrate(entities);
 | `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. A `keyColumn` naming a relation is refused with `featureUnsupported('key-value:relation-key-column')` for the same reason. For the same reason a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` is refused with `featureUnsupported('key-value:embedded-column')`. |
 | `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
 | `condition` | A rapiq condition every row of the table satisfies (`eq('kind', 'internal')`, `and(...)`, `inArray(...)`, `eq('deletedAt', null)`, ...), its fields property names of `target`. Rows outside it are invisible to rapiq. It renders through the same plan rules as a filter (a `null` equality as `IS NULL`, negation as the null-inclusive complement) and always compares case-sensitively, whatever the execute's `caseSensitive`, so the side table's `(kind, name, fk)` key can serve the correlation; an `encode` result's `condition` does too. Only the comparison of the served value follows the [case policy](#case-folding-column-types). A served name inside it is a column of `target`, never another key-value lookup. |
-| `mount` | Which names the table serves and where decoded values land. `flat(names)` mounts each stored key as a flat property under the same name. `flat` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
+| `mount` | Which names the table serves and where decoded values land. `flatKeyValueMount(names)` mounts each stored key as a flat property under the same name. `flatKeyValueMount` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
 | `decode` | Turns a stored row into the value mounted on the entity. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the fields of `condition`, even when one of those is declared `select: false`; any other `select: false` column is not loaded. |
 | `encode` | Turns a filter operand into the stored `value` (and an optional `condition` on the row for that operand, e.g. `eq('valueType', 'boolean')`, rendered like the table's `condition`); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
 
-A `flat` mount serves **undotted root keys** only; the keys of a [keyed relation](#keyed-relations) are served through a `nested` mount. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
+A `flatKeyValueMount` mount serves **undotted root keys** only; the keys of a [keyed relation](#keyed-relations) are served through a `nestedKeyValueMount` mount. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
 
 ### Selecting
 
@@ -218,12 +218,12 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 
 ### Keyed relations
 
-A [keyed relation](/guide/relations#keyed-relations) exposes the table as one map, `attributes: { department: 'sales' }`. Mount it with `nested('attributes')` (from `@rapiq/adapter-sql`, root relations only) instead of `flat(...)`:
+A [keyed relation](/guide/relations#keyed-relations) exposes the table as one map, `attributes: { department: 'sales' }`. Mount it with `nestedKeyValueMount('attributes')` (from `@rapiq/adapter-sql`, root relations only) instead of `flatKeyValueMount(...)`:
 
 ```typescript
-import { nested } from '@rapiq/adapter-sql';
+import { nestedKeyValueMount } from '@rapiq/adapter-sql';
 
-const attributes = { ...internal, mount: nested('attributes') };
+const attributes = { ...internal, mount: nestedKeyValueMount('attributes') };
 const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [attributes] });
 const { hydrate } = adapter.execute(query);
 
@@ -333,9 +333,9 @@ assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
 });
 ```
 
-Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A `flat` mount serves undotted root keys only, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
+Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A `flatKeyValueMount` mount serves undotted root keys only, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
 
-A keyed relation (`relations.keyed`) must be served by a `nested` mount: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyed:<name>`, and a nested mount whose relation the schema does not declare keyed as `<TargetName>.mount:<relation>`. A served keyed relation need not exist as an entity relation. Keyed keys in `sorts` or `indexes` are mismatches.
+A keyed relation (`relations.keyed`) must be served by a `nestedKeyValueMount` mount: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyed:<name>`, and a nested mount whose relation the schema does not declare keyed as `<TargetName>.mount:<relation>`. A served keyed relation need not exist as an entity relation. Keyed keys in `sorts` or `indexes` are mismatches.
 
 ### Declared indexes
 

@@ -32,7 +32,7 @@ function assignOwn(target: ObjectLiteral, key: string, value: unknown) : void {
  * Mount each stored key as a flat property of the entity under the same name.
  * A dotted key is never served: it addresses a relation path.
  */
-export function flat(names: string[]): KeyValueMount {
+export function flatKeyValueMount(names: string[]): KeyValueMount {
     const served = [...names];
 
     return {
@@ -52,7 +52,7 @@ export function flat(names: string[]): KeyValueMount {
  * The relation is served entirely by the table, it is never joined.
  * `relation` must be a root relation (non-empty, undotted).
  */
-export function nested(relation: string): KeyValueMount {
+export function nestedKeyValueMount(relation: string): KeyValueMount {
     // only a root relation can be keyed.
     if (relation.length === 0 || relation.includes('.')) {
         throw AdapterError.featureUnsupported('key-value:nested-relation');

@@ -19,14 +19,14 @@ import {
     isBaseError,
 } from '@rapiq/core';
 import type { KeyValueTable } from '../../../src';
-import { Adapter, flat, pg } from '../../../src';
+import { Adapter, flatKeyValueMount, pg } from '../../../src';
 import { columnGroup, countAggregate } from '../../data/grouped';
 
 const table : KeyValueTable = {
     table: 'user_attributes',
     foreignKey: 'user_id',
     condition: eq('kind', 'internal'),
-    mount: flat(['clientId', 'tokenUrl']),
+    mount: flatKeyValueMount(['clientId', 'tokenUrl']),
     decode: (row) => row.value,
     encode: (v) => (typeof v === 'string' || typeof v === 'number' ?
         { value: String(v), condition: eq('value_type', typeof v) } :
@@ -271,7 +271,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
-                mount: flat(['theme']),
+                mount: flatKeyValueMount(['theme']),
             }],
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
@@ -299,7 +299,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
-                mount: flat(['theme']),
+                mount: flatKeyValueMount(['theme']),
             }],
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
@@ -340,7 +340,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
-                mount: flat(['theme']),
+                mount: flatKeyValueMount(['theme']),
             }],
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));

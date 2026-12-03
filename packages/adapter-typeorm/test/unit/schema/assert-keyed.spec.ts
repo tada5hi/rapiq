@@ -7,7 +7,7 @@
 
 import { defineSchema, eq } from '@rapiq/core';
 import type { SchemaOptions } from '@rapiq/core';
-import { flat, nested } from '@rapiq/adapter-sql';
+import { flatKeyValueMount, nestedKeyValueMount } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
 import type { KeyValueTable } from '../../../src';
 import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
@@ -20,7 +20,7 @@ function createTable(relation: string) : KeyValueTable<UserAttribute> {
         target: UserAttribute,
         foreignKey: 'userId',
         condition: eq('kind', 'custom'),
-        mount: nested(relation),
+        mount: nestedKeyValueMount(relation),
         decode: (row) => row.value,
         encode: (operand) => ({ value: String(operand) }),
     };
@@ -73,7 +73,7 @@ describe('src/schema/assert.ts (keyed relations)', () => {
         const internal : KeyValueTable<UserAttribute> = {
             ...createTable('attributes'),
             condition: eq('kind', 'internal'),
-            mount: flat(['clientId']),
+            mount: flatKeyValueMount(['clientId']),
         };
 
         expect(grabKeys(run({

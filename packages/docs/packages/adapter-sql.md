@@ -234,11 +234,11 @@ const output = applyFieldConditions(query.fields, rows);
 
 ## Key-value tables
 
-`keyValueTables` serves keys from `(name, value)` rows of a side table: undotted root keys through a `flat` mount, and the `<relation>.<key>` keys of a [keyed relation](#keyed-relations) through a `nested` one. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flat(names)` (exported from this package) mounts each stored key as a flat property:
+`keyValueTables` serves keys from `(name, value)` rows of a side table: undotted root keys through a `flatKeyValueMount` mount, and the `<relation>.<key>` keys of a [keyed relation](#keyed-relations) through a `nestedKeyValueMount` one. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flatKeyValueMount(names)` (exported from this package) mounts each stored key as a flat property:
 
 ```typescript
 import { eq } from '@rapiq/core';
-import { Adapter, flat, pg } from '@rapiq/adapter-sql';
+import { Adapter, flatKeyValueMount, pg } from '@rapiq/adapter-sql';
 
 const adapter = new Adapter({
     ...pg,
@@ -248,7 +248,7 @@ const adapter = new Adapter({
         foreignKey: 'provider_id',
         parentKey: 'id',
         condition: eq('kind', 'internal'),
-        mount: flat(['clientId', 'tokenUrl']),
+        mount: flatKeyValueMount(['clientId', 'tokenUrl']),
         decode: (row) => row.value,
         // a parser coerces a numeric-looking value: compare its text.
         encode: (operand) => (operand === null || typeof operand === 'object' ?
@@ -279,11 +279,11 @@ for (const load of fragments.loads ?? []) {
 
 `build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). `merge` returns `void | Promise<void>`: a Promise only when a [keyed relation's key gate](#keyed-relations) answers asynchronously, so await it before reading the records. A parent key the adapter appended to `columns` only for the loads stays on the records until the last load of the execute has merged, in whatever order the loads run, so each `build` can read it; that last merge removes it. The descriptor's `condition` and the `condition` an `encode` result carries are ordinary rapiq conditions (`eq`, `inArray`, `and`, `eq(column, null)`, ...) whose fields are columns of the side table; they render through the same plan rules as a filter (a `null` equality as `is null`, negation as the null-inclusive complement), in the loads and in the filters alike. They are server-authored (a partition or a type tag), so they always compare case-sensitively, whatever the execute's `caseSensitive`: `"kind" = ?`, never `lower("kind")`, so the side table's `(kind, name, fk)` key can serve the correlation. Only the comparison of a served key's value follows the fold policy. A served name inside them is a side-table column, never another key-value lookup. The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`. `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 
-The registry behind this (the `IKeyValueTableRegistry` contract and its `KeyValueTableRegistry` implementation, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, the parent-key helpers `readKeyValueParent` and `stripKeyValueParent`, `gateKeyValueSelection`, and the sub-adapter methods `setKeyValueTableRegistry`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueScope`, `createKeyValueScope`, and `collectKeyValueConditionFields`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flat()` and `fragments.loads` are the stable surface.
+The registry behind this (the `IKeyValueTableRegistry` contract and its `KeyValueTableRegistry` implementation, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, the parent-key helpers `readKeyValueParent` and `stripKeyValueParent`, `gateKeyValueSelection`, and the sub-adapter methods `setKeyValueTableRegistry`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueScope`, `createKeyValueScope`, and `collectKeyValueConditionFields`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flatKeyValueMount()` and `fragments.loads` are the stable surface.
 
 ### Keyed relations
 
-`nested(relation)` (exported from this package) mounts the stored keys as a map under a root [keyed relation](/guide/relations#keyed-relations): `attributes.<key>` resolves to the stored key `<key>`, dots kept, and `apply` sets `entity.attributes` to the map. `relation` must be a non-empty, undotted root relation, otherwise `featureUnsupported('key-value:nested-relation')` is thrown. A nested mount overlapping a flat name or another nested mount is a `key-value:overlap` fault.
+`nestedKeyValueMount(relation)` (exported from this package) mounts the stored keys as a map under a root [keyed relation](/guide/relations#keyed-relations): `attributes.<key>` resolves to the stored key `<key>`, dots kept, and `apply` sets `entity.attributes` to the map. `relation` must be a non-empty, undotted root relation, otherwise `featureUnsupported('key-value:nested-relation')` is thrown. A nested mount overlapping a flat name or another nested mount is a `key-value:overlap` fault.
 
 The relation is served entirely by the table and is never joined, in record reads and grouped reads alike; the relations sub-adapter's `getKeyValueRelations()` (experimental) lists the included relations a mount serves instead. A hand-built query using `attributes.x` as a relation is refused with `featureUnsupported('relations:keyed-child')`. An include loads every row of the parent (`names` unset); a fieldset naming keys narrows the load to those keys, while an exclusion-only fieldset (`fields[attributes]=-salary`) loads every row of the parent except the excluded keys. `merge` mounts `{}` for a parent without rows; a requested key without a row is absent.
 

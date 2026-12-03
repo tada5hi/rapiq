@@ -22,8 +22,8 @@ import type { KeyValueMount, KeyValueRowReader, KeyValueTable } from '../../../s
 import {
     Adapter,
     KeyValueTableRegistry,
-    flat,
-    nested,
+    flatKeyValueMount,
+    nestedKeyValueMount,
     pg,
 } from '../../../src';
 import { columnGroup } from '../../data/grouped';
@@ -46,7 +46,7 @@ function expectOverlap(fn: () => unknown) {
     expectUnsupported(fn, 'key-value:overlap');
 }
 
-function build(mount: KeyValueMount = nested('attributes'), name = 'user_attributes'): KeyValueTable {
+function build(mount: KeyValueMount = nestedKeyValueMount('attributes'), name = 'user_attributes'): KeyValueTable {
     return {
         table: name,
         mount,
@@ -104,7 +104,7 @@ function createAdapter(tables: KeyValueTable[] = [build()]) {
 describe('src/adapter/key-value (nested mount)', () => {
     describe('nested', () => {
         it('resolves keys under the relation, dots kept', () => {
-            const mount = nested('attributes');
+            const mount = nestedKeyValueMount('attributes');
 
             expect(mount.relation).toEqual('attributes');
             expect(mount.names).toBeUndefined();
@@ -123,7 +123,7 @@ describe('src/adapter/key-value (nested mount)', () => {
             values.department = 'sales';
             values['app.theme'] = 'dark';
 
-            nested('attributes').apply(entity, values);
+            nestedKeyValueMount('attributes').apply(entity, values);
 
             expect(entity.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
             expect(Object.getPrototypeOf(entity.attributes)).toBe(Object.prototype);
@@ -136,7 +136,7 @@ describe('src/adapter/key-value (nested mount)', () => {
 
             values[proto] = { polluted: true };
 
-            nested('attributes').apply(entity, values);
+            nestedKeyValueMount('attributes').apply(entity, values);
 
             const map = entity.attributes as Record<string, unknown>;
 
@@ -146,12 +146,12 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('refuses a relation that is not a root relation', () => {
-            expectUnsupported(() => nested(''), 'key-value:nested-relation');
-            expectUnsupported(() => nested('attributes.app'), 'key-value:nested-relation');
+            expectUnsupported(() => nestedKeyValueMount(''), 'key-value:nested-relation');
+            expectUnsupported(() => nestedKeyValueMount('attributes.app'), 'key-value:nested-relation');
         });
 
         it('flat never answers a dotted key', () => {
-            expect(flat(['a.b']).resolve('a.b')).toBeUndefined();
+            expect(flatKeyValueMount(['a.b']).resolve('a.b')).toBeUndefined();
         });
     });
 
@@ -171,12 +171,12 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('refuses two nested tables serving the same relation', () => {
-            expectOverlap(() => new KeyValueTableRegistry([build(), build(nested('attributes'), 'other')]));
+            expectOverlap(() => new KeyValueTableRegistry([build(), build(nestedKeyValueMount('attributes'), 'other')]));
         });
 
         it('accepts root relations sharing a leading substring', () => {
             const t1 = build();
-            const t2 = build(nested('attr'), 'other');
+            const t2 = build(nestedKeyValueMount('attr'), 'other');
             const registry = new KeyValueTableRegistry([t1, t2]);
 
             expect(registry.resolve('attr.a')?.table).toBe(t2);
@@ -185,7 +185,7 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('tells a nested key from a flat name', () => {
-            const registry = new KeyValueTableRegistry([build(), build(flat(['clientId']), 'other')]);
+            const registry = new KeyValueTableRegistry([build(), build(flatKeyValueMount(['clientId']), 'other')]);
 
             expect(registry.isRelation('attributes')).toBe(true);
             expect(registry.isRelation('clientId')).toBe(false);
@@ -195,11 +195,11 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('refuses a nested relation a flat table serves as a name', () => {
-            expectOverlap(() => new KeyValueTableRegistry([build(), build(flat(['attributes']), 'other')]));
+            expectOverlap(() => new KeyValueTableRegistry([build(), build(flatKeyValueMount(['attributes']), 'other')]));
         });
 
         it('accepts a nested table next to a flat one', () => {
-            const registry = new KeyValueTableRegistry([build(), build(flat(['clientId']), 'other')]);
+            const registry = new KeyValueTableRegistry([build(), build(flatKeyValueMount(['clientId']), 'other')]);
 
             expect(registry.resolve('clientId')?.table.table).toEqual('other');
             expect(registry.resolve('attributes.clientId')?.table.table).toEqual('user_attributes');
@@ -258,7 +258,7 @@ describe('src/adapter/key-value (nested mount)', () => {
 
         it('keeps flat selection unaffected by nested key fields', () => {
             const t1 = build();
-            const t2 = build(flat(['clientId']), 'other');
+            const t2 = build(flatKeyValueMount(['clientId']), 'other');
             const registry = new KeyValueTableRegistry([t1, t2]);
 
             expect(registry.select([{ name: 'attributes.department' }], [])).toEqual([
@@ -304,7 +304,7 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('joins the relation when no mount serves it', () => {
-            const output = createAdapter([build(flat(['clientId']))]).execute(query({ relations: ['attributes'] }));
+            const output = createAdapter([build(flatKeyValueMount(['clientId']))]).execute(query({ relations: ['attributes'] }));
 
             expect(output.relations).toEqual(['attributes']);
         });
@@ -468,7 +468,7 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('appends one parent key for a flat include next to an included nested relation', () => {
-            const output = createAdapter([build(), build(flat(['clientId']), 'user_settings')]).execute(query({
+            const output = createAdapter([build(), build(flatKeyValueMount(['clientId']), 'user_settings')]).execute(query({
                 relations: ['attributes'],
                 fields: [['name'], ['clientId']],
             }));

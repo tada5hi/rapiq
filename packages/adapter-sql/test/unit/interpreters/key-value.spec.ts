@@ -29,7 +29,7 @@ import {
     FiltersAdapter,
     FiltersVisitor,
     RelationsAdapter,
-    flat,
+    flatKeyValueMount,
     pg,
 } from '../../../src';
 
@@ -37,7 +37,7 @@ const table : KeyValueTable = {
     table: 'user_attributes',
     foreignKey: 'user_id',
     condition: eq('kind', 'internal'),
-    mount: flat(['clientId', 'tokenUrl']),
+    mount: flatKeyValueMount(['clientId', 'tokenUrl']),
     decode: (row) => row.value,
     encode: (v) => (typeof v === 'string' || typeof v === 'number' ?
         { value: String(v), condition: eq('value_type', typeof v) } :
