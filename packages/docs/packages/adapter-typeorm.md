@@ -177,7 +177,7 @@ await hydrate(entities);
 | Property | Meaning |
 |---|---|
 | `target` | The entity of the side table. |
-| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. For the same reason a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` is refused with `featureUnsupported('key-value:embedded-column')`. |
+| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. A `keyColumn` naming a relation is refused with `featureUnsupported('key-value:relation-key-column')` for the same reason. For the same reason a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` is refused with `featureUnsupported('key-value:embedded-column')`. |
 | `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
 | `condition` | A rapiq condition every row of the table satisfies (`eq('kind', 'internal')`, `and(...)`, `inArray(...)`, `eq('deletedAt', null)`, ...), its fields property names of `target`. Rows outside it are invisible to rapiq. It renders through the same plan rules as a filter (a `null` equality as `IS NULL`, negation as the null-inclusive complement) and folds case unless the execute is `caseSensitive: true`. A served name inside it is a column of `target`, never another key-value lookup. |
 | `mount` | Which names the table serves and where decoded values land. `flat(names)` mounts each stored key as a flat property under the same name. `flat` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
@@ -188,7 +188,7 @@ Only **undotted root keys** are served. A served name the root entity also store
 
 ### Selecting
 
-A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per table** for the whole page (`foreignKey IN (ids)`) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A requested name without a row mounts `null`. Call `hydrate` after the root query has run; with no entities, or when nothing served was requested, it does nothing. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again.
+A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per table** for the whole page (`foreignKey IN (ids)`) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A requested name without a row mounts `null`. Call `hydrate` after the root query has run; with no entities, or when nothing served was requested, it does nothing. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again. That includes a `select: false` parent column under the builder's default alias-wide select, which TypeORM would otherwise leave out, and a column the same adapter added on an earlier `execute()` of the builder.
 
 Soft-deleted key-value rows count as absent unless the builder is `withDeleted`.
 
@@ -198,7 +198,7 @@ A request without a `fields` parameter selects the schema's `fields.default`, or
 
 ### Filtering
 
-A filter on a served key renders as a correlated `EXISTS` over the side table, so the root rows are never fanned out and `getManyAndCount` keeps counting parents. Supported operators are `eq`, `ne`, `in`, `nin`, `null` and `not-null`, and `not()` is the exact complement. Every other operator is refused with `AdapterError` (`operatorUnsupported`). Case folding follows the usual [case policy](#case-folding-column-types), so the value column must be a text column.
+A filter on a served key renders as a correlated `EXISTS` over the side table, so the root rows are never fanned out and `getManyAndCount` keeps counting parents. Supported operators are `eq`, `ne`, `in`, `nin`, `null` and `not-null`, and `not()` is the exact complement. Every other operator is refused with `AdapterError` (`operatorUnsupported`). Case folding follows the usual [case policy](#case-folding-column-types), so the value column must be a text column. A soft-deleted side-table row counts as absent, and a `target` that is a single-table-inheritance child entity only sees the rows of its own discriminator values, in the filters exactly as in `hydrate`.
 
 ### What is refused
 
@@ -206,7 +206,7 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 |---|---|
 | Sort on a served key | `keyNotAllowed` |
 | A served key in `groups` or `aggregates` | `featureUnsupported('groups:key-value')` / `featureUnsupported('aggregates:key-value')` |
-| A [field condition gate](#field-visibility-gates) whose condition uses a served key | refused |
+| A [field condition gate](#field-visibility-gates) whose condition uses a served key, whether or not that key is selected too | `featureUnsupported('fields:condition-key-value')` |
 | A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
 | An operator outside the table above | `operatorUnsupported` |
 
