@@ -188,6 +188,20 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         );
     });
 
+    it('neither projects nor refuses a gate operand that is also selected as a served field', () => {
+        const query = new Query({
+            fields: new Fields([
+                new Field('name', undefined, eq('clientId', 'x')),
+                new Field('clientId'),
+            ]),
+        });
+        const output = createAdapter().execute(query);
+
+        expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
+        expect(output.loads).toHaveLength(1);
+        expect(output.loads![0]!.names).toEqual(['clientId']);
+    });
+
     it('keeps a gate on a served field with column operands', () => {
         const query = new Query({ fields: new Fields([new Field('clientId', undefined, eq('name', 'x'))]) });
         const output = createAdapter().execute(query);

@@ -166,6 +166,32 @@ describe('src/adapter/key-value-table', () => {
             expect(records[0]).toEqual({ id: 1, clientId: 'a' });
         });
 
+        it('matches parent ids across number, bigint and string keys', () => {
+            const t1 = build(flat(['clientId']));
+            const tables = new KeyValueTables([t1]);
+            const records: Record<string, unknown>[] = [{ id: 1 }, { id: 2n }];
+
+            tables.mount(records, { table: t1, names: ['clientId'] }, [
+                {
+                    fk: '1',
+                    name: 'clientId',
+                    value: 'a',
+                },
+                {
+                    fk: '2',
+                    name: 'clientId',
+                    value: 'b',
+                },
+            ], {
+                parentOf: (r) => r.id,
+                parentOfRow: (r) => r.fk,
+                nameOfRow: (r) => r.name,
+            });
+
+            expect(records[0]).toEqual({ id: 1, clientId: 'a' });
+            expect(records[1]).toEqual({ id: 2n, clientId: 'b' });
+        });
+
         it('mounts decoded rows and null for the missing', () => {
             const t1 = build(flat(['clientId', 'tokenUrl']));
             const tables = new KeyValueTables([t1]);

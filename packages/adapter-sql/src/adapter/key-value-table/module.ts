@@ -15,6 +15,19 @@ import type {
     KeyValueTableBase,
 } from './types';
 
+/**
+ * A driver may hand the same id back as a number on one side and a
+ * string on the other (a pg int4 primary key next to an int8 foreign
+ * key), so numeric keys are compared in their string form.
+ */
+function normalizeParentId(value: unknown) : unknown {
+    if (typeof value === 'number' || typeof value === 'bigint') {
+        return String(value);
+    }
+
+    return value;
+}
+
 export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
     protected items: T[];
 
@@ -144,7 +157,7 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
         const byParent = new Map<unknown, ObjectLiteral[]>();
 
         for (const row of rows) {
-            const parent = read.parentOfRow(row);
+            const parent = normalizeParentId(read.parentOfRow(row));
             const list = byParent.get(parent);
 
             if (list) {
@@ -163,7 +176,7 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
                 values[name] = null;
             }
 
-            for (const row of byParent.get(read.parentOf(record)) || []) {
+            for (const row of byParent.get(normalizeParentId(read.parentOf(record))) || []) {
                 const name = read.nameOfRow(row);
 
                 if (selection.names && !selection.names.includes(name)) {

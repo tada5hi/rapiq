@@ -88,6 +88,11 @@ export type KeyValueLoad = {
     merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void,
 };
 
+/**
+ * The adapter's wiring of one key-value load.
+ *
+ * @internal
+ */
 export type KeyValueLoadContext = {
     escapeField: (input: string) => string,
     paramPlaceholder: (index: number) => string,
