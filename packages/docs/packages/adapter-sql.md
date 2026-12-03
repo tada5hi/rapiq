@@ -249,14 +249,21 @@ const adapter = new Adapter({
         where: { kind: 'internal' },
         mount: flat(['clientId', 'tokenUrl']),
         decode: (row) => row.value,
-        encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+        // a parser coerces a numeric-looking value: compare its text.
+        encode: (operand) => (operand === null || typeof operand === 'object' ?
+            undefined :
+            { value: String(operand) }),
     }],
 });
 
 const fragments = adapter.execute(query);
 ```
 
-A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A sort on a served key is refused with `keyNotAllowed`, as are groups and aggregates over one. Filtering a served key requires `rootAlias`; without it `featureUnsupported('filters:key-value-without-root-alias')` is thrown. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing.
+A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A sort on a served key is refused with `keyNotAllowed`, as are groups and aggregates over one. Filtering a served key requires `rootAlias`; without it `featureUnsupported('filters:key-value-without-root-alias')` is thrown. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A name two tables serve, or a served name `assertNoOverlap` finds among the entity's own keys, is a configuration fault: `featureUnsupported('key-value:overlap')`.
+
+::: warning Keep secrets out of the implicit selection
+A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none, and that expansion does not run the `validate` / `validateMany` hooks. A served secret listed in `fields.allowed` is then loaded for every such request. Declare a `fields.default` that leaves it out. A served name allowed in `filters` can be probed by equality like any column.
+:::
 
 `fragments.loads` exists only when `keyValueTables` is configured. Each `KeyValueLoad` is one follow-up read for a page of records:
 
@@ -269,7 +276,9 @@ for (const load of fragments.loads ?? []) {
 }
 ```
 
-`build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`.
+`build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`. `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
+
+The registry behind this (`KeyValueTables`, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, and the sub-adapter methods `setKeyValueTables`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueExists`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flat()` and `fragments.loads` are the stable surface.
 
 ## Grouped queries {#grouped-queries}
 

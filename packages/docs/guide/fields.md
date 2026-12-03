@@ -89,6 +89,8 @@ defineSchema<User>({
 | `mapping` | Alias → field translation applied before validation. |
 | `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): accept, reject, or gate a field per actor. |
 
+The hooks judge the fields a client names. A request without a `fields` parameter expands `default` (or, without one, `allowed`) without calling them, so keep a field that must stay hidden out of that implicit set by declaring a `default` that omits it.
+
 ## Row-scoped fields
 
 A `validate` / `validateMany` hook may answer with a condition instead of a boolean. The field stays selected, but the condition lands on the `Field` node as `Field.condition` and marks the column **visible only on rows satisfying it**:

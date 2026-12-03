@@ -61,6 +61,9 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     // -----------------------------------------------------------
 
+    /**
+     * @experimental
+     */
     setKeyValueTables(tables: KeyValueTables | undefined) {
         this.keyValueTables = tables;
     }

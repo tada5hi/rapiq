@@ -55,12 +55,17 @@ export abstract class FieldsBaseAdapter<
 
     // -----------------------------------------------------------
 
+    /**
+     * @experimental
+     */
     setKeyValueTables(tables: KeyValueTables | undefined) {
         this.keyValueTables = tables;
     }
 
     /**
      * The requested keys a key-value table serves (wire names).
+     *
+     * @experimental
      */
     getKeyValueFields() : KeyValueSelectField[] {
         return [...this.keyValueFields];

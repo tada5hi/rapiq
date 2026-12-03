@@ -272,6 +272,9 @@ export abstract class FiltersBaseAdapter<
 
     // -----------------------------------------------------------
 
+    /**
+     * @experimental
+     */
     setKeyValueTables(tables: KeyValueTables | undefined) {
         this.keyValueTables = tables;
     }
@@ -280,6 +283,8 @@ export abstract class FiltersBaseAdapter<
      * The table serving `field`. Only undotted root keys are served:
      * a prefixed field (elemMatch interior) or a relation path is an
      * ordinary column.
+     *
+     * @experimental
      */
     resolveKeyValue(field: string) : KeyValueResolved | undefined {
         if (!this.keyValueTables || this.fieldPrefix) {
@@ -296,6 +301,8 @@ export abstract class FiltersBaseAdapter<
      * comparison. The correlation targets this adapter's own
      * root alias, so a child rendering inside another subquery binds
      * to that subquery's root.
+     *
+     * @experimental
      */
     buildKeyValueExists(
         resolved: KeyValueResolved,

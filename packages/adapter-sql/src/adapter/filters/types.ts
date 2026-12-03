@@ -67,6 +67,8 @@ export interface IFiltersAdapter extends ISubAdapter {
      * when the field is an ordinary column (or sits under a prefix).
      * Optional so an implementation predating key-value tables keeps
      * compiling.
+     *
+     * @experimental
      */
     resolveKeyValue?(field: string) : KeyValueResolved | undefined;
 
@@ -75,6 +77,8 @@ export interface IFiltersAdapter extends ISubAdapter {
      * one served name, with the operands OR-ed inside (none: the row
      * merely exists). `fold[i]` case-folds the i-th operand. Placeholders are allocated in order and the
      * returned params match them.
+     *
+     * @experimental
      */
     buildKeyValueExists?(
         resolved: KeyValueResolved,

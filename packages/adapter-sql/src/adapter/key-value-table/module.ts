@@ -48,6 +48,13 @@ function overlap() : AdapterError {
     return AdapterError.featureUnsupported('key-value:overlap');
 }
 
+/**
+ * The key-value tables of one adapter: name resolution, load
+ * selection and mounting.
+ *
+ * @experimental the registry API is for adapter authors and may change
+ * in a minor release.
+ */
 export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
     protected items: T[];
 

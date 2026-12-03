@@ -43,12 +43,20 @@ export type KeyValueTable<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueT
     table: string,
 };
 
+/**
+ * @experimental the registry API is for adapter authors and may change
+ * in a minor release.
+ */
 export type KeyValueResolved<T extends KeyValueTableBase = KeyValueTableBase> = {
     table: T,
     key: string,
     name: string,
 };
 
+/**
+ * @experimental the registry API is for adapter authors and may change
+ * in a minor release.
+ */
 export type KeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase> = {
     table: T,
     /**
@@ -62,12 +70,20 @@ export type KeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase> =
     excluded?: string[],
 };
 
+/**
+ * @experimental the registry API is for adapter authors and may change
+ * in a minor release.
+ */
 export type KeyValueRowReader = {
     parentOf(record: ObjectLiteral): unknown,
     parentOfRow(row: ObjectLiteral): unknown,
     nameOfRow(row: ObjectLiteral): string,
 };
 
+/**
+ * @experimental the registry API is for adapter authors and may change
+ * in a minor release.
+ */
 export type KeyValueSelectField = {
     name: string,
     operator?: `${FieldOperator}`,

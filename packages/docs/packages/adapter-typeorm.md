@@ -155,13 +155,13 @@ import { flat } from '@rapiq/adapter-sql';
 
 const internal = {
     target: ProviderAttribute,            // entity of the side table
-    foreignKey: 'providerId',             // property pointing at the parent
+    foreignKey: 'providerId',             // column property pointing at the parent
     where: { kind: 'internal' },          // equalities every row of this table satisfies
     mount: flat(['clientId', 'tokenUrl']),
     decode: (row) => row.value,           // stored row -> value on the entity
-    encode: (operand) => (typeof operand === 'string' ?
-        { value: operand, where: { valueType: 'string' } } :
-        undefined),                       // filter operand -> stored value
+    encode: (operand) => (operand === null || typeof operand === 'object' ?
+        undefined :
+        { value: String(operand), where: { valueType: 'string' } }), // filter operand -> stored value
 };
 
 const queryBuilder = dataSource.getRepository(Provider).createQueryBuilder('provider');
@@ -176,20 +176,24 @@ await hydrate(entities);
 | Property | Meaning |
 |---|---|
 | `target` | The entity of the side table. |
-| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). |
+| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. |
 | `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
 | `where` | Equalities every row of the table satisfies (property names of `target`). Rows outside it are invisible to rapiq. |
 | `mount` | Which names the table serves and where decoded values land. `flat(names)` mounts each stored key as a flat property under the same name. `flat` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
 | `decode` | Turns a stored row into the value mounted on the entity. |
-| `encode` | Turns a filter operand into the stored `value` (and optional extra `where` equalities for that operand); returning `undefined` refuses the operand. |
+| `encode` | Turns a filter operand into the stored `value` (and optional extra `where` equalities for that operand); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
 
-Only **undotted root keys** are served. A served name the root entity also stores as a column or relation is refused at construction.
+Only **undotted root keys** are served. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
 
 ### Selecting
 
 A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per table** for the whole page (`foreignKey IN (ids)`) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A requested name without a row mounts `null`. Call `hydrate` after the root query has run; with no entities, or when nothing served was requested, it does nothing. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again.
 
 Soft-deleted key-value rows count as absent unless the builder is `withDeleted`.
+
+::: warning Keep secrets out of the implicit selection
+A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none, and that expansion does not run the `validate` / `validateMany` hooks. A served secret (a `clientSecret`, say) listed in `fields.allowed` is then loaded for every such request. Declare a `fields.default` that leaves it out. Likewise, a served name allowed in `filters` can be probed by equality like any column, so keep a secret out of `filters.allowed`.
+:::
 
 ### Filtering
 
@@ -208,6 +212,7 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 ### Limits
 
 - A schema-qualified `table` is split on `.`, so a table name containing a literal dot cannot be expressed.
+- `hydrate` sends the ids of all given entities in one `IN` list. That suits a paginated read; an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 - A write to the side table must invalidate the parent in a [result cache](/packages/cache#key-value-tables); `@rapiq/cache` handles it when told about the table.
 
 ## Deriving schemas from entities
@@ -306,7 +311,7 @@ assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
 });
 ```
 
-Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks), or `<EntityName>.<parentKey>` for the parent key. Only undotted root keys are served, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
+Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, or one that is a relation rather than a column property), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). Only undotted root keys are served, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
 
 ### Declared indexes
 
