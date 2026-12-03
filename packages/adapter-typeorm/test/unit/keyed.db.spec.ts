@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery, ObjectLiteral } from '@rapiq/core';
+import type {
+    IQuery,
+    KeyValidator,
+    KeyValidatorMany,
+    ObjectLiteral,
+} from '@rapiq/core';
 import {
     ErrorCode,
     Query,
@@ -28,7 +33,7 @@ import type {
     Logger,
     QueryRunner,
 } from 'typeorm';
-import type { KeyValueTable, TypeormAdapterHydrateOptions } from '../../src';
+import type { KeyValueTable } from '../../src';
 import { TypeormAdapter } from '../../src';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
@@ -99,15 +104,21 @@ const SEED : Record<string, { internal: Record<string, string>, custom: Record<s
     none: { internal: {}, custom: {} },
 };
 
-function buildRegistry(validateMany?: (names: string[]) => Record<string, boolean>) : SchemaRegistry {
+type FieldsHooks = {
+    validate?: KeyValidator,
+    validateMany?: KeyValidatorMany,
+};
+
+function buildRegistry(input?: KeyValidatorMany | FieldsHooks) : SchemaRegistry {
     const registry = new SchemaRegistry();
+    const hooks : FieldsHooks = typeof input === 'function' ? { validateMany: input } : (input || {});
 
     registry.add(defineSchema<ObjectLiteral>({
         name: 'user',
         fields: {
             allowed: ['id', 'first_name', 'clientId'],
             default: ['id', 'first_name'],
-            ...(validateMany ? { validateMany } : {}),
+            ...hooks,
         },
         filters: { allowed: ['first_name', 'clientId'] },
         sorts: { allowed: ['first_name'] },
@@ -180,11 +191,13 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
     const parse = (input: ObjectLiteral, registry = buildRegistry()) => new SimpleParser(registry)
         .parse(input, { schema: 'user' });
 
+    const parseAsync = (input: ObjectLiteral, registry = buildRegistry()) => new SimpleParser(registry)
+        .parseAsync(input, { schema: 'user' });
+
     const load = async (
         query: IQuery,
         options: {
             tables?: KeyValueTable[],
-            validate?: TypeormAdapterHydrateOptions['validate'],
         } = {},
     ) => {
         const queryBuilder = build();
@@ -195,7 +208,7 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
 
         const entities = await queryBuilder.getMany();
 
-        await output.hydrate(entities, options.validate ? { validate: options.validate } : undefined);
+        await output.hydrate(entities);
 
         return entities as ObjectLiteral[];
     };
@@ -304,13 +317,15 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
         expect(side[0]!.parameters).not.toContain('salary');
     });
 
-    it('should drop the names the hydrate gate rejects on a whole-map read', async () => {
-        const validate = vi.fn(async (names: string[]) => names.filter((name) => name !== 'attributes.salary'));
+    it('should gate a whole-map read through the schema validateMany', async () => {
+        const validateMany = vi.fn((names: string[]) => Object.fromEntries(names
+            .map((name) => [name, name !== 'attributes.salary'])));
 
-        const entities = byName(await load(parse({ relations: ['attributes'] }), { validate }));
+        const entities = byName(await load(parse({ relations: ['attributes'] }, buildRegistry(validateMany))));
 
-        expect(validate).toHaveBeenCalledTimes(1);
-        expect([...validate.mock.calls[0]![0]].sort()).toEqual([
+        // one call per hydrate: the loaded names of every parent at once.
+        expect(validateMany).toHaveBeenCalledTimes(1);
+        expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
             'attributes.app.theme',
             'attributes.department',
             'attributes.location',
@@ -322,16 +337,68 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
             location: 'berlin',
             'app.theme': 'dark',
         });
+        expect(entities.beta!.attributes).toEqual({ department: 'sales', location: 'paris' });
         expect(entities.none!.attributes).toEqual({});
     });
 
-    it('should keep only the keys a verdict record answers exactly true', async () => {
-        const validate = vi.fn((names: string[]) => Object.fromEntries(names.map((name) => {
+    it('should gate an exclusion-only fieldset through the schema validateMany', async () => {
+        const validateMany = vi.fn((names: string[]) => Object.fromEntries(names
+            .map((name) => [name, name !== 'attributes.salary'])));
+
+        const entities = byName(await load(parse(
+            { fields: { attributes: '-location' } },
+            buildRegistry(validateMany),
+        )));
+
+        expect(validateMany).toHaveBeenCalledTimes(1);
+        expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
+            'attributes.app.theme',
+            'attributes.department',
+            'attributes.salary',
+        ]);
+        expect(entities.alpha!.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
+    });
+
+    it('should gate named keys at parse time only', async () => {
+        const validateMany = vi.fn((names: string[]) => Object.fromEntries(names
+            .map((name) => [name, name !== 'attributes.salary'])));
+
+        const entities = byName(await load(parse(
+            { fields: { attributes: 'department,salary' } },
+            buildRegistry(validateMany),
+        )));
+
+        expect(validateMany).toHaveBeenCalledTimes(1);
+        expect(entities.alpha!.attributes).toEqual({ department: 'sales' });
+    });
+
+    it('should await an async schema hook', async () => {
+        const registry = buildRegistry(async (names) => Object.fromEntries(names
+            .map((name) => [name, name === 'attributes.location'])));
+
+        const entities = byName(await load(await parseAsync({ relations: ['attributes'] }, registry)));
+
+        expect(entities.alpha!.attributes).toEqual({ location: 'berlin' });
+        expect(entities.none!.attributes).toEqual({});
+    });
+
+    it('should gate through a per-key schema validate', async () => {
+        const validate = vi.fn((name: string) => name === 'attributes.department' || name === 'attributes.app.theme');
+
+        const entities = byName(await load(parse({ relations: ['attributes'] }, buildRegistry({ validate }))));
+
+        expect(validate).toHaveBeenCalledTimes(4);
+        expect(entities.alpha!.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
+        expect(entities.gamma!.attributes).toEqual({ department: 'hr' });
+    });
+
+    it('should drop a key whose verdict is a condition or missing', async () => {
+        const registry = buildRegistry((names) => Object.fromEntries(names.map((name) => {
             if (name === 'attributes.salary') {
                 return [name, false];
             }
 
-            // a condition verdict cannot apply to loaded rows.
+            // a condition verdict cannot apply to a loaded key.
             if (name === 'attributes.location') {
                 return [name, eq('first_name', 'alpha')];
             }
@@ -344,34 +411,33 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
             return [name, true];
         }).filter((entry) => entry.length > 0)));
 
-        const entities = byName(await load(parse({ relations: ['attributes'] }), { validate }));
+        const entities = byName(await load(parse({ relations: ['attributes'] }, registry)));
 
-        expect(validate).toHaveBeenCalledTimes(1);
         expect(entities.alpha!.attributes).toEqual({ department: 'sales' });
         expect(entities.beta!.attributes).toEqual({ department: 'sales' });
     });
 
-    it('should accept an async verdict record', async () => {
-        const entities = byName(await load(parse({ relations: ['attributes'] }), { validate: async (names) => Object.fromEntries(names.map((name) => [name, name === 'attributes.location'])) }));
+    it('should mount the whole map without a schema hook', async () => {
+        const query = parse({ relations: ['attributes'] });
 
-        expect(entities.alpha!.attributes).toEqual({ location: 'berlin' });
-        expect(entities.none!.attributes).toEqual({});
+        expect(query.relations.value[0]!.validateKeys).toBeUndefined();
+
+        const entities = byName(await load(query));
+
+        expect(Object.keys(entities.alpha!.attributes).sort()).toEqual([
+            'app.theme',
+            'department',
+            'location',
+            'salary',
+        ]);
     });
 
-    it('should propagate a throwing gate', async () => {
-        await expect(load(parse({ relations: ['attributes'] }), {
-            validate: () => {
-                throw new Error('denied');
-            },
-        })).rejects.toThrow('denied');
-    });
+    it('should propagate a throwing schema hook', async () => {
+        const registry = buildRegistry(() => {
+            throw new Error('denied');
+        });
 
-    it('should not run the hydrate gate for a narrowed read', async () => {
-        const validate = vi.fn((names: string[]) => names);
-
-        await load(parse({ fields: { attributes: 'department' } }), { validate });
-
-        expect(validate).not.toHaveBeenCalled();
+        await expect(load(parse({ relations: ['attributes'] }, registry))).rejects.toThrow('denied');
     });
 
     it('should match a parent through two keys on two different rows', async () => {

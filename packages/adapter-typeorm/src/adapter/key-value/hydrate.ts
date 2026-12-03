@@ -11,12 +11,12 @@ import type { IKeyValueTableRegistry, KeyValueSelection } from '@rapiq/adapter-s
 import {
     FiltersVisitor,
     collectKeyValueConditionFields,
+    gateKeyValueSelection,
     readKeyValueParent,
     stripKeyValueParent,
 } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import { FiltersAdapter } from '../filters';
-import type { TypeormAdapterHydrateOptions } from '../types';
 import { RelationsAdapter } from '../relations';
 import { findKeyValueColumnName } from './column';
 import type { KeyValueTable } from './types';
@@ -53,7 +53,6 @@ type KeyValueHydrateContext = {
  */
 export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
     entities: ObjectLiteral[],
-    options?: TypeormAdapterHydrateOptions,
 ) => Promise<void> {
     const selections = [...context.selections];
     const added = [...context.added];
@@ -64,7 +63,7 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
 
     const parentOf = (entity: ObjectLiteral, key: string) => readKeyValueParent(entity, key, dropped);
 
-    return async (entities, options = {}) => {
+    return async (entities) => {
         if (entities.length === 0 || selections.length === 0) {
             return;
         }
@@ -90,11 +89,11 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
                 rows = await loadRows(context, selection, [...ids]);
             }
 
-            if (!selection.names && options.validate && rows.length > 0) {
-                rows = await gateRows(selection, rows, keyColumn, options.validate);
-            }
+            // a whole-map read runs the loaded names through the
+            // relation's key gate before anything is mounted.
+            const gated = await gateKeyValueSelection(selection, rows, (row) => row[keyColumn]);
 
-            context.registry.mount(entities, selection, rows, {
+            context.registry.mount(entities, gated, rows, {
                 parentOf: (entity) => parentOf(entity, parentKey),
                 parentOfRow: (row) => row[table.foreignKey],
                 nameOfRow: (row) => row[keyColumn],
@@ -107,43 +106,6 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
             }
         }
     };
-}
-
-/**
- * Keep the rows of a whole-table read whose name `validate` keeps
- * (listed, or answered exactly `true` in a verdict record).
- * The names are handed over as query keys: `<relation>.<name>` for a
- * nested mount, so the function can share its rules with the
- * parse-time field hooks.
- */
-async function gateRows(
-    selection: KeyValueSelection<KeyValueTable>,
-    rows: ObjectLiteral[],
-    keyColumn: string,
-    validate: NonNullable<TypeormAdapterHydrateOptions['validate']>,
-) : Promise<ObjectLiteral[]> {
-    const { relation } = selection.table.mount;
-    const toKey = (name: string) => (typeof relation === 'undefined' ? name : `${relation}.${name}`);
-
-    const names = new Set<string>();
-
-    for (const row of rows) {
-        const name = row[keyColumn];
-
-        if (typeof name === 'string') {
-            names.add(toKey(name));
-        }
-    }
-
-    const verdict = await validate([...names]);
-    const kept = new Set(Array.isArray(verdict) ?
-        verdict :
-        // only an exact `true` keeps a key: a condition verdict cannot
-        // apply to loaded rows.
-        Object.keys(verdict).filter((key) => verdict[key] === true));
-
-    return rows.filter((row) => typeof row[keyColumn] === 'string' &&
-        kept.has(toKey(row[keyColumn])));
 }
 
 async function loadRows(

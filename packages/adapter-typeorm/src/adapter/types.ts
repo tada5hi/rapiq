@@ -5,7 +5,7 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValidationVerdictRecord, MaybeAsync, ObjectLiteral } from '@rapiq/core';
+import type { ObjectLiteral } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import type { KeyValueTable } from './key-value';
@@ -69,24 +69,6 @@ export type TypeormAdapterOptions = {
     keyValueTables?: KeyValueTable[],
 };
 
-export type TypeormAdapterHydrateOptions = {
-    /**
-     * Gate for a whole-map read (`include` of a keyed relation without
-     * key fields, or any other load of every row of a table): called
-     * once per table and `hydrate` call with the loaded names as query
-     * keys (`attributes.department` for a nested mount, the bare name
-     * for a flat one), it returns the names to keep. The parse-time
-     * hooks never see these names, since nobody requested them.
-     * Narrowed reads are gated at parse time and skip it.
-     *
-     * It may answer with the kept keys or, like `fields.validateMany`,
-     * with a verdict record: a key is kept only when its verdict is
-     * exactly `true`. A condition verdict cannot be honoured on loaded
-     * rows, so its key is dropped, as is a key missing from the record.
-     */
-    validate?: (names: string[]) => MaybeAsync<string[] | KeyValidationVerdictRecord>,
-};
-
 export type TypeormAdapterOutput = {
     /**
      * The pagination actually applied to the query builder,
@@ -104,10 +86,14 @@ export type TypeormAdapterOutput = {
      * load is removed from each entity again. A no-op when nothing
      * served was requested. A keyed relation (`nested()` mount) mounts
      * a map per entity: `{}` without rows, a requested key without a
-     * row absent. A throwing `validate` propagates; the tables mounted
-     * before it stay mounted on the entities.
+     * row absent. A whole-map read (an include, or a fieldset of
+     * exclusions only) runs the loaded names through the relation's key
+     * gate (`Relation.validateKeys`, bound by the parser from the parent
+     * schema's fields hook) and mounts only the kept ones. A throwing
+     * gate propagates; the tables mounted before it stay mounted on the
+     * entities.
      */
-    hydrate: (entities: ObjectLiteral[], options?: TypeormAdapterHydrateOptions) => Promise<void>,
+    hydrate: (entities: ObjectLiteral[]) => Promise<void>,
 };
 
 export type TypeormGroupedOutput = Omit<TypeormAdapterOutput, 'hydrate'> & {
