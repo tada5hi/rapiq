@@ -187,7 +187,7 @@ Only **undotted root keys** are served. A served name the root entity also store
 
 ### Selecting
 
-A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per table** for the whole page (`foreignKey IN (ids)`) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction. A requested name without a row mounts `null`. Call `hydrate` after the root query has run; with no entities, or when nothing served was requested, it does nothing. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again.
+A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per table** for the whole page (`foreignKey IN (ids)`) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A requested name without a row mounts `null`. Call `hydrate` after the root query has run; with no entities, or when nothing served was requested, it does nothing. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again.
 
 Soft-deleted key-value rows count as absent unless the builder is `withDeleted`.
 
@@ -202,7 +202,7 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 | Sort on a served key | `keyNotAllowed` |
 | A served key in `groups` or `aggregates` | refused |
 | A [field condition gate](#field-visibility-gates) whose condition uses a served key | refused |
-| A served filter under `filters.indexed: 'cover'` | refused: a served key can never be listed in `indexes` |
+| A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
 | An operator outside the table above | `operatorUnsupported` |
 
 ### Limits

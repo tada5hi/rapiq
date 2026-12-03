@@ -256,7 +256,7 @@ const adapter = new Adapter({
 const fragments = adapter.execute(query);
 ```
 
-A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A sort on a served key is refused with `keyNotAllowed`, as are groups and aggregates over one. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`.
+A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A sort on a served key is refused with `keyNotAllowed`, as are groups and aggregates over one. Filtering a served key requires `rootAlias`; without it `featureUnsupported('filters:key-value-without-root-alias')` is thrown. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing.
 
 `fragments.loads` exists only when `keyValueTables` is configured. Each `KeyValueLoad` is one follow-up read for a page of records:
 

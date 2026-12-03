@@ -51,7 +51,7 @@ new CacheInvalidationSubscriber({
 
 `foreignKey` is the join column (property or database name) of the `@ManyToOne` on `target` that names the parent. An attribute write bumps the parent's collection and record tags, and, when the parent's schema declares `indexes`, its scoped tags (the parent row is loaded through the write's query runner to read them). A `foreignKey` matching no `@ManyToOne` is reported to `onError` once, at the first write of that table.
 
-A criteria write (`Repository.update` or `delete` by criteria) names no row, so it bumps the **new** parent only and never the old one.
+A criteria write names no row: a delete bumps the parent collection only, and an update bumps the new parent only when it sets the foreign key, never the old one.
 
 ## Shared stores
 
