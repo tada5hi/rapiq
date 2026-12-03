@@ -46,6 +46,17 @@ export class AdapterError extends BaseError {
     }
 
     /**
+     * A key the adapter refuses to serve, for example one answered by
+     * two key-value tables or one also stored on the entity itself.
+     */
+    static keyNotAllowed(key: string) {
+        return new this({
+            message: ErrorMessage.keyNotPermitted(key),
+            code: ErrorCode.KEY_NOT_ALLOWED,
+        });
+    }
+
+    /**
      * A condition the built-in consumer cannot lower: either a live custom
      * implementation that needs its own consumer or detached transport data
      * that lost its behavior. Dropping it would silently widen the result set.
