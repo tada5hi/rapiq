@@ -358,6 +358,24 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const groupedKeys = Object.keys(grouped);
 
         for (const key of groupedKeys) {
+            // an alias landing inside a keyed relation (`custom` mapped to
+            // `attributes.app`) continues its keys: `salary` reads
+            // `attributes.app.salary`.
+            const keyedPrefix = scope.descendKeyedPrefix(key);
+
+            if (keyedPrefix) {
+                if (keyedPrefix.scope instanceof ResolutionScope) {
+                    output.value.push(...this.parseKeyed(
+                        this.prefixKeyedGroups(grouped[key] as Record<string, string[]>, keyedPrefix.prefix),
+                        scope,
+                        keyedPrefix.scope,
+                        pending,
+                    ));
+                }
+
+                continue;
+            }
+
             const child = scope.descend(key);
 
             if (!(child instanceof ResolutionScope)) {
@@ -454,6 +472,23 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     });
                 }
             }
+        }
+
+        return output;
+    }
+
+    /**
+     * Re-key the subgroups of a keyed group below `prefix`, so
+     * {@link parseKeyed} rejoins `<prefix>.<group>.<value>`.
+     */
+    protected prefixKeyedGroups(
+        groups: Record<string, string[]>,
+        prefix: string,
+    ) : Record<string, string[]> {
+        const output : Record<string, string[]> = Object.create(null);
+
+        for (const [group, values] of Object.entries(groups)) {
+            output[group === DEFAULT_ID ? prefix : `${prefix}.${group}`] = values;
         }
 
         return output;

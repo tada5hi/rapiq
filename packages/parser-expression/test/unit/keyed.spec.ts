@@ -297,17 +297,14 @@ describe('expression keyed relations', () => {
     });
 
     describe('mapping', () => {
-        it('refuses a mapped fieldset descending from the keyed relation into a registered schema', () => {
+        it('resolves a mapped fieldset to keys of the keyed relation', () => {
             const parser = new ExpressionParser(buildMappedRegistry());
 
             const query = parser.parse({ fields: { custom: ['salary'] } }, { schema: 'user' });
 
             expect(query.fields.value.map((field) => field.name)
-                .filter((name) => name.includes('salary'))).toEqual([]);
-            expect(issueCodes(() => parser.parse(
-                { fields: { custom: ['salary'] } },
-                { schema: 'user', throwOnFailure: true },
-            ))).toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+                .filter((name) => name.startsWith('attributes.'))).toEqual(['attributes.app.salary']);
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
         });
 
         it('resolves a mapped filter key as a keyed key, never through a registered schema', () => {

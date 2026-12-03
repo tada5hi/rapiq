@@ -325,6 +325,24 @@ export class SimpleFiltersParser extends BaseParser<
         keys = Object.keys(data.relations);
 
         for (const key of keys) {
+            // an alias landing inside a keyed relation (`custom` mapped to
+            // `attributes.app`) continues its keys: `salary` reads
+            // `attributes.app.salary`.
+            const keyedPrefix = scope.descendKeyedPrefix(key);
+
+            if (keyedPrefix) {
+                const relationData = data.relations[key];
+
+                if (keyedPrefix.scope instanceof ResolutionScope && relationData !== undefined) {
+                    output.push(...this.runForKeyed(
+                        this.flattenKeyed(relationData, keyedPrefix.prefix),
+                        keyedPrefix.scope,
+                    ));
+                }
+
+                continue;
+            }
+
             const child = scope.descend(key);
 
             if (!(child instanceof ResolutionScope)) {

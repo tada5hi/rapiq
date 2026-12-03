@@ -614,6 +614,40 @@ export class ResolutionScope<
     }
 
     /**
+     * A group key whose alias lands inside a keyed relation of this scope
+     * (`custom` mapped to `attributes.app`): the keyed scope, entered like
+     * through {@link descend}, and the key prefix (`app`) the keys of the
+     * group continue. Undefined when the key does not land inside one, so
+     * the caller descends as usual.
+     */
+    descendKeyedPrefix(key: string) : {
+        scope: ResolutionScope<P, RECORD> | KeyResolutionFailure,
+        prefix: string,
+    } | undefined {
+        if (this.element || this.keyed) {
+            return undefined;
+        }
+
+        const mapped = this.mapKey(key);
+        const separatorIndex = mapped.indexOf('.');
+
+        if (separatorIndex === -1) {
+            return undefined;
+        }
+
+        const head = mapped.substring(0, separatorIndex);
+
+        if (!this.isKeyedRelation(head)) {
+            return undefined;
+        }
+
+        return {
+            scope: this.descendSegment(head, key, key),
+            prefix: mapped.substring(separatorIndex + 1),
+        };
+    }
+
+    /**
      * The scope governing the interior of an array operator (`size`,
      * `elemMatch`, `all`) on the (alias-resolved) leaf `name` of this scope.
      *
