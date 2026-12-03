@@ -8,7 +8,7 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
-import type { KeyValueTable } from './key-value-table';
+import type { KeyValueTable } from './key-value';
 
 
 

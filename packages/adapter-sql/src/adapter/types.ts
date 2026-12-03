@@ -9,7 +9,7 @@ import type { IQuery } from '@rapiq/core';
 import type { IFieldsAdapter } from './fields';
 import type { IFiltersAdapter } from './filters';
 import type { IPaginationAdapter } from './pagination';
-import type { KeyValueLoad, KeyValueTable } from './key-value-table';
+import type { KeyValueLoad, KeyValueTable } from './key-value';
 import type { IRelationsAdapter } from './relations';
 import type { ISortsAdapter } from './sort';
 

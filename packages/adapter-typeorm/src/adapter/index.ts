@@ -7,7 +7,7 @@
 
 export * from './fields';
 export * from './filters';
-export * from './key-value-table';
+export * from './key-value';
 export * from './module';
 export * from './pagination';
 export * from './relations';

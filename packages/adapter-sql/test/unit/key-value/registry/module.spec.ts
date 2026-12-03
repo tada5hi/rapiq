@@ -6,8 +6,8 @@
  */
 
 import { AdapterError, ErrorCode } from '@rapiq/core';
-import type { KeyValueRowReader, KeyValueTable } from '../../../src';
-import { KeyValueTableRegistry, flat } from '../../../src';
+import type { KeyValueRowReader, KeyValueTable } from '../../../../src';
+import { KeyValueTableRegistry, flat } from '../../../../src';
 
 function expectOverlap(fn: () => unknown) {
     let error : unknown;
@@ -33,7 +33,7 @@ function build(mount = flat(['clientId']), table = 't'): KeyValueTable {
     };
 }
 
-describe('src/adapter/key-value-table', () => {
+describe('src/adapter/key-value/registry', () => {
     describe('flat', () => {
         it('serves exactly the declared names', () => {
             const mount = flat(['clientId']);

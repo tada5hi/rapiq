@@ -26,9 +26,9 @@ import type {
     KeyValueLoad,
     KeyValueLoadParents,
     KeyValueTable,
-} from './key-value-table';
-import { KeyValueTableRegistry } from './key-value-table';
-import { createKeyValueLoad } from './key-value-table/load';
+} from './key-value';
+import { KeyValueTableRegistry } from './key-value';
+import { createKeyValueLoad } from './key-value/load/module';
 import { PaginationAdapter } from './pagination';
 import { RelationsAdapter } from './relations';
 import { SortsAdapter } from './sort';

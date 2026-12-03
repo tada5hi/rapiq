@@ -8,7 +8,7 @@
 import type { KeyValueSelection } from '@rapiq/adapter-sql';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
-import type { KeyValueTable } from './key-value-table';
+import type { KeyValueTable } from './key-value';
 import type { RelationsAdapter } from './relations';
 
 export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {

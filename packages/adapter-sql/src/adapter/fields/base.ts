@@ -12,7 +12,7 @@ import type {
     KeyValueLoadPlan,
     KeyValueSelectField,
     KeyValueTableBase,
-} from '../key-value-table';
+} from '../key-value';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 

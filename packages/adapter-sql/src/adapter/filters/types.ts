@@ -6,7 +6,7 @@
  */
 
 import type { DialectOptions, TemporalKind  } from '../../dialect';
-import type { KeyValueResolved, KeyValueTable } from '../key-value-table';
+import type { KeyValueResolved, KeyValueTable } from '../key-value';
 import type { ISubAdapter } from '../types';
 
 

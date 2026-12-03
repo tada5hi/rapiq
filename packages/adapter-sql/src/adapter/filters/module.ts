@@ -8,7 +8,7 @@ import type { FiltersContainerOptions } from './types';
 
 import { AdapterError } from '@rapiq/core';
 
-import { KeyValueTableRegistry } from '../key-value-table';
+import { KeyValueTableRegistry } from '../key-value';
 import type { RelationsAdapter } from '../relations';
 import { FiltersBaseAdapter } from './base';
 

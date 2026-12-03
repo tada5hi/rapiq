@@ -9,7 +9,7 @@ import type { ISortsAdapter } from './types';
 import type { SortDirection } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
 import { parseField } from '../../helpers';
-import type { IKeyValueTableRegistry } from '../key-value-table';
+import type { IKeyValueTableRegistry } from '../key-value';
 import type { RelationsBaseAdapter } from '../relations';
 
 export abstract class SortsBaseAdapter implements ISortsAdapter {

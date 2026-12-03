@@ -5,15 +5,11 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { escapeTableName } from '../../helpers';
+import { escapeTableName } from '../../../helpers';
 import { readKeyValueParent, stripKeyValueParent } from './parent';
-import type {
-    IKeyValueTableRegistry,
-    KeyValueLoad,
-    KeyValueLoadContext,
-    KeyValueSelection,
-    KeyValueTable,
-} from './types';
+import type { IKeyValueTableRegistry, KeyValueSelection } from '../registry';
+import type { KeyValueTable } from '../table';
+import type { KeyValueLoad, KeyValueLoadContext } from './types';
 
 /**
  * Build the plain SQL load of one key-value table selection:

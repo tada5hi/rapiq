@@ -13,7 +13,7 @@ import type {
     KeyValueResolved,
     KeyValueTable,
     KeyValueTableBase,
-} from '../key-value-table';
+} from '../key-value';
 import type { IRelationsAdapter } from '../relations';
 import type { IFiltersAdapter, KeyValueScope } from './types';
 

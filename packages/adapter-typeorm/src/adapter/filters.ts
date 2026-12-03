@@ -11,8 +11,8 @@ import { FiltersBaseAdapter, escapeTableName } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
-import type { KeyValueTable } from './key-value-table';
-import { findKeyValueColumnName } from './key-value-table/column';
+import type { KeyValueTable } from './key-value';
+import { findKeyValueColumnName } from './key-value/column';
 import type { RelationsAdapter } from './relations';
 
 /**

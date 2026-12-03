@@ -16,7 +16,7 @@ import { collectKeyValueConditionFields } from '@rapiq/adapter-sql';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
 import type { KeyValueTable } from '../adapter';
-import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value-table/column';
+import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
 import type { AssertSchemaMatchesEntityOptions } from './types';
 

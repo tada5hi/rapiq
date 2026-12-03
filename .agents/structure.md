@@ -92,13 +92,13 @@ Backend/codec packages:
 
 ```
 packages/adapter-sql/src/
-├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; key-value-table/ serves side-table (name, value) keys (descriptor, flat(), EXISTS filters, loads)
+├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; key-value/ serves side-table (name, value) keys: table/ (descriptor), mount/ (flat()), registry/, load/, condition/
 ├── dialect/              # pg, mysql, sqlite, mssql, oracle DialectOptions presets; bucket.ts holds the mysql/sqlite bucket formats
 ├── visitor/              # QueryVisitor walking the AST into the adapter
 └── helpers/
 
 packages/adapter-typeorm/src/
-├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; key-value-table/ is the target-based descriptor + hydrate()
+├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; key-value/ is the target-based descriptor + hydrate()
 └── schema/               # defineSchemaWithEntity, assertSchemaMatchesEntity (incl. keyValueTables)
 
 packages/adapter-prisma/src/

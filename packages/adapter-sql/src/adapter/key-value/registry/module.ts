@@ -7,13 +7,13 @@
 
 import { AdapterError, FieldOperator } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
+import type { KeyValueTableBase } from '../table';
 import type {
     IKeyValueTableRegistry,
     KeyValueResolved,
     KeyValueRowReader,
     KeyValueSelectField,
     KeyValueSelection,
-    KeyValueTableBase,
 } from './types';
 
 /**
