@@ -91,7 +91,7 @@ describe('src/adapter/grouped/module.ts', () => {
         });
 
         expect(() => buildGroupedClauses(query, pgFilters(), pg.bucket))
-            .toThrow('The feature sorts:grouped is not supported by the dialect.');
+            .toThrow('The feature sorts:grouped is not supported by this adapter.');
     });
 
     it('should build an aggregates-only query without group by or order', () => {
@@ -124,7 +124,7 @@ describe('src/adapter/grouped/module.ts', () => {
 
     it('should refuse a query without groups and aggregates', () => {
         expect(() => buildGroupedClauses(new Query(), pgFilters(), pg.bucket))
-            .toThrow('The feature groups:empty is not supported by the dialect.');
+            .toThrow('The feature groups:empty is not supported by this adapter.');
     });
 
     it('should refuse a projection', () => {
@@ -134,7 +134,7 @@ describe('src/adapter/grouped/module.ts', () => {
         });
 
         expect(() => buildGroupedClauses(query, pgFilters(), pg.bucket))
-            .toThrow('The feature fields:grouped is not supported by the dialect.');
+            .toThrow('The feature fields:grouped is not supported by this adapter.');
     });
 
     it('should refuse an output key written twice by a hand-built query', () => {
@@ -151,12 +151,12 @@ describe('src/adapter/grouped/module.ts', () => {
         const groups = new Query({ groups: new Groups([new Group({ name: 'period', params: ['day'] })]) });
 
         expect(() => buildGroupedClauses(groups, pgFilters(), pg.bucket))
-            .toThrow('The feature groups:unresolved is not supported by the dialect.');
+            .toThrow('The feature groups:unresolved is not supported by this adapter.');
 
         const aggregates = new Query({ aggregates: new Aggregates([new Aggregate({ name: 'total', params: ['amount'] })]) });
 
         expect(() => buildGroupedClauses(aggregates, pgFilters(), pg.bucket))
-            .toThrow('The feature aggregates:unresolved is not supported by the dialect.');
+            .toThrow('The feature aggregates:unresolved is not supported by this adapter.');
     });
 
     it('should refuse functions it cannot lower', () => {
@@ -173,7 +173,7 @@ describe('src/adapter/grouped/module.ts', () => {
         });
 
         expect(() => buildGroupedClauses(groups, pgFilters(), pg.bucket))
-            .toThrow('The feature groups:week is not supported by the dialect.');
+            .toThrow('The feature groups:week is not supported by this adapter.');
 
         const aggregates = new Query({
             aggregates: new Aggregates([new Aggregate({
@@ -188,7 +188,7 @@ describe('src/adapter/grouped/module.ts', () => {
         });
 
         expect(() => buildGroupedClauses(aggregates, pgFilters(), pg.bucket))
-            .toThrow('The feature aggregates:avg is not supported by the dialect.');
+            .toThrow('The feature aggregates:avg is not supported by this adapter.');
     });
 
     it('should refuse a bucket on a dialect without the callback', () => {
@@ -196,7 +196,7 @@ describe('src/adapter/grouped/module.ts', () => {
         const { filters } = new Adapter({ ...mssql, rootAlias: 'event' });
 
         expect(() => buildGroupedClauses(query, filters, mssql.bucket))
-            .toThrow('The feature groups:bucket is not supported by the dialect.');
+            .toThrow('The feature groups:bucket is not supported by this adapter.');
     });
 
     it('should refuse a bucket unit outside the enum instead of inlining it', () => {
@@ -210,14 +210,14 @@ describe('src/adapter/grouped/module.ts', () => {
         const query = new Query({ groups: new Groups([bucketGroup('day', 'amount')]) });
 
         expect(() => buildGroupedClauses(query, zonedFilters(), pg.bucket))
-            .toThrow('The feature groups:bucket-type is not supported by the dialect.');
+            .toThrow('The feature groups:bucket-type is not supported by this adapter.');
     });
 
     it('should refuse a sum over a column that is not numeric', () => {
         const query = new Query({ aggregates: new Aggregates([sumAggregate('name')]) });
 
         expect(() => buildGroupedClauses(query, zonedFilters(), pg.bucket))
-            .toThrow('The feature aggregates:sum-type is not supported by the dialect.');
+            .toThrow('The feature aggregates:sum-type is not supported by this adapter.');
         expect(buildGroupedClauses(new Query({ aggregates: new Aggregates([sumAggregate('amount')]) }), zonedFilters(), pg.bucket).selects)
             .toEqual([{ key: 'sumAmount', expression: 'sum("event"."amount")' }]);
     });

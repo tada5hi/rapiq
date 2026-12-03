@@ -114,7 +114,7 @@ export class AdapterError extends BaseError {
 
     static featureUnsupported(feature: string) {
         return new this({
-            message: `The feature ${feature} is not supported by the dialect.`,
+            message: `The feature ${feature} is not supported by this adapter.`,
             code: ErrorCode.FEATURE_UNSUPPORTED,
             feature,
         });

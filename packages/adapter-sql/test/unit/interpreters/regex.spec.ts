@@ -134,7 +134,7 @@ describe('regex', () => {
         }).toThrow(AdapterError);
         expect(() => {
             condition.accept(visitor);
-        }).toThrow('The feature regexp is not supported by the dialect.');
+        }).toThrow('The feature regexp is not supported by this adapter.');
 
         try {
             condition.accept(visitor);
