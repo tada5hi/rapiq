@@ -5,9 +5,23 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError } from '@rapiq/core';
+import { AdapterError, ErrorCode } from '@rapiq/core';
 import type { KeyValueRowReader, KeyValueTable } from '../../../src';
 import { KeyValueTables, flat } from '../../../src';
+
+function expectOverlap(fn: () => unknown) {
+    let error : unknown;
+
+    try {
+        fn();
+    } catch (e) {
+        error = e;
+    }
+
+    expect(error).toBeInstanceOf(AdapterError);
+    expect((error as AdapterError).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+    expect((error as { feature?: string }).feature).toEqual('key-value:overlap');
+}
 
 function build(mount = flat(['clientId']), table = 't'): KeyValueTable {
     return {
@@ -51,21 +65,21 @@ describe('src/adapter/key-value-table', () => {
         });
 
         it('refuses intersecting names', () => {
-            expect(() => new KeyValueTables([build(flat(['a', 'b'])), build(flat(['b']))]))
-                .toThrow(AdapterError);
+            // a server configuration fault, not a client key refusal.
+            expectOverlap(() => new KeyValueTables([build(flat(['a', 'b'])), build(flat(['b']))]));
         });
 
         it('refuses a key two custom mounts answer', () => {
             const custom = () => ({ resolve: (k: string) => (k === 'x' ? k : undefined), apply: () => {} });
             const tables = new KeyValueTables([build(custom()), build(custom())]);
 
-            expect(() => tables.resolve('x')).toThrow(AdapterError);
+            expectOverlap(() => tables.resolve('x'));
         });
 
         it('asserts no overlap', () => {
             const tables = new KeyValueTables([build()]);
 
-            expect(() => tables.assertNoOverlap(['id', 'clientId'])).toThrow(AdapterError);
+            expectOverlap(() => tables.assertNoOverlap(['id', 'clientId']));
             expect(() => tables.assertNoOverlap(['id'])).not.toThrow();
         });
 
@@ -85,6 +99,39 @@ describe('src/adapter/key-value-table', () => {
             const t1 = build({ resolve: (k) => k, apply: () => {} });
 
             expect(new KeyValueTables([t1]).select([])).toEqual([{ table: t1, names: undefined }]);
+        });
+
+        it('carries the exclusions of a mount without names into the mount', () => {
+            let captured : Record<string, unknown> | undefined;
+            const t1 = build({
+                resolve: (k) => k,
+                apply: (_entity, values) => {
+                    captured = { ...values };
+                },
+            });
+            const tables = new KeyValueTables([t1]);
+            const [selection] = tables.select([{ name: 'clientSecret', operator: '-' }]);
+
+            expect(selection!.names).toBeUndefined();
+
+            tables.mount([{ id: 1 }], selection!, [
+                {
+                    fk: 1,
+                    name: 'clientId',
+                    value: 'a',
+                },
+                {
+                    fk: 1,
+                    name: 'clientSecret',
+                    value: 's',
+                },
+            ], {
+                parentOf: (r) => r.id,
+                parentOfRow: (r) => r.fk,
+                nameOfRow: (r) => r.name,
+            });
+
+            expect(captured).toEqual({ clientId: 'a' });
         });
 
         it('selects stored names for includes and excludes', () => {
@@ -190,6 +237,26 @@ describe('src/adapter/key-value-table', () => {
 
             expect(records[0]).toEqual({ id: 1, clientId: 'a' });
             expect(records[1]).toEqual({ id: 2n, clientId: 'b' });
+        });
+
+        it('matches binary parent ids by their hex form', () => {
+            const t1 = build(flat(['clientId']));
+            const tables = new KeyValueTables([t1]);
+            const records: Record<string, unknown>[] = [{ id: Buffer.from([10, 11]) }];
+
+            tables.mount(records, { table: t1, names: ['clientId'] }, [
+                {
+                    fk: new Uint8Array([10, 11]),
+                    name: 'clientId',
+                    value: 'a',
+                },
+            ], {
+                parentOf: (r) => r.id,
+                parentOfRow: (r) => r.fk,
+                nameOfRow: (r) => r.name,
+            });
+
+            expect(records[0]!.clientId).toEqual('a');
         });
 
         it('mounts decoded rows and null for the missing', () => {

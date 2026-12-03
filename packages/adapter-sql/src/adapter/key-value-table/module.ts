@@ -18,14 +18,34 @@ import type {
 /**
  * A driver may hand the same id back as a number on one side and a
  * string on the other (a pg int4 primary key next to an int8 foreign
- * key), so numeric keys are compared in their string form.
+ * key), so numeric keys are compared in their string form. A binary
+ * key (a `binary(16)` uuid read as a Buffer) is a fresh object per row
+ * and is compared by its hex form.
  */
 function normalizeParentId(value: unknown) : unknown {
     if (typeof value === 'number' || typeof value === 'bigint') {
         return String(value);
     }
 
+    if (value instanceof Uint8Array) {
+        let output = '';
+
+        for (const byte of value) {
+            output += byte.toString(16).padStart(2, '0');
+        }
+
+        return output;
+    }
+
     return value;
+}
+
+/**
+ * Two tables serving one name, or a table serving a name the entity
+ * stores itself, is a server configuration fault, not a client error.
+ */
+function overlap() : AdapterError {
+    return AdapterError.featureUnsupported('key-value:overlap');
 }
 
 export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
@@ -37,7 +57,7 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
         for (const table of tables) {
             for (const name of table.mount.names || []) {
                 if (seen.has(name)) {
-                    throw AdapterError.keyNotAllowed(name);
+                    throw overlap();
                 }
 
                 seen.add(name);
@@ -69,7 +89,7 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
             }
 
             if (found) {
-                throw AdapterError.keyNotAllowed(key);
+                throw overlap();
             }
 
             found = {
@@ -88,7 +108,7 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
     assertNoOverlap(keys: string[]): void {
         for (const key of keys) {
             if (this.resolve(key)) {
-                throw AdapterError.keyNotAllowed(key);
+                throw overlap();
             }
         }
     }
@@ -97,33 +117,18 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
      * The names to load per table, keyed by stored name. Explicit
      * includes load the served ones among them; without includes every
      * declared name minus the excluded loads (all rows when the mount
-     * declares no names). A table with nothing to load is omitted.
+     * declares no names, minus the excluded ones at mount time). A
+     * table with nothing to load is omitted.
      */
     select(fields: KeyValueSelectField[]): KeyValueSelection<T>[] {
         const includes = fields.filter((field) => field.operator !== FieldOperator.EXCLUDE);
-        const excludes = new Set<string>();
-
-        for (const field of fields) {
-            if (field.operator !== FieldOperator.EXCLUDE) {
-                continue;
-            }
-
-            for (const table of this.items) {
-                const stored = table.mount.resolve(field.name);
-
-                if (typeof stored !== 'undefined') {
-                    excludes.add(stored);
-                }
-            }
-        }
+        const exclusions = fields.filter((field) => field.operator === FieldOperator.EXCLUDE);
 
         const output: KeyValueSelection<T>[] = [];
 
         for (const table of this.items) {
-            let names : string[] | undefined;
-
             if (includes.length > 0) {
-                names = [];
+                const names : string[] = [];
 
                 for (const field of includes) {
                     const stored = table.mount.resolve(field.name);
@@ -132,17 +137,43 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
                         names.push(stored);
                     }
                 }
-            } else if (table.mount.names) {
-                names = table.mount.names.filter((name) => !excludes.has(name));
-            }
 
-            // every served name excluded: nothing to load, rather than
-            // a load without a name restriction.
-            if (names && names.length === 0) {
+                if (names.length > 0) {
+                    output.push({ table, names });
+                }
+
                 continue;
             }
 
-            output.push({ table, names });
+            const excluded = new Set<string>();
+
+            for (const field of exclusions) {
+                const stored = table.mount.resolve(field.name);
+
+                if (typeof stored !== 'undefined') {
+                    excluded.add(stored);
+                }
+            }
+
+            if (!table.mount.names) {
+                output.push(excluded.size > 0 ?
+                    {
+                        table,
+                        names: undefined,
+                        excluded: [...excluded],
+                    } :
+                    { table, names: undefined });
+
+                continue;
+            }
+
+            const names = table.mount.names.filter((name) => !excluded.has(name));
+
+            // every served name excluded: nothing to load, rather than
+            // a load without a name restriction.
+            if (names.length > 0) {
+                output.push({ table, names });
+            }
         }
 
         return output;
@@ -180,6 +211,10 @@ export class KeyValueTables<T extends KeyValueTableBase = KeyValueTableBase> {
                 const name = read.nameOfRow(row);
 
                 if (selection.names && !selection.names.includes(name)) {
+                    continue;
+                }
+
+                if (selection.excluded && selection.excluded.includes(name)) {
                     continue;
                 }
 

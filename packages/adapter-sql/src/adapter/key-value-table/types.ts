@@ -55,6 +55,11 @@ export type KeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase> =
      * undefined = all rows under `where`
      */
     names: string[] | undefined,
+    /**
+     * Stored names excluded by the request, set only when `names` is
+     * undefined: the load reads every row, the mount skips these.
+     */
+    excluded?: string[],
 };
 
 export type KeyValueRowReader = {
