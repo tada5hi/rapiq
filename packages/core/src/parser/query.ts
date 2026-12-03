@@ -30,6 +30,7 @@ import {
     Groups,
     Pagination,
     Query,
+    Relation,
     Relations,
     Sorts,
     isCondition,
@@ -172,6 +173,8 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                     ledger,
                     issueCollector,
                 ));
+
+                this.implyKeyedRelations(output, options);
             }
         }
 
@@ -308,6 +311,8 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                         ledger,
                         issueCollector,
                     ));
+
+                this.implyKeyedRelations(output, options);
             }
         }
 
@@ -492,6 +497,51 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     ) : void {
         if (typeof relationsInput !== 'undefined') {
             parameterOptions.relations = relations;
+        }
+    }
+
+    /**
+     * A fieldset narrowed to keys of a keyed relation implies its include:
+     * append the relation when a parsed field names one of its keys and the
+     * includes lack it. The relation stays subject to the pooled relation
+     * obligations its keys recorded, so a rejection prunes both.
+     */
+    protected implyKeyedRelations<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        output: QueryContext,
+        options: ParseQueryOptions<RECORD>,
+    ) : void {
+        if (!output.fields || !output.relations || !options.schema) {
+            return;
+        }
+
+        const schema = this.registry.getOrFail(options.schema);
+        const names = output.relations.value.map((relation) => relation.name);
+        const implied : string[] = [];
+
+        for (const field of output.fields.value) {
+            const segments = toIssuePath(field.name);
+            const head = segments[0];
+
+            if (
+                segments.length < 2 ||
+                typeof head === 'undefined' ||
+                !schema.relations.isKeyed(head) ||
+                names.includes(head) ||
+                implied.includes(head)
+            ) {
+                continue;
+            }
+
+            implied.push(head);
+        }
+
+        if (implied.length > 0) {
+            output.relations = new Relations([
+                ...output.relations.value,
+                ...implied.map((name) => new Relation(name)),
+            ]);
         }
     }
 

@@ -1,0 +1,303 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    FieldOperator,
+    FilterFieldOperator,
+    Parameter,
+    SchemaRegistry,
+    defineSchema,
+    isFilter,
+} from '@rapiq/core';
+import type { IFilter, IFilters } from '@rapiq/core';
+import { SimpleFieldsParser, SimpleFiltersParser, SimpleParser } from '../../src';
+
+type Hooks = {
+    fields?: (names: string[]) => Record<string, boolean>,
+    relations?: (name: string) => boolean,
+    relationsAllowed?: string[],
+};
+
+function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        fields: {
+            allowed: ['id', 'name'],
+            ...(hooks.fields ? { validateMany: hooks.fields } : {}),
+        },
+        filters: { allowed: ['id', 'name'] },
+        sorts: { allowed: ['id'] },
+        relations: {
+            allowed: hooks.relationsAllowed ?? ['realm', 'attributes'],
+            keyed: ['attributes'],
+            ...(hooks.relations ? { validate: hooks.relations } : {}),
+        },
+    }));
+    registry.add(defineSchema({
+        name: 'realm',
+        fields: { allowed: ['id', 'name'] },
+        filters: { allowed: ['id', 'name'] },
+    }));
+
+    return registry;
+}
+
+function leaves(input: IFilters | undefined) : IFilter[] {
+    const output : IFilter[] = [];
+    const walk = (node: IFilters) => {
+        for (const child of node.value) {
+            if (isFilter(child)) {
+                output.push(child);
+            } else {
+                walk(child as IFilters);
+            }
+        }
+    };
+
+    if (input) {
+        walk(input);
+    }
+
+    return output;
+}
+
+describe('simple keyed relations', () => {
+    describe('fields', () => {
+        it('rejoins dotted keys and implies the include', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({ fields: { attributes: 'department,app.theme' } }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toEqual([
+                'id',
+                'name',
+                'attributes.department',
+                'attributes.app.theme',
+            ]);
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+        });
+
+        it('implies the include on the async path', async () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = await parser.parseAsync({ fields: { attributes: 'app.theme' } }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toContain('attributes.app.theme');
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+        });
+
+        it('implies the include next to an explicit include of another relation', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({
+                fields: { attributes: 'department' },
+                relations: ['realm'],
+            }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toContain('attributes.department');
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['realm', 'attributes']);
+        });
+
+        it('keeps the include operator of a dotted key', () => {
+            const parser = new SimpleFieldsParser(buildRegistry());
+
+            const output = parser.parse({ attributes: '+app.theme' }, { schema: 'user' });
+
+            const field = output.value.find((element) => element.name === 'attributes.app.theme');
+
+            expect(field?.operator).toEqual(FieldOperator.INCLUDE);
+        });
+
+        it('hands the full keys to the parent validateMany at the root position', () => {
+            const validateMany = vi.fn((names: string[], _context?: unknown, _position?: unknown) => Object.fromEntries(
+                names.map((name) => [name, name !== 'attributes.salary']),
+            ));
+            const parser = new SimpleParser(buildRegistry({ fields: validateMany }));
+
+            const query = parser.parse(
+                { fields: { attributes: 'department,app.theme,salary' } },
+                { schema: 'user' },
+            );
+
+            expect(validateMany).toHaveBeenCalledTimes(1);
+
+            const [names, context, position] = validateMany.mock.calls[0]!;
+
+            // the key path grouping reorders the keys of one group.
+            expect([...names].sort()).toEqual([
+                'attributes.app.theme',
+                'attributes.department',
+                'attributes.salary',
+            ]);
+            expect(context).toBeUndefined();
+            expect(position).toEqual({
+                parameter: Parameter.FIELDS, 
+                path: '', 
+                schema: 'user', 
+            });
+            expect(query.fields.value.map((field) => field.name)).toEqual([
+                'id',
+                'name',
+                'attributes.department',
+                'attributes.app.theme',
+            ]);
+        });
+
+        it('implies no include when the hook strips every requested key', () => {
+            const validateMany = vi.fn((names: string[]) => Object.fromEntries(
+                names.map((name) => [name, name !== 'attributes.salary']),
+            ));
+            const parser = new SimpleParser(buildRegistry({ fields: validateMany }));
+
+            const query = parser.parse({ fields: { attributes: 'salary' } }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).not.toContain('attributes.salary');
+            expect(query.relations.value).toEqual([]);
+        });
+
+        it('drops the keyed fields when the relations hook rejects the relation', () => {
+            const validate = vi.fn((name: string) => name !== 'attributes');
+            const parser = new SimpleParser(buildRegistry({ relations: validate }));
+
+            const query = parser.parse({ fields: { attributes: 'department' } }, { schema: 'user' });
+
+            expect(validate).toHaveBeenCalledWith('attributes', undefined, expect.anything());
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'name']);
+            expect(query.relations.value).toEqual([]);
+        });
+
+        it('drops the keyed fields when the relation is not allowed', () => {
+            const parser = new SimpleParser(buildRegistry({ relationsAllowed: ['realm'] }));
+
+            const query = parser.parse({ fields: { attributes: 'department' } }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'name']);
+            expect(query.relations.value).toEqual([]);
+        });
+
+        it('keeps the whole map on the fallback path (include without fields)', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({ relations: ['attributes'] }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'name']);
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+        });
+
+        it('keeps the whole map for a root fieldset next to the include', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({ fields: 'id', relations: ['attributes'] }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id']);
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+        });
+
+        it('refuses a reserved key name', () => {
+            const parser = new SimpleFieldsParser(buildRegistry());
+
+            expect(() => parser.parse({ attributes: 'a.constructor' }, { schema: 'user', throwOnFailure: true }))
+                .toThrow();
+        });
+
+        it('keeps ordinary nested relation fields unchanged', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({ fields: { realm: 'name' }, relations: ['realm'] }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'name', 'realm.name']);
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['realm']);
+        });
+    });
+
+    describe('filters', () => {
+        it('parses a dotted key below a keyed relation', () => {
+            const parser = new SimpleFiltersParser(buildRegistry());
+
+            const output = parser.parse({ 'attributes.app.theme': 'dark' }, { schema: 'user' });
+
+            expect(leaves(output).map((leaf) => [leaf.field, leaf.operator, leaf.value])).toEqual([
+                ['attributes.app.theme', FilterFieldOperator.EQUAL, 'dark'],
+            ]);
+        });
+
+        it('parses a nested object below a keyed relation', () => {
+            const parser = new SimpleFiltersParser(buildRegistry());
+
+            const output = parser.parse({ attributes: { department: 'sales' } }, { schema: 'user' });
+
+            expect(leaves(output).map((leaf) => [leaf.field, leaf.value])).toEqual([
+                ['attributes.department', 'sales'],
+            ]);
+        });
+
+        it('parses two keyed filters at once', () => {
+            const parser = new SimpleFiltersParser(buildRegistry());
+
+            const output = parser.parse({ attributes: { department: 'sales', app: { theme: '!dark' } } }, { schema: 'user' });
+
+            expect(leaves(output).map((leaf) => [leaf.field, leaf.operator, leaf.value])).toEqual([
+                ['attributes.department', FilterFieldOperator.EQUAL, 'sales'],
+                ['attributes.app.theme', FilterFieldOperator.NOT_EQUAL, 'dark'],
+            ]);
+        });
+
+        it('drops a keyed filter when the relations hook rejects the relation', () => {
+            const validate = vi.fn((name: string) => name !== 'attributes');
+            const parser = new SimpleParser(buildRegistry({ relations: validate }));
+
+            const query = parser.parse(
+                { filters: { 'attributes.department': 'sales', name: 'x' } },
+                { schema: 'user' },
+            );
+
+            expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['name']);
+        });
+
+        it('refuses a reserved key name', () => {
+            const parser = new SimpleFiltersParser(buildRegistry());
+
+            expect(() => parser.parse({ attributes: { a: { prototype: 'x' } } }, { schema: 'user', throwOnFailure: true }))
+                .toThrow();
+        });
+
+        it('keeps a non-keyed relation path unchanged', () => {
+            const parser = new SimpleFiltersParser(buildRegistry());
+
+            const output = parser.parse({ realm: { name: 'x' } }, { schema: 'user' });
+
+            expect(leaves(output).map((leaf) => leaf.field)).toEqual(['realm.name']);
+        });
+    });
+
+    describe('relations and sorts', () => {
+        it('refuses an include below a keyed relation and keeps the keyed include', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({ relations: ['attributes', 'attributes.x'] }, { schema: 'user' });
+
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+        });
+
+        it('drops a sort by a keyed value', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            const query = parser.parse({ sorts: ['attributes.x', 'id'] }, { schema: 'user' });
+
+            expect(query.sorts.value.map((sort) => sort.name)).toEqual(['id']);
+        });
+
+        it('refuses a sort by a keyed value under a throwing policy', () => {
+            const parser = new SimpleParser(buildRegistry());
+
+            expect(() => parser.parse({ sorts: 'attributes.x' }, { schema: 'user', throwOnFailure: true }))
+                .toThrow();
+        });
+    });
+});

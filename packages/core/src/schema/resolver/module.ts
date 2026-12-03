@@ -877,13 +877,18 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE, input, segment, raw);
         }
 
-        const code = this.checkSegment(segment);
+        // a fieldset of a keyed relation implies its include, so the decoded
+        // includes do not narrow it; the relation policy still applies.
+        const keyed = this.isKeyedRelation(segment);
+        const code = keyed && this.parameter === Parameter.FIELDS ?
+            undefined :
+            this.checkSegment(segment);
 
         if (code) {
             return this.fail(code, input, segment, raw);
         }
 
-        if (this.isKeyedRelation(segment)) {
+        if (keyed) {
             return this.descendKeyed(segment, input, raw, gated);
         }
 

@@ -375,6 +375,12 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 continue;
             }
 
+            if (scope.isKeyedRelation(child.segment as string)) {
+                output.value.push(...this.parseKeyed(grouped[key] as Record<string, string[]>, scope, child, pending));
+
+                continue;
+            }
+
             const childPending : PendingKeyValidation[] = [];
             const relationOutput = this.parseWithScope(grouped[key], child, childPending);
 
@@ -414,6 +420,63 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         });
 
         return new Fields(unique);
+    }
+
+    /**
+     * The fields of a keyed relation: every key is one free-form name, dots
+     * included, so the subgroups the key path grouping split off
+     * (`app` + `theme`) are rejoined (`app.theme`). Each key resolves
+     * against the keyed scope (recording the relation obligation) and is
+     * validated by the PARENT schema as `<relation>.<key>`, since the keys
+     * belong to the parent record.
+     */
+    protected parseKeyed<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        groups: Record<string, string[]>,
+        scope: FieldsScope<RECORD>,
+        child: FieldsScope<RECORD>,
+        pending: PendingKeyValidation[],
+    ) : Field[] {
+        const output : Field[] = [];
+
+        for (const [group, values] of Object.entries(groups)) {
+            for (const value of values) {
+                let key = group === DEFAULT_ID ? value : `${group}.${value}`;
+                let operator: FieldOperator | undefined;
+
+                const character = key.substring(0, 1);
+
+                if (
+                    character === FieldOperator.INCLUDE ||
+                    character === FieldOperator.EXCLUDE
+                ) {
+                    operator = character;
+                    key = key.substring(1);
+                }
+
+                const resolved = child.resolveKey(key);
+
+                if (!resolved.success) {
+                    continue;
+                }
+
+                const name = `${child.segment}.${resolved.name}`;
+
+                output.push(new Field(name, operator));
+
+                if (operator !== FieldOperator.EXCLUDE) {
+                    pending.push({
+                        key: name,
+                        path: name,
+                        schema: scope.schema,
+                        throwOnFailure: scope.throwOnFailure,
+                    });
+                }
+            }
+        }
+
+        return output;
     }
 
     protected normalize<
