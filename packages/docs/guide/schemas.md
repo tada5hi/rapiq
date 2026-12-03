@@ -62,7 +62,7 @@ Every sub-schema also accepts its own `throwOnFailure` and `strict`.
 |---|---|
 | `fields` | `allowed`, `default`, `mapping` (alias to field), `validate` / `validateMany` ([per-key hooks](#validate-hooks-parse-context)) |
 | `filters` | `allowed`, `default` (a default condition), `mapping`, `validate` (per-filter validation hook), `relations` (relations a filter key may traverse; defaults to `relations.allowed`), `arrays` ([JSON array columns](/guide/filters#array-columns) an array operator may target), `caseSensitive` ([exact-equality opt-out](/guide/filters#case-sensitivity)), `indexed` ([index enforcement](#indexes)) |
-| `relations` | `allowed`, `mapping`, `validate` / `validateMany` ([per-key hooks](#validate-hooks-parse-context)) |
+| `relations` | `allowed`, `default` ([default includes](/guide/relations#default-includes)), `mapping`, `validate` / `validateMany` ([per-key hooks](#validate-hooks-parse-context)) |
 | `sorts` | `allowed`, `default`, `relations` (relations a sort key may traverse; defaults to `relations.allowed`), `mapping`, `validate` / `validateMany` ([per-key hooks](#validate-hooks-parse-context)), `indexed` ([index enforcement](#indexes)) |
 | `pagination` | `maxLimit` |
 | `groups` | `allowed` (bare columns), `functions` (built-in `bucket` or [named functions](/guide/grouping#named-functions)), `validate` ([per-term hook](/guide/grouping#validate-hooks)); fail-closed, see [Declaring what may be grouped](/guide/grouping#declaring) |
@@ -81,6 +81,7 @@ Defaults fill the gaps when a client sends nothing (or nothing valid) for a para
 - `fields.default`: the selection when no fields are requested; `+`/`-` modifiers in client input extend/shrink it instead of replacing it.
 - `filters.default`: a condition applied when the client sends no filters.
 - `sorts.default`: the order applied when nothing valid was requested.
+- `relations.default`: the includes applied when the client sends none; any client include replaces them.
 - `pagination.maxLimit`: doubles as the applied limit when the client requests none.
 
 A parameter absent from the input is still parsed, so defaults always apply, even when the client sends nothing at all.
@@ -105,7 +106,7 @@ Per parameter, "declared" means:
 | `fields` | `allowed` or `default` is set (validated against both lists) |
 | `filters` | `allowed` is set (a `default` condition alone still applies, but clients cannot filter); an array operator on a non-relation field additionally needs that field in [`arrays`](/guide/filters#array-columns) |
 | `sorts` | `allowed` or `default` is set (the allow-list derives from the default's keys) |
-| `relations` | `allowed` is set |
+| `relations` | `allowed` or `default` is set (default entries count as allowed) |
 | `pagination` | always; `maxLimit` remains the only constraint |
 | `groups` / `aggregates` | not affected: a bound schema is fail-closed for them with or without strict mode |
 
@@ -372,6 +373,8 @@ userSchema.describe();
 //     pagination: { maxLimit: 50 },
 //     relations: {
 //         allowed: ['realm', 'items'],
+//         default: null,
+//         keyed: null,
 //         schemas: { realm: 'realm', items: 'item' },
 //     },
 //     sorts: { allowed: ['id', 'name', 'age'], default: { id: 'DESC' }, relations: null, indexed: false },

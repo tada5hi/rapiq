@@ -6,7 +6,7 @@ Load related resources alongside the primary one, and unlock their fields for [s
 |---|---|
 | URL key | `include` |
 | AST nodes | `Relations` / `Relation { name }` |
-| Schema options | `allowed`, `mapping`, `validate` / `validateMany` |
+| Schema options | `allowed`, `default`, `mapping`, `validate` / `validateMany` |
 
 ## On the wire
 
@@ -60,8 +60,30 @@ defineSchema<User>({
 | Option | Description |
 |---|---|
 | `allowed` | Traversable relation names. Omit to allow all; `[]` blocks the parameter. |
+| `default` | Relations included when the client sends no include. See [Default includes](#default-includes). |
 | `mapping` | Alias → relation translation applied before validation. |
 | `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): may this actor traverse this relation? See below. |
+
+### Default includes
+
+`default` lists the relations a read includes when the client sends no `include` (absent, `include=` or an empty list):
+
+```typescript
+defineSchema<User>({
+    relations: {
+        allowed: ['items'],
+        default: ['realm'],
+    },
+});
+```
+
+- Any include from the client replaces the default, even one naming another relation (`include=items` reads `items` only).
+- Like `fields.default`, a default entry counts as allowed: the client may also include it explicitly, and declaring `default` without `allowed` makes the default the allow-list. A default entry is a canonical relation name (no `mapping`), and its parents are included like for an explicit include.
+- Defaults are server-authored and bypass the relations `validate` / `validateMany` hooks, the same as the fields, filters and sorts defaults (hooks on defaults are tracked in [#1017](https://github.com/tada5hi/rapiq/issues/1017)). Otherwise a default include acts like an explicit one: it gates fields input addressing a relation, the related schema's field defaults are projected, and a [keyed](#keyed-relations) default gets its key gate.
+- Only the root schema of a parse applies its default; a related schema's `default` does not chain.
+- A grouped read hydrates no relation, so it drops a default include no filter traverses, without an error under `throwOnFailure`.
+- Schema-aware encoding never writes the default onto the wire; the receiving parse applies it.
+- [`describe()`](/guide/schemas) lists it in `relations.default` and folds it into `relations.allowed`.
 
 ## Keyed relations
 
@@ -120,6 +142,7 @@ At load time the gate keeps a key under the parse-time rule: a truthy verdict ac
 Where the gate exists and who honours it:
 
 - Only parser output carries it. `defineQuery`, a hand-built `Query` and a standalone relations sub-parser carry none, so a whole-map read of such a query is not gated.
+- A relation the server needs by default belongs in [`relations.default`](#default-includes), which the parser applies and gates. A relation added after parsing with `defineQuery` + `mergeQueries` is not gated, the same as server-added fields; see [#1017](https://github.com/tada5hi/rapiq/issues/1017).
 - [`mergeQueries`](/guide/merging-queries) keeps a gate from either side: merging a server query that names `attributes` with a parsed client query keeps the client's gate. When both sides carry one, a key survives only if both keep it.
 - Merging a gate bound by a synchronous `parse()` with one bound by `parseAsync()` over an async hook throws `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` when the combined gate is called, even if the caller awaits it: the synchronous side refuses the async hook. Parse both sides the same way.
 - [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations), [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations) and [@rapiq/adapter-memory](/packages/adapter-memory) honour it. [@rapiq/adapter-prisma](/packages/adapter-prisma) and [@rapiq/adapter-drizzle](/packages/adapter-drizzle) refuse a relation carrying one with `featureUnsupported('relations:key-gate')`, Prisma's `count()` included (it serializes through the same `execute`).
