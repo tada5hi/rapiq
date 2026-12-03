@@ -77,7 +77,7 @@ defineSchema<User>({
 });
 ```
 
-A keyed relation is still a relation: it must be permitted like any other (`allowed`, or a filters `relations` list) and passes the relation hooks. It needs no registered schema. A `keyed` declaration on a schema that is not the root of a query is inert. [`describe()`](/guide/schemas) lists it in `relations.keyed` and not in `relations.schemas`.
+A keyed relation is still a relation: it must be permitted like any other (`allowed`, or a filters `relations` list) and passes the relation hooks. It needs no registered schema. A relation a schema declares keyed is keyed only where that schema is the root of the query; reached from another root (`include=user.attributes` on a `user_role` query) it is refused for every parameter, even when a registered schema is mapped to it. [`describe()`](/guide/schemas) lists it in `relations.keyed` and not in `relations.schemas`.
 
 The key is **everything after `attributes.`, dots included**: `attributes.app.theme` names the key `app.theme`. A key segment named `__proto__`, `constructor` or `prototype` is refused, in all three dialects.
 
@@ -88,13 +88,15 @@ The key is **everything after `attributes.`, dots included**: `attributes.app.th
 | `fields[attributes]=-salary` | an exclusion-only fieldset: the whole map minus `salary` |
 | `filter[attributes.department]=sales&filter[attributes.location]=berlin` | one condition per key, each matched on its own row, so the two keys may sit on two different rows |
 | `sort=attributes.x` | refused with `keyNotAllowed` (silently dropped in a non-strict parse) |
-| `include=attributes.x` | refused: a keyed relation cannot be entered further |
+| `include=attributes.x` | read as `include=attributes`: the path below the keyed relation is refused (`keyPathNotAllowed`, dropped in a non-strict parse) and its parent include is kept |
+| `sort=attributes` | refused with `keyNotAllowed`: a map has no order |
+| `include=user.attributes` (from another root) | refused with `keyPathNotAllowed`, for every parameter: only relations of the root schema are keyed |
 
 Only equality-style operators are served by the backends that read the map from a key-value table; see [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations) and [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations).
 
 ### Gating keys
 
-Concrete keys reach the **parent** schema's hooks as `attributes.<key>`: the `fields.validateMany` / `fields.validate` hooks receive the key, and the filters `validate` hook receives a leaf with `field: 'attributes.<key>'`. A key the hook rejects never enters the AST. Nobody requested the names of a whole-map read (`include=attributes`), so the parse-time hooks cannot see them; the adapter gates those when it loads them, through the `validate` option of `hydrate`, which receives query keys (`attributes.<key>`). Reuse the same function for both:
+Concrete keys reach the **parent** schema's hooks as `attributes.<key>`: the `fields.validateMany` / `fields.validate` hooks receive the key, and the filters `validate` hook receives a leaf with `field: 'attributes.<key>'`. A key the hook rejects never enters the AST. Nobody requested the names of a whole-map read (`include=attributes`), so the parse-time hooks cannot see them; they are gated when the map is loaded. That gate is [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations)'s: the `validate` option of `hydrate` receives query keys (`attributes.<key>`). [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations) has none, so a caller running its loads filters the rows itself before `merge`. Reuse the same function for both hooks:
 
 ```typescript
 const { hydrate } = adapter.execute(query);

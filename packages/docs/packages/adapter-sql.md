@@ -234,7 +234,7 @@ const output = applyFieldConditions(query.fields, rows);
 
 ## Key-value tables
 
-`keyValueTables` serves undotted root keys from `(name, value)` rows of a side table. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flat(names)` (exported from this package) mounts each stored key as a flat property:
+`keyValueTables` serves keys from `(name, value)` rows of a side table: undotted root keys through a `flat` mount, and the `<relation>.<key>` keys of a [keyed relation](#keyed-relations) through a `nested` one. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flat(names)` (exported from this package) mounts each stored key as a flat property:
 
 ```typescript
 import { eq } from '@rapiq/core';
@@ -285,7 +285,9 @@ The registry behind this (the `IKeyValueTableRegistry` contract and its `KeyValu
 
 `nested(relation)` (exported from this package) mounts the stored keys as a map under a root [keyed relation](/guide/relations#keyed-relations): `attributes.<key>` resolves to the stored key `<key>`, dots kept, and `apply` sets `entity.attributes` to the map. `relation` must be a non-empty, undotted root relation, otherwise `featureUnsupported('key-value:nested-relation')` is thrown. A nested mount overlapping a flat name or another nested mount is a `key-value:overlap` fault.
 
-The relation is served entirely by the table and is never joined, in record reads and grouped reads alike; the relations the adapter would have joined are reported by `getKeyValueRelations()` (experimental). A hand-built query using `attributes.x` as a relation is refused with `featureUnsupported('relations:keyed-child')`. An include loads every row of the parent (`names` unset); a fieldset narrows the load to the named keys. `merge` mounts `{}` for a parent without rows; a requested key without a row is absent. See the [TypeORM adapter](/packages/adapter-typeorm#keyed-relations) for the `hydrate` gate.
+The relation is served entirely by the table and is never joined, in record reads and grouped reads alike; the relations sub-adapter's `getKeyValueRelations()` (experimental) lists the included relations a mount serves instead. A hand-built query using `attributes.x` as a relation is refused with `featureUnsupported('relations:keyed-child')`. An include loads every row of the parent (`names` unset); a fieldset narrows the load to the named keys. `merge` mounts `{}` for a parent without rows; a requested key without a row is absent.
+
+This adapter has **no whole-map gate**: a load with `names` unset reads every row of the parent, and `merge` mounts every row it is handed. The parse-time hooks only see keys a fieldset names, so for a whole-map read (`include=attributes`) the caller must filter the rows by their key column through its own gate before passing them to `merge`. The [TypeORM adapter](/packages/adapter-typeorm#keyed-relations) does this through the `validate` option of `hydrate`.
 
 ## Grouped queries {#grouped-queries}
 

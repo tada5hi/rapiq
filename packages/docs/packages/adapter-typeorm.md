@@ -184,7 +184,7 @@ await hydrate(entities);
 | `decode` | Turns a stored row into the value mounted on the entity. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the fields of `condition`, even when one of those is declared `select: false`; any other `select: false` column is not loaded. |
 | `encode` | Turns a filter operand into the stored `value` (and an optional `condition` on the row for that operand, e.g. `eq('valueType', 'boolean')`, rendered like the table's `condition`); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
 
-Only **undotted root keys** are served. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
+A `flat` mount serves **undotted root keys** only; the keys of a [keyed relation](#keyed-relations) are served through a `nested` mount. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
 
 ### Selecting
 
@@ -333,7 +333,7 @@ assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
 });
 ```
 
-Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). Only undotted root keys are served, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
+Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A `flat` mount serves undotted root keys only, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
 
 A keyed relation (`relations.keyed`) must be served by a `nested` mount: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyed:<name>`, and a nested mount whose relation the schema does not declare keyed as `<TargetName>.mount:<relation>`. A served keyed relation need not exist as an entity relation. Keyed keys in `sorts` or `indexes` are mismatches.
 
