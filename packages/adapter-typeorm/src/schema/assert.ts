@@ -167,19 +167,14 @@ export function assertSchemaMatchesEntity<
 
     // a served name, root or `<relation>.<key>`, backs neither a sort
     // (the adapter refuses it) nor an index (a text value cannot):
-    // both are plain column checks.
-    const isServedRelationKey = (key: string) => tables.some(
-        (table) => !!table.mount &&
-            typeof table.mount.relation !== 'undefined' &&
-            table.mount.resolve(key) !== undefined,
-    );
-
+    // both are plain column checks. An undotted key is decided by its
+    // head alone, so `isServed` only answers for a dotted (nested) key.
     const checkPlainKeys = (keys: string[] | string[][]) => {
         for (const key of keys.flat()) {
             if (
                 typeof key === 'string' &&
                 !columns.has(key) &&
-                (headOf(key) === key || isServedRelationKey(key))
+                (headOf(key) === key || isServed(key))
             ) {
                 invalid.add(key);
             } else {
