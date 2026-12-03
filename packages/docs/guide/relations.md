@@ -150,7 +150,7 @@ Where the gate exists and who honours it:
 - [`mergeQueries`](/guide/merging-queries) keeps a gate from either side: merging a server query that names `attributes` with a parsed client query keeps the client's gate. When both sides carry one, a key survives only if both keep it.
 - Merging a gate bound by a synchronous `parse()` with one bound by `parseAsync()` over an async hook throws `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` when the combined gate is called, even if the caller awaits it: the synchronous side refuses the async hook. Parse both sides the same way.
 - [@rapiq/adapter-typeorm](/packages/adapter-typeorm#key-value-relations), [@rapiq/adapter-sql](/packages/adapter-sql#key-value-relations) and [@rapiq/adapter-memory](/packages/adapter-memory) honour it. [@rapiq/adapter-prisma](/packages/adapter-prisma) and [@rapiq/adapter-drizzle](/packages/adapter-drizzle) refuse a relation carrying one with `featureUnsupported('relations:key-gate')`, Prisma's `count()` included (it serializes through the same `execute`).
-- The closure captures the request context, so a query carrying one is request-bound: [`@rapiq/cache`](/packages/cache) does not share it (`isCacheable` answers `false`), it never reaches the wire, and a parsed `Query` must not be reused across requests.
+- The closure captures the request context, so a query carrying one is request-bound: it never reaches the wire, and a parsed `Query` must not be reused across requests. [`@rapiq/cache`](/packages/cache) does not share a whole-map read through it (`isCacheable` answers `false`); a fieldset naming keys of the relation never consults the gate and stays cacheable.
 
 Two consequences of the rules above:
 

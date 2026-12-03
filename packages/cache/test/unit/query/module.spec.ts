@@ -7,6 +7,7 @@
 
 import {
     Field,
+    FieldOperator,
     Fields,
     ITSELF,
     Query,
@@ -103,6 +104,26 @@ describe('src/query/module.ts', () => {
                     new Relation('realm'),
                     new Relation('attributes', (keys) => keys),
                 ]),
+            });
+
+            expect(isCacheable(query)).toBeFalsy();
+        });
+
+        it('should accept a gated key-value relation whose keys the fieldset names', () => {
+            // only the named keys load, judged at parse time: the gate never runs.
+            const query = new Query({
+                relations: new Relations([new Relation('attributes', (keys) => keys)]),
+                fields: new Fields([new Field('id'), new Field('attributes.department')]),
+            });
+
+            expect(isCacheable(query)).toBeTruthy();
+        });
+
+        it('should refuse a gated key-value relation with an exclusion-only fieldset', () => {
+            // a whole-map read minus the exclusions: the gate decides per request.
+            const query = new Query({
+                relations: new Relations([new Relation('attributes', (keys) => keys)]),
+                fields: new Fields([new Field('attributes.salary', FieldOperator.EXCLUDE)]),
             });
 
             expect(isCacheable(query)).toBeFalsy();

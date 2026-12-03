@@ -13,6 +13,7 @@ import type {
     SchemaRegistry,
 } from '@rapiq/core';
 import {
+    FieldOperator,
     FilterCompoundOperator,
     FilterFieldOperator,
     ITSELF,
@@ -41,7 +42,9 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
  * projection depends on who asked, which the cache key cannot carry. A
  * `Relation` carrying a key gate (`validateKeys`, bound by the parser for
  * a key-value relation) decides per request which keys a whole-map read
- * exposes, so the same holds for it.
+ * exposes, so the same holds for it, unless the fieldset names keys of
+ * the relation: only those load, judged at parse time, and the gate never
+ * runs.
  */
 export function isCacheable(query: IQuery) : boolean {
     for (const field of query.fields.value) {
@@ -51,12 +54,27 @@ export function isCacheable(query: IQuery) : boolean {
     }
 
     for (const relation of query.relations.value) {
-        if (typeof relation.validateKeys !== 'undefined') {
+        if (
+            typeof relation.validateKeys !== 'undefined' &&
+            !namesRelationKeys(query, relation.name)
+        ) {
             return false;
         }
     }
 
     return true;
+}
+
+/**
+ * Whether the fieldset names keys of the relation `name` (not exclusions
+ * only): every adapter then loads exactly those keys, which the parse
+ * already judged, and never consults the relation's key gate.
+ */
+function namesRelationKeys(query: IQuery, name: string) : boolean {
+    const prefix = `${name}.`;
+
+    return query.fields.value.some((field) => field.operator !== FieldOperator.EXCLUDE &&
+        field.name.startsWith(prefix));
 }
 
 /**
