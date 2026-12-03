@@ -227,6 +227,27 @@ describe('keyed relations', () => {
             });
         });
 
+        it('refuses the bare keyed relation name outside the relations parameter', () => {
+            // open allow-lists: the bare name must not pass as a column
+            // and address the whole map around the key gate.
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            for (const parameter of [Parameter.FIELDS, Parameter.FILTERS, Parameter.SORTS]) {
+                const scope = ResolutionScope.for(registry, parameter, 'user');
+
+                expect(scope.resolveKey('attributes')).toMatchObject({
+                    success: false,
+                    code: 'keyNotPermitted',
+                });
+                expect(scope.resolveKey('attributes.department').success).toBe(parameter !== Parameter.SORTS);
+            }
+        });
+
         it('keeps the include of the keyed relation itself', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user');
 

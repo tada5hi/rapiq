@@ -928,8 +928,13 @@ export class ResolutionScope<
     /**
      * Verdict for a leaf that names a keyed relation itself: refused below
      * the parameter root (`pathNotPermitted`, see
-     * {@link isNestedKeyedRelation}), and refused as a sort key at the
-     * root (`keyNotPermitted`), since a map of named values has no order.
+     * {@link isNestedKeyedRelation}), and refused at the root
+     * (`keyNotPermitted`) for every parameter but relations: the keyed
+     * relation is no column, so a bare `fields=attributes` or
+     * `filters[attributes]` would address the whole map around the key
+     * gate (a column read the backend cannot serve), and a map of named
+     * values has no order to sort by. Its entries are addressed as
+     * `attributes.<key>`, the map itself through the relations parameter.
      */
     protected checkKeyedLeaf(name: string) : KeyResolutionErrorCode | undefined {
         if (this.isNestedKeyedRelation(name)) {
@@ -937,7 +942,7 @@ export class ResolutionScope<
         }
 
         if (
-            (this.parameter === Parameter.SORTS || this.parameter === Parameter.SORT) &&
+            this.parameter !== Parameter.RELATIONS &&
             this.isKeyedRelation(name)
         ) {
             return KeyResolutionErrorCode.KEY_NOT_PERMITTED;

@@ -476,6 +476,48 @@ describe('simple keyed relations', () => {
         });
     });
 
+    describe('bare keyed relation name', () => {
+        // open allow-lists and a deny-list hook: the bare name must neither
+        // pass the hook as a column nor address the whole map around it.
+        function buildOpenRegistry() : SchemaRegistry {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: {
+                    validateMany: (names: string[]) => Object.fromEntries(
+                        names.map((name) => [name, name !== 'attributes.salary']),
+                    ),
+                },
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            return registry;
+        }
+
+        it('drops the keyed relation name as a bare field', () => {
+            const parser = new SimpleParser(buildOpenRegistry());
+
+            const query = parser.parse({ fields: ['id', 'attributes'] }, { schema: 'user' });
+
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id']);
+            expect(query.relations.value).toEqual([]);
+            expect(issueCodes(() => parser.parse({ fields: 'attributes' }, { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_NOT_ALLOWED]);
+        });
+
+        it('drops the keyed relation name as a bare filter key', () => {
+            const parser = new SimpleParser(buildOpenRegistry());
+
+            const query = parser.parse({ filters: { attributes: 'null', id: '1' } }, { schema: 'user' });
+
+            expect(isFilter(query.filters) ? [query.filters.field] : query.filters.value.map((f) => (f as IFilter).field))
+                .toEqual(['id']);
+            expect(issueCodes(() => parser.parse({ filters: { attributes: 'null' } }, { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_NOT_ALLOWED]);
+        });
+    });
+
     describe('non-root position', () => {
         it('drops the include of a keyed relation reached from another root', () => {
             const parser = new SimpleParser(buildNestedRegistry());

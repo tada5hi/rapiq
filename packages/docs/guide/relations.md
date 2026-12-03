@@ -115,6 +115,7 @@ The key is **everything after `attributes.`, dots included**: `attributes.app.th
 | `sort=attributes.x` | refused with `keyNotAllowed` (silently dropped in a non-strict parse) |
 | `include=attributes.x` | read as `include=attributes`: the path below the keyed relation is refused (`keyPathNotAllowed`, dropped in a non-strict parse) and its parent include is kept |
 | `sort=attributes` | refused with `keyNotAllowed`: a map has no order |
+| `fields=attributes`, `filter[attributes]=…` | refused with `keyNotAllowed` (dropped in a non-strict parse): the bare name is no column; address a key as `attributes.<key>` and the whole map with `include=attributes` |
 | `include=user.attributes` (from another root) | refused with `keyPathNotAllowed`, for every parameter: only relations of the root schema are keyed |
 
 Only equality-style operators are served by the backends that read the map from a key-value table; see [@rapiq/adapter-typeorm](/packages/adapter-typeorm#keyed-relations) and [@rapiq/adapter-sql](/packages/adapter-sql#keyed-relations).
