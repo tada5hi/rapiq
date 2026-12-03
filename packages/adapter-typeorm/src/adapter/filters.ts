@@ -5,12 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError, toDate } from '@rapiq/core';
-import type { DialectOptions, TemporalKind } from '@rapiq/adapter-sql';
+import { AdapterError, ErrorCode, toDate } from '@rapiq/core';
+import type { DialectOptions, KeyValueResolved, TemporalKind } from '@rapiq/adapter-sql';
 import { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
+import type { KeyValueTable } from './key-value-table';
 import type { RelationsAdapter } from './relations';
 
 /**
@@ -470,6 +471,49 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         }
 
         return column.databaseName;
+    }
+
+    /**
+     * The key-value table's path (schema included) as the driver
+     * escapes it, read from the target's entity metadata.
+     */
+    protected override keyValueTableName(resolved: KeyValueResolved) : string {
+        const { tablePath } = this.keyValueMetadata(resolved);
+
+        return tablePath
+            .split('.')
+            .map((segment) => this.escapeField(segment))
+            .join('.');
+    }
+
+    /**
+     * A key-value table column is named by its property on the target
+     * entity (`userId` -> `user_id`).
+     */
+    protected override keyValueColumn(resolved: KeyValueResolved, column: string) : string {
+        const metadata = this.keyValueMetadata(resolved);
+        const found = metadata.findColumnWithPropertyPath(column);
+
+        if (!found) {
+            // a descriptor naming no column of its target is a server
+            // configuration fault, not a client error.
+            throw new AdapterError({
+                message: `The key-value table ${metadata.name} has no property ${column}.`,
+                code: ErrorCode.NONE,
+            });
+        }
+
+        return found.databaseName;
+    }
+
+    protected keyValueMetadata(resolved: KeyValueResolved) : EntityMetadata {
+        const { target } = resolved.table as Partial<KeyValueTable>;
+
+        if (typeof target === 'undefined') {
+            throw AdapterError.featureUnsupported('filters:key-value-target');
+        }
+
+        return this.queryBuilder.connection.getMetadata(target);
     }
 
     child(): this {

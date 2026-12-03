@@ -11,12 +11,15 @@ import {
     Index,
     JoinColumn,
     ManyToOne,
+    OneToMany,
     PrimaryGeneratedColumn,
     Unique,
 } from 'typeorm';
+import type { Relation } from 'typeorm';
 import { Profile } from './profile';
 import { Realm } from './realm';
 import { Role } from './role';
+import { UserAttribute } from './user-attribute';
 
 @Index(['realm_id', 'email'])
 @Unique(['first_name', 'last_name'])
@@ -81,4 +84,7 @@ export class User {
     @ManyToOne(() => Realm, (role: Realm) => role.id, { nullable: true })
     @JoinColumn({ name: 'realm_id' })
     realm: Realm;
+
+    @OneToMany(() => UserAttribute, (attribute: UserAttribute) => attribute.user)
+    attributes: Relation<UserAttribute[]>;
 }

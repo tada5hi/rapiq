@@ -12,8 +12,9 @@ import { Realm } from './entity/realm';
 import { Role } from './entity/role';
 import { RoleDetail } from './entity/role-detail';
 import { User } from './entity/user';
+import { UserAttribute } from './entity/user-attribute';
 
-const entities = [Role, RoleDetail, User, Realm, Activity, ActivityTag];
+const entities = [Role, RoleDetail, User, UserAttribute, Realm, Activity, ActivityTag];
 
 /**
  * DataSource options for the live-database specs. Defaults to an in-memory
@@ -51,7 +52,7 @@ export function createDataSourceOptions() : DataSourceOptions {
 export function createMysqlDataSourceOptions() : DataSourceOptions {
     return {
         type: 'mysql',
-        entities: [Role, RoleDetail, User, Realm],
+        entities: [Role, RoleDetail, User, UserAttribute, Realm],
         database: 'test',
     };
 }

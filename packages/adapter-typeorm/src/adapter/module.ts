@@ -10,6 +10,7 @@ import { AdapterError, assertGroupedQuery, isGroupedQuery } from '@rapiq/core';
 import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
+    KeyValueTables,
     QueryVisitor,
     buildGroupedClauses,
     normalizeGroupedRows,
@@ -19,6 +20,7 @@ import { resolveQueryDialect } from '../dialect';
 import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
+import type { KeyValueTable } from './key-value-table';
 import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
 import { PaginationAdapter } from './pagination';
@@ -38,14 +40,64 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
     protected readonly options : TypeormAdapterOptions;
 
+    /**
+     * One registry per adapter, shared by every sub-adapter and by the
+     * filters of the to-many `EXISTS` subquery.
+     */
+    protected readonly keyValueTables : KeyValueTables<KeyValueTable> | undefined;
+
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
         this.queryBuilder = options.queryBuilder;
+        this.keyValueTables = this.buildKeyValueTables(options.keyValueTables);
+
         this.relations = new RelationsAdapter(options.queryBuilder, options.relations);
         this.fields = new FieldsAdapter(options.queryBuilder, this.relations);
+        this.fields.setKeyValueTables(this.keyValueTables);
         this.filters = new FiltersAdapter(options.queryBuilder, this.relations);
+        this.filters.setKeyValueTables(this.keyValueTables);
         this.pagination = new PaginationAdapter(options.queryBuilder);
         this.sorts = new SortsAdapter(options.queryBuilder, this.relations);
+        this.sorts.setKeyValueTables(this.keyValueTables);
+    }
+
+    /**
+     * Build the registry. With root metadata, a table without
+     * `parentKey` correlates on the root's single primary column, and
+     * a served key the root stores itself (a column or a relation) is
+     * refused.
+     */
+    protected buildKeyValueTables(tables: KeyValueTable[] | undefined) : KeyValueTables<KeyValueTable> | undefined {
+        if (!tables) {
+            return undefined;
+        }
+
+        const { mainAlias } = this.queryBuilder.expressionMap;
+
+        if (!mainAlias || !mainAlias.hasMetadata) {
+            return new KeyValueTables(tables);
+        }
+
+        const { metadata } = mainAlias;
+
+        const registry = new KeyValueTables(tables.map((table) => {
+            if (table.parentKey) {
+                return table;
+            }
+
+            if (metadata.primaryColumns.length !== 1) {
+                throw AdapterError.featureUnsupported('key-value:composite-key');
+            }
+
+            return { ...table, parentKey: metadata.primaryColumns[0]!.propertyPath };
+        }));
+
+        registry.assertNoOverlap([
+            ...metadata.columns.map((column) => column.propertyPath),
+            ...metadata.relations.map((relation) => relation.propertyName),
+        ]);
+
+        return registry;
     }
 
     /**
@@ -288,6 +340,9 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const relations = new RelationsAdapter(queryBuilder, this.options.relations);
         const filters = new FiltersAdapter(queryBuilder, relations);
+
+        // served keys correlate with this builder's own alias.
+        filters.setKeyValueTables(this.keyValueTables);
 
         query.filters.accept(new FiltersVisitor(filters, { caseSensitive: options.caseSensitive }));
 
