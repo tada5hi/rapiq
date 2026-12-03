@@ -375,6 +375,45 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
         });
     });
 
+    describe('chained alias', () => {
+        // x aliases items, and items aliases realm: the canonical name a
+        // resolution returns must not be mapped a second time (#1019).
+        function buildChainedRegistry() : SchemaRegistry {
+            const local = new SchemaRegistry();
+
+            local.add(defineSchema({
+                name: 'user',
+                filters: {
+                    allowed: ['id', 'items', 'realm'],
+                    mapping: { x: 'items', items: 'realm' },
+                },
+                relations: { allowed: ['items', 'realm'] },
+                schemaMapping: { items: 'item' },
+            }));
+            local.add(defineSchema({ name: 'item', filters: { allowed: ['id'] } }));
+            local.add(defineSchema({ name: 'realm', filters: { allowed: ['id', 'secret'] } }));
+
+            return local;
+        }
+
+        it('should descend the canonical target of an array operator without mapping it again', () => {
+            const scope = ResolutionScope.for(buildChainedRegistry(), Parameter.FILTERS, 'user');
+            const resolved = scope.resolveKey('x', 'x', { relationTarget: true });
+
+            expect(resolved).toMatchObject({ success: true, name: 'items' });
+
+            const interior = scope.descendElement('items') as ResolutionScope<'filters'>;
+
+            expect(interior).toBeInstanceOf(ResolutionScope);
+            expect(interior.path).toEqual(['items']);
+            expect(interior.resolveKey('id').success).toBeTruthy();
+            expect(interior.resolveKey('secret')).toMatchObject({
+                success: false,
+                code: KeyResolutionErrorCode.KEY_NOT_PERMITTED,
+            });
+        });
+    });
+
     describe('definition', () => {
         const cases : [string, Record<string, any>][] = [
             ['relations.allowed', { relations: { allowed: ['comments'] } }],

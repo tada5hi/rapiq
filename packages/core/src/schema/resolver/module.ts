@@ -686,7 +686,11 @@ export class ResolutionScope<
             return ResolutionScope.forElement(this, name, this.undeclaredElementMode());
         }
 
-        const verdict = this.descend(name, { optional: true });
+        // `name` is a resolved, canonical leaf: descending it through
+        // descend() would apply the mapping a second time, so a chained
+        // alias (`x` -> `items`, `items` -> `realm`) would bind the
+        // interior to the wrong schema.
+        const verdict = this.descendSegment(name, name, name, true);
 
         if (verdict instanceof ResolutionScope) {
             // an unbound root descends by registry name and may land on a

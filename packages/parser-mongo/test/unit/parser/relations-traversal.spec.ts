@@ -691,3 +691,45 @@ describe('mongo array operators on a standalone filters schema (PR #1007 review)
         );
     });
 });
+
+/**
+ * x aliases items, and items aliases realm: an array operator's interior
+ * must bind the schema of the canonical target, like a dotted path (#1019).
+ */
+function buildChainedRegistry() : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        filters: {
+            allowed: ['id', 'items', 'realm'],
+            mapping: { x: 'items', items: 'realm' },
+        },
+        relations: { allowed: ['items', 'realm'] },
+        schemaMapping: { items: 'item' },
+    }));
+    registry.add(defineSchema({ name: 'item', filters: { allowed: ['id'] } }));
+    registry.add(defineSchema({ name: 'realm', filters: { allowed: ['id', 'secret'] } }));
+
+    return registry;
+}
+
+describe('chained alias inside an array operator', () => {
+    it('checks the interior against the canonical target schema', () => {
+        const parser = new MongoParser(buildChainedRegistry());
+
+        for (const filters of [{ x: { $elemMatch: { secret: 'v' } } }, { 'x.secret': 'v' }]) {
+            expectRejected(
+                () => parser.parse({ filters }, { schema: 'user', throwOnFailure: true }),
+                { code: ErrorCode.KEY_NOT_ALLOWED },
+            );
+        }
+
+        const query = parser.parse(
+            { filters: { x: { $elemMatch: { id: '1' } } } },
+            { schema: 'user', throwOnFailure: true },
+        );
+
+        expect(treeFields(query.filters)).toEqual(['items', 'id']);
+    });
+});
