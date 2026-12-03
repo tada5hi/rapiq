@@ -18,7 +18,12 @@ import {
     Relations,
 } from '@rapiq/core';
 import type { RelationKeysValidator } from '@rapiq/core';
-import { applyQuery, compileFields, compileFilters } from '../../src';
+import {
+    applyQuery,
+    compileFields,
+    compileFilters,
+    compileQuery,
+} from '../../src';
 
 const rows = [
     { id: 1, attributes: { department: 'sales', 'app.theme': 'dark' } },
@@ -60,9 +65,36 @@ describe('keyed relation entries', () => {
                 { id: 1, attributes: { 'app.theme': 'dark' } },
                 { id: 2, attributes: { 'app.theme': 'light' } },
             ]);
+            // one call per applyQuery, over the keys of every record.
+            expect(validateKeys).toHaveBeenCalledTimes(1);
             expect(validateKeys).toHaveBeenCalledWith(['attributes.department', 'attributes.app.theme']);
             // the input is never mutated.
             expect(rows[0]!.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
+        });
+
+        it('should batch the keys of every returned record into one call', () => {
+            const validateKeys = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.b'));
+            const data = [
+                { id: 1, attributes: { a: 1, b: 2 } },
+                { id: 2, attributes: { c: 3 } },
+                { id: 3 },
+            ];
+
+            const output = applyQuery(query(validateKeys), data);
+
+            expect(validateKeys).toHaveBeenCalledTimes(1);
+            expect(validateKeys).toHaveBeenCalledWith(['attributes.a', 'attributes.b', 'attributes.c']);
+            expect(output.data).toEqual([
+                { id: 1, attributes: { a: 1 } },
+                { id: 2, attributes: { c: 3 } },
+                { id: 3 },
+            ]);
+        });
+
+        it('should still gate a single record through the compiled projector', () => {
+            const compiled = compileQuery(query((keys) => keys.filter((key) => key !== 'attributes.department')));
+
+            expect(compiled.projector!(rows[0]!)).toEqual({ id: 1, attributes: { 'app.theme': 'dark' } });
         });
 
         it('should apply the gate next to an exclusion-only fieldset', () => {

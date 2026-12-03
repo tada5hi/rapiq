@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { RelationKeyGate } from '../parameter';
 import type {
     Comparator,
     Predicate,
@@ -15,7 +16,17 @@ import type {
 export type CompiledQueryContext<T> = {
     predicate: Predicate,
     comparator?: Comparator<T>,
+    /**
+     * The projector of a single record, key gates included.
+     */
     projector?: Projector<T>,
+    /**
+     * The key gates of the included relations, applied to the whole
+     * page at once by `apply()`; `fieldsProjector` then projects each
+     * record without them.
+     */
+    keyGate?: RelationKeyGate<T>,
+    fieldsProjector?: Projector<T>,
     slicer: Slicer,
     pagination: {
         limit?: number,

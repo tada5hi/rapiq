@@ -30,7 +30,7 @@ import {
     RelationsVisitor,
     SortsVisitor,
     createFieldConditionRedactor,
-    createRelationKeyGateRedactor,
+    createRelationKeyGate,
 } from './parameter';
 import { CompiledQuery } from './query';
 
@@ -63,14 +63,13 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
 
         // a whole map under a gated keyed relation keeps only the keys
         // its gate lets through, before any projection.
-        const keyGate = createRelationKeyGateRedactor<T>(expr.relations.value, expr.fields.value);
+        const keyGate = createRelationKeyGate<T>(expr.relations.value, expr.fields.value);
+        const fieldsProjector = projector;
 
         if (keyGate) {
-            const inner = projector;
-
-            projector = inner ?
-                (input) => inner(keyGate(input)) :
-                keyGate;
+            projector = fieldsProjector ?
+                (input) => fieldsProjector(keyGate.apply([input])[0] as T) :
+                (input) => keyGate.apply([input])[0] as T;
         }
 
         let comparator : Comparator<T> | undefined;
@@ -83,6 +82,8 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive })),
             comparator,
             projector,
+            keyGate,
+            fieldsProjector,
             slicer: expr.pagination.accept(new PaginationVisitor()),
             pagination: {
                 limit: expr.pagination.limit,
