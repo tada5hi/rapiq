@@ -67,7 +67,8 @@ export type AssertSchemaMatchesEntityOptions = {
      * accepted as fields/filters keys and checked against the schema
      * and the entity; a table problem is reported as
      * `<TargetName>.<property>` (`<EntityName>.<parentKey>` for the
-     * parent key).
+     * parent key). Only undotted root keys are served: a `mount.names`
+     * entry containing a dot is reported as `<TargetName>.mount:<name>`.
      */
     keyValueTables?: KeyValueTable<any>[],
 };

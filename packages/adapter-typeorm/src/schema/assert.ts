@@ -96,7 +96,9 @@ export function assertSchemaMatchesEntity<
 
     const tables : KeyValueTable<any>[] = options?.keyValueTables || [];
     const isServed = (key: string) => tables.some(
-        (table) => !!table.mount && table.mount.resolve(key) !== undefined,
+        (table) => !key.includes('.') &&
+            !!table.mount &&
+            table.mount.resolve(key) !== undefined,
     );
 
     const headOf = (key: string) => {
@@ -192,6 +194,13 @@ export function assertSchemaMatchesEntity<
                 // through an allow-list (unless that list is unset), and
                 // never shadow a column or relation of the entity.
                 for (const name of table.mount.names || []) {
+                    // a dot means a relation path: never a served root key.
+                    if (name.includes('.')) {
+                        invalid.add(`${target.name}.mount:${name}`);
+
+                        continue;
+                    }
+
                     if (
                         !schema.fields.allowedIsUndefined &&
                         !schema.filters.allowedIsUndefined &&

@@ -139,6 +139,22 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             .toEqual(['UserAttribute.mount']);
     });
 
+    it('should never serve a dotted name', () => {
+        const dotted = createTable({ mount: flat(['a.b']) });
+
+        expect(grabKeys(run({ sorts: { allowed: ['a.b'] } }, [dotted])))
+            .toContain('a.b');
+        expect(grabKeys(run({ indexes: [['a.b']] }, [dotted])))
+            .toContain('a.b');
+        expect(grabKeys(run({}, [dotted])))
+            .toEqual(['UserAttribute.mount:a.b']);
+    });
+
+    it('should accept a served name through fields.default alone', () => {
+        expect(run({ fields: { default: ['clientId'] } }, [createTable()]))
+            .not.toThrow();
+    });
+
     it('should accept the default column properties', () => {
         expect(run({}, [createTable({
             keyColumn: 'name',
