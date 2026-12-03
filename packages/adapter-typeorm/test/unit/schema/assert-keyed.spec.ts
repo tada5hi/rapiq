@@ -93,6 +93,30 @@ describe('src/schema/assert.ts (keyed relations)', () => {
         ]);
     });
 
+    it('should report a keyed key in sorts and indexes', () => {
+        expect(grabKeys(run({
+            sorts: { allowed: ['id', 'attributes.department'], default: { 'attributes.location': 'ASC' } },
+            relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        }, [createTable('attributes')])).sort()).toEqual([
+            'attributes.department',
+            'attributes.location',
+        ]);
+
+        expect(grabKeys(run({
+            indexes: [['attributes.department']],
+            relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        }, [createTable('attributes')]))).toEqual(['attributes.department']);
+    });
+
+    it('should report a relation below a keyed relation', () => {
+        expect(grabKeys(run({
+            relations: {
+                allowed: ['attributes', 'attributes.user'],
+                keyed: ['attributes'],
+            },
+        }, [createTable('attributes')]))).toEqual(['attributes.user']);
+    });
+
     it('should still report an unknown relation that is not keyed', () => {
         expect(grabKeys(run({ relations: { allowed: ['attributes', 'extras'], keyed: ['attributes'] } }, [createTable('attributes')]))).toEqual(['extras']);
     });

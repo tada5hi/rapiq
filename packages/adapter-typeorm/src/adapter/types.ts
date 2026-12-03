@@ -5,7 +5,7 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral } from '@rapiq/core';
+import type { KeyValidationVerdictRecord, MaybeAsync, ObjectLiteral } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import type { KeyValueTable } from './key-value';
@@ -78,8 +78,13 @@ export type TypeormAdapterHydrateOptions = {
      * for a flat one), it returns the names to keep. The parse-time
      * hooks never see these names, since nobody requested them.
      * Narrowed reads are gated at parse time and skip it.
+     *
+     * It may answer with the kept keys or, like `fields.validateMany`,
+     * with a verdict record: a key is kept only when its verdict is
+     * exactly `true`. A condition verdict cannot be honoured on loaded
+     * rows, so its key is dropped, as is a key missing from the record.
      */
-    validate?: (names: string[]) => string[] | Promise<string[]>,
+    validate?: (names: string[]) => MaybeAsync<string[] | KeyValidationVerdictRecord>,
 };
 
 export type TypeormAdapterOutput = {
@@ -99,7 +104,8 @@ export type TypeormAdapterOutput = {
      * load is removed from each entity again. A no-op when nothing
      * served was requested. A keyed relation (`nested()` mount) mounts
      * a map per entity: `{}` without rows, a requested key without a
-     * row absent.
+     * row absent. A throwing `validate` propagates; the tables mounted
+     * before it stay mounted on the entities.
      */
     hydrate: (entities: ObjectLiteral[], options?: TypeormAdapterHydrateOptions) => Promise<void>,
 };

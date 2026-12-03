@@ -110,7 +110,8 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
 }
 
 /**
- * Keep the rows of a whole-table read whose name `validate` keeps.
+ * Keep the rows of a whole-table read whose name `validate` keeps
+ * (listed, or answered exactly `true` in a verdict record).
  * The names are handed over as query keys: `<relation>.<name>` for a
  * nested mount, so the function can share its rules with the
  * parse-time field hooks.
@@ -134,7 +135,12 @@ async function gateRows(
         }
     }
 
-    const kept = new Set(await validate([...names]));
+    const verdict = await validate([...names]);
+    const kept = new Set(Array.isArray(verdict) ?
+        verdict :
+        // only an exact `true` keeps a key: a condition verdict cannot
+        // apply to loaded rows.
+        Object.keys(verdict).filter((key) => verdict[key] === true));
 
     return rows.filter((row) => typeof row[keyColumn] === 'string' &&
         kept.has(toKey(row[keyColumn])));

@@ -7,11 +7,13 @@
 
 import type { IQuery, ObjectLiteral } from '@rapiq/core';
 import {
+    ErrorCode,
     Query,
     SchemaRegistry,
     Sort,
     SortDirection,
     Sorts,
+    and,
     defineQuery,
     defineSchema,
     eq,
@@ -26,7 +28,7 @@ import type {
     Logger,
     QueryRunner,
 } from 'typeorm';
-import type { KeyValueTable } from '../../src';
+import type { KeyValueTable, TypeormAdapterHydrateOptions } from '../../src';
 import { TypeormAdapter } from '../../src';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
@@ -182,7 +184,7 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
         query: IQuery,
         options: {
             tables?: KeyValueTable[],
-            validate?: (names: string[]) => string[] | Promise<string[]>,
+            validate?: TypeormAdapterHydrateOptions['validate'],
         } = {},
     ) => {
         const queryBuilder = build();
@@ -242,11 +244,34 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
                 },
             });
 
-            adapter.execute(parse({ fields: { attributes: 'department' } }));
+            for (const input of [{ fields: { attributes: 'department' } }, { relations: ['attributes'] }]) {
+                adapter.execute(parse(input));
 
-            expect(onJoin).not.toHaveBeenCalled();
-            expect(queryBuilder.expressionMap.joinAttributes).toHaveLength(0);
+                expect(onJoin).not.toHaveBeenCalled();
+                expect(queryBuilder.expressionMap.joinAttributes).toHaveLength(0);
+            }
         }
+    });
+
+    it('should combine a keyed filter with a filter across a to-many relation', async () => {
+        // the keyed relation under another name, so the entity relation
+        // `attributes` stays a real to-many join (rendered as EXISTS).
+        const extras : KeyValueTable<UserAttribute> = { ...custom, mount: nested('extras') };
+
+        const queryBuilder = build();
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [extras] });
+
+        adapter.execute(defineQuery<ObjectLiteral>({
+            filters: and(
+                eq('extras.department', 'sales'),
+                eq('attributes.value', 'paris'),
+            ),
+        }));
+
+        const entities = await queryBuilder.getMany();
+
+        expect(entities.map((entity) => entity.first_name)).toEqual(['beta']);
+        expect(queryBuilder.getQuery()).toMatch(/EXISTS/i);
     });
 
     it('should narrow the map to the requested keys and bind only them', async () => {
@@ -298,6 +323,47 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
             'app.theme': 'dark',
         });
         expect(entities.none!.attributes).toEqual({});
+    });
+
+    it('should keep only the keys a verdict record answers exactly true', async () => {
+        const validate = vi.fn((names: string[]) => Object.fromEntries(names.map((name) => {
+            if (name === 'attributes.salary') {
+                return [name, false];
+            }
+
+            // a condition verdict cannot apply to loaded rows.
+            if (name === 'attributes.location') {
+                return [name, eq('first_name', 'alpha')];
+            }
+
+            // a missing verdict rejects the key.
+            if (name === 'attributes.app.theme') {
+                return [];
+            }
+
+            return [name, true];
+        }).filter((entry) => entry.length > 0)));
+
+        const entities = byName(await load(parse({ relations: ['attributes'] }), { validate }));
+
+        expect(validate).toHaveBeenCalledTimes(1);
+        expect(entities.alpha!.attributes).toEqual({ department: 'sales' });
+        expect(entities.beta!.attributes).toEqual({ department: 'sales' });
+    });
+
+    it('should accept an async verdict record', async () => {
+        const entities = byName(await load(parse({ relations: ['attributes'] }), { validate: async (names) => Object.fromEntries(names.map((name) => [name, name === 'attributes.location'])) }));
+
+        expect(entities.alpha!.attributes).toEqual({ location: 'berlin' });
+        expect(entities.none!.attributes).toEqual({});
+    });
+
+    it('should propagate a throwing gate', async () => {
+        await expect(load(parse({ relations: ['attributes'] }), {
+            validate: () => {
+                throw new Error('denied');
+            },
+        })).rejects.toThrow('denied');
     });
 
     it('should not run the hydrate gate for a narrowed read', async () => {
@@ -388,8 +454,20 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
     });
 
     it('should refuse a sort on a keyed key', () => {
-        // the parser drops it (keyNotAllowed); the adapter is the backstop.
+        // the parser drops it, or refuses it with keyNotAllowed under a
+        // throwing policy; the adapter is the backstop.
         expect(parse({ sorts: 'attributes.department' }).sorts.value).toEqual([]);
+
+        try {
+            new SimpleParser(buildRegistry()).parse(
+                { sorts: 'attributes.department' },
+                { schema: 'user', throwOnFailure: true },
+            );
+            expect.unreachable();
+        } catch (e) {
+            expect(isBaseError(e)).toBe(true);
+            expect(JSON.stringify(e)).toContain(ErrorCode.KEY_NOT_ALLOWED);
+        }
 
         const adapter = new TypeormAdapter({ queryBuilder: build(), keyValueTables: [custom] });
         const query = new Query({ sorts: new Sorts([new Sort('attributes.department', SortDirection.ASC)]) });

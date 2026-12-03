@@ -165,11 +165,22 @@ export function assertSchemaMatchesEntity<
         checkCondition(schema.filters.default);
     }
 
-    // a served name backs neither a sort (the adapter refuses it) nor
-    // an index (a text value cannot): both are plain column checks.
+    // a served name, root or `<relation>.<key>`, backs neither a sort
+    // (the adapter refuses it) nor an index (a text value cannot):
+    // both are plain column checks.
+    const isServedRelationKey = (key: string) => tables.some(
+        (table) => !!table.mount &&
+            typeof table.mount.relation !== 'undefined' &&
+            table.mount.resolve(key) !== undefined,
+    );
+
     const checkPlainKeys = (keys: string[] | string[][]) => {
         for (const key of keys.flat()) {
-            if (typeof key === 'string' && !columns.has(key) && headOf(key) === key) {
+            if (
+                typeof key === 'string' &&
+                !columns.has(key) &&
+                (headOf(key) === key || isServedRelationKey(key))
+            ) {
                 invalid.add(key);
             } else {
                 checkColumnKey(key);
@@ -187,7 +198,13 @@ export function assertSchemaMatchesEntity<
     // relation keys resolve against relations only — the first
     // (or sole) segment must be a relation property name.
     for (const key of schema.relations.allowed || []) {
-        if (!relations.has(headOf(key)) && !isServedRelation(key)) {
+        const head = headOf(key);
+
+        // a served relation has no relation below it.
+        if (
+            (!relations.has(head) && !isServedRelation(key)) ||
+            (head !== key && isServedRelation(head))
+        ) {
             invalid.add(key);
         }
     }
