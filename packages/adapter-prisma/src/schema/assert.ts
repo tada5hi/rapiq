@@ -122,6 +122,12 @@ export function assertSchemaMatchesModel<
         }
     }
 
+    // prisma has no keyed relation support: a keyed declaration can
+    // never be served, whatever the model names it.
+    for (const key of schema.relations.keyed || []) {
+        invalid.add(key);
+    }
+
     if (invalid.size > 0) {
         throw new SchemaModelMismatchError({
             schema: schema.name,

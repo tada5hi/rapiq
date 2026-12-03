@@ -121,6 +121,30 @@ describe('src/query/module.ts', () => {
             expect(tags).toEqual(['role', 'realm', 'role:r1', 'role:r2', 'realm:x']);
         });
 
+        it('should skip a keyed relation: no collection tag, no throw', () => {
+            const keyedRegistry = new SchemaRegistry();
+
+            keyedRegistry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id'] },
+                filters: { allowed: ['id', 'attributes.department'] },
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            const tags = collectQueryTags({
+                query: defineQuery<any>({
+                    relations: ['attributes'],
+                    fields: ['id', 'attributes.app.theme'],
+                    filters: eq('attributes.department', 'sales'),
+                }),
+                schema: 'user',
+                registry: keyedRegistry,
+                value: [{ id: 'u1', attributes: { department: 'sales' } }],
+            });
+
+            expect(tags).toEqual(['user', 'user:u1']);
+        });
+
         it('should accept a schema instance as well as a name', () => {
             const tags = collectQueryTags({
                 query: defineQuery<Role>({}),

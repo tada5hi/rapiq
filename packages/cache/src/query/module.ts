@@ -204,6 +204,12 @@ function resolveRelationChain(registry: SchemaRegistry, root: Schema, path: stri
     let current = root;
 
     for (const segment of toIssuePath(path)) {
+        // a keyed relation has no schema and no collection of its own;
+        // nothing below it is walked either.
+        if (current.relations.isKeyed(segment)) {
+            break;
+        }
+
         const next = registry.get(current.mapSchema(segment));
 
         if (typeof next === 'undefined') {
