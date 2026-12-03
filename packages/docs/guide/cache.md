@@ -207,7 +207,7 @@ The write side lives behind its own entry, `@rapiq/cache/typeorm`, so the root t
 | `registry` | the `SchemaRegistry` the reading side uses; the scoped tags come from the same `indexes` |
 | `resolveSchemaName` | `(metadata) => string \| { name, schema: false } \| undefined`: the rapiq schema name of an entity, `undefined` for an untracked table (see below) |
 | `normalizeScopedValue` | the canonical spelling of every scoped tag value it bumps, the same function the reading side gets (see [canonical scoped values](#canonical-scoped-values)) |
-| `onError` | where a failed bump is reported (default: dropped) |
+| `onError` | where a failed bump is reported (default: dropped; an unresolvable [key-value table](/packages/cache#key-value-tables) is thrown instead) |
 
 A name `resolveSchemaName` answers must be in the registry, or every write of a row of that table (a row-less `Repository.delete` included) reports `CacheError.schemaUnresolvable` to `onError` (its collection and record tags are still bumped), so a typo in the mapping stays visible. A table that deliberately has no rapiq schema, read through an explicit collection tag say, is answered with `{ name, schema: false }` (the type is exported as `CacheInvalidationSchemaTarget`): its writes bump the collection and record tags, a parent removal cascading into it bumps its collection, and the registry is never asked for it, so it yields no scoped tag and no report.
 

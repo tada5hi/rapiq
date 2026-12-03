@@ -21,6 +21,7 @@ import {
     and,
     defineQuery,
     defineSchema,
+    elemMatch,
     eq,
     gt,
     isBaseError,
@@ -600,6 +601,32 @@ describe('src/adapter/module.ts (keyed relation, rapiq#917)', () => {
             expect.unreachable();
         } catch (e) {
             expect(isBaseError(e)).toBe(true);
+        }
+    });
+
+    it('should refuse an array operator on the served relation typed, not as a driver error', async () => {
+        // a hand-built query: the parsers refuse it. The relation is
+        // never joined, so no condition may reference its alias.
+        for (const relations of [[], ['attributes']]) {
+            let error : unknown;
+
+            try {
+                const queryBuilder = build();
+                const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [custom] });
+
+                adapter.execute(defineQuery<ObjectLiteral>({
+                    relations,
+                    filters: elemMatch('attributes', eq('name', 'department')),
+                }));
+
+                await queryBuilder.getMany();
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isBaseError(error)).toBe(true);
+            expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+            expect((error as { feature?: string }).feature).toEqual('relations:keyed-join');
         }
     });
 

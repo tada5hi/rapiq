@@ -470,6 +470,21 @@ describe('expression array operator interiors and targets (#1005)', () => {
         }
     });
 
+    it('refuses reserved names inside an element scope', () => {
+        const parser = new ExpressionParser(buildArrayRegistry({ arrays: ['tags'] }));
+
+        for (const filters of [
+            "elemMatch(tags, eq(__proto__.x, '1'))",
+            "elemMatch(tags, eq(constructor, '1'))",
+            "elemMatch(tags, eq(a.prototype, '1'))",
+        ]) {
+            expectRejected(
+                () => parser.parse({ filters }, { schema: 'post', throwOnFailure: true }),
+                { code: ErrorCode.KEY_INVALID },
+            );
+        }
+    });
+
     it('treats a listed array column as no relation even when a schema shares its name', () => {
         const validate = vi.fn(() => true);
         const parser = new ExpressionParser(buildArrayRegistry({
@@ -571,4 +586,46 @@ describe('expression array operators on a standalone filters schema (PR #1007 re
             expect(treeFields(output)[0]).toEqual('postTags');
         });
     }
+});
+
+/**
+ * x aliases items, and items aliases realm: an array operator's interior
+ * must bind the schema of the canonical target, like a dotted path (#1019).
+ */
+function buildChainedRegistry() : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        filters: {
+            allowed: ['id', 'items', 'realm'],
+            mapping: { x: 'items', items: 'realm' },
+        },
+        relations: { allowed: ['items', 'realm'] },
+        schemaMapping: { items: 'item' },
+    }));
+    registry.add(defineSchema({ name: 'item', filters: { allowed: ['id'] } }));
+    registry.add(defineSchema({ name: 'realm', filters: { allowed: ['id', 'secret'] } }));
+
+    return registry;
+}
+
+describe('chained alias inside an array operator', () => {
+    it('checks the interior against the canonical target schema', () => {
+        const parser = new ExpressionParser(buildChainedRegistry());
+
+        for (const filters of ["elemMatch(x, eq(secret, 'v'))", "eq(x.secret, 'v')"]) {
+            expectRejected(
+                () => parser.parse({ filters }, { schema: 'user', throwOnFailure: true }),
+                { code: ErrorCode.KEY_NOT_ALLOWED },
+            );
+        }
+
+        const query = parser.parse(
+            { filters: "elemMatch(x, eq(id, '1'))" },
+            { schema: 'user', throwOnFailure: true },
+        );
+
+        expect(treeFields(query.filters)).toEqual(['items', 'id']);
+    });
 });

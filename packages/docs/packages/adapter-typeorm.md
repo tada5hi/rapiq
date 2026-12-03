@@ -235,7 +235,7 @@ await hydrate(entities);
 - A relation a mount serves is **never joined**, even if it is a real `@OneToMany`, and a caller's own join of it is overwritten by the mounted map. A relation no mount serves is joined as before: an unmounted keyed relation returns whatever the backend joins.
 - A whole-map read (an include, or an exclusion-only fieldset) is gated by the relation's deferred key gate (`Relation.validateKeys`), which the parser binds from the parent schema's `fields.validate` / `validateMany` with the parse context (see [gating keys](/guide/relations#gating-keys)). `hydrate` runs the loaded names through it as `attributes.<key>`, awaiting an async hook, and mounts only the kept ones. A narrowed read is gated at parse time and skips it. Without a fields hook no gate is bound and the whole map is mounted. A throwing hook propagates, and tables mounted before it stay mounted.
 - Read shape: `attributes: {}` for a parent without rows; a requested key without a row is absent from the map (flat fields mount `null`).
-- A hand-built query naming `attributes.x` as a relation is refused with `featureUnsupported('relations:keyed-child')`; a sort on a key is refused as for flat names.
+- A hand-built query naming `attributes.x` as a relation is refused with `featureUnsupported('relations:keyed-child')`, and an array operator on the relation itself (`elemMatch('attributes', ...)`) with `featureUnsupported('relations:keyed-join')` instead of a driver error; a sort on a key is refused as for flat names.
 
 ## Deriving schemas from entities
 
@@ -305,6 +305,7 @@ Validated keys: `fields.default` and `fields.allowed`, `filters.allowed` and the
 - Plain keys must be column property paths, embedded paths like `profile.firstName` included.
 - Dotted keys that aren't a column path must be headed by a relation. Only the head is checked; the remainder belongs to the related entity, so validate that schema against its own entity.
 - `relations.allowed` keys must be relation property names (dotted keys headed by a relation).
+- `filters.arrays` entries must be column property names, not relations: an entry that is a relation or no column at all is reported as `<schema>.filters.arrays:<name>`.
 
 On a mismatch the helper throws a `SchemaEntityMismatchError` (code `schemaEntityMismatch`, a `SchemaError` subclass) that collects **every** offending key rather than stopping at the first, and exposes `schema`, `entity` and `keys` as properties:
 

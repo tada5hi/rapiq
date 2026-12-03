@@ -104,4 +104,17 @@ export class SchemaError extends BaseError {
             code: ErrorCode.KEY_INVALID,
         });
     }
+
+    /**
+     * A filters `arrays` entry (a JSON array column) the schema also
+     * declares a relation: listed there, the relation would escape the
+     * relation policy and the relations hook. Thrown at definition time,
+     * never for client input.
+     */
+    static arrayColumnRelation(name: string, declaration: string) {
+        return new this({
+            message: ErrorMessage.arrayColumnRelation(name, declaration),
+            code: ErrorCode.KEY_INVALID,
+        });
+    }
 }

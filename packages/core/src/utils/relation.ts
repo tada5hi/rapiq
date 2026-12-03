@@ -23,3 +23,11 @@ export function isPathAllowed(
 
     return allowed.value.some((include) => include.name === path);
 }
+
+/**
+ * Whether the relation list `declared` names the root relation `name`,
+ * directly or as the first hop of a declared path (`name.child`).
+ */
+export function isPathDeclared(name: string, declared: string[]) : boolean {
+    return declared.some((entry) => entry === name || entry.startsWith(`${name}.`));
+}

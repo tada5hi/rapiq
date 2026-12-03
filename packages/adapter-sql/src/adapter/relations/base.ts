@@ -142,14 +142,22 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
         // a relation a key-value mount serves is loaded from its table,
         // never joined.
         if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelation(relation)) {
-            if (include && !this.keyValueRelations.includes(relation)) {
+            // a traversal (an array operator interior in a hand-built
+            // query, e.g. `elemMatch('attributes', ...)`) would render
+            // against an alias that is never joined: refused rather than
+            // answered with a join that did not happen.
+            if (!include) {
+                throw AdapterError.featureUnsupported('relations:keyed-join');
+            }
+
+            if (!this.keyValueRelations.includes(relation)) {
                 this.keyValueRelations.push(relation);
             }
 
             // an include accumulated over several queries (`clear: false`)
             // keeps only the keys every gate lets through, as
             // `Relations.merge` does for the gates of one collection.
-            if (include && options.validateKeys) {
+            if (options.validateKeys) {
                 this.keyValueGates.set(
                     relation,
                     composeRelationKeysValidators(this.keyValueGates.get(relation), options.validateKeys)!,

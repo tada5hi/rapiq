@@ -49,7 +49,13 @@ new CacheInvalidationSubscriber({
 });
 ```
 
-`foreignKey` is the join column (property or database name) of the `@ManyToOne` on `target` that names the parent. An attribute write bumps the parent's collection and record tags, and, when the parent's schema declares `indexes`, its scoped tags (the parent row is loaded through the write's query runner to read them). A `foreignKey` matching no `@ManyToOne` is reported to `onError` once, at the first write of that table.
+`foreignKey` is the column (property or database name) on `target` that names the parent: the join column of a `@ManyToOne`, whose related entity is the parent, or a plain column such as `@Column() providerId`, which `@rapiq/adapter-typeorm` serves as well. A plain column has no relation to read the parent from, so name it with `parent` (and `parentKey` when the column holds something other than the parent's single primary column, as with the adapter's `parentKey`):
+
+```typescript
+keyValueTables: [{ target: ProviderAttribute, foreignKey: 'providerId', parent: Provider }],
+```
+
+An attribute write bumps the parent's collection and record tags, and, when the parent's schema declares `indexes`, its scoped tags (the parent row is loaded through the write's query runner to read them; a non-primary `parentKey` loads it too, to learn its id). A table whose parent resolves neither way is a configuration fault: it is reported to `onError` once, at the first write of that table, or, without `onError`, thrown from that write's hook (a `Repository.save` then rolls back), so cached parent reads never go stale silently.
 
 A criteria write names no row: a delete bumps the parent collection only, and an update bumps the new parent only when it sets the foreign key, never the old one.
 
