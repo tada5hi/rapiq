@@ -8,6 +8,12 @@
 import { AdapterError, ITSELF } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
 import { ParamPlaceholderIndexer, parseField } from '../../helpers';
+import type {
+    KeyValueOperand,
+    KeyValueResolved,
+    KeyValueTable,
+    KeyValueTables,
+} from '../key-value-table';
 import type { IRelationsAdapter } from '../relations';
 import type { IFiltersAdapter } from './types';
 
@@ -29,6 +35,14 @@ export abstract class FiltersBaseAdapter<
 
     protected fieldPrefix: string;
 
+    protected keyValueTables: KeyValueTables | undefined;
+
+    /**
+     * Numbers the key-value subquery aliases; shared with children so
+     * two subqueries of one statement never collide.
+     */
+    protected keyValueAliasIndexer : ParamPlaceholderIndexer;
+
     // -----------------------------------------------------------
 
     protected constructor(
@@ -40,6 +54,7 @@ export abstract class FiltersBaseAdapter<
         this.relations = relations;
 
         this.paramPlaceholderIndexer = new ParamPlaceholderIndexer();
+        this.keyValueAliasIndexer = new ParamPlaceholderIndexer();
         this.fieldPrefix = '';
     }
 
@@ -50,6 +65,7 @@ export abstract class FiltersBaseAdapter<
         this.params = [];
 
         this.paramPlaceholderIndexer.reset();
+        this.keyValueAliasIndexer.reset();
         this.fieldPrefix = '';
     }
 
@@ -256,6 +272,114 @@ export abstract class FiltersBaseAdapter<
 
     // -----------------------------------------------------------
 
+    setKeyValueTables(tables: KeyValueTables | undefined) {
+        this.keyValueTables = tables;
+    }
+
+    /**
+     * The table serving `field`. Only undotted root keys are served:
+     * a prefixed field (elemMatch interior) or a relation path is an
+     * ordinary column.
+     */
+    resolveKeyValue(field: string) : KeyValueResolved | undefined {
+        if (!this.keyValueTables || this.fieldPrefix) {
+            return undefined;
+        }
+
+        return this.keyValueTables.resolve(field);
+    }
+
+    /**
+     * Render `exists (select 1 from <table> <kv> where <kv>.<fk> =
+     * <root>.<parentKey> [and <kv>.<col> = ?]... and <kv>.<key> = ?
+     * [and (<operands>)])`. The correlation targets this adapter's own
+     * root alias, so a child rendering inside another subquery binds
+     * to that subquery's root.
+     */
+    buildKeyValueExists(
+        resolved: KeyValueResolved,
+        operands: KeyValueOperand[] | undefined,
+        fold: boolean,
+    ) : [string, unknown[]] {
+        const rootAlias = this.rootAlias();
+
+        if (!rootAlias) {
+            // an unqualified parent key would bind to the key-value
+            // table's own column inside the subquery.
+            throw AdapterError.featureUnsupported('filters:key-value-without-root-alias');
+        }
+
+        const { table } = resolved;
+        const alias = `${rootAlias}_kv${this.keyValueAliasIndexer.next()}`;
+        const column = (name: string) => `${this.escapeField(alias)}.${this.escapeField(this.keyValueColumn(resolved, name))}`;
+        const params : unknown[] = [];
+        const bind = (value: unknown) => {
+            params.push(value);
+
+            return this.buildParamPlaceholder();
+        };
+
+        const parent = `${this.escapeField(rootAlias)}.${this.escapeField(this.resolveFieldName(table.parentKey || 'id'))}`;
+        const conditions = [`${column(table.foreignKey)} = ${parent}`];
+
+        for (const [key, value] of Object.entries(table.where || {})) {
+            conditions.push(`${column(key)} = ${bind(value)}`);
+        }
+
+        conditions.push(`${column(table.keyColumn || 'name')} = ${bind(resolved.key)}`);
+
+        if (operands && operands.length > 0) {
+            const valueColumn = column(table.valueColumn || 'value');
+            const groups = operands.map((operand) => {
+                const placeholder = bind(operand.value);
+                const parts = [
+                    fold ?
+                        `${this.caseFold(valueColumn)} = ${this.caseFold(placeholder)}` :
+                        `${valueColumn} = ${placeholder}`,
+                ];
+
+                for (const [key, value] of Object.entries(operand.where || {})) {
+                    parts.push(`${column(key)} = ${bind(value)}`);
+                }
+
+                return `(${parts.join(' and ')})`;
+            });
+
+            conditions.push(groups.length > 1 ? `(${groups.join(' or ')})` : groups[0]!);
+        }
+
+        return [
+            `exists (select 1 from ${this.keyValueTableName(resolved)} ${this.escapeField(alias)} where ${conditions.join(' and ')})`,
+            params,
+        ];
+    }
+
+    /**
+     * The escaped table name of a key-value table. Backends whose
+     * descriptor addresses the table differently (an entity target)
+     * override this.
+     */
+    protected keyValueTableName(resolved: KeyValueResolved) : string {
+        const { table } = resolved.table as Partial<KeyValueTable>;
+
+        if (typeof table !== 'string') {
+            throw AdapterError.featureUnsupported('filters:key-value-table-name');
+        }
+
+        return this.escapeField(table);
+    }
+
+    /**
+     * The database column name of a key-value table column. Plain SQL
+     * descriptors name columns directly; backends with metadata
+     * override this to map property names.
+     */
+    protected keyValueColumn(_resolved: KeyValueResolved, column: string) : string {
+        return column;
+    }
+
+    // -----------------------------------------------------------
+
     merge<
         T extends IFiltersAdapter,
     >(
@@ -295,6 +419,8 @@ export abstract class FiltersBaseAdapter<
     >(child: T) : T {
         child.setFieldPrefix(this.fieldPrefix);
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
+        child.setKeyValueTables(this.keyValueTables);
+        child.keyValueAliasIndexer = this.keyValueAliasIndexer;
 
         return child;
     }

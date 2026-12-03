@@ -9,6 +9,7 @@ import type { IQuery } from '@rapiq/core';
 import type { IFieldsAdapter } from './fields';
 import type { IFiltersAdapter } from './filters';
 import type { IPaginationAdapter } from './pagination';
+import type { KeyValueTable } from './key-value-table';
 import type { IRelationsAdapter } from './relations';
 import type { ISortsAdapter } from './sort';
 
@@ -135,4 +136,10 @@ export type AdapterOptions = DialectOptions & {
      * `r4_role_5_realm`).
      */
     relationAlias?: RelationAliasFn,
+
+    /**
+     * Tables serving undotted root keys from (name, value) rows: a
+     * filter on a served key renders as a correlated `exists`.
+     */
+    keyValueTables?: KeyValueTable[],
 };

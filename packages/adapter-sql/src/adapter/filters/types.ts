@@ -6,6 +6,7 @@
  */
 
 import type { DialectOptions, TemporalKind  } from '../../dialect';
+import type { KeyValueOperand, KeyValueResolved, KeyValueTable } from '../key-value-table';
 import type { ISubAdapter } from '../types';
 
 
@@ -61,6 +62,26 @@ export interface IFiltersAdapter extends ISubAdapter {
      */
     isNumeric?(field: string) : boolean;
 
+    /**
+     * The key-value table serving an undotted root field, or undefined
+     * when the field is an ordinary column (or sits under a prefix).
+     * Optional so an implementation predating key-value tables keeps
+     * compiling.
+     */
+    resolveKeyValue?(field: string) : KeyValueResolved | undefined;
+
+    /**
+     * Render a correlated `exists (...)` over the key-value table for
+     * one served name, with the operands OR-ed inside (none: the row
+     * merely exists). Placeholders are allocated in order and the
+     * returned params match them.
+     */
+    buildKeyValueExists?(
+        resolved: KeyValueResolved,
+        operands: KeyValueOperand[] | undefined,
+        fold: boolean,
+    ) : [string, unknown[]];
+
     merge<
         T extends IFiltersAdapter,
     >(
@@ -76,4 +97,8 @@ export interface IFiltersAdapter extends ISubAdapter {
 
 export type FiltersContainerOptions = {
     rootAlias?: string,
+    /**
+     * Tables serving undotted root keys from (name, value) rows.
+     */
+    keyValueTables?: KeyValueTable[],
 } & DialectOptions;

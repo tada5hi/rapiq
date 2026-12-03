@@ -20,6 +20,7 @@ import { QueryVisitor } from '../visitor';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
 import { buildGroupedClauses } from './grouped';
+import { KeyValueTables } from './key-value-table';
 import { PaginationAdapter } from './pagination';
 import { RelationsAdapter } from './relations';
 import { SortsAdapter } from './sort';
@@ -37,10 +38,18 @@ export class Adapter implements IRootAdapter<SqlFragments> {
 
     protected readonly options : AdapterOptions;
 
+    /**
+     * One registry per adapter, shared by every sub-adapter.
+     */
+    protected readonly keyValueTables : KeyValueTables | undefined;
+
     // -----------------------------------------------------------
 
     constructor(options: AdapterOptions) {
         this.options = options;
+        this.keyValueTables = options.keyValueTables ?
+            new KeyValueTables(options.keyValueTables) :
+            undefined;
 
         this.relations = new RelationsAdapter({
             join: () => true,
@@ -56,7 +65,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         // so a hand-picked subset silently drops any option added later
         // (this is how `mod` went missing here while `FiltersAdapter`
         // itself supported it all along).
-        this.filters = new FiltersAdapter(this.relations, options);
+        this.filters = new FiltersAdapter(this.relations, { ...options, keyValueTables: undefined });
+        this.filters.setKeyValueTables(this.keyValueTables);
 
         this.pagination = new PaginationAdapter();
 
