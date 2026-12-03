@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     FieldOperator,
     FilterFieldOperator,
     MAX_TRAVERSAL_DEPTH,
@@ -47,6 +48,42 @@ function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
     }));
 
     return registry;
+}
+
+function buildNestedRegistry() : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        fields: { allowed: ['id', 'name'] },
+        filters: { allowed: ['id', 'name'] },
+        relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        schemaMapping: { attributes: 'user_attribute' },
+    }));
+    registry.add(defineSchema({
+        name: 'user_attribute',
+        fields: { allowed: ['name', 'value'] },
+        filters: { allowed: ['name', 'value'] },
+    }));
+    registry.add(defineSchema({
+        name: 'user_role',
+        fields: { allowed: ['id'] },
+        filters: { allowed: ['id'] },
+        relations: { allowed: ['user', 'user.attributes'] },
+        schemaMapping: { user: 'user' },
+    }));
+
+    return registry;
+}
+
+function issueCodes(fn: () => unknown) : string[] {
+    try {
+        fn();
+    } catch (e) {
+        return ((e as { issues?: Array<{ code: string }> }).issues ?? []).map((issue) => issue.code);
+    }
+
+    return [];
 }
 
 function leaves(input: IFilters | undefined) : IFilter[] {
@@ -329,6 +366,73 @@ describe('simple keyed relations', () => {
 
             expect(() => parser.parse({ sorts: 'attributes.x' }, { schema: 'user', throwOnFailure: true }))
                 .toThrow();
+        });
+
+        it('drops the keyed relation name as a bare sort key', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            const parser = new SimpleParser(registry);
+
+            const query = parser.parse({ sorts: ['attributes', 'id'] }, { schema: 'user' });
+
+            expect(query.sorts.value.map((sort) => sort.name)).toEqual(['id']);
+            expect(issueCodes(() => parser.parse({ sorts: 'attributes' }, { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_NOT_ALLOWED]);
+        });
+    });
+
+    describe('non-root position', () => {
+        it('drops the include of a keyed relation reached from another root', () => {
+            const parser = new SimpleParser(buildNestedRegistry());
+
+            const query = parser.parse({ relations: ['user.attributes'] }, { schema: 'user_role' });
+
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['user']);
+        });
+
+        it('drops filters through a keyed relation reached from another root', () => {
+            const parser = new SimpleParser(buildNestedRegistry());
+
+            const query = parser.parse({
+                relations: ['user'],
+                filters: {
+                    'user.attributes.name': 'salary', 
+                    'user.attributes.value': '100', 
+                    id: '1', 
+                },
+            }, { schema: 'user_role' });
+
+            expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['id']);
+        });
+
+        it('drops a fieldset of a keyed relation reached from another root', () => {
+            const parser = new SimpleParser(buildNestedRegistry());
+
+            const query = parser.parse({
+                relations: ['user', 'user.attributes'],
+                fields: { 'user.attributes': 'name,value' },
+            }, { schema: 'user_role' });
+
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['user']);
+            expect(query.fields.value.map((field) => field.name)
+                .filter((name) => name.startsWith('user.attributes'))).toEqual([]);
+        });
+
+        it('refuses the nested keyed relation under a throwing policy', () => {
+            const parser = new SimpleParser(buildNestedRegistry());
+
+            expect(issueCodes(() => parser.parse({ relations: ['user.attributes'] }, { schema: 'user_role', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+            expect(issueCodes(() => parser.parse({
+                relations: ['user'],
+                filters: { 'user.attributes.name': 'salary' },
+            }, { schema: 'user_role', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
         });
     });
 });

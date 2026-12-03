@@ -430,7 +430,8 @@ export class ResolutionScope<
         const separatorIndex = mapped.indexOf('.');
 
         if (separatorIndex === -1) {
-            const code = this.checkName(mapped);
+            const code = this.checkKeyedLeaf(mapped) ??
+                this.checkName(mapped);
 
             if (code) {
                 return this.fail(code, key, mapped, raw);
@@ -836,6 +837,49 @@ export class ResolutionScope<
     }
 
     /**
+     * Whether `name` is declared keyed by the schema governing this scope
+     * while the scope sits below the parameter root. Only relations of the
+     * root record are keyed, so such a relation is neither keyed nor an
+     * ordinary relation here: it is refused for every parameter, even when
+     * a registered schema is mapped to it, so it never bypasses the gate a
+     * keyed relation is served under.
+     */
+    protected isNestedKeyedRelation(name: string) : boolean {
+        if (
+            this.element ||
+            this.keyed ||
+            this.isKeyedRelation(name)
+        ) {
+            return false;
+        }
+
+        const base = this.resolveBase();
+
+        return !!base && base.relations.isKeyed(name);
+    }
+
+    /**
+     * Verdict for a leaf that names a keyed relation itself: refused below
+     * the parameter root (`pathNotPermitted`, see
+     * {@link isNestedKeyedRelation}), and refused as a sort key at the
+     * root (`keyNotPermitted`), since a map of named values has no order.
+     */
+    protected checkKeyedLeaf(name: string) : KeyResolutionErrorCode | undefined {
+        if (this.isNestedKeyedRelation(name)) {
+            return KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+        }
+
+        if (
+            (this.parameter === Parameter.SORTS || this.parameter === Parameter.SORT) &&
+            this.isKeyedRelation(name)
+        ) {
+            return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
+        }
+
+        return undefined;
+    }
+
+    /**
      * Refuse an array operator (`size`, `elemMatch`, `all`) that targets a
      * keyed relation directly: its entries are a map of named values, not
      * related records, so there is nothing to count or match. Returns
@@ -875,6 +919,10 @@ export class ResolutionScope<
     ) : ResolutionScope<P, RECORD> | KeyResolutionFailure {
         if (this.depth >= MAX_DEPTH) {
             return this.fail(KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE, input, segment, raw);
+        }
+
+        if (this.isNestedKeyedRelation(segment)) {
+            return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, input, segment, raw);
         }
 
         // a fieldset of a keyed relation implies its include, so the decoded

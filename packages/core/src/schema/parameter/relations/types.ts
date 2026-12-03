@@ -27,8 +27,10 @@ export type RelationsOptions<
      * (`allowed`, or a filters `relations` list) and passes the relation
      * hooks. Concrete keys reach this schema's own fields and filters
      * hooks as `<relation>.<key>`. Only relations of the root schema of
-     * a query can be keyed; a keyed relation can neither be sorted by nor
-     * entered further (`include=attributes.x`).
+     * a query can be keyed: reached from another root (`user.attributes`)
+     * the relation is refused for every parameter, even when a registered
+     * schema is mapped to it. A keyed relation can neither be sorted by
+     * nor entered further (`include=attributes.x`).
      */
     keyed?: string[],
     /**

@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     FilterFieldOperator,
     SchemaRegistry,
     defineSchema,
@@ -42,6 +43,42 @@ function buildRegistry(hooks: Hooks = {}, filtersAllowed: string[] = ['id', 'nam
     }));
 
     return registry;
+}
+
+function buildNestedRegistry() : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        fields: { allowed: ['id', 'name'] },
+        filters: { allowed: ['id', 'name'] },
+        relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        schemaMapping: { attributes: 'user_attribute' },
+    }));
+    registry.add(defineSchema({
+        name: 'user_attribute',
+        fields: { allowed: ['name', 'value'] },
+        filters: { allowed: ['name', 'value'] },
+    }));
+    registry.add(defineSchema({
+        name: 'user_role',
+        fields: { allowed: ['id'] },
+        filters: { allowed: ['id'] },
+        relations: { allowed: ['user', 'user.attributes'] },
+        schemaMapping: { user: 'user' },
+    }));
+
+    return registry;
+}
+
+function issueCodes(fn: () => unknown) : string[] {
+    try {
+        fn();
+    } catch (e) {
+        return ((e as { issues?: Array<{ code: string }> }).issues ?? []).map((issue) => issue.code);
+    }
+
+    return [];
 }
 
 function leaves(input: IFilters | undefined) : IFilter[] {
@@ -177,5 +214,57 @@ describe('expression keyed relations', () => {
             'attributes.app.theme',
         ]);
         expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
+    });
+
+    describe('non-root position', () => {
+        it('drops the include of a keyed relation reached from another root', () => {
+            const parser = new ExpressionParser(buildNestedRegistry());
+
+            const query = parser.parse({ relations: ['user.attributes'] }, { schema: 'user_role' });
+
+            expect(query.relations.value.map((relation) => relation.name)).toEqual(['user']);
+        });
+
+        it('refuses filters through a keyed relation reached from another root', () => {
+            const parser = new ExpressionParser(buildNestedRegistry());
+
+            expect(issueCodes(() => parser.parse({
+                relations: ['user'],
+                filters: "and(eq(user.attributes.name, 'salary'), eq(id, '1'))",
+            }, { schema: 'user_role' }))).toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+        });
+
+        it('refuses an array operator on a keyed relation reached from another root', () => {
+            const parser = new ExpressionFiltersParser(buildNestedRegistry());
+
+            expect(issueCodes(() => parser.parse(
+                "elemMatch(user.attributes, eq(name, 'salary'))",
+                { schema: 'user_role', throwOnFailure: true },
+            ))).toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+        });
+
+        it('refuses a filter through the nested keyed relation under a throwing policy', () => {
+            const parser = new ExpressionFiltersParser(buildNestedRegistry());
+
+            expect(issueCodes(() => parser.parse(
+                "eq(user.attributes.value, '100')",
+                { schema: 'user_role', throwOnFailure: true },
+            ))).toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+        });
+    });
+
+    it('drops the keyed relation name as a bare sort key', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        }));
+
+        const parser = new ExpressionParser(registry);
+
+        const query = parser.parse({ sorts: ['attributes', 'id'] }, { schema: 'user' });
+
+        expect(query.sorts.value.map((sort) => sort.name)).toEqual(['id']);
     });
 });

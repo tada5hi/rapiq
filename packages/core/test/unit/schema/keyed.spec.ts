@@ -333,8 +333,118 @@ describe('keyed relations', () => {
 
             expect(scope.resolveKey('realm.attributes.department')).toMatchObject({
                 success: false,
-                code: 'schemaUnresolvable',
+                code: 'pathNotPermitted',
             });
+        });
+    });
+
+    describe('non-root position', () => {
+        function buildNestedRegistry() : SchemaRegistry {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'name'] },
+                filters: { allowed: ['id', 'name'] },
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                schemaMapping: { attributes: 'user_attribute' },
+            }));
+            registry.add(defineSchema({
+                name: 'user_attribute',
+                fields: { allowed: ['name', 'value'] },
+                filters: { allowed: ['name', 'value'] },
+                sorts: { allowed: ['name', 'value'] },
+            }));
+            registry.add(defineSchema({
+                name: 'user_role',
+                fields: { allowed: ['id'] },
+                filters: { allowed: ['id'] },
+                sorts: { allowed: ['id'] },
+                relations: { allowed: ['user', 'user.attributes'] },
+                schemaMapping: { user: 'user' },
+            }));
+
+            return registry;
+        }
+
+        it('refuses the include of a keyed relation below the root', () => {
+            const scope = ResolutionScope.for(buildNestedRegistry(), Parameter.RELATIONS, 'user_role');
+
+            expect(scope.resolveKey('user.attributes')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+            expect(scope.resolveKey('user')).toMatchObject({ success: true });
+        });
+
+        it('refuses a filter through a keyed relation below the root', () => {
+            const scope = ResolutionScope.for(buildNestedRegistry(), Parameter.FILTERS, 'user_role');
+
+            expect(scope.resolveKey('user.attributes.name')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+        });
+
+        it('refuses a fieldset and a sort through a keyed relation below the root', () => {
+            const registry = buildNestedRegistry();
+
+            expect(ResolutionScope.for(registry, Parameter.FIELDS, 'user_role').descend('user.attributes')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+            expect(ResolutionScope.for(registry, Parameter.SORTS, 'user_role').resolveKey('user.attributes.name')).toMatchObject({
+                success: false,
+                code: 'pathNotPermitted',
+            });
+        });
+
+        it('throws KEY_PATH_NOT_ALLOWED under a throwing policy', () => {
+            const scope = ResolutionScope.for(buildNestedRegistry(), Parameter.FILTERS, 'user_role', { throwOnFailure: true });
+
+            try {
+                scope.resolveKey('user.attributes.value');
+                expect.unreachable('resolveKey did not throw');
+            } catch (e) {
+                expect((e as ParseError).code).toBe(ErrorCode.KEY_PATH_NOT_ALLOWED);
+            }
+        });
+    });
+
+    describe('bare keyed sort key', () => {
+        it('refuses the keyed relation name as a sort key', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            const scope = ResolutionScope.for(registry, Parameter.SORTS, 'user');
+
+            expect(scope.resolveKey('attributes')).toMatchObject({
+                success: false,
+                code: 'keyNotPermitted',
+            });
+            expect(scope.resolveKey('name')).toMatchObject({ success: true });
+        });
+
+        it('throws KEY_NOT_ALLOWED for a bare keyed sort key under a throwing policy', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            const scope = ResolutionScope.for(registry, Parameter.SORTS, 'user', { throwOnFailure: true });
+
+            try {
+                scope.resolveKey('attributes');
+                expect.unreachable('resolveKey did not throw');
+            } catch (e) {
+                expect((e as ParseError).code).toBe(ErrorCode.KEY_NOT_ALLOWED);
+            }
         });
     });
 });
