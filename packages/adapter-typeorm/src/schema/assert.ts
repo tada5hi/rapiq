@@ -15,6 +15,7 @@ import {
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
 import type { KeyValueTable } from '../adapter';
+import { isKeyValueRelationProperty } from '../adapter/key-value-table/column';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
 import type { AssertSchemaMatchesEntityOptions } from './types';
 
@@ -231,8 +232,17 @@ export function assertSchemaMatchesEntity<
                 }
             }
 
+            // the loads read the foreign key off each row by its
+            // property, which a relation leaves unset.
+            if (isKeyValueRelationProperty(target, table.foreignKey)) {
+                invalid.add(`${target.name}.${table.foreignKey}`);
+            }
+
             if (table.parentKey) {
-                if (!columns.has(table.parentKey)) {
+                // the adapter refuses a parent key inside an embedded.
+                if (table.parentKey.includes('.')) {
+                    invalid.add(`${metadata.name}.parentKey`);
+                } else if (!columns.has(table.parentKey)) {
                     invalid.add(`${metadata.name}.${table.parentKey}`);
                 }
             } else if (primary.length !== 1) {

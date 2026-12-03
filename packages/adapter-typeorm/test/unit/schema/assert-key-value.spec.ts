@@ -6,12 +6,13 @@
  */
 
 import { defineSchema, eq } from '@rapiq/core';
-import type { SchemaOptions } from '@rapiq/core';
+import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
 import { flat } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
 import type { KeyValueTable } from '../../../src';
 import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
+import { Account, AccountFlag } from '../../data/entity/account';
 import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
 
@@ -161,5 +162,35 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             valueColumn: 'value',
             parentKey: 'id',
         })])).not.toThrow();
+    });
+
+    it('should report a foreign key that is a relation, not a column property', async () => {
+        expect(grabKeys(run({}, [createTable({ foreignKey: 'user' })])))
+            .toEqual(['UserAttribute.user']);
+
+        const accounts = await createUnconnectedDataSource({
+            type: 'better-sqlite3',
+            database: ':memory:',
+            entities: [Account, AccountFlag],
+        });
+
+        expect(grabKeys(() => assertSchemaMatchesEntity(
+            defineSchema({ name: 'account' }),
+            accounts.getMetadata(Account),
+            {
+                keyValueTables: [{
+                    target: AccountFlag,
+                    foreignKey: 'account',
+                    mount: flat(['color']),
+                    decode: (row: ObjectLiteral) => row.value,
+                    encode: (operand: unknown) => ({ value: String(operand) }),
+                }],
+            },
+        ))).toEqual(['AccountFlag.account']);
+    });
+
+    it('should report a parent key inside an embedded', () => {
+        expect(grabKeys(run({}, [createTable({ parentKey: 'profile.firstName' })])))
+            .toEqual(['User.parentKey']);
     });
 });

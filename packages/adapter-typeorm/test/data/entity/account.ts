@@ -13,6 +13,8 @@ import {
     Column,
     DeleteDateColumn,
     Entity,
+    JoinColumn,
+    ManyToOne,
     PrimaryGeneratedColumn,
     Unique,
 } from 'typeorm';
@@ -23,6 +25,8 @@ import {
  * `Account.code` is stored as `account_code`. Not part of the shared
  * entity list in `../factory.ts`; specs build their own data source.
  * `AccountSetting` is soft-deletable: a deleted row counts as absent.
+ * `AccountFlag` reaches its parent through a relation only (no own
+ * foreign key column property), which a key-value table refuses.
  */
 @Entity()
 export class Account {
@@ -62,4 +66,20 @@ export class AccountSetting {
 
     @DeleteDateColumn({ name: 'deleted_at', nullable: true })
     deletedAt: Date | null;
+}
+
+@Entity()
+export class AccountFlag {
+    @PrimaryGeneratedColumn()
+    id: number;
+
+    @Column({ type: 'varchar', length: 128 })
+    name: string;
+
+    @Column({ type: 'text', nullable: true })
+    value: string | null;
+
+    @ManyToOne(() => Account)
+    @JoinColumn({ name: 'account_id' })
+    account: Account;
 }

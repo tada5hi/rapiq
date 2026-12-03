@@ -9,8 +9,10 @@ import type { ICondition, ObjectLiteral } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    SchemaRegistry,
     and,
     defineQuery,
+    defineSchema,
     eq,
     gt,
     inArray,
@@ -19,6 +21,7 @@ import {
     not,
 } from '@rapiq/core';
 import { flat } from '@rapiq/adapter-sql';
+import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource, SelectQueryBuilder } from 'typeorm';
 import type { KeyValueTable } from '../../src';
 import { TypeormAdapter } from '../../src';
@@ -32,9 +35,10 @@ const table : KeyValueTable<UserAttribute> = {
     where: { kind: 'internal' },
     mount: flat(['clientId', 'tokenUrl']),
     decode: (row) => row.value,
-    encode: (operand) => (typeof operand === 'string' ?
-        { value: operand, where: { valueType: 'string' } } :
-        undefined),
+    // a parser coerces a numeric-looking value: compare its text.
+    encode: (operand) => (operand === null || typeof operand === 'object' ?
+        undefined :
+        { value: String(operand), where: { valueType: 'string' } }),
 };
 
 type AttributeSeed = {
@@ -255,5 +259,51 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
 
         expect(entities).toHaveLength(1);
         expect(total).toEqual(2);
+    });
+
+    it('should match a numeric-looking stored value the parser coerced to a number', async () => {
+        const users = dataSource.getRepository(User);
+        const attributes = dataSource.getRepository(UserAttribute);
+        const user = await users.save(users.create({
+            first_name: 'numeric',
+            last_name: 'kv-numeric',
+            age: 30,
+            email: 'numeric@example.com',
+        }));
+
+        await attributes.save(attributes.create({
+            kind: 'internal',
+            name: 'clientId',
+            value: '12345',
+            valueType: 'string',
+            userId: user.id,
+        }));
+
+        try {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema<ObjectLiteral>({
+                name: 'user',
+                filters: { allowed: ['clientId'] },
+            }));
+
+            const query = new SimpleParser(registry).parse(
+                { filters: { clientId: '12345' } },
+                { schema: 'user' },
+            );
+
+            const queryBuilder = dataSource.getRepository(User)
+                .createQueryBuilder('user')
+                .where('user.last_name = :lastName', { lastName: 'kv-numeric' });
+
+            new TypeormAdapter({ queryBuilder, keyValueTables: [table] }).execute(query);
+
+            const entities = await queryBuilder.getMany();
+
+            expect(entities.map((entity) => entity.first_name)).toEqual(['numeric']);
+        } finally {
+            await attributes.delete({ userId: user.id });
+            await users.delete({ id: user.id });
+        }
     });
 });

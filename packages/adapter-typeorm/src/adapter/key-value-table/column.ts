@@ -28,3 +28,22 @@ export function findKeyValueColumnName(metadata: EntityMetadata, property: strin
 
     return found.databaseName;
 }
+
+/**
+ * Whether `property` reaches a column of `metadata` only through a
+ * relation: a relation without an own column property (its join column
+ * is virtual), or a relation whose join column is a property under
+ * another name. The loads read the foreign key off the loaded rows by
+ * that property, which a relation leaves unset.
+ *
+ * @internal
+ */
+export function isKeyValueRelationProperty(metadata: EntityMetadata, property: string) : boolean {
+    const found = metadata.findColumnWithPropertyPath(property);
+
+    if (!found) {
+        return false;
+    }
+
+    return found.isVirtual || found.propertyPath !== property;
+}

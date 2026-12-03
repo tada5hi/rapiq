@@ -28,7 +28,7 @@ import type {
 } from 'typeorm';
 import type { KeyValueTable } from '../../src';
 import { TypeormAdapter } from '../../src';
-import { Account, AccountSetting } from '../data/entity/account';
+import { Account, AccountFlag, AccountSetting } from '../data/entity/account';
 import { Realm } from '../data/entity/realm';
 import { Role } from '../data/entity/role';
 import { RoleDetail } from '../data/entity/role-detail';
@@ -292,6 +292,50 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
         for (const entity of entities) {
             expect(definedKeys(entity)).toEqual(['clientId', 'first_name']);
+        }
+    });
+
+    it('should not load a served secret a fields default leaves out', async () => {
+        const secrets : KeyValueTable<UserAttribute> = {
+            ...internal,
+            mount: flat(['clientId', 'tokenUrl', 'clientSecret']),
+        };
+        const alpha = await dataSource.getRepository(User).findOneByOrFail({ first_name: 'alpha' });
+        const attributes = dataSource.getRepository(UserAttribute);
+
+        await attributes.save(attributes.create({
+            kind: 'internal',
+            name: 'clientSecret',
+            value: 'hunter2',
+            valueType: 'string',
+            userId: alpha.id,
+        }));
+
+        try {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema<ObjectLiteral>({
+                name: 'user',
+                fields: {
+                    allowed: ['id', 'first_name', 'clientId', 'tokenUrl', 'clientSecret'],
+                    default: ['id', 'first_name', 'clientId'],
+                },
+            }));
+
+            // no fields parameter: the default applies, not the allow-list.
+            const query = new SimpleParser(registry).parse({}, { schema: 'user' });
+            const entities = await load(query, [secrets]);
+            const side = sideQueries();
+
+            expect(side).toHaveLength(1);
+            expect(side[0]!.parameters).toContain('clientId');
+            expect(side[0]!.parameters).not.toContain('clientSecret');
+
+            for (const entity of entities) {
+                expect(definedKeys(entity)).toEqual(['clientId', 'first_name', 'id']);
+            }
+        } finally {
+            await attributes.delete({ userId: alpha.id, name: 'clientSecret' });
         }
     });
 
@@ -591,5 +635,48 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         expect(isBaseError(error)).toBe(true);
         expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
         expect((error as { feature?: string }).feature).toEqual('key-value:composite-key');
+    });
+
+    it('should refuse a foreign key that is a relation, not a column property', async () => {
+        const unconnected = await createUnconnectedDataSource({
+            type: 'better-sqlite3',
+            database: ':memory:',
+            entities: [Account, AccountFlag, User, UserAttribute, Realm, Role, RoleDetail],
+        });
+
+        const attempt = (queryBuilder: () => unknown, table: KeyValueTable) => {
+            try {
+                // eslint-disable-next-line no-new
+                new TypeormAdapter({ queryBuilder: queryBuilder() as any, keyValueTables: [table] });
+            } catch (e) {
+                return e;
+            }
+
+            return undefined;
+        };
+
+        const errors = [
+            // a relation-only join column: no own property to read.
+            attempt(
+                () => unconnected.getRepository(Account).createQueryBuilder('account'),
+                {
+                    ...setting,
+                    target: AccountFlag,
+                    foreignKey: 'account',
+                    parentKey: undefined,
+                } as KeyValueTable,
+            ),
+            // a relation next to its own column: the column is `userId`.
+            attempt(
+                () => unconnected.getRepository(User).createQueryBuilder('user'),
+                { ...internal, foreignKey: 'user' } as KeyValueTable,
+            ),
+        ];
+
+        for (const error of errors) {
+            expect(isBaseError(error)).toBe(true);
+            expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+            expect((error as { feature?: string }).feature).toEqual('key-value:relation-foreign-key');
+        }
     });
 });
