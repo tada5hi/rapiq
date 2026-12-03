@@ -234,7 +234,7 @@ const output = applyFieldConditions(query.fields, rows);
 
 ## Key-value tables
 
-`keyValueTables` serves undotted root keys from `(name, value)` rows of a side table. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here, and `flat(names)` (exported from this package) mounts each stored key as a flat property:
+`keyValueTables` serves undotted root keys from `(name, value)` rows of a side table. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flat(names)` (exported from this package) mounts each stored key as a flat property:
 
 ```typescript
 import { Adapter, flat, pg } from '@rapiq/adapter-sql';
@@ -259,7 +259,7 @@ const adapter = new Adapter({
 const fragments = adapter.execute(query);
 ```
 
-A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A sort on a served key is refused with `keyNotAllowed`, as are groups and aggregates over one. Filtering a served key requires `rootAlias`; without it `featureUnsupported('filters:key-value-without-root-alias')` is thrown. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A name two tables serve, or a served name `assertNoOverlap` finds among the entity's own keys, is a configuration fault: `featureUnsupported('key-value:overlap')`.
+A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A sort on a served key is refused with `keyNotAllowed`; a group or an aggregate over one with `featureUnsupported('groups:key-value')` / `featureUnsupported('aggregates:key-value')`. Filtering a served key requires `rootAlias`; without it `featureUnsupported('filters:key-value-without-root-alias')` is thrown. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A name two tables serve, or a served name `assertNoOverlap` finds among the entity's own keys, is a configuration fault: `featureUnsupported('key-value:overlap')`.
 
 ::: warning Keep secrets out of the implicit selection
 A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none, and that expansion does not run the `validate` / `validateMany` hooks. A served secret listed in `fields.allowed` is then loaded for every such request. Declare a `fields.default` that leaves it out. A served name allowed in `filters` can be probed by equality like any column.
@@ -278,7 +278,7 @@ for (const load of fragments.loads ?? []) {
 
 `build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`. `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 
-The registry behind this (`KeyValueTables`, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, and the sub-adapter methods `setKeyValueTables`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueExists`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flat()` and `fragments.loads` are the stable surface.
+The registry behind this (`KeyValueTables`, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueLoadPlan`, the parent-key helpers `readKeyValueParent` and `stripKeyValueParent`, and the sub-adapter methods `setKeyValueTables`, `getKeyValueFields`, `planKeyValueLoads`, `resolveKeyValue`, `buildKeyValueExists`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flat()` and `fragments.loads` are the stable surface.
 
 ## Grouped queries {#grouped-queries}
 

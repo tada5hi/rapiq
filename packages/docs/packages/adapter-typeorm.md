@@ -176,7 +176,7 @@ await hydrate(entities);
 | Property | Meaning |
 |---|---|
 | `target` | The entity of the side table. |
-| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. |
+| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. For the same reason a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` is refused with `featureUnsupported('key-value:embedded-column')`. |
 | `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
 | `where` | Equalities every row of the table satisfies (property names of `target`). Rows outside it are invisible to rapiq. |
 | `mount` | Which names the table serves and where decoded values land. `flat(names)` mounts each stored key as a flat property under the same name. `flat` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
@@ -204,7 +204,7 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 | Request | Result |
 |---|---|
 | Sort on a served key | `keyNotAllowed` |
-| A served key in `groups` or `aggregates` | refused |
+| A served key in `groups` or `aggregates` | `featureUnsupported('groups:key-value')` / `featureUnsupported('aggregates:key-value')` |
 | A [field condition gate](#field-visibility-gates) whose condition uses a served key | refused |
 | A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
 | An operator outside the table above | `operatorUnsupported` |
@@ -311,7 +311,7 @@ assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
 });
 ```
 
-Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, or one that is a relation rather than a column property), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). Only undotted root keys are served, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
+Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). Only undotted root keys are served, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
 
 ### Declared indexes
 
