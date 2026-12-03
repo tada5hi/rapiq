@@ -6,6 +6,7 @@
  */
 
 import type { RelationAliasFn } from '../../helpers';
+import { AdapterError } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
 import type { IKeyValueTableRegistry } from '../key-value';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
@@ -127,6 +128,12 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
             }
 
             return true;
+        }
+
+        // a served relation has no relation below it: a hand-built
+        // query reaching past it is refused rather than joined.
+        if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelationKey(relation)) {
+            throw AdapterError.featureUnsupported('relations:keyed-child');
         }
 
         let path : string | undefined;

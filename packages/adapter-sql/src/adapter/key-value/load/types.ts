@@ -23,10 +23,11 @@ export type KeyValueLoad = {
     build(parentIds: unknown[]): { sql: string, params: unknown[] },
     /**
      * Mount the decoded rows onto `records` (a requested flat name
-     * without a row mounts `null`; a nested map leaves it absent). The last merge of an execute()'s loads, in
-     * whatever order they run, drops the parent keys the adapter
-     * appended to the selection only for the loads; until then the
-     * records keep them for the next `build`.
+     * without a row mounts `null`; a nested map leaves it absent).
+     * The last merge of an execute()'s loads, in whatever order they
+     * run, drops the parent keys the adapter appended to the
+     * selection only for the loads; until then the records keep them
+     * for the next `build`.
      */
     merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void,
 };

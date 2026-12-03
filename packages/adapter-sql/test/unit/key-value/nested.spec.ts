@@ -27,7 +27,7 @@ import {
 } from '../../../src';
 import { columnGroup } from '../../data/grouped';
 
-function expectOverlap(fn: () => unknown) {
+function expectUnsupported(fn: () => unknown, feature: string) {
     let error : unknown;
 
     try {
@@ -38,7 +38,11 @@ function expectOverlap(fn: () => unknown) {
 
     expect(error).toBeInstanceOf(AdapterError);
     expect((error as AdapterError).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
-    expect((error as { feature?: string }).feature).toEqual('key-value:overlap');
+    expect((error as { feature?: string }).feature).toEqual(feature);
+}
+
+function expectOverlap(fn: () => unknown) {
+    expectUnsupported(fn, 'key-value:overlap');
 }
 
 function build(mount: KeyValueMount = nested('attributes'), name = 'user_attributes'): KeyValueTable {
@@ -139,6 +143,11 @@ describe('src/adapter/key-value (nested mount)', () => {
             expect(map.polluted).toBeUndefined();
         });
 
+        it('refuses a relation that is not a root relation', () => {
+            expectUnsupported(() => nested(''), 'key-value:nested-relation');
+            expectUnsupported(() => nested('attributes.app'), 'key-value:nested-relation');
+        });
+
         it('flat never answers a dotted key', () => {
             expect(flat(['a.b']).resolve('a.b')).toBeUndefined();
         });
@@ -163,8 +172,24 @@ describe('src/adapter/key-value (nested mount)', () => {
             expectOverlap(() => new KeyValueTableRegistry([build(), build(nested('attributes'), 'other')]));
         });
 
-        it('refuses nested relations sharing a prefix', () => {
-            expectOverlap(() => new KeyValueTableRegistry([build(), build(nested('attributes.app'), 'other')]));
+        it('accepts root relations sharing a leading substring', () => {
+            const t1 = build();
+            const t2 = build(nested('attr'), 'other');
+            const registry = new KeyValueTableRegistry([t1, t2]);
+
+            expect(registry.resolve('attr.a')?.table).toBe(t2);
+            expect(registry.resolve('attributes.a')?.table).toBe(t1);
+            expect(registry.select([], ['attr'])).toEqual([{ table: t2, names: undefined }]);
+        });
+
+        it('tells a nested key from a flat name', () => {
+            const registry = new KeyValueTableRegistry([build(), build(flat(['clientId']), 'other')]);
+
+            expect(registry.isRelation('attributes')).toBe(true);
+            expect(registry.isRelation('clientId')).toBe(false);
+            expect(registry.isRelationKey('attributes.a')).toBe(true);
+            expect(registry.isRelationKey('clientId')).toBe(false);
+            expect(registry.isRelationKey('attributes')).toBe(false);
         });
 
         it('refuses a nested relation a flat table serves as a name', () => {
@@ -224,6 +249,8 @@ describe('src/adapter/key-value (nested mount)', () => {
 
             expect(registry.select([])).toEqual([]);
             expect(registry.select([], ['realm'])).toEqual([]);
+            // an exclusion alone requests no key.
+            expect(registry.select([{ name: 'attributes.secret', operator: '-' }], [])).toEqual([]);
             expect(registry.select([{ name: 'name' }], [])).toEqual([]);
         });
 
@@ -354,6 +381,49 @@ describe('src/adapter/key-value (nested mount)', () => {
             output.loads![0]!.merge(records, rows);
 
             expect(records).toEqual([{ name: 'x', attributes: { department: 'sales', 'app.theme': 'dark' } }]);
+        });
+
+        it('refuses a relation below a served relation in a hand-built query', () => {
+            expectUnsupported(
+                () => createAdapter().execute(query({ relations: ['attributes.x'] })),
+                'relations:keyed-child',
+            );
+        });
+
+        it('loads nothing for an exclusion-only key without the relation', () => {
+            const output = createAdapter().execute(query({ fields: [['attributes.secret', '-']] }));
+
+            expect(output.columns).toEqual([]);
+            expect(output.loads).toEqual([]);
+        });
+
+        it('appends one parent key for a flat include next to an included nested relation', () => {
+            const output = createAdapter([build(), build(flat(['clientId']), 'user_settings')]).execute(query({
+                relations: ['attributes'],
+                fields: [['name'], ['clientId']],
+            }));
+
+            expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
+            expect(output.loads).toHaveLength(2);
+            expect(output.loads![0]!.names).toBeUndefined();
+            expect(output.loads![1]!.names).toEqual(['clientId']);
+
+            const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
+
+            output.loads![0]!.merge(records, rows);
+            // the parent key survives until the last load merged.
+            expect(records[0]!.id).toEqual(1);
+            output.loads![1]!.merge(records, [{
+                user_id: 1, 
+                name: 'clientId', 
+                value: 'c', 
+            }]);
+
+            expect(records).toEqual([{
+                name: 'x',
+                clientId: 'c',
+                attributes: { department: 'sales', 'app.theme': 'dark' },
+            }]);
         });
 
         it('loads nothing for a nested table neither included nor requested', () => {

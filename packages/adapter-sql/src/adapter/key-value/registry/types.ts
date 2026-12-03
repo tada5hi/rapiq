@@ -101,6 +101,11 @@ export interface IKeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTa
     isRelation(name: string): boolean;
 
     /**
+     * Whether a nested mount serves `key` as `<relation>.<key>`.
+     */
+    isRelationKey(key: string): boolean;
+
+    /**
      * Mount loaded rows onto their parent records. A nested table
      * mounts a map per record, empty for a parent without rows.
      */

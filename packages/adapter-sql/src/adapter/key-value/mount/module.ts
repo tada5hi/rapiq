@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { AdapterError } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
 import type { KeyValueMount } from './types';
 
@@ -49,8 +50,14 @@ export function flat(names: string[]): KeyValueMount {
  * Mount the stored keys as a map under the root relation `relation`:
  * `<relation>.<key>` resolves to the stored key `<key>`, dots kept.
  * The relation is served entirely by the table, it is never joined.
+ * `relation` must be a root relation (non-empty, undotted).
  */
 export function nested(relation: string): KeyValueMount {
+    // only a root relation can be keyed.
+    if (relation.length === 0 || relation.includes('.')) {
+        throw AdapterError.featureUnsupported('key-value:nested-relation');
+    }
+
     const prefix = `${relation}.`;
 
     return {

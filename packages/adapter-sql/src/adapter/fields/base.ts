@@ -102,7 +102,7 @@ export abstract class FieldsBaseAdapter<
 
         const fields = this.getKeyValueFields();
         const includes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE &&
-            !this.isKeyValueRelationField(registry, field.name));
+            !registry.isRelationKey(field.name));
 
         // a served root name included, or root columns picked: the
         // selection is narrowed and must carry the parent key.
@@ -137,15 +137,6 @@ export abstract class FieldsBaseAdapter<
                     };
                 }),
         };
-    }
-
-    /**
-     * Whether a nested mount serves `name` as `<relation>.<key>`.
-     */
-    protected isKeyValueRelationField(registry: IKeyValueTableRegistry, name: string) : boolean {
-        const resolved = registry.resolve(name);
-
-        return !!resolved && typeof resolved.table.mount.relation !== 'undefined';
     }
 
     // -----------------------------------------------------------

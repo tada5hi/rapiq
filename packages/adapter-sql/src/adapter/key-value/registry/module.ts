@@ -80,9 +80,9 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
             }
         }
 
-        // a nested mount serves its relation as a whole: another
-        // mount answering the relation itself, or a relation sharing
-        // its prefix, would split one key between two tables.
+        // a nested mount serves its (root) relation as a whole:
+        // another mount answering the relation itself, or serving the
+        // same relation, would split one key between two tables.
         for (const table of tables) {
             const { relation } = table.mount;
 
@@ -99,16 +99,7 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
                     throw overlap();
                 }
 
-                const otherRelation = other.mount.relation;
-
-                if (
-                    typeof otherRelation !== 'undefined' &&
-                    (
-                        otherRelation === relation ||
-                        otherRelation.startsWith(`${relation}.`) ||
-                        relation.startsWith(`${otherRelation}.`)
-                    )
-                ) {
+                if (other.mount.relation === relation) {
                     throw overlap();
                 }
             }
@@ -157,6 +148,11 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
         return this.items.some((table) => table.mount.relation === name);
     }
 
+    isRelationKey(key: string): boolean {
+        return this.items.some((table) => typeof table.mount.relation !== 'undefined' &&
+            typeof table.mount.resolve(key) !== 'undefined');
+    }
+
     /**
      * Refuse keys the entity itself stores when a table also serves them.
      */
@@ -185,9 +181,7 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
      */
     select(fields: KeyValueSelectField[], relations: string[] = []): KeyValueSelection<T>[] {
         const output: KeyValueSelection<T>[] = [];
-        const isNestedKey = (name: string) => this.items.some((table) => typeof table.mount.relation !== 'undefined' &&
-            typeof table.mount.resolve(name) !== 'undefined');
-        const flatFields = fields.filter((field) => !isNestedKey(field.name));
+        const flatFields = fields.filter((field) => !this.isRelationKey(field.name));
 
         for (const table of this.items) {
             const selection = typeof table.mount.relation === 'undefined' ?
