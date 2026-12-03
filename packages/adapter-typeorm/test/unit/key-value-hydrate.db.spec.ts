@@ -28,7 +28,12 @@ import type {
 } from 'typeorm';
 import type { KeyValueTable } from '../../src';
 import { TypeormAdapter } from '../../src';
-import { Account, AccountFlag, AccountSetting } from '../data/entity/account';
+import {
+    Account, 
+    AccountFlag, 
+    AccountSecret, 
+    AccountSetting,
+} from '../data/entity/account';
 import { Realm } from '../data/entity/realm';
 import { Role } from '../data/entity/role';
 import { RoleDetail } from '../data/entity/role-detail';
@@ -130,7 +135,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         logger = new RecordingLogger();
         dataSource = createDataSource({
             ...createDataSourceOptions(),
-            entities: [Role, RoleDetail, User, UserAttribute, Realm, Account, AccountSetting],
+            entities: [Role, RoleDetail, User, UserAttribute, Realm, Account, AccountSetting, AccountSecret],
             logger,
         } as DataSourceOptions);
         await dataSource.initialize();
@@ -198,6 +203,28 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
         // omega's only row is soft-deleted.
         await dataSource.getRepository(AccountSetting).softDelete({ accountCode: 'omega' });
+
+        // the unscoped row is the live one; the scoped row must not leak.
+        await dataSource.getRepository(AccountSecret).save([
+            {
+                accountCode: 'acme',
+                name: 'apiKey',
+                value: 'live',
+                scope: null,
+            },
+            {
+                accountCode: 'acme',
+                name: 'apiKey',
+                value: 'staging',
+                scope: 'staging',
+            },
+            {
+                accountCode: 'zeta',
+                name: 'apiKey',
+                value: 'zeta-staging',
+                scope: 'staging',
+            },
+        ]);
     });
 
     afterAll(async () => {
@@ -480,6 +507,52 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 { code: 'acme', color: 'red' },
                 { code: 'zeta', color: 'blue' },
             ]);
+        });
+    });
+
+    describe('hidden value column and null-scoped rows', () => {
+        const secret : KeyValueTable<AccountSecret> = {
+            target: AccountSecret,
+            foreignKey: 'accountCode',
+            parentKey: 'code',
+            where: { scope: null },
+            mount: flat(['apiKey']),
+            decode: (row) => row.value,
+            encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+        };
+
+        const buildAccounts = () => dataSource.getRepository(Account)
+            .createQueryBuilder('account')
+            .where('account.code IN (:...codes)', { codes: ['acme', 'zeta'] })
+            .orderBy('account.label', 'ASC');
+
+        it('should hydrate a select: false value column of a null-scoped row', async () => {
+            const queryBuilder = buildAccounts();
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [secret] });
+            const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['label', 'apiKey'] }));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            expect(entities.map((entity) => ({ ...entity }))).toEqual([
+                { label: 'Acme', apiKey: 'live' },
+                { label: 'Zeta', apiKey: null },
+            ]);
+        });
+
+        it('should filter on a null descriptor equality as is null', async () => {
+            const labels = async (condition: string | null) => {
+                const queryBuilder = buildAccounts();
+                const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [secret] });
+
+                adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('apiKey', condition) }));
+
+                return (await queryBuilder.getMany()).map((entity) => entity.label);
+            };
+
+            expect(await labels('live')).toEqual(['Acme']);
+            expect(await labels('staging')).toEqual([]);
+            expect(await labels(null)).toEqual(['Zeta']);
         });
     });
 

@@ -20,7 +20,7 @@ import { QueryVisitor } from '../visitor';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
 import { buildGroupedClauses } from './grouped';
-import type { KeyValueLoad, KeyValueTable } from './key-value-table';
+import type { KeyValueLoad, KeyValueLoadParents, KeyValueTable } from './key-value-table';
 import { KeyValueTables } from './key-value-table';
 import { createKeyValueLoad } from './key-value-table/load';
 import { PaginationAdapter } from './pagination';
@@ -151,15 +151,18 @@ export class Adapter implements IRootAdapter<SqlFragments> {
      * `FieldsBaseAdapter.planKeyValueLoads`).
      */
     protected buildKeyValueLoads(tables: KeyValueTables<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
-        const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
+        const { items } = this.fields.planKeyValueLoads<KeyValueTable>(columns);
+        const parents : KeyValueLoadParents = {
+            appended: items.filter((item) => item.appended).map((item) => item.parentKey),
+            pending: items.length,
+            dropped: new WeakMap<ObjectLiteral, ObjectLiteral>(),
+        };
 
-        return this.fields.planKeyValueLoads<KeyValueTable>(columns).items
-            .map((item) => createKeyValueLoad(tables, item.selection, {
-                escapeField: this.options.escapeField,
-                paramPlaceholder: this.options.paramPlaceholder,
-                dropParentKey: item.appended,
-                dropped,
-            }));
+        return items.map((item) => createKeyValueLoad(tables, item.selection, {
+            escapeField: this.options.escapeField,
+            paramPlaceholder: this.options.paramPlaceholder,
+            parents,
+        }));
     }
 
     /**

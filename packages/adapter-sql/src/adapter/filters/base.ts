@@ -297,7 +297,7 @@ export abstract class FiltersBaseAdapter<
     /**
      * Render `exists (select 1 from <table> <kv> where <kv>.<fk> =
      * <root>.<parentKey> [and <kv>.<col> = ?]... and <kv>.<key> = ?
-     * [and (<operands>)])`. `fold[i]` case-folds the i-th operand's
+     * [and (<operands>)])`; a null equality renders `is null`. `fold[i]` case-folds the i-th operand's
      * comparison. The correlation targets this adapter's own
      * root alias, so a child rendering inside another subquery binds
      * to that subquery's root.
@@ -330,8 +330,13 @@ export abstract class FiltersBaseAdapter<
         const parent = `${this.escapeField(rootAlias)}.${this.escapeField(this.resolveFieldName(table.parentKey || 'id'))}`;
         const conditions = [`${column(table.foreignKey)} = ${parent}`];
 
+        // a null equality matches through `is null`: `= null` is never true.
+        const equal = (key: string, value: unknown) => (value === null ?
+            `${column(key)} is null` :
+            `${column(key)} = ${bind(value)}`);
+
         for (const [key, value] of Object.entries(table.where || {})) {
-            conditions.push(`${column(key)} = ${bind(value)}`);
+            conditions.push(equal(key, value));
         }
 
         conditions.push(...this.keyValueExtraConditions(resolved, this.escapeField(alias)));
@@ -348,7 +353,7 @@ export abstract class FiltersBaseAdapter<
                 ];
 
                 for (const [key, value] of Object.entries(operand.where || {})) {
-                    parts.push(`${column(key)} = ${bind(value)}`);
+                    parts.push(equal(key, value));
                 }
 
                 return `(${parts.join(' and ')})`;

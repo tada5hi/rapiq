@@ -36,7 +36,9 @@ type KeyValueHydrateContext = {
 /**
  * Build `hydrate()`: one query per selection over the target entity
  * (`foreignKey IN (ids)`, the `where` equalities, `keyColumn IN (names)`
- * unless every row loads), mounted through the registry.
+ * unless every row loads), mounted through the registry. The rows carry
+ * the target's selected columns plus `foreignKey`, `keyColumn`,
+ * `valueColumn` and the `where` keys, even when declared `select: false`.
  *
  * @internal
  */
@@ -109,6 +111,24 @@ async function loadRows(
         .select(alias)
         .from(metadata.target, alias);
 
+    // the alias selection skips `select: false` columns; the columns
+    // the loads correlate, name and decode by are selected explicitly
+    // (only the hidden ones: the alias already renders the others).
+    const required = new Set([
+        table.foreignKey,
+        table.keyColumn || 'name',
+        table.valueColumn || 'value',
+        ...Object.keys(table.where || {}),
+    ]);
+
+    for (const property of required) {
+        const found = metadata.findColumnWithPropertyPath(property);
+
+        if (found && !found.isSelect) {
+            queryBuilder.addSelect(`${alias}.${property}`);
+        }
+    }
+
     // a soft-deleted row counts as absent, as it does for the filters,
     // unless the bound builder reads deleted rows.
     if (root.expressionMap.withDeleted) {
@@ -120,6 +140,13 @@ async function loadRows(
     queryBuilder.where(`${column(table.foreignKey)} IN (:...kv_ids)`, { kv_ids: ids });
 
     Object.entries(table.where || {}).forEach(([key, value], index) => {
+        // `= null` is never true; a null equality matches through IS NULL.
+        if (value === null) {
+            queryBuilder.andWhere(`${column(key)} IS NULL`);
+
+            return;
+        }
+
         queryBuilder.andWhere(`${column(key)} = :kv_where_${index}`, { [`kv_where_${index}`]: value });
     });
 

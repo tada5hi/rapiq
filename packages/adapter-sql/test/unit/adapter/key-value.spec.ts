@@ -288,6 +288,88 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         expect(records).toEqual([{ clientId: 'a', theme: 'dark' }]);
     });
 
+    it('keeps the appended parent key until the last load of the documented loop merged', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [table, {
+                ...table,
+                table: 'user_settings',
+                where: undefined,
+                mount: flat(['theme']),
+            }],
+        });
+        const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
+
+        const store : Record<string, Record<string, unknown>[]> = {
+            user_attributes: rows,
+            user_settings: [{
+                user_id: 1, 
+                name: 'theme', 
+                value: 'dark', 
+            }],
+        };
+        const run = ({ sql, params }: { sql: string, params: unknown[] }) => {
+            const name = /from "(\w+)"/.exec(sql)![1]!;
+
+            return store[name]!.filter((row) => params.includes(row.user_id));
+        };
+
+        const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
+
+        for (const load of output.loads ?? []) {
+            const result = run(load.build(records.map((record) => record.id)));
+
+            load.merge(records, result);
+        }
+
+        expect(records).toEqual([
+            { clientId: 'a', theme: 'dark' },
+            { clientId: 'b', theme: null },
+        ]);
+    });
+
+    it('drops the appended parent key once every load merged, in any order', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [table, {
+                ...table,
+                table: 'user_settings',
+                where: undefined,
+                mount: flat(['theme']),
+            }],
+        });
+        const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
+        const records : Record<string, unknown>[] = [{ id: 1 }];
+
+        output.loads![1]!.merge(records, [{
+            user_id: 1, 
+            name: 'theme', 
+            value: 'dark', 
+        }]);
+
+        expect(records[0]!.id).toEqual(1);
+
+        output.loads![0]!.merge(records, rows);
+
+        expect(records).toEqual([{ clientId: 'a', theme: 'dark' }]);
+    });
+
+    it('renders a null descriptor equality as is null in the load', () => {
+        const adapter = new Adapter({
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{ ...table, where: { kind: 'internal', deleted_at: null } }],
+        });
+        const output = adapter.execute(defineQuery({ fields: ['id', 'clientId'] }));
+
+        expect(output.loads![0]!.build([1])).toEqual({
+            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "deleted_at" is null and "name" in ($3)',
+            params: [1, 'internal', 'clientId'],
+        });
+    });
+
     it('reflects only the latest query in its loads', () => {
         const adapter = createAdapter();
 

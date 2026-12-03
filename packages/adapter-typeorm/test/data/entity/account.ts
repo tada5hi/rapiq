@@ -27,6 +27,8 @@ import {
  * `AccountSetting` is soft-deletable: a deleted row counts as absent.
  * `AccountFlag` reaches its parent through a relation only (no own
  * foreign key column property), which a key-value table refuses.
+ * `AccountSecret` hides its value column (`select: false`) and scopes
+ * its rows by a nullable column.
  */
 @Entity()
 export class Account {
@@ -82,4 +84,34 @@ export class AccountFlag {
     @ManyToOne(() => Account)
     @JoinColumn({ name: 'account_id' })
     account: Account;
+}
+
+@Entity()
+export class AccountSecret {
+    @PrimaryGeneratedColumn()
+    id: number;
+
+    @Column({
+        name: 'account_code',
+        type: 'varchar',
+        length: 32,
+    })
+    accountCode: string;
+
+    @Column({ type: 'varchar', length: 128 })
+    name: string;
+
+    @Column({
+        type: 'text', 
+        nullable: true, 
+        select: false, 
+    })
+    value: string | null;
+
+    @Column({
+        type: 'varchar', 
+        length: 32, 
+        nullable: true, 
+    })
+    scope: string | null;
 }

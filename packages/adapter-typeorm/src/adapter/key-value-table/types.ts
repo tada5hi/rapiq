@@ -14,8 +14,17 @@ import type { EntityTarget } from 'typeorm';
  * rows of an entity. `foreignKey`, `keyColumn`, `valueColumn` and the
  * `where` keys (also those an `encode` returns) are property names of
  * `target`; `parentKey` is a property of the root entity and defaults
- * to its single primary column.
+ * to its single primary column. A `null` `where` value matches through
+ * `IS NULL`.
  */
 export type KeyValueTable<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueTableBase<ROW> & {
     target: EntityTarget<ROW>,
+    /**
+     * Turns a loaded row into the value mounted on the entity. The row
+     * carries the target's selected columns plus `foreignKey`,
+     * `keyColumn`, `valueColumn` and the `where` keys, even when one is
+     * declared `select: false`; any other `select: false` column is not
+     * loaded.
+     */
+    decode: (row: ROW) => unknown,
 };

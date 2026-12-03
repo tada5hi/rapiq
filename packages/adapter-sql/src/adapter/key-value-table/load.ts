@@ -17,7 +17,7 @@ import type {
 
 /**
  * Build the plain SQL load of one key-value table selection:
- * `select * from <table> where <fk> in (...) [and <col> = ?]...
+ * `select * from <table> where <fk> in (...) [and <col> = ? | and <col> is null]...
  * [and <key> in (...) | and <key> not in (...)]`, placeholders numbered from 1.
  */
 export function createKeyValueLoad(
@@ -28,7 +28,8 @@ export function createKeyValueLoad(
     const { table } = selection;
     const parentKey = table.parentKey || 'id';
     const keyColumn = table.keyColumn || 'name';
-    const { escapeField } = context;
+    const { escapeField, parents } = context;
+    let merged = false;
 
     return {
         names: selection.names,
@@ -51,7 +52,9 @@ export function createKeyValueLoad(
             ];
 
             for (const [key, value] of Object.entries(table.where || {})) {
-                conditions.push(`${escapeField(key)} = ${bind(value)}`);
+                conditions.push(value === null ?
+                    `${escapeField(key)} is null` :
+                    `${escapeField(key)} = ${bind(value)}`);
             }
 
             if (selection.names) {
@@ -68,14 +71,25 @@ export function createKeyValueLoad(
         },
         merge(records, rows) {
             tables.mount(records, selection, rows, {
-                parentOf: (record) => readKeyValueParent(record, parentKey, context.dropped),
+                parentOf: (record) => readKeyValueParent(record, parentKey, parents.dropped),
                 parentOfRow: (row) => row[table.foreignKey],
                 nameOfRow: (row) => row[keyColumn],
             });
 
-            if (context.dropParentKey) {
+            if (!merged) {
+                merged = true;
+                parents.pending--;
+            }
+
+            // a caller builds the next load from the records' parent
+            // keys, so only the last merge drops the appended ones.
+            if (parents.pending > 0) {
+                return;
+            }
+
+            for (const key of parents.appended) {
                 for (const record of records) {
-                    stripKeyValueParent(record, parentKey, context.dropped);
+                    stripKeyValueParent(record, key, parents.dropped);
                 }
             }
         },

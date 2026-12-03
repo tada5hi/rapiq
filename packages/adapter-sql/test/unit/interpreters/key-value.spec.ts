@@ -109,6 +109,28 @@ describe('key-value table filters', () => {
         ]);
     });
 
+    it('renders a null descriptor or operand equality as is null', () => {
+        adapter = new FiltersAdapter(new RelationsAdapter(), {
+            ...pg,
+            rootAlias: 'user',
+            keyValueTables: [{
+                ...table,
+                where: { kind: 'internal', deleted_at: null },
+                encode: (v) => ({ value: String(v), where: { discriminator: null } }),
+            }],
+        });
+
+        expect(render(eq('clientId', 'a'), true)).toEqual([
+            'exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."kind" = $1 ' +
+            'and "user_kv1"."deleted_at" is null ' +
+            'and "user_kv1"."name" = $2 ' +
+            'and ("user_kv1"."value" = $3 and "user_kv1"."discriminator" is null))',
+            ['internal', 'clientId', 'a'],
+        ]);
+    });
+
     it('does not fold when the key is case-sensitive', () => {
         const [sql] = render(eq('clientId', 'a'), true);
 

@@ -103,8 +103,10 @@ export type KeyValueLoad = {
     build(parentIds: unknown[]): { sql: string, params: unknown[] },
     /**
      * Mount the decoded rows onto `records` (a requested name without a
-     * row mounts `null`) and drop a parent key the adapter appended to
-     * the selection only for this load.
+     * row mounts `null`). The last merge of an execute()'s loads, in
+     * whatever order they run, drops the parent keys the adapter
+     * appended to the selection only for the loads; until then the
+     * records keep them for the next `build`.
      */
     merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void,
 };
@@ -118,14 +120,29 @@ export type KeyValueLoadContext = {
     escapeField: (input: string) => string,
     paramPlaceholder: (index: number) => string,
     /**
-     * The parent key was appended to the selection for the load only
-     * and is removed from each record after the merge.
+     * The parent-key state shared by the loads of one execute().
      */
-    dropParentKey: boolean,
+    parents: KeyValueLoadParents,
+};
+
+/**
+ * The parent keys the loads of one execute() share.
+ *
+ * @internal
+ */
+export type KeyValueLoadParents = {
     /**
-     * Parent keys already removed from a record, shared by the loads of
-     * one execute(): a later load still finds a record's parent after an
-     * earlier merge dropped the key.
+     * Parent keys appended to the selection for the loads only; the
+     * last merge removes them from each record.
+     */
+    appended: string[],
+    /**
+     * Loads that have not merged yet.
+     */
+    pending: number,
+    /**
+     * Parent keys already removed from a record: a repeated merge
+     * still finds a record's parent after the key was dropped.
      */
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
 };
