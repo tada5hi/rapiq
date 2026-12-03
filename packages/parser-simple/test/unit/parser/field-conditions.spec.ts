@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     ErrorMessage,
     Parameter,
     Relation,
@@ -434,7 +435,9 @@ describe('src/parameter/fields/module.ts (rejection safety)', () => {
         expect(fieldNames(parser.parse(['secret'], { schema }))).toEqual(['token']);
     });
 
-    it('should stay empty when every fallback field is denied too', () => {
+    it('should refuse the parse when every fallback field is denied too', () => {
+        // an empty projection reads as "every column": it would return the
+        // denied field, so the parse fails closed instead (#1017).
         const schema = defineSchema({
             fields: {
                 allowed: ['secret'],
@@ -442,7 +445,10 @@ describe('src/parameter/fields/module.ts (rejection safety)', () => {
             },
         });
 
-        expect(fieldNames(parser.parse(['secret'], { schema }))).toEqual([]);
+        expectRejected(
+            () => parser.parse(['secret'], { schema }),
+            { code: ErrorCode.KEY_VALIDATE_REJECTED, message: ErrorMessage.keyValidateRejected('secret') },
+        );
     });
 
     it('should honour the child schema throwOnFailure for a validate rejection', () => {

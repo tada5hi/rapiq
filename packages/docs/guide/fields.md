@@ -91,6 +91,8 @@ defineSchema<User>({
 
 The hooks judge every field the response will contain: the names a client sends, and the names the schema adds itself (a request without a `fields` parameter expands `default`, or without one `allowed`; `+`/`-` modifiers start from the same set). A gate such as `validateMany: (keys, actor) => keys.filter((key) => key !== 'secret' || actor.canReadSecret)` therefore also holds for a plain `GET /users`. A name the schema added that a hook rejects is dropped silently, even under `throwOnFailure`, since the client never asked for it; a condition verdict gates it like a requested field. Excluded (`-name`) fields are never judged.
 
+An empty fieldset reads as *every column* to every backend, and an include without a fieldset hydrates the whole record. So when the hooks deny every field of the root or of an included relation, the parse fails closed with `KEY_VALIDATE_REJECTED` for the denied names, whatever `throwOnFailure` says, rather than widening the projection to the names it denied. Keep at least one field the actor may read in `default` (or `allowed`).
+
 ## Row-scoped fields
 
 A `validate` / `validateMany` hook may answer with a condition instead of a boolean. The field stays selected, but the condition lands on the `Field` node as `Field.condition` and marks the column **visible only on rows satisfying it**:

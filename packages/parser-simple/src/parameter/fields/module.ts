@@ -35,6 +35,21 @@ import type { SimpleFieldsParseOptions } from './types';
 
 type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FIELDS}`, RECORD>;
 
+/**
+ * A key validation obligation of the fields parameter. `implicit` marks a
+ * name the schema added to the projection (its `default` or `allowed`
+ * expansion) rather than one the client requested.
+ */
+type FieldObligation = PendingKeyValidation & { implicit?: boolean };
+
+/**
+ * The projection level a field name belongs to, as a comparable key: the
+ * relation path segments (none for the root).
+ */
+function levelOf(name: string) : string {
+    return JSON.stringify(toIssuePath(name).slice(0, -1));
+}
+
 export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFields> {
     parse<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -120,7 +135,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         scope: FieldsScope<RECORD>,
     } {
         const scope = this.scopeFor(options, ledger, issueCollector);
-        const pending : PendingKeyValidation[] = [];
+        const pending : FieldObligation[] = [];
         const output = this.parseWithScope(input, scope, pending);
         const conditions = new Map<string, ICondition>();
 
@@ -131,25 +146,34 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
-        const pruned = this.prune(output, rejected, conditions);
-        const fallback = this.fallback(pruned, output, rejected, options, ledger, issueCollector);
+        let result = this.prune(output, rejected, conditions);
 
-        if (!fallback) {
-            return { output: pruned, scope };
+        const fallback = this.fallback(result, output, rejected, pending, options, ledger, issueCollector);
+
+        if (fallback) {
+            const fallbackConditions = new Map<string, ICondition>();
+            const fallbackRejected = applyKeySchemaValidation(fallback.pending, options.context, {
+                throwOnFailure: false,
+                errors: FieldsParseError,
+                conditions: fallbackConditions,
+                issueCollector,
+            });
+
+            result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
+            pending.push(...fallback.pending);
+            rejected.push(...fallbackRejected);
         }
 
-        const fallbackConditions = new Map<string, ICondition>();
-        const fallbackRejected = applyKeySchemaValidation(fallback.pending, options.context, {
-            throwOnFailure: false,
-            errors: FieldsParseError,
-            conditions: fallbackConditions,
+        this.refuseEmptied(
+            fallback ? [output, fallback.output] : [output],
+            result,
+            pending,
+            rejected,
+            scope.throwOnFailure,
             issueCollector,
-        });
+        );
 
-        return {
-            output: this.prune(fallback.output, fallbackRejected, fallbackConditions),
-            scope,
-        };
+        return { output: result, scope };
     }
 
     protected async buildAsync<
@@ -164,7 +188,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         scope: FieldsScope<RECORD>,
     }> {
         const scope = this.scopeFor(options, ledger, issueCollector);
-        const pending : PendingKeyValidation[] = [];
+        const pending : FieldObligation[] = [];
         const output = this.parseWithScope(input, scope, pending);
         const conditions = new Map<string, ICondition>();
 
@@ -175,25 +199,34 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
-        const pruned = this.prune(output, rejected, conditions);
-        const fallback = this.fallback(pruned, output, rejected, options, ledger, issueCollector);
+        let result = this.prune(output, rejected, conditions);
 
-        if (!fallback) {
-            return { output: pruned, scope };
+        const fallback = this.fallback(result, output, rejected, pending, options, ledger, issueCollector);
+
+        if (fallback) {
+            const fallbackConditions = new Map<string, ICondition>();
+            const fallbackRejected = await applyKeySchemaValidationAsync(fallback.pending, options.context, {
+                throwOnFailure: false,
+                errors: FieldsParseError,
+                conditions: fallbackConditions,
+                issueCollector,
+            });
+
+            result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
+            pending.push(...fallback.pending);
+            rejected.push(...fallbackRejected);
         }
 
-        const fallbackConditions = new Map<string, ICondition>();
-        const fallbackRejected = await applyKeySchemaValidationAsync(fallback.pending, options.context, {
-            throwOnFailure: false,
-            errors: FieldsParseError,
-            conditions: fallbackConditions,
+        this.refuseEmptied(
+            fallback ? [output, fallback.output] : [output],
+            result,
+            pending,
+            rejected,
+            scope.throwOnFailure,
             issueCollector,
-        });
+        );
 
-        return {
-            output: this.prune(fallback.output, fallbackRejected, fallbackConditions),
-            scope,
-        };
+        return { output: result, scope };
     }
 
     /**
@@ -209,7 +242,13 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * re-derivation is implicit, so it is returned with its pending hook
      * obligations (silent ones, see `parseWithScope`) for the caller to
      * evaluate; nothing resolves client input, so no relation obligation
-     * is recorded. Returns `undefined` when no fallback applies.
+     * is recorded.
+     *
+     * Only a client narrowing falls back. A projection that held no name the
+     * client requested (no `fields` input, or only `-` modifiers) is already
+     * the input-less one: re-deriving it would ignore the client's excludes
+     * and hand back a name it excluded. Returns `undefined` when no fallback
+     * applies; `refuseEmptied` then decides about an emptied projection.
      */
     protected fallback<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -217,23 +256,93 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         pruned: IFields,
         parsed: IFields,
         rejected: string[],
+        pending: FieldObligation[],
         options: SimpleFieldsParseOptions<RECORD>,
         ledger: RelationLedger,
         issueCollector?: IIssueCollector,
-    ) : { output: IFields, pending: PendingKeyValidation[] } | undefined {
+    ) : { output: IFields, pending: FieldObligation[] } | undefined {
         if (pruned.value.length > 0 || parsed.value.length === 0) {
             return undefined;
         }
 
-        const pending : PendingKeyValidation[] = [];
-        const output = this.parseWithScope(undefined, this.scopeFor(options, ledger, issueCollector), pending);
+        const requested = pending.some((entry) => !entry.implicit);
+
+        if (!requested) {
+            return undefined;
+        }
+
+        const fallbackPending : FieldObligation[] = [];
+        const output = this.parseWithScope(undefined, this.scopeFor(options, ledger, issueCollector), fallbackPending);
 
         return {
             output: new Fields(output.value.filter(
                 (field) => !rejected.includes(field.name),
             )),
-            pending: pending.filter((entry) => !rejected.includes(entry.path)),
+            pending: fallbackPending.filter((entry) => !rejected.includes(entry.path)),
         };
+    }
+
+    /**
+     * Fail closed when the hooks leave nothing of a projection level (the
+     * root, or one relation path) that held a field before validation. An
+     * empty level reads as "every column" to every backend (an include
+     * without a fieldset hydrates whole), so it would return the very names
+     * the hooks denied. There is no node for "no column", so the parse is
+     * refused instead (#1017): each silently dropped name of an emptied level
+     * is recorded as `KEY_VALIDATE_REJECTED`, whatever the failure policy.
+     * A name the scope already reported is not recorded twice.
+     */
+    protected refuseEmptied(
+        before: IFields[],
+        after: IFields,
+        pending: FieldObligation[],
+        rejected: string[],
+        throwOnFailure: boolean,
+        issueCollector: IIssueCollector,
+    ) : void {
+        const remaining = new Set(after.value.map((field) => levelOf(field.name)));
+        const emptied = new Set<string>();
+
+        for (const fields of before) {
+            for (const field of fields.value) {
+                const level = levelOf(field.name);
+
+                if (!remaining.has(level)) {
+                    emptied.add(level);
+                }
+            }
+        }
+
+        if (emptied.size === 0) {
+            return;
+        }
+
+        const recorded = new Set<string>();
+
+        for (const entry of pending) {
+            if (
+                recorded.has(entry.path) ||
+                !rejected.includes(entry.path) ||
+                !emptied.has(levelOf(entry.path))
+            ) {
+                continue;
+            }
+
+            recorded.add(entry.path);
+
+            const reported = !entry.implicit && (entry.throwOnFailure ?? throwOnFailure);
+
+            if (reported) {
+                continue;
+            }
+
+            issueCollector.add({
+                code: ErrorCode.KEY_VALIDATE_REJECTED,
+                parameter: Parameter.FIELDS,
+                path: toIssuePath(entry.path),
+                message: ErrorMessage.keyValidateRejected(entry.path),
+            });
+        }
     }
 
     protected scopeFor<
@@ -377,12 +486,15 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 continue;
             }
 
-            pending.push({
+            const entry : FieldObligation = {
                 key: field.name,
                 path: field.name,
                 schema,
                 throwOnFailure: false,
-            });
+                implicit: true,
+            };
+
+            pending.push(entry);
         }
 
         const keys = Object.keys(normalized);

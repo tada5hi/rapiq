@@ -6,13 +6,18 @@
  */
 
 import {
+    ErrorCode,
+    ErrorMessage,
     Parameter,
+    Relation,
+    Relations,
     SchemaRegistry,
     defineSchema,
     eq,
 } from '@rapiq/core';
 import type { IFields } from '@rapiq/core';
 import { SimpleFieldsParser, SimpleParser } from '../../../src';
+import { expectRejected } from '../../data';
 
 const secretCondition = eq('id', 1);
 
@@ -197,5 +202,144 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
         const query = new SimpleParser(registry).parse({ relations: ['items'] }, { schema: 'user' });
 
         expect(fieldNames(query.fields)).toEqual(['id', 'items.id']);
+    });
+
+    describe('fail closed', () => {
+        // an empty fields level reads as "every column" in every backend (an
+        // include without a fieldset hydrates whole), so a hook that denies a
+        // whole level must refuse the parse rather than widen it.
+        const rejection = (name: string) => ({
+            code: ErrorCode.KEY_VALIDATE_REJECTED,
+            message: ErrorMessage.keyValidateRejected(name),
+        });
+
+        it('should refuse when the hooks deny the whole default projection', () => {
+            const schema = defineSchema({
+                fields: {
+                    allowed: ['id', 'secret'],
+                    default: ['secret'],
+                    validate: (name: string) => name !== 'secret',
+                },
+            });
+
+            expectRejected(() => parser.parse(undefined, { schema }), rejection('secret'));
+        });
+
+        it('should refuse on the async path too', async () => {
+            const schema = defineSchema({
+                fields: {
+                    allowed: ['id', 'secret'],
+                    default: ['secret'],
+                    validate: async (name: string) => name !== 'secret',
+                },
+            });
+
+            await expect(parser.parseAsync(undefined, { schema })).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+        });
+
+        it('should refuse through the query parser', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: {
+                    allowed: ['id', 'secret'],
+                    default: ['secret'],
+                    validate: (name: string) => name !== 'secret',
+                },
+            }));
+
+            expectRejected(
+                () => new SimpleParser(registry).parse({}, { schema: 'user' }),
+                rejection('secret'),
+            );
+        });
+
+        it('should never hand back a field the client excluded', () => {
+            const schema = defineSchema({
+                fields: {
+                    allowed: ['id', 'name', 'secret'],
+                    validate: (name: string) => name === 'name',
+                },
+            });
+
+            // the hooks deny everything `-name` leaves; re-deriving the
+            // input-less projection would bring `name` back.
+            expectRejected(() => parser.parse(['-name'], { schema }), rejection('id'));
+        });
+
+        it('should refuse when the fallback is denied too', () => {
+            const schema = defineSchema({
+                fields: {
+                    allowed: ['id', 'secret'],
+                    validate: () => false,
+                },
+            });
+
+            expectRejected(() => parser.parse(['secret'], { schema }), rejection('id'));
+        });
+
+        it('should refuse when the hooks empty the projection of an included relation', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { default: ['id'] },
+                relations: { allowed: ['items'] },
+                schemaMapping: { items: 'item' },
+            }));
+            registry.add(defineSchema({
+                name: 'item',
+                fields: {
+                    allowed: ['secret'],
+                    validate: (name: string) => name !== 'secret',
+                },
+            }));
+
+            const scoped = new SimpleFieldsParser(registry);
+            const relations = new Relations([new Relation('items')]);
+
+            expectRejected(
+                () => scoped.parse(undefined, { schema: 'user', relations }),
+                rejection('items.secret'),
+            );
+            expectRejected(
+                () => scoped.parse({ items: ['secret'] }, { schema: 'user', relations }),
+                rejection('items.secret'),
+            );
+        });
+
+        it('should keep a level that a condition verdict gates', () => {
+            const schema = defineSchema({
+                fields: {
+                    allowed: ['secret'],
+                    validate: () => secretCondition,
+                },
+            });
+
+            expect(fieldNames(parser.parse(undefined, { schema }))).toEqual(['secret']);
+        });
+
+        it('should record an already reported rejection once', () => {
+            const schema = defineSchema({
+                throwOnFailure: true,
+                fields: {
+                    allowed: ['id', 'secret'],
+                    validate: () => false,
+                },
+            });
+
+            let error : any;
+
+            try {
+                parser.parse(['secret'], { schema });
+            } catch (e) {
+                error = e;
+            }
+
+            const paths = (error?.issues ?? []).map((issue: any) => issue.path?.join('.'));
+
+            expect(paths.filter((path: string) => path === 'secret')).toHaveLength(1);
+        });
     });
 });
