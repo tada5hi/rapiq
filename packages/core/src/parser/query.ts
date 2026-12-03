@@ -234,7 +234,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
-        this.bindKeyedRelations(output, options);
+        this.bindKeyedRelations(output, options, true);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -553,20 +553,23 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
      * relation of the root schema as its deferred key gate
      * (`Relation.validateKeys`), with this parse's context: a whole-map
      * read loads keys nobody named, which the parse-time hook never saw.
-     * Runs on the final relations, after pruning. No hook, no gate.
+     * Runs on the final relations, after pruning. No hook, no gate. A
+     * synchronous parse binds a gate refusing an async hook, like the
+     * parse-time hooks do.
      */
     protected bindKeyedRelations<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
         output: QueryContext,
         options: ParseQueryOptions<RECORD>,
+        sync = false,
     ) : void {
         if (!output.relations || !options.schema) {
             return;
         }
 
         const schema = this.registry.getOrFail(options.schema);
-        const validateKeys = bindRelationKeysValidator(schema.fields, options.context);
+        const validateKeys = bindRelationKeysValidator(schema.fields, options.context, { sync });
 
         if (!validateKeys) {
             return;

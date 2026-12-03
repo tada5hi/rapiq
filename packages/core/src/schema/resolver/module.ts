@@ -619,6 +619,12 @@ export class ResolutionScope<
      * through {@link descend}, and the key prefix (`app`) the keys of the
      * group continue. Undefined when the key does not land inside one, so
      * the caller descends as usual.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
      */
     descendKeyedPrefix(key: string) : {
         scope: ResolutionScope<P, RECORD> | KeyResolutionFailure,

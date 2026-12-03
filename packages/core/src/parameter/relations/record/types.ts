@@ -16,6 +16,10 @@ import type { MaybeAsync } from '../../../types';
  *
  * The answer is synchronous whenever the bound hook is: only a hook
  * answering with a Promise yields a Promise here.
+ *
+ * The closure captures the context of the request that parsed it (the
+ * actor, typically), so a parsed `Query` carrying one belongs to that
+ * request: never reuse it, or cache it, across requests.
  */
 export type RelationKeysValidator = (keys: string[]) => MaybeAsync<string[]>;
 

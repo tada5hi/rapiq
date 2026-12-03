@@ -12,8 +12,10 @@ import {
     MAX_TRAVERSAL_DEPTH,
     Parameter,
     SchemaRegistry,
+    defineQuery,
     defineSchema,
     isFilter,
+    mergeQueries,
 } from '@rapiq/core';
 import type { IFilter, IFilters } from '@rapiq/core';
 import { SimpleFieldsParser, SimpleFiltersParser, SimpleParser } from '../../src';
@@ -586,6 +588,46 @@ describe('simple keyed relations', () => {
             const query = await parser.parseAsync({ relations: ['attributes'] }, { schema: 'user' });
 
             expect(gateOf(query, 'attributes')!(['attributes.a'])).toEqual(['attributes.a']);
+        });
+
+        it('binds a gate refusing an async hook on the sync path, an async-capable one on the async path', async () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: {
+                    allowed: ['id'],
+                    validateMany: async (names: string[]) => Object.fromEntries(names.map((name) => [name, name !== 'attributes.salary'])),
+                },
+                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+            }));
+
+            const parser = new SimpleParser(registry);
+
+            const sync = gateOf(parser.parse({ relations: ['attributes'] }, { schema: 'user' }), 'attributes')!;
+
+            expect(() => sync(['attributes.a'])).toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER }));
+
+            const async = gateOf(await parser.parseAsync({ relations: ['attributes'] }, { schema: 'user' }), 'attributes')!;
+
+            await expect(async(['attributes.a', 'attributes.salary'])).resolves.toEqual(['attributes.a']);
+        });
+
+        it('keeps the gate when merged with a server query naming the relation, on either side', () => {
+            const fields = (names: string[]) => Object.fromEntries(names.map((name) => [name, name !== 'attributes.salary']));
+            const parser = new SimpleParser(buildRegistry({ fields }));
+            const server = defineQuery({ relations: ['attributes'] });
+
+            for (const input of [{ relations: ['attributes'] }, { fields: { attributes: '-location' } }]) {
+                const client = parser.parse(input, { schema: 'user' });
+
+                for (const merged of [mergeQueries(server, client), mergeQueries(client, server)]) {
+                    const gate = gateOf(merged, 'attributes');
+
+                    expect(gate).toBeDefined();
+                    expect(gate!(['attributes.department', 'attributes.salary'])).toEqual(['attributes.department']);
+                }
+            }
         });
 
         it('binds no gate without a fields hook', () => {

@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     Query,
     Relation,
     Relations,
@@ -21,7 +22,7 @@ describe('src/parser/parameter/validate.ts (bindRelationKeysValidator)', () => {
         expect(bindRelationKeysValidator(defineFieldsSchema({ allowed: ['id'] }), {})).toBeUndefined();
     });
 
-    it('should keep the keys a validateMany record answers exactly true, synchronously', () => {
+    it('should keep the keys a validateMany record accepts (truthy, no condition), synchronously', () => {
         const validateMany = vi.fn((names: string[]) => Object.fromEntries(names.map((name) => {
             if (name === 'attributes.salary') {
                 return [name, false];
@@ -49,7 +50,8 @@ describe('src/parser/parameter/validate.ts (bindRelationKeysValidator)', () => {
             'attributes.department',
         ]);
 
-        expect(output).toEqual(['attributes.department']);
+        // a truthy verdict accepts, as at parse time.
+        expect(output).toEqual(['attributes.department', 'attributes.theme']);
         expect(validateMany).toHaveBeenCalledTimes(1);
         expect(validateMany).toHaveBeenCalledWith(
             ['attributes.department', 'attributes.salary', 'attributes.location', 'attributes.theme'],
@@ -69,7 +71,8 @@ describe('src/parser/parameter/validate.ts (bindRelationKeysValidator)', () => {
     });
 
     it('should answer with a promise for an async validateMany', async () => {
-        const gate = bindRelationKeysValidator(defineFieldsSchema({ validateMany: async (names) => Object.fromEntries(names.map((name) => [name, name !== 'attributes.b'])) }), undefined)!;
+        const validateMany = async (names: string[]) => Object.fromEntries(names.map((name) => [name, name !== 'attributes.b']));
+        const gate = bindRelationKeysValidator(defineFieldsSchema({ validateMany }), undefined)!;
 
         const output = gate(['attributes.a', 'attributes.b']);
 
@@ -77,7 +80,7 @@ describe('src/parser/parameter/validate.ts (bindRelationKeysValidator)', () => {
         await expect(output).resolves.toEqual(['attributes.a']);
     });
 
-    it('should call a per-key validate once per key, keeping exact true', () => {
+    it('should call a per-key validate once per key, dropping a condition verdict', () => {
         const validate = vi.fn((name: string) => (name === 'attributes.a' ? true : eq('id', 1)));
         const context = { actor: 'b' };
         const gate = bindRelationKeysValidator(defineFieldsSchema({ validate }), context)!;
@@ -108,6 +111,23 @@ describe('src/parser/parameter/validate.ts (bindRelationKeysValidator)', () => {
         expect(order).toEqual(['attributes.a', 'attributes.b', 'attributes.c']);
     });
 
+    it('should refuse an async hook in sync mode', async () => {
+        const validateMany = async (names: string[]) => Object.fromEntries(names.map((name) => [name, true]));
+        const gate = bindRelationKeysValidator(defineFieldsSchema({ validateMany }), undefined, { sync: true })!;
+
+        expect(() => gate(['attributes.a'])).toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER }));
+
+        const perKey = bindRelationKeysValidator(defineFieldsSchema({ validate: async () => true }), undefined, { sync: true })!;
+
+        expect(() => perKey(['attributes.a'])).toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER }));
+    });
+
+    it('should keep a sync hook working in sync mode', () => {
+        const gate = bindRelationKeysValidator(defineFieldsSchema({ validate: (name) => name !== 'attributes.b' }), undefined, { sync: true })!;
+
+        expect(gate(['attributes.a', 'attributes.b'])).toEqual(['attributes.a']);
+    });
+
     it('should not call the hook for no keys', () => {
         const validateMany = vi.fn(() => ({}));
         const gate = bindRelationKeysValidator(defineFieldsSchema({ validateMany }), undefined)!;
@@ -120,18 +140,44 @@ describe('src/parser/parameter/validate.ts (bindRelationKeysValidator)', () => {
 describe('Relation.validateKeys', () => {
     const gate = (keys: string[]) => keys;
 
-    it('should keep the winning relation with its gate on merge', () => {
-        const left = new Query({ relations: new Relations([new Relation('attributes', gate)]) });
-        const right = new Query({ relations: new Relations([new Relation('attributes'), new Relation('realm')]) });
+    it('should keep a gate from either side on merge', () => {
+        const gated = new Query({ relations: new Relations([new Relation('attributes', gate)]) });
+        const plain = new Query({ relations: new Relations([new Relation('attributes'), new Relation('realm')]) });
 
-        const output = mergeQueries(left, right);
+        const left = mergeQueries(gated, plain);
 
-        expect(output.relations.value.map((relation) => relation.name)).toEqual(['attributes', 'realm']);
-        expect(output.relations.value[0]!.validateKeys).toBe(gate);
+        expect(left.relations.value.map((relation) => relation.name)).toEqual(['attributes', 'realm']);
+        expect(left.relations.value[0]!.validateKeys).toBe(gate);
 
-        const reversed = mergeQueries(right, left);
+        const right = mergeQueries(plain, gated);
 
-        expect(reversed.relations.value[0]!.validateKeys).toBeUndefined();
+        expect(right.relations.value.map((relation) => relation.name)).toEqual(['attributes', 'realm']);
+        expect(right.relations.value[0]!.validateKeys).toBe(gate);
+    });
+
+    it('should compose two gates on merge: a key survives only if both keep it', async () => {
+        const a = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.a'));
+        const b = (keys: string[]) => keys.filter((key) => key !== 'attributes.b');
+
+        const output = mergeQueries(
+            new Query({ relations: new Relations([new Relation('attributes', a)]) }),
+            new Query({ relations: new Relations([new Relation('attributes', b)]) }),
+        );
+        const composed = output.relations.value[0]!.validateKeys!;
+
+        // sync when both are sync.
+        expect(composed(['attributes.a', 'attributes.b', 'attributes.c'])).toEqual(['attributes.c']);
+
+        const later = async (keys: string[]) => keys.filter((key) => key !== 'attributes.c');
+        const async = mergeQueries(
+            new Query({ relations: new Relations([new Relation('attributes', a)]) }),
+            new Query({ relations: new Relations([new Relation('attributes', later)]) }),
+        ).relations.value[0]!.validateKeys!;
+
+        const result = async(['attributes.a', 'attributes.b', 'attributes.c']);
+
+        expect(result).toBeInstanceOf(Promise);
+        await expect(result).resolves.toEqual(['attributes.b']);
     });
 
     it('should keep the gate when pruning other relations', () => {

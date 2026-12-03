@@ -6,7 +6,7 @@
  */
 
 import type { IRelation } from '../record';
-import { Relation } from '../record';
+import { Relation, composeRelationKeysValidators } from '../record';
 import type { IRelations, IRelationsVisitor } from './types';
 
 export class Relations implements IRelations {
@@ -44,20 +44,33 @@ export class Relations implements IRelations {
 
     /**
      * Keyed by name, left/receiver priority; order = first occurrence.
+     * A key gate (`validateKeys`) survives from either side: when both
+     * occurrences carry one, a key passes only if both keep it.
      * Immutable — returns a new collection.
      */
     merge(other: IRelations) : IRelations {
         const output : IRelation[] = [];
 
-        const seen = new Set<string>();
+        const index = new Map<string, number>();
 
         for (const item of [...this.value, ...other.value]) {
-            if (seen.has(item.name)) {
+            const position = index.get(item.name);
+
+            if (typeof position === 'undefined') {
+                index.set(item.name, output.length);
+                output.push(item);
+
                 continue;
             }
 
-            seen.add(item.name);
-            output.push(item);
+            const existing = output[position] as IRelation;
+
+            if (item.validateKeys && item.validateKeys !== existing.validateKeys) {
+                output[position] = new Relation(
+                    existing.name,
+                    composeRelationKeysValidators(existing.validateKeys, item.validateKeys),
+                );
+            }
         }
 
         return new Relations(output);

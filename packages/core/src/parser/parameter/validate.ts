@@ -127,22 +127,29 @@ export async function applyKeySchemaValidationAsync(
  * bound it and the root scope (`''`), as at parse time. Undefined when
  * the schema declares no hook.
  *
- * The gate answers with the keys whose verdict is exactly `true`. A
- * condition verdict gates the value of a projected field and has no
- * meaning for a key nobody requested, so it drops the key, as do a
- * falsy verdict and a key the verdict record omits. The batched hook
- * runs once per call over the deduplicated keys, the per-key hook once
- * per key in order. The gate stays synchronous while the hook answers
- * synchronously; a hook answering with a Promise makes it answer with
- * one, the per-key hook then awaited sequentially.
+ * The gate keeps a key under the parse-time rule: a truthy verdict
+ * accepts it. A condition verdict gates the value of a requested field
+ * and has no meaning for a key nobody requested, so it drops the key, as
+ * do a falsy verdict and a key the verdict record omits. The batched
+ * hook runs once per call over the deduplicated keys, the per-key hook
+ * once per key in order.
+ *
+ * The gate stays synchronous while the hook answers synchronously. With
+ * `sync` (bound by a synchronous `parse()`), a hook answering with a
+ * Promise is refused with `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER`,
+ * as for named keys; otherwise such a hook makes the gate answer with a
+ * Promise, the per-key hook then awaited sequentially.
  */
 export function bindRelationKeysValidator(
     schema: KeyValidatableSchema,
     context: unknown,
+    options: { sync?: boolean } = {},
 ) : RelationKeysValidator | undefined {
     if (!schema.hasValidator()) {
         return undefined;
     }
+
+    const sync = options.sync ?? false;
 
     return (input) => {
         const keys = [...new Set(input)];
@@ -155,6 +162,10 @@ export function bindRelationKeysValidator(
             const record = schema.validateMany(keys, context, '');
 
             if (isPromiseLike(record)) {
+                if (sync) {
+                    refuseAsync(record);
+                }
+
                 return Promise.resolve(record).then((value) => keepAccepted(keys, value));
             }
 
@@ -168,10 +179,14 @@ export function bindRelationKeysValidator(
             const verdict = schema.validate(key, context, '');
 
             if (isPromiseLike(verdict)) {
+                if (sync) {
+                    refuseAsync(verdict);
+                }
+
                 return settleKeysAsync(schema, context, keys.slice(i + 1), output, key, verdict);
             }
 
-            if (verdict === true) {
+            if (isAccepted(verdict)) {
                 output.push(key);
             }
         }
@@ -181,12 +196,19 @@ export function bindRelationKeysValidator(
 }
 
 /**
- * The keys a verdict record answers exactly `true`, read through
- * `hasOwnProperty` like at parse time, in key order.
+ * A loaded key is kept on a truthy verdict that is no condition.
+ */
+function isAccepted(verdict: unknown) : boolean {
+    return !!verdict && !isCondition(verdict) && !isPromiseLike(verdict);
+}
+
+/**
+ * The keys a verdict record accepts, read through `hasOwnProperty` like
+ * at parse time, in key order.
  */
 function keepAccepted(keys: string[], record: KeyValidationVerdictRecord) : string[] {
     return keys.filter((key) => Object.prototype.hasOwnProperty.call(record, key) &&
-        record[key] === true);
+        isAccepted(record[key]));
 }
 
 async function settleKeysAsync(
@@ -197,12 +219,12 @@ async function settleKeysAsync(
     key: string,
     pending: PromiseLike<KeyValidationVerdict>,
 ) : Promise<string[]> {
-    if (await pending === true) {
+    if (isAccepted(await pending)) {
         output.push(key);
     }
 
     for (const next of rest) {
-        if (await schema.validate(next, context, '') === true) {
+        if (isAccepted(await schema.validate(next, context, ''))) {
             output.push(next);
         }
     }
