@@ -25,9 +25,15 @@ export class AdapterError extends BaseError {
         this.feature = isObject(message) ? message.feature : undefined;
     }
 
-    static operatorUnsupported(operator: string) {
+    /**
+     * A filter operator the backend cannot render, optionally for one
+     * key only (e.g. an ordering operator on a key-value served key).
+     */
+    static operatorUnsupported(operator: string, key?: string) {
         return new this({
-            message: `The filter operator ${operator} is not supported.`,
+            message: key ?
+                ErrorMessage.operatorUnsupportedForKey(operator, key) :
+                `The filter operator ${operator} is not supported.`,
             code: ErrorCode.OPERATOR_UNSUPPORTED,
         });
     }
