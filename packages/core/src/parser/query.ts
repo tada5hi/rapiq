@@ -120,9 +120,12 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         // argument, never part of the public parse options.
         const ledger : RelationLedger = [];
 
-        if (!this.skipParameter(options, Parameter.RELATIONS)) {
-            const relationsInput = this.readParameter(data, Parameter.RELATIONS);
+        // read once: the grouped check below must judge the include the
+        // relations parser saw, not a later read of the caller's object.
+        const relationsInput = this.readParameter(data, Parameter.RELATIONS);
+        const relationsDefaulted = isEmptyParameterInput(relationsInput);
 
+        if (!this.skipParameter(options, Parameter.RELATIONS)) {
             const relations = this.parseOne(issueCollector, Parameter.RELATIONS, new Relations(), () => this.relationsParser
                 .parseParameter(relationsInput, parameterOptions, ledger, issueCollector));
 
@@ -230,9 +233,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             const rejected = this.applyRelationValidations(ledger, options, issueCollector);
 
             this.pruneByRelations(output, rejected, options, issueCollector);
-            this.rejectGroupedRelations(output, options, issueCollector, isEmptyParameterInput(
-                this.readParameter(data, Parameter.RELATIONS),
-            ));
+            this.rejectGroupedRelations(output, options, issueCollector, relationsDefaulted);
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
@@ -258,9 +259,12 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
 
         const ledger : RelationLedger = [];
 
-        if (!this.skipParameter(options, Parameter.RELATIONS)) {
-            const relationsInput = this.readParameter(data, Parameter.RELATIONS);
+        // read once: the grouped check below must judge the include the
+        // relations parser saw, not a later read of the caller's object.
+        const relationsInput = this.readParameter(data, Parameter.RELATIONS);
+        const relationsDefaulted = isEmptyParameterInput(relationsInput);
 
+        if (!this.skipParameter(options, Parameter.RELATIONS)) {
             const relations = await this.parseOneAsync(issueCollector, Parameter.RELATIONS, new Relations(), () => this
                 .relationsParser.parseParameterAsync(relationsInput, parameterOptions, ledger, issueCollector));
 
@@ -372,9 +376,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             const rejected = await this.applyRelationValidationsAsync(ledger, options, issueCollector);
 
             this.pruneByRelations(output, rejected, options, issueCollector);
-            this.rejectGroupedRelations(output, options, issueCollector, isEmptyParameterInput(
-                this.readParameter(data, Parameter.RELATIONS),
-            ));
+            this.rejectGroupedRelations(output, options, issueCollector, relationsDefaulted);
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
