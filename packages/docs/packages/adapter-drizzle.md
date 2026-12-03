@@ -72,7 +72,7 @@ assertSchemaMatchesTable(schema, datamodel, 'users');
 // throws SchemaTableMismatchError carrying EVERY offending key
 ```
 
-Plain keys must be columns of the table, dotted keys must be headed by one of its relations, and `relations.allowed`/`relations.default` entries must be relations. A `relations.keyValue` declaration is always reported (see [Limitations](#limitations)).
+Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). A `relations.keyValue` declaration is always reported (see [Limitations](#limitations)).
 
 ## Parameter mapping
 

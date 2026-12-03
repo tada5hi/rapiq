@@ -98,6 +98,18 @@ describe('src/schema/assert.ts', () => {
         expect(() => assertSchemaMatchesTable(schema, datamodel, 'users')).not.toThrow();
     });
 
+    it('should report a filters arrays entry that is a relation or no column', () => {
+        const schema = defineSchema<any>({
+            name: 'user',
+            filters: { allowed: ['age'], arrays: ['items', 'ghost', 'address'] },
+        });
+
+        expect(keysOf(() => assertSchemaMatchesTable(schema, datamodel, 'users'))).toEqual([
+            'user.filters.arrays:ghost',
+            'user.filters.arrays:items',
+        ]);
+    });
+
     it('should validate a filters default condition tree', () => {
         const schema = defineSchema<any>({
             name: 'user',
