@@ -441,9 +441,9 @@ function treeFields(input: unknown) : string[] {
 }
 
 describe('mongo array operator interiors and targets (#1005)', () => {
-    it('resolves the interior of a non-relation target as an element path', () => {
+    it('resolves the interior of a declared array column as an element path', () => {
         const validate = vi.fn(() => true);
-        const parser = new MongoParser(buildArrayRegistry({}, {}, validate));
+        const parser = new MongoParser(buildArrayRegistry({ arrays: ['id'] }, {}, validate));
 
         const query = parser.parse(
             { filters: { id: { $elemMatch: { 'author.userId': 'x' } } } },
@@ -455,7 +455,7 @@ describe('mongo array operator interiors and targets (#1005)', () => {
     });
 
     it('never reaches a relation from an element interior', () => {
-        const parser = new MongoParser(buildArrayRegistry());
+        const parser = new MongoParser(buildArrayRegistry({ arrays: ['slug'] }));
 
         const query = parser.parse(
             { filters: { slug: { $elemMatch: { 'postTags.post.status': 'draft' } } } },
@@ -463,6 +463,23 @@ describe('mongo array operator interiors and targets (#1005)', () => {
         );
 
         expect(treeFields(query.filters)).toEqual(['slug', 'postTags.post.status']);
+    });
+
+    it('rejects a dotted interior key on a target arrays does not declare', () => {
+        // the target may be a relation the schema never declared, which a
+        // SQL backend would join from: an undeclared interior admits no dotted key.
+        const parser = new MongoParser(buildArrayRegistry());
+
+        for (const input of [
+            { filters: { id: { $elemMatch: { 'author.userId': 'x' } } } },
+            { filters: { slug: { $elemMatch: { 'postTags.post.status': 'draft' } } } },
+        ]) {
+            expect(treeFields(parser.parse(input, { schema: 'post' }).filters)).toEqual([]);
+            expectRejected(
+                () => parser.parse(input, { schema: 'post', throwOnFailure: true }),
+                { code: ErrorCode.KEY_PATH_INVALID },
+            );
+        }
     });
 
     const refused : Array<{ label: string, filters: Record<string, unknown> }> = [
