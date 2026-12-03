@@ -7,6 +7,7 @@
 
 import { escapeTableName } from '../../helpers';
 import type { KeyValueTables } from './module';
+import { readKeyValueParent, stripKeyValueParent } from './parent';
 import type {
     KeyValueLoad,
     KeyValueLoadContext,
@@ -61,28 +62,14 @@ export function createKeyValueLoad(
         },
         merge(records, rows) {
             tables.mount(records, selection, rows, {
-                parentOf: (record) => (parentKey in record ?
-                    record[parentKey] :
-                    context.dropped.get(record)?.[parentKey]),
+                parentOf: (record) => readKeyValueParent(record, parentKey, context.dropped),
                 parentOfRow: (row) => row[table.foreignKey],
                 nameOfRow: (row) => row[keyColumn],
             });
 
             if (context.dropParentKey) {
                 for (const record of records) {
-                    if (!(parentKey in record)) {
-                        continue;
-                    }
-
-                    let dropped = context.dropped.get(record);
-
-                    if (!dropped) {
-                        dropped = {};
-                        context.dropped.set(record, dropped);
-                    }
-
-                    dropped[parentKey] = record[parentKey];
-                    delete record[parentKey];
+                    stripKeyValueParent(record, parentKey, context.dropped);
                 }
             }
         },

@@ -5,8 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { FieldOperator } from '@rapiq/core';
-import type { KeyValueSelection, KeyValueTables } from '@rapiq/adapter-sql';
+import type { KeyValueSelection } from '@rapiq/adapter-sql';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import type { KeyValueTable } from './key-value-table';
@@ -114,35 +113,19 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         this.keyValueSelections = [];
         this.keyValueParentKeys = [];
 
-        if (!this.keyValueTables) {
-            return;
-        }
+        const plan = this.planKeyValueLoads<KeyValueTable>(columns);
 
-        const tables = this.keyValueTables as KeyValueTables<KeyValueTable>;
-        const fields = this.getKeyValueFields();
-        const hasIncludes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
+        this.keyValueSelections = plan.items.map((item) => item.selection);
 
-        // column includes without a served one: nothing served was
-        // requested, exactly as an unnamed column is not selected.
-        if (columns.length > 0 && !hasIncludes) {
-            return;
-        }
-
-        this.keyValueSelections = tables.select(fields);
-
-        if (!hasIncludes) {
+        if (!plan.includes) {
             this.keepCallerSelectParentKeys();
 
             return;
         }
 
-        for (const selection of this.keyValueSelections) {
-            const parentKey = selection.table.parentKey || 'id';
-            const column = this.buildField(parentKey);
-
-            if (!columns.includes(column)) {
-                columns.push(column);
-                this.keyValueParentKeys.push(parentKey);
+        for (const item of plan.items) {
+            if (item.appended) {
+                this.keyValueParentKeys.push(item.parentKey);
             }
         }
     }

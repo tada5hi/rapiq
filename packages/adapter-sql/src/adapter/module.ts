@@ -13,7 +13,7 @@ import type {
  */
 
 import type { IQuery, ObjectLiteral } from '@rapiq/core';
-import { AdapterError, FieldOperator, isGroupedQuery } from '@rapiq/core';
+import { AdapterError, isGroupedQuery } from '@rapiq/core';
 import { QueryVisitor } from '../visitor';
 
 
@@ -147,43 +147,19 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     }
 
     /**
-     * One load per key-value table with names to read. Records carry
-     * the parent id under the bare parent key: a sparse selection that
-     * lacks it gets `<root>.<parentKey>` appended (mutating `columns`),
-     * which the load's merge removes again.
+     * One load per key-value table with names to read (see
+     * `FieldsBaseAdapter.planKeyValueLoads`).
      */
     protected buildKeyValueLoads(tables: KeyValueTables<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
-        const fields = this.fields.getKeyValueFields();
-        const hasIncludes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
-
-        // column includes without a served one: nothing served was
-        // requested, exactly as an unnamed column is not selected.
-        if (columns.length > 0 && !hasIncludes) {
-            return [];
-        }
-
-        const sparse = columns.length > 0 || hasIncludes;
         const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
 
-        return tables.select(fields).map((selection) => {
-            let dropParentKey = false;
-
-            if (sparse) {
-                const parentKey = this.fields.buildField(selection.table.parentKey || 'id');
-
-                if (!columns.includes(parentKey)) {
-                    columns.push(parentKey);
-                    dropParentKey = true;
-                }
-            }
-
-            return createKeyValueLoad(tables, selection, {
+        return this.fields.planKeyValueLoads<KeyValueTable>(columns).items
+            .map((item) => createKeyValueLoad(tables, item.selection, {
                 escapeField: this.options.escapeField,
                 paramPlaceholder: this.options.paramPlaceholder,
-                dropParentKey,
+                dropParentKey: item.appended,
                 dropped,
-            });
-        });
+            }));
     }
 
     /**

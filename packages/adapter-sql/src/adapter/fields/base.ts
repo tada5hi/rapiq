@@ -7,7 +7,12 @@
 
 import { AdapterError, FieldOperator } from '@rapiq/core';
 import { parseField } from '../../helpers';
-import type { KeyValueSelectField, KeyValueTables } from '../key-value-table';
+import type {
+    KeyValueLoadPlan,
+    KeyValueSelectField,
+    KeyValueTableBase,
+    KeyValueTables,
+} from '../key-value-table';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 
@@ -59,6 +64,50 @@ export abstract class FieldsBaseAdapter<
      */
     getKeyValueFields() : KeyValueSelectField[] {
         return [...this.keyValueFields];
+    }
+
+    /**
+     * Pick the key-value loads for the selection `columns`. Records
+     * carry the parent id under the bare parent key: when a served name
+     * is included and the selection lacks `<root>.<parentKey>`, the
+     * column is appended (mutating `columns`) and the item marked
+     * `appended`, so the load can remove it again. Column includes
+     * without a served one load nothing, exactly as an unnamed column
+     * is not selected.
+     *
+     * @experimental
+     */
+    planKeyValueLoads<T extends KeyValueTableBase = KeyValueTableBase>(columns: string[]) : KeyValueLoadPlan<T> {
+        const tables = this.keyValueTables as KeyValueTables<T> | undefined;
+        const fields = this.getKeyValueFields();
+        const includes = fields.some((field) => field.operator !== FieldOperator.EXCLUDE);
+
+        if (!tables || (columns.length > 0 && !includes)) {
+            return { includes, items: [] };
+        }
+
+        return {
+            includes,
+            items: tables.select(fields).map((selection) => {
+                const parentKey = selection.table.parentKey || 'id';
+                let appended = false;
+
+                if (includes) {
+                    const column = this.buildField(parentKey);
+
+                    if (!columns.includes(column)) {
+                        columns.push(column);
+                        appended = true;
+                    }
+                }
+
+                return {
+                    selection,
+                    parentKey,
+                    appended,
+                };
+            }),
+        };
     }
 
     // -----------------------------------------------------------

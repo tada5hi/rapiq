@@ -12,6 +12,7 @@ export {
     ParamPlaceholderIndexer,
     buildRelationAlias,
     escapeLikePattern,
+    escapeTableName,
     parseField,
     splitFirst,
     splitLast,

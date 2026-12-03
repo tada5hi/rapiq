@@ -7,7 +7,7 @@
 
 import { AdapterError, toDate } from '@rapiq/core';
 import type { DialectOptions, KeyValueResolved, TemporalKind } from '@rapiq/adapter-sql';
-import { FiltersBaseAdapter } from '@rapiq/adapter-sql';
+import { FiltersBaseAdapter, escapeTableName } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
@@ -481,10 +481,7 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
     protected override keyValueTableName(resolved: KeyValueResolved) : string {
         const { tablePath } = this.keyValueMetadata(resolved);
 
-        return tablePath
-            .split('.')
-            .map((segment) => this.escapeField(segment))
-            .join('.');
+        return escapeTableName(tablePath, (segment) => this.escapeField(segment));
     }
 
     /**

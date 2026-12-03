@@ -8,6 +8,7 @@
 import { AdapterError } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
 import type { KeyValueSelection, KeyValueTables } from '@rapiq/adapter-sql';
+import { readKeyValueParent, stripKeyValueParent } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import { findKeyValueColumnName } from './column';
 import type { KeyValueTable } from './types';
@@ -47,9 +48,7 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (entiti
     // hydrate of the same entities still finds their parents.
     const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
 
-    const parentOf = (entity: ObjectLiteral, key: string) => (typeof entity[key] !== 'undefined' ?
-        entity[key] :
-        dropped.get(entity)?.[key]);
+    const parentOf = (entity: ObjectLiteral, key: string) => readKeyValueParent(entity, key, dropped);
 
     return async (entities) => {
         if (entities.length === 0 || selections.length === 0) {
@@ -86,19 +85,7 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (entiti
 
         for (const key of added) {
             for (const entity of entities) {
-                if (typeof entity[key] === 'undefined') {
-                    continue;
-                }
-
-                let values = dropped.get(entity);
-
-                if (!values) {
-                    values = {};
-                    dropped.set(entity, values);
-                }
-
-                values[key] = entity[key];
-                delete entity[key];
+                stripKeyValueParent(entity, key, dropped);
             }
         }
     };

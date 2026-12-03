@@ -113,3 +113,29 @@ export type KeyValueLoadContext = {
      */
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
 };
+
+/**
+ * The key-value loads one execute() picked from the requested fields.
+ *
+ * @experimental
+ */
+export type KeyValueLoadPlan<T extends KeyValueTableBase = KeyValueTableBase> = {
+    /**
+     * A served name was explicitly included. Without one, the loads
+     * read the declared names minus the excluded next to every column.
+     */
+    includes: boolean,
+    items: {
+        selection: KeyValueSelection<T>,
+        /**
+         * The root property the load correlates on (`parentKey`,
+         * default `id`).
+         */
+        parentKey: string,
+        /**
+         * The parent key column was appended to the selection only for
+         * this load and is removed from each record after the merge.
+         */
+        appended: boolean,
+    }[],
+};

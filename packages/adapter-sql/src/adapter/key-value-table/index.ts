@@ -7,4 +7,5 @@
 
 export * from './module';
 export * from './mount';
+export * from './parent';
 export * from './types';
