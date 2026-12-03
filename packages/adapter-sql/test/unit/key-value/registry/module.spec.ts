@@ -91,6 +91,20 @@ describe('src/adapter/key-value/registry', () => {
             expect(registry.resolve('id')).toBeUndefined();
         });
 
+        it('never resolves a dotted key through a mount without a relation, even an open one', () => {
+            const open = { resolve: (k: string) => k, apply: () => {} };
+            const table = build(open);
+            const registry = new KeyValueTableRegistry([table]);
+
+            expect(registry.resolve('realm.name')).toBeUndefined();
+            expect(registry.resolve('app.theme')).toBeUndefined();
+            expect(registry.resolve('name')).toEqual({
+                table,
+                key: 'name',
+                name: 'name',
+            });
+        });
+
         it('refuses intersecting names', () => {
             // a server configuration fault, not a client key refusal.
             expectOverlap(() => new KeyValueTableRegistry([build(flat(['a', 'b'])), build(flat(['b']))]));

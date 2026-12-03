@@ -115,12 +115,19 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
     /**
      * Resolve a key to the table serving it: an undotted name of a flat
      * mount, or `<relation>.<key>` of a nested one. Which keys a table
-     * answers is up to its mount.
+     * answers is up to its mount, except that a mount without a
+     * relation is never asked for a dotted key, so even an open custom
+     * mount cannot capture a relation path.
      */
     resolve(key: string): KeyValueResolved<T> | undefined {
         let found: KeyValueResolved<T> | undefined;
+        const dotted = key.includes('.');
 
         for (const table of this.items) {
+            if (dotted && typeof table.mount.relation === 'undefined') {
+                continue;
+            }
+
             const stored = table.mount.resolve(key);
 
             if (typeof stored === 'undefined') {
