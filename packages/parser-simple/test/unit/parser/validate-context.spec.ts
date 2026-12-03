@@ -268,24 +268,24 @@ describe('schema validate hooks with parse context', () => {
             expect(output.value.map((field) => field.name)).toEqual(['id']);
         });
 
-        it('should not invoke the hook for schema defaults', () => {
-            const validate = vi.fn(() => false);
+        it('should invoke the hook for schema defaults', () => {
+            const validate = vi.fn((name: string) => name !== 'id');
             const schema = defineSchema({
                 fields: {
                     allowed: ['id', 'name'],
-                    default: ['id'],
+                    default: ['id', 'name'],
                     validate,
                 },
             });
 
             const output = parser.parse(undefined, { schema, context: actor });
 
-            expect(output.value.map((field) => field.name)).toEqual(['id']);
-            expect(validate).not.toHaveBeenCalled();
+            expect(output.value.map((field) => field.name)).toEqual(['name']);
+            expect(validate).toHaveBeenCalledWith('id', actor, expect.anything());
         });
 
         it('should not invoke the hook for excluded fields', () => {
-            const validate = vi.fn(() => false);
+            const validate = vi.fn(() => true);
             const schema = defineSchema({
                 throwOnFailure: true,
                 fields: {
@@ -296,10 +296,11 @@ describe('schema validate hooks with parse context', () => {
 
             // excluding a field the actor may not read is harmless —
             // it never reaches the output, so no check (and no throw).
+            // The rest of the expansion is still judged.
             const output = parser.parse(['-email'], { schema, context: actor });
 
             expect(output.value.map((field) => field.name)).toEqual(['id']);
-            expect(validate).not.toHaveBeenCalled();
+            expect(validate.mock.calls.map((call) => call[0])).toEqual(['id']);
         });
 
         it('should throw on rejection under throwOnFailure', () => {
