@@ -178,7 +178,7 @@ const one = redact(entity);
 
 Records with nothing to hide are passed through **by reference**; only affected records are replaced by a shallow redacted copy. Both helpers take the same options as `compileFilters` as their last argument (e.g. `{ caseSensitive: [...] }`), so a gate evaluates exactly like the equivalent filter would.
 
-A [keyed relation](/guide/relations#keyed-relations) works when the objects carry the map (`attributes.department` resolves as a nested property), but a literal dotted key such as `app.theme` cannot be addressed, since a dotted key splits into path segments.
+A [key-value relation](/guide/relations#key-value-relations) works when the objects carry the map (`attributes.department` resolves as a nested property), but a literal dotted key such as `app.theme` cannot be addressed, since a dotted key splits into path segments.
 
 A relation carrying a deferred key gate (`Relation.validateKeys`, bound by the parser from the parent schema's fields hook, see [gating keys](/guide/relations#gating-keys)) keeps only the map keys the gate answers with, asked as `attributes.<key>`, unless the fieldset names keys of it (gated at parse time). `apply()` asks the gate once per call, over the keys of every returned record; the compiled `projector` used on its own asks once per record. The input is never mutated. The projection is synchronous, so the gate must be too: a gate answering with a Promise (an async fields hook) throws `featureUnsupported('relations:async-key-gate')`.
 

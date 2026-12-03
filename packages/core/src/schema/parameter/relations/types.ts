@@ -34,17 +34,17 @@ export type RelationsOptions<
      * Relations whose entries are a free-form map of named values rather
      * than records of a registered schema. Everything after `<relation>.`
      * is the key, dots included (`attributes.app.theme` names the key
-     * `app.theme`), so the names need not be known up front. A keyed
+     * `app.theme`), so the names need not be known up front. A key-value
      * relation is still a relation: it must be permitted like any other
      * (`allowed`, or a filters `relations` list) and passes the relation
      * hooks. Concrete keys reach this schema's own fields and filters
      * hooks as `<relation>.<key>`. Only relations of the root schema of
-     * a query can be keyed: reached from another root (`user.attributes`)
+     * a query can be keyValue: reached from another root (`user.attributes`)
      * the relation is refused for every parameter, even when a registered
-     * schema is mapped to it. A keyed relation can neither be sorted by
+     * schema is mapped to it. A key-value relation can neither be sorted by
      * nor entered further (`include=attributes.x`).
      */
-    keyed?: string[],
+    keyValue?: string[],
     /**
      * Dynamic per-relation gate, e.g. an actor permission check.
      * Runs on the canonical relation name relative to this schema —
@@ -90,10 +90,10 @@ export type RelationsSchemaDescription = {
      */
     default: string[] | null,
     /**
-     * The declared keyed relations; `null` when none are declared.
-     * A keyed relation has no governing schema, so it is absent from
+     * The declared key-value relations; `null` when none are declared.
+     * A key-value relation has no governing schema, so it is absent from
      * `schemas`.
      */
-    keyed: string[] | null,
+    keyValue: string[] | null,
     schemas: Record<string, string> | null,
 };

@@ -30,7 +30,7 @@ export type KeyValueLoad = {
      * selection only for the loads; until then the records keep them
      * for the next `build`.
      *
-     * A whole-map read of a keyed relation (`names` undefined) first runs
+     * A whole-map read of a key-value relation (`names` undefined) first runs
      * the loaded names through the relation's key gate
      * (`Relation.validateKeys`) and mounts only the kept ones. The merge
      * then answers with a Promise when the gate does, and must be awaited

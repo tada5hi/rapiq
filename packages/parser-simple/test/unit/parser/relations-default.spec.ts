@@ -34,7 +34,7 @@ function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
         relations: {
             ...(hooks.allowed ? { allowed: hooks.allowed } : {}),
             default: ['realm', 'attributes'],
-            keyed: ['attributes'],
+            keyValue: ['attributes'],
             ...(hooks.relations ? { validate: hooks.relations } : {}),
         },
         groups: { allowed: ['name'] },
@@ -115,7 +115,7 @@ describe('relations.default', () => {
         expect(fields({})).toContain('realm.id');
     });
 
-    it('does not duplicate a default keyed relation a fieldset also implies', () => {
+    it('does not duplicate a default key-value relation a fieldset also implies', () => {
         const parser = new SimpleParser(buildRegistry({ fields: (keys) => Object.fromEntries(keys.map((key) => [key, true])) }));
 
         const query = parser.parse({ fields: { attributes: 'salary' } }, { schema: 'user' });
@@ -123,7 +123,7 @@ describe('relations.default', () => {
         expect(names(query)).toEqual(['realm', 'attributes']);
     });
 
-    it('binds the key gate onto a default keyed relation', () => {
+    it('binds the key gate onto a default key-value relation', () => {
         const parser = new SimpleParser(buildRegistry({ fields: (keys) => Object.fromEntries(keys.map((key) => [key, key !== 'attributes.salary'])) }));
 
         const query = parser.parse({}, { schema: 'user' });

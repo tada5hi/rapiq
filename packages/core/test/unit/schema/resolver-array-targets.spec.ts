@@ -452,7 +452,7 @@ describe('src/schema/resolver/module.ts (array operator targets, #1005)', () => 
             ['relations.allowed', { relations: { allowed: ['comments'] } }],
             ['a relations.allowed path', { relations: { allowed: ['comments.author'] } }],
             ['relations.default', { relations: { default: ['comments'] } }],
-            ['relations.keyed', { relations: { keyed: ['comments'] } }],
+            ['relations.keyValue', { relations: { keyValue: ['comments'] } }],
             ['filters.relations', { filters: { arrays: ['comments'], relations: ['comments'] } }],
             ['schemaMapping', { schemaMapping: { comments: 'comment' } }],
         ];

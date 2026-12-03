@@ -91,7 +91,7 @@ defineSchema<User>({
 
 The hooks judge every field the response will contain: the names a client sends, and the names the schema adds itself (a request without a `fields` parameter expands `default`, or without one `allowed`; `+`/`-` modifiers start from the same set). A gate such as `validateMany: (keys, actor) => keys.filter((key) => key !== 'secret' || actor.canReadSecret)` therefore also holds for a plain `GET /users`. A name the schema added that a hook rejects is dropped silently, even under `throwOnFailure`, since the client never asked for it; a condition verdict gates it like a requested field. Excluded (`-name`) fields are never judged.
 
-An empty fieldset reads as *every column* to every backend, and an include without a fieldset hydrates the whole record. So when the hooks deny every field of the root or of an included relation, the parse fails closed with `KEY_VALIDATE_REJECTED` for the denied names, whatever `throwOnFailure` says, rather than widening the projection to the names it denied. Keep at least one field the actor may read in `default` (or `allowed`). The keys of a [keyed relation](/guide/relations#gating-keys) are exempt: an emptied keyed fieldset implies no include, and next to one the whole map is read through the deferred key gate, which keeps the denied keys out.
+An empty fieldset reads as *every column* to every backend, and an include without a fieldset hydrates the whole record. So when the hooks deny every field of the root or of an included relation, the parse fails closed with `KEY_VALIDATE_REJECTED` for the denied names, whatever `throwOnFailure` says, rather than widening the projection to the names it denied. Keep at least one field the actor may read in `default` (or `allowed`). The keys of a [key-value relation](/guide/relations#gating-keys) are exempt: an emptied key-value fieldset implies no include, and next to one the whole map is read through the deferred key gate, which keeps the denied keys out.
 
 ## Row-scoped fields
 
@@ -118,9 +118,9 @@ A gate also resists composition: a [merge](/guide/merging-queries) collision tha
 
 Names stored as `(name, value)` rows of a side table can be served as ordinary root keys, selected through a follow-up load and filtered with `eq`, `ne`, `in`, `nin` and null checks. See [Key-value table fields](/packages/adapter-typeorm#key-value-table-fields) (TypeORM) and [Key-value tables](/packages/adapter-sql#key-value-tables) (plain SQL).
 
-## Keyed relations
+## Key-value relations
 
-`fields[attributes]=department,app.theme` selects named keys of a [keyed relation](/guide/relations#keyed-relations) and implies its include; the keys reach the parent schema's `fields.validate` / `validateMany` hooks as `attributes.<key>`.
+`fields[attributes]=department,app.theme` selects named keys of a [key-value relation](/guide/relations#key-value-relations) and implies its include; the keys reach the parent schema's `fields.validate` / `validateMany` hooks as `attributes.<key>`.
 
 ## On violation
 

@@ -20,8 +20,9 @@ import type { Datamodel } from '../metadata';
  * table: plain keys must be column names, dotted keys must be headed by a
  * relation (the remainder belongs to the related table's own schema), and
  * `relations.allowed` and `relations.default` keys must be relation
- * names. A `relations.keyed` declaration is always reported: drizzle has
- * no keyed relation support, so such a relation would be served as an
+ * names, and `filters.arrays` entries must be columns, not relations.
+ * A `relations.keyValue` declaration is always reported: drizzle has
+ * no key-value relation support, so such a relation would be served as an
  * ordinary one, its keys read as columns of the side table. Turns silent
  * schema/datamodel drift into a boot-time failure.
  *
@@ -106,6 +107,15 @@ export function assertSchemaMatchesTable<
         checkCondition(schema.filters.default);
     }
 
+    // an arrays entry is read as a JSON array column, never a relation:
+    // a relation listed there would escape its relation gating, and a
+    // name that is no column backs no array.
+    for (const name of schema.filters.arrays || []) {
+        if (!columns.has(name)) {
+            invalid.add(`${schema.name}.filters.arrays:${name}`);
+        }
+    }
+
     checkColumnKeys(schema.sorts.allowed);
     checkColumnKeys(schema.sorts.defaultKeys);
 
@@ -116,7 +126,7 @@ export function assertSchemaMatchesTable<
         }
     }
 
-    for (const key of schema.relations.keyed || []) {
+    for (const key of schema.relations.keyValue || []) {
         invalid.add(key);
     }
 

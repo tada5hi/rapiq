@@ -108,7 +108,7 @@ describe('src/query/module.ts', () => {
             expect(isCacheable(query)).toBeFalsy();
         });
 
-        it('should accept a keyed relation without a key gate', () => {
+        it('should accept a key-value relation without a key gate', () => {
             const query = new Query({ relations: new Relations([new Relation('attributes')]) });
 
             expect(isCacheable(query)).toBeTruthy();
@@ -140,14 +140,14 @@ describe('src/query/module.ts', () => {
             expect(tags).toEqual(['role', 'realm', 'role:r1', 'role:r2', 'realm:x']);
         });
 
-        it('should skip a keyed relation: no collection tag, no throw', () => {
-            const keyedRegistry = new SchemaRegistry();
+        it('should skip a key-value relation: no collection tag, no throw', () => {
+            const keyValueRegistry = new SchemaRegistry();
 
-            keyedRegistry.add(defineSchema({
+            keyValueRegistry.add(defineSchema({
                 name: 'user',
                 fields: { allowed: ['id'] },
                 filters: { allowed: ['id', 'attributes.department'] },
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             const tags = collectQueryTags({
@@ -157,23 +157,23 @@ describe('src/query/module.ts', () => {
                     filters: eq('attributes.department', 'sales'),
                 }),
                 schema: 'user',
-                registry: keyedRegistry,
+                registry: keyValueRegistry,
                 value: [{ id: 'u1', attributes: { department: 'sales' } }],
             });
 
             expect(tags).toEqual(['user', 'user:u1']);
         });
 
-        it('should keep every ordinary relation tag next to a keyed relation', () => {
-            const keyedRegistry = new SchemaRegistry();
+        it('should keep every ordinary relation tag next to a key-value relation', () => {
+            const keyValueRegistry = new SchemaRegistry();
 
-            keyedRegistry.add(defineSchema({
+            keyValueRegistry.add(defineSchema({
                 name: 'user',
                 fields: { allowed: ['id'] },
                 filters: { allowed: ['id', 'realm.name', 'attributes.department'] },
-                relations: { allowed: ['realm', 'attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['realm', 'attributes'], keyValue: ['attributes'] },
             }));
-            keyedRegistry.add(defineSchema({
+            keyValueRegistry.add(defineSchema({
                 name: 'realm',
                 fields: { allowed: ['id', 'name'] },
                 filters: { allowed: ['id', 'name'] },
@@ -186,7 +186,7 @@ describe('src/query/module.ts', () => {
                     filters: eq('realm.name', 'master'),
                 }),
                 schema: 'user',
-                registry: keyedRegistry,
+                registry: keyValueRegistry,
                 value: [{
                     id: 'u1', 
                     realm: { id: 'r1', name: 'master' }, 
@@ -765,15 +765,15 @@ describe('src/query/module.ts', () => {
             expect(reads).toEqual(2);
         });
 
-        it('should bypass the cache for a keyed relation carrying a key gate only', async () => {
-            const keyedRegistry = new SchemaRegistry();
+        it('should bypass the cache for a key-value relation carrying a key gate only', async () => {
+            const keyValueRegistry = new SchemaRegistry();
 
-            keyedRegistry.add(defineSchema({
+            keyValueRegistry.add(defineSchema({
                 name: 'user',
                 fields: { allowed: ['id'] },
-                relations: { allowed: ['realm', 'attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['realm', 'attributes'], keyValue: ['attributes'] },
             }));
-            keyedRegistry.add(defineSchema({ name: 'realm' }));
+            keyValueRegistry.add(defineSchema({ name: 'realm' }));
 
             const cache = new TaggedCache({ driver: new MemoryCacheDriver() });
             let reads = 0;
@@ -787,7 +787,7 @@ describe('src/query/module.ts', () => {
                 key: 'users-gated',
                 query: new Query({ relations: new Relations([new Relation('attributes', (keys) => keys)]) }),
                 schema: 'user',
-                registry: keyedRegistry,
+                registry: keyValueRegistry,
             };
 
             await rememberQuery(cache, gated, read);
@@ -800,7 +800,7 @@ describe('src/query/module.ts', () => {
                 key: 'users-keyed',
                 query: defineQuery<any>({ relations: ['realm', 'attributes'] }),
                 schema: 'user',
-                registry: keyedRegistry,
+                registry: keyValueRegistry,
             };
 
             await rememberQuery(cache, ungated, read);

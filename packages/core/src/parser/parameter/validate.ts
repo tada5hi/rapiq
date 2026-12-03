@@ -122,7 +122,7 @@ export async function applyKeySchemaValidationAsync(
 
 /**
  * Bind a fields `validate` / `validateMany` hook of a parent schema into
- * the deferred key gate of one of its keyed relations
+ * the deferred key gate of one of its key-value relations
  * ({@link RelationKeysValidator}), with the context of the parse that
  * bound it and the root scope (`''`), as at parse time. Undefined when
  * the schema declares no hook.

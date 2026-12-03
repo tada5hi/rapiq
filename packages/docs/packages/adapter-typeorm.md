@@ -184,7 +184,7 @@ await hydrate(entities);
 | `decode` | Turns a stored row into the value mounted on the entity. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the fields of `condition`, even when one of those is declared `select: false`; any other `select: false` column is not loaded. |
 | `encode` | Turns a filter operand into the stored `value` (and an optional `condition` on the row for that operand, e.g. `eq('valueType', 'boolean')`, rendered like the table's `condition`); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
 
-A table mounted with `flatKeyValueMount()` serves **undotted root keys** only; the keys of a [keyed relation](#keyed-relations) are served by a table mounted with `nestedKeyValueMount()`. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
+A table mounted with `flatKeyValueMount()` serves **undotted root keys** only; the keys of a [key-value relation](#key-value-relations) are served by a table mounted with `nestedKeyValueMount()`. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
 
 ### Selecting
 
@@ -216,9 +216,9 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 - `hydrate` sends the ids of all given entities in one `IN` list. That suits a paginated read; an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 - A write to the side table must invalidate the parent in a [result cache](/packages/cache#key-value-tables); `@rapiq/cache` handles it when told about the table.
 
-### Keyed relations
+### Key-value relations
 
-A [keyed relation](/guide/relations#keyed-relations) exposes the table as one map, `attributes: { department: 'sales' }`. Mount it with `nestedKeyValueMount('attributes')` (from `@rapiq/adapter-sql`, root relations only) instead of `flatKeyValueMount(...)`:
+A [key-value relation](/guide/relations#key-value-relations) exposes the table as one map, `attributes: { department: 'sales' }`. Mount it with `nestedKeyValueMount('attributes')` (from `@rapiq/adapter-sql`, root relations only) instead of `flatKeyValueMount(...)`:
 
 ```typescript
 import { nestedKeyValueMount } from '@rapiq/adapter-sql';
@@ -232,10 +232,10 @@ await hydrate(entities);
 ```
 
 - `include=attributes` loads every row of the parent; a fieldset naming keys loads only those, and implies the include. An exclusion-only fieldset (`fields[attributes]=-salary`) loads the whole map except the excluded keys. Filters render as one `EXISTS` per key, as for flat names.
-- A relation a mount serves is **never joined**, even if it is a real `@OneToMany`, and a caller's own join of it is overwritten by the mounted map. A relation no mount serves is joined as before: an unmounted keyed relation returns whatever the backend joins.
+- A relation a mount serves is **never joined**, even if it is a real `@OneToMany`, and a caller's own join of it is overwritten by the mounted map. A relation no mount serves is joined as before: an unmounted key-value relation returns whatever the backend joins.
 - A whole-map read (an include, or an exclusion-only fieldset) is gated by the relation's deferred key gate (`Relation.validateKeys`), which the parser binds from the parent schema's `fields.validate` / `validateMany` with the parse context (see [gating keys](/guide/relations#gating-keys)). `hydrate` runs the loaded names through it as `attributes.<key>`, awaiting an async hook, and mounts only the kept ones. A narrowed read is gated at parse time and skips it. Without a fields hook no gate is bound and the whole map is mounted. A throwing hook propagates, and tables mounted before it stay mounted.
 - Read shape: `attributes: {}` for a parent without rows; a requested key without a row is absent from the map (flat fields mount `null`).
-- A hand-built query naming `attributes.x` as a relation is refused with `featureUnsupported('relations:keyed-child')`, and an array operator on the relation itself (`elemMatch('attributes', ...)`) with `featureUnsupported('relations:keyed-join')` instead of a driver error; a sort on a key is refused as for flat names.
+- A hand-built query naming `attributes.x` as a relation is refused with `featureUnsupported('relations:key-value-child')`, and an array operator on the relation itself (`elemMatch('attributes', ...)`) with `featureUnsupported('relations:key-value-join')` instead of a driver error; a sort on a key is refused as for flat names.
 
 ## Deriving schemas from entities
 
@@ -336,7 +336,7 @@ assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
 
 Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A `flatKeyValueMount()` mount serves undotted root keys only, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
 
-A keyed relation (`relations.keyed`) must be served by a table mounted with `nestedKeyValueMount()`: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyed:<name>`, and a nested mount whose relation the schema does not declare keyed, or whose relation names a column of the entity (the map would replace it), as `<TargetName>.mount:<relation>`. A served keyed relation need not exist as an entity relation. Keyed keys in `sorts` or `indexes` are mismatches.
+A key-value relation (`relations.keyValue`) must be served by a table mounted with `nestedKeyValueMount()`: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyValue:<name>`, and a nested mount whose relation the schema does not declare as key-value, or whose relation names a column of the entity (the map would replace it), as `<TargetName>.mount:<relation>`. A served key-value relation need not exist as an entity relation. Keys of a key-value relation in `sorts` or `indexes` are mismatches.
 
 ### Declared indexes
 

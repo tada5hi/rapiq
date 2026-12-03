@@ -72,7 +72,7 @@ assertSchemaMatchesTable(schema, datamodel, 'users');
 // throws SchemaTableMismatchError carrying EVERY offending key
 ```
 
-Plain keys must be columns of the table, dotted keys must be headed by one of its relations, and `relations.allowed`/`relations.default` entries must be relations. A `relations.keyed` declaration is always reported (see [Limitations](#limitations)).
+Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). A `relations.keyValue` declaration is always reported (see [Limitations](#limitations)).
 
 ## Parameter mapping
 
@@ -202,7 +202,7 @@ Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEA
 
 `exists()` on a to-many relation is constantly true: it asks whether a *value is present*, and a collection is possibly empty, never absent. That matches [@rapiq/adapter-memory](/packages/adapter-memory).
 
-[Keyed relations](/guide/relations#keyed-relations) are not supported by this adapter. `assertSchemaMatchesTable` refuses a schema that declares `relations.keyed`: without a fields hook the parser binds no key gate, so the relation would otherwise be served as an ordinary one, its keys read as columns of the side table. A query whose relation carries a parser-bound key gate (`Relation.validateKeys`) is refused at execute time with `featureUnsupported('relations:key-gate')`.
+[Key-value relations](/guide/relations#key-value-relations) are not supported by this adapter. `assertSchemaMatchesTable` refuses a schema that declares `relations.keyValue`: without a fields hook the parser binds no key gate, so the relation would otherwise be served as an ordinary one, its keys read as columns of the side table. A query whose relation carries a parser-bound key gate (`Relation.validateKeys`) is refused at execute time with `featureUnsupported('relations:key-gate')`.
 
 ## Verification
 

@@ -74,12 +74,12 @@ describe('src/schema/assert.ts', () => {
         expect(keysOf(() => assertSchemaMatchesTable(invalid, datamodel, 'users'))).toEqual(['email', 'profile']);
     });
 
-    it('should report a keyed relation declaration, even one the table declares', () => {
-        // drizzle has no keyed relation support: served as an ordinary
+    it('should report a key-value relation declaration, even one the table declares', () => {
+        // drizzle has no key-value relation support: served as an ordinary
         // relation, its keys would read as columns of the side table.
         const schema = defineSchema<any>({
             name: 'user',
-            relations: { allowed: ['realm', 'items'], keyed: ['items'] },
+            relations: { allowed: ['realm', 'items'], keyValue: ['items'] },
         });
 
         expect(keysOf(() => assertSchemaMatchesTable(schema, datamodel, 'users'))).toEqual(['items']);
@@ -96,6 +96,18 @@ describe('src/schema/assert.ts', () => {
         });
 
         expect(() => assertSchemaMatchesTable(schema, datamodel, 'users')).not.toThrow();
+    });
+
+    it('should report a filters arrays entry that is a relation or no column', () => {
+        const schema = defineSchema<any>({
+            name: 'user',
+            filters: { allowed: ['age'], arrays: ['items', 'ghost', 'address'] },
+        });
+
+        expect(keysOf(() => assertSchemaMatchesTable(schema, datamodel, 'users'))).toEqual([
+            'user.filters.arrays:ghost',
+            'user.filters.arrays:items',
+        ]);
     });
 
     it('should validate a filters default condition tree', () => {

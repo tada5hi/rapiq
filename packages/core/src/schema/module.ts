@@ -226,8 +226,8 @@ export class Schema<
                 const schemas : Record<string, string> = {};
 
                 for (const relation of output.relations.allowed) {
-                    // a keyed relation is governed by no schema.
-                    if (this.relations.isKeyed(relation)) {
+                    // a key-value relation is governed by no schema.
+                    if (this.relations.isKeyValue(relation)) {
                         continue;
                     }
 
@@ -258,7 +258,7 @@ export class Schema<
     /**
      * A filters `arrays` entry is a JSON array column, never a relation:
      * the resolver reads a listed name as a column, so one this schema
-     * also declares a relation (`relations.allowed`/`default`/`keyed` or
+     * also declares a relation (`relations.allowed`/`default`/`keyValue` or
      * `schemaMapping`) would escape its relation gating and the relations
      * hook while a backend still joins it. Refused at definition time.
      */
@@ -276,8 +276,8 @@ export class Schema<
                 declaration = 'relations.default';
             } else if (this.relations.allowed && isPathDeclared(name, this.relations.allowed)) {
                 declaration = 'relations.allowed';
-            } else if (this.relations.isKeyed(name)) {
-                declaration = 'relations.keyed';
+            } else if (this.relations.isKeyValue(name)) {
+                declaration = 'relations.keyValue';
             } else if (this.hasSchemaMapping(name)) {
                 declaration = 'schemaMapping';
             }

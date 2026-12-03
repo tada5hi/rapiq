@@ -39,7 +39,7 @@ function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
         sorts: { allowed: ['id'] },
         relations: {
             allowed: hooks.relationsAllowed ?? ['realm', 'attributes'],
-            keyed: ['attributes'],
+            keyValue: ['attributes'],
             ...(hooks.relations ? { validate: hooks.relations } : {}),
         },
     }));
@@ -59,7 +59,7 @@ function buildNestedRegistry() : SchemaRegistry {
         name: 'user',
         fields: { allowed: ['id', 'name'] },
         filters: { allowed: ['id', 'name'] },
-        relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        relations: { allowed: ['attributes'], keyValue: ['attributes'] },
         schemaMapping: { attributes: 'user_attribute' },
     }));
     registry.add(defineSchema({
@@ -128,7 +128,7 @@ function buildMappedRegistry(
                 dept: 'attributes.department',
             },
         },
-        relations: { allowed: ['attributes'], keyed: ['attributes'] },
+        relations: { allowed: ['attributes'], keyValue: ['attributes'] },
     }));
     registry.add(defineSchema({
         name: 'app',
@@ -142,7 +142,7 @@ function buildMappedRegistry(
     return registry;
 }
 
-describe('simple keyed relations', () => {
+describe('simple key-value relations', () => {
     describe('fields', () => {
         it('rejoins dotted keys and implies the include', () => {
             const parser = new SimpleParser(buildRegistry());
@@ -254,7 +254,7 @@ describe('simple keyed relations', () => {
             expect(query.relations.value).toEqual([]);
         });
 
-        it('never fails closed on the keys of a keyed relation the hook empties', () => {
+        it('never fails closed on the keys of a key-value relation the hook empties', () => {
             const parser = new SimpleParser(buildRegistry({
                 fields: (names) => Object.fromEntries(names.map((name) => [
                     name,
@@ -289,7 +289,7 @@ describe('simple keyed relations', () => {
             ))).toEqual([ErrorCode.KEY_VALIDATE_REJECTED]);
         });
 
-        it('drops the keyed fields when the relations hook rejects the relation', () => {
+        it('drops the key-value fields when the relations hook rejects the relation', () => {
             const validate = vi.fn((name: string) => name !== 'attributes');
             const parser = new SimpleParser(buildRegistry({ relations: validate }));
 
@@ -300,7 +300,7 @@ describe('simple keyed relations', () => {
             expect(query.relations.value).toEqual([]);
         });
 
-        it('drops the keyed fields when the relation is not allowed', () => {
+        it('drops the key-value fields when the relation is not allowed', () => {
             const parser = new SimpleParser(buildRegistry({ relationsAllowed: ['realm'] }));
 
             const query = parser.parse({ fields: { attributes: 'department' } }, { schema: 'user' });
@@ -334,7 +334,7 @@ describe('simple keyed relations', () => {
                 .toThrow();
         });
 
-        it('implies the include for an exclusion-only keyed fieldset', () => {
+        it('implies the include for an exclusion-only key-value fieldset', () => {
             const parser = new SimpleParser(buildRegistry());
 
             const query = parser.parse({ fields: { attributes: '-salary' } }, { schema: 'user' });
@@ -356,7 +356,7 @@ describe('simple keyed relations', () => {
     });
 
     describe('filters', () => {
-        it('parses a dotted key below a keyed relation', () => {
+        it('parses a dotted key below a key-value relation', () => {
             const parser = new SimpleFiltersParser(buildRegistry());
 
             const output = parser.parse({ 'attributes.app.theme': 'dark' }, { schema: 'user' });
@@ -366,7 +366,7 @@ describe('simple keyed relations', () => {
             ]);
         });
 
-        it('parses a nested object below a keyed relation', () => {
+        it('parses a nested object below a key-value relation', () => {
             const parser = new SimpleFiltersParser(buildRegistry());
 
             const output = parser.parse({ attributes: { department: 'sales' } }, { schema: 'user' });
@@ -376,7 +376,7 @@ describe('simple keyed relations', () => {
             ]);
         });
 
-        it('parses an in filter on a nested keyed key', () => {
+        it('parses an in filter on a nested key-value key', () => {
             const parser = new SimpleFiltersParser(buildRegistry());
 
             const output = parser.parse({ attributes: { department: ['a', 'b'] } }, { schema: 'user' });
@@ -386,7 +386,7 @@ describe('simple keyed relations', () => {
             ]);
         });
 
-        it('refuses a keyed key longer than the traversal depth cap', () => {
+        it('refuses a key-value key longer than the traversal depth cap', () => {
             const parser = new SimpleFiltersParser(buildRegistry());
             const key = `attributes.${new Array(MAX_TRAVERSAL_DEPTH + 8).fill('a').join('.')}`;
 
@@ -395,7 +395,7 @@ describe('simple keyed relations', () => {
             expect(() => parser.parse({ [key]: 'x' }, { schema: 'user' })).toThrow();
         });
 
-        it('parses two keyed filters at once', () => {
+        it('parses two key-value filters at once', () => {
             const parser = new SimpleFiltersParser(buildRegistry());
 
             const output = parser.parse({ attributes: { department: 'sales', app: { theme: '!dark' } } }, { schema: 'user' });
@@ -406,7 +406,7 @@ describe('simple keyed relations', () => {
             ]);
         });
 
-        it('drops a keyed filter when the relations hook rejects the relation', () => {
+        it('drops a key-value filter when the relations hook rejects the relation', () => {
             const validate = vi.fn((name: string) => name !== 'attributes');
             const parser = new SimpleParser(buildRegistry({ relations: validate }));
 
@@ -425,7 +425,7 @@ describe('simple keyed relations', () => {
                 .toThrow();
         });
 
-        it('keeps a non-keyed relation path unchanged', () => {
+        it('keeps an ordinary relation path unchanged', () => {
             const parser = new SimpleFiltersParser(buildRegistry());
 
             const output = parser.parse({ realm: { name: 'x' } }, { schema: 'user' });
@@ -435,7 +435,7 @@ describe('simple keyed relations', () => {
     });
 
     describe('relations and sorts', () => {
-        it('refuses an include below a keyed relation and keeps the keyed include', () => {
+        it('refuses an include below a key-value relation and keeps the key-value include', () => {
             const parser = new SimpleParser(buildRegistry());
 
             const query = parser.parse({ relations: ['attributes', 'attributes.x'] }, { schema: 'user' });
@@ -443,7 +443,7 @@ describe('simple keyed relations', () => {
             expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
         });
 
-        it('drops a sort by a keyed value', () => {
+        it('drops a sort by a key-value entry', () => {
             const parser = new SimpleParser(buildRegistry());
 
             const query = parser.parse({ sorts: ['attributes.x', 'id'] }, { schema: 'user' });
@@ -451,19 +451,19 @@ describe('simple keyed relations', () => {
             expect(query.sorts.value.map((sort) => sort.name)).toEqual(['id']);
         });
 
-        it('refuses a sort by a keyed value under a throwing policy', () => {
+        it('refuses a sort by a key-value entry under a throwing policy', () => {
             const parser = new SimpleParser(buildRegistry());
 
             expect(() => parser.parse({ sorts: 'attributes.x' }, { schema: 'user', throwOnFailure: true }))
                 .toThrow();
         });
 
-        it('drops the keyed relation name as a bare sort key', () => {
+        it('drops the key-value relation name as a bare sort key', () => {
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({
                 name: 'user',
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             const parser = new SimpleParser(registry);
@@ -476,7 +476,7 @@ describe('simple keyed relations', () => {
         });
     });
 
-    describe('bare keyed relation name', () => {
+    describe('bare key-value relation name', () => {
         // open allow-lists and a deny-list hook: the bare name must neither
         // pass the hook as a column nor address the whole map around it.
         function buildOpenRegistry() : SchemaRegistry {
@@ -489,13 +489,13 @@ describe('simple keyed relations', () => {
                         names.map((name) => [name, name !== 'attributes.salary']),
                     ),
                 },
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             return registry;
         }
 
-        it('drops the keyed relation name as a bare field', () => {
+        it('drops the key-value relation name as a bare field', () => {
             const parser = new SimpleParser(buildOpenRegistry());
 
             const query = parser.parse({ fields: ['id', 'attributes'] }, { schema: 'user' });
@@ -506,7 +506,7 @@ describe('simple keyed relations', () => {
                 .toEqual([ErrorCode.KEY_NOT_ALLOWED]);
         });
 
-        it('drops the keyed relation name as a bare filter key', () => {
+        it('drops the key-value relation name as a bare filter key', () => {
             const parser = new SimpleParser(buildOpenRegistry());
 
             const query = parser.parse({ filters: { attributes: 'null', id: '1' } }, { schema: 'user' });
@@ -519,7 +519,7 @@ describe('simple keyed relations', () => {
     });
 
     describe('non-root position', () => {
-        it('drops the include of a keyed relation reached from another root', () => {
+        it('drops the include of a key-value relation reached from another root', () => {
             const parser = new SimpleParser(buildNestedRegistry());
 
             const query = parser.parse({ relations: ['user.attributes'] }, { schema: 'user_role' });
@@ -527,7 +527,7 @@ describe('simple keyed relations', () => {
             expect(query.relations.value.map((relation) => relation.name)).toEqual(['user']);
         });
 
-        it('drops filters through a keyed relation reached from another root', () => {
+        it('drops filters through a key-value relation reached from another root', () => {
             const parser = new SimpleParser(buildNestedRegistry());
 
             const query = parser.parse({
@@ -542,7 +542,7 @@ describe('simple keyed relations', () => {
             expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['id']);
         });
 
-        it('drops a fieldset of a keyed relation reached from another root', () => {
+        it('drops a fieldset of a key-value relation reached from another root', () => {
             const parser = new SimpleParser(buildNestedRegistry());
 
             const query = parser.parse({
@@ -555,7 +555,7 @@ describe('simple keyed relations', () => {
                 .filter((name) => name.startsWith('user.attributes'))).toEqual([]);
         });
 
-        it('refuses the nested keyed relation under a throwing policy', () => {
+        it('refuses the nested key-value relation under a throwing policy', () => {
             const parser = new SimpleParser(buildNestedRegistry());
 
             expect(issueCodes(() => parser.parse({ relations: ['user.attributes'] }, { schema: 'user_role', throwOnFailure: true })))
@@ -569,7 +569,7 @@ describe('simple keyed relations', () => {
     });
 
     describe('mapping', () => {
-        it('resolves a mapped fieldset to keys of the keyed relation, gated by the parent', () => {
+        it('resolves a mapped fieldset to keys of the key-value relation, gated by the parent', () => {
             const validateMany = vi.fn((names: string[]) => Object.fromEntries(names.map((name) => [name, true])));
             const parser = new SimpleParser(buildMappedRegistry(undefined, validateMany));
 
@@ -589,7 +589,7 @@ describe('simple keyed relations', () => {
             ]);
         });
 
-        it('keeps the operator of a mapped keyed field', () => {
+        it('keeps the operator of a mapped key-value field', () => {
             const validateMany = vi.fn((names: string[]) => Object.fromEntries(names.map((name) => [name, true])));
             const parser = new SimpleParser(buildMappedRegistry(undefined, validateMany));
 
@@ -610,7 +610,7 @@ describe('simple keyed relations', () => {
             ]);
         });
 
-        it('drops a mapped keyed field the parent gate rejects', () => {
+        it('drops a mapped key-value field the parent gate rejects', () => {
             const parser = new SimpleParser(buildMappedRegistry(undefined, (names) => Object.fromEntries(
                 names.map((name) => [name, name !== 'attributes.app.salary']),
             )));
@@ -621,7 +621,7 @@ describe('simple keyed relations', () => {
                 .filter((name) => name.startsWith('attributes.'))).toEqual([]);
         });
 
-        it('resolves mapped filters to keys of the keyed relation, never through a registered schema', () => {
+        it('resolves mapped filters to keys of the key-value relation, never through a registered schema', () => {
             const validate = vi.fn((leaf: IFilter) => leaf);
             const parser = new SimpleParser(buildMappedRegistry(validate));
 
@@ -641,7 +641,7 @@ describe('simple keyed relations', () => {
             expect(validate).not.toHaveBeenCalled();
         });
 
-        it('keeps the keyed suffix literal while aliasing a root field', () => {
+        it('keeps the key-value suffix literal while aliasing a root field', () => {
             const parser = new SimpleParser(buildMappedRegistry());
 
             const query = parser.parse({ filters: { 'attributes.app.theme': 'dark', theme: 'x' } }, { schema: 'user' });
@@ -649,7 +649,7 @@ describe('simple keyed relations', () => {
             expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['title', 'attributes.app.theme']);
         });
 
-        it('resolves an alias whose target points into the keyed relation', () => {
+        it('resolves an alias whose target points into the key-value relation', () => {
             const parser = new SimpleParser(buildMappedRegistry());
 
             const query = parser.parse({ filters: { dept: 'sales' } }, { schema: 'user' });
@@ -665,7 +665,7 @@ describe('simple keyed relations', () => {
             .relations.value.find((relation) => relation.name === name)?.validateKeys as
             ((keys: string[]) => unknown) | undefined;
 
-        it('binds the parent fields hook onto an included keyed relation, with the parse context', () => {
+        it('binds the parent fields hook onto an included key-value relation, with the parse context', () => {
             const validateMany = vi.fn((names: string[], _context?: unknown, _scope?: unknown) => Object.fromEntries(
                 names.map((name) => [name, name !== 'attributes.salary']),
             ));
@@ -675,7 +675,7 @@ describe('simple keyed relations', () => {
             const query = parser.parse({ relations: ['attributes', 'realm'] }, { schema: 'user', context });
 
             // the parse judges the implicit projection (#1017), never a key
-            // of the keyed relation: nobody named one.
+            // of the key-value relation: nobody named one.
             expect(validateMany.mock.calls.flatMap(([names]) => names)
                 .filter((name) => name.startsWith('attributes.'))).toEqual([]);
             expect(gateOf(query, 'realm')).toBeUndefined();
@@ -696,7 +696,7 @@ describe('simple keyed relations', () => {
             );
         });
 
-        it('binds the gate onto a keyed relation a fieldset implies', () => {
+        it('binds the gate onto a key-value relation a fieldset implies', () => {
             const parser = new SimpleParser(buildRegistry({ fields: (names) => Object.fromEntries(names.map((name) => [name, true])) }));
 
             const query = parser.parse({ fields: { attributes: '-salary' } }, { schema: 'user' });
@@ -721,7 +721,7 @@ describe('simple keyed relations', () => {
                     allowed: ['id'],
                     validateMany: async (names: string[]) => Object.fromEntries(names.map((name) => [name, name !== 'attributes.salary'])),
                 },
-                relations: { allowed: ['attributes'], keyed: ['attributes'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
             }));
 
             const parser = new SimpleParser(registry);

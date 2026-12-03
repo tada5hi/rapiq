@@ -38,10 +38,10 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
 /**
  * A key validation obligation of the fields parameter. `implicit` marks a
  * name the schema added to the projection (its `default` or `allowed`
- * expansion) rather than one the client requested. `keyed` marks a key of
- * a keyed relation, whose level never fails closed (see `refuseEmptied`).
+ * expansion) rather than one the client requested. `keyValue` marks a key of
+ * a key-value relation, whose level never fails closed (see `refuseEmptied`).
  */
-type FieldObligation = PendingKeyValidation & { implicit?: boolean, keyed?: boolean };
+type FieldObligation = PendingKeyValidation & { implicit?: boolean, keyValue?: boolean };
 
 /**
  * The projection level a field name belongs to, as a comparable key: the
@@ -301,7 +301,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * is recorded as `KEY_VALIDATE_REJECTED`, whatever the failure policy.
      * A name the scope already reported is not recorded twice.
      *
-     * A keyed relation is exempt: its keys are free-form names, so their
+     * A key-value relation is exempt: its keys are free-form names, so their
      * dotted segments are no projection level, and an emptied fieldset of
      * one widens nothing unchecked. Without an include none is implied;
      * with one the whole map is read through the deferred key gate, which
@@ -336,7 +336,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         for (const entry of pending) {
             if (
-                entry.keyed ||
+                entry.keyValue ||
                 recorded.has(entry.path) ||
                 !rejected.includes(entry.path) ||
                 !emptied.has(levelOf(entry.path))
@@ -385,7 +385,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * relation path, exactly as it judges `fields[items]=secret`. The walk
      * runs on a silent probe of the scope: the name is server-authored, so
      * it neither records a relation obligation nor reports a failure. A
-     * relation the probe cannot resolve to a registered schema, and a keyed
+     * relation the probe cannot resolve to a registered schema, and a key-value
      * relation (its keys belong to the parent record), leave the name with
      * the hook of `scope`.
      */
@@ -400,7 +400,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         if (
             head.length === 0 ||
-            scope.isKeyedRelation(head.split('.')[0] as string)
+            scope.isKeyValueRelation(head.split('.')[0] as string)
         ) {
             return { key: name, schema: scope.schema };
         }
@@ -585,19 +585,19 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const groupedKeys = Object.keys(grouped);
 
         for (const key of groupedKeys) {
-            // an alias landing inside a keyed relation (`custom` mapped to
+            // an alias landing inside a key-value relation (`custom` mapped to
             // `attributes.app`) continues its keys: `salary` reads
             // `attributes.app.salary`.
-            const keyedPrefix = scope.descendKeyedPrefix(key);
+            const keyValuePrefix = scope.descendKeyValuePrefix(key);
 
-            if (keyedPrefix) {
-                if (keyedPrefix.scope instanceof ResolutionScope) {
-                    output.value.push(...this.parseKeyed(
+            if (keyValuePrefix) {
+                if (keyValuePrefix.scope instanceof ResolutionScope) {
+                    output.value.push(...this.parseKeyValue(
                         grouped[key] as Record<string, string[]>,
                         scope,
-                        keyedPrefix.scope,
+                        keyValuePrefix.scope,
                         pending,
-                        keyedPrefix.prefix,
+                        keyValuePrefix.prefix,
                     ));
                 }
 
@@ -610,8 +610,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 continue;
             }
 
-            if (scope.isKeyedRelation(child.segment as string)) {
-                output.value.push(...this.parseKeyed(grouped[key] as Record<string, string[]>, scope, child, pending));
+            if (scope.isKeyValueRelation(child.segment as string)) {
+                output.value.push(...this.parseKeyValue(grouped[key] as Record<string, string[]>, scope, child, pending));
 
                 continue;
             }
@@ -661,16 +661,16 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     }
 
     /**
-     * The fields of a keyed relation: every key is one free-form name, dots
+     * The fields of a key-value relation: every key is one free-form name, dots
      * included, so the subgroups the key path grouping split off
      * (`app` + `theme`) are rejoined (`app.theme`). Each key resolves
-     * against the keyed scope (recording the relation obligation) and is
+     * against the key-value scope (recording the relation obligation) and is
      * validated by the PARENT schema as `<relation>.<key>`, since the keys
      * belong to the parent record. An alias landing inside the relation
      * passes its `prefix` (`custom` mapped to `attributes.app` continues
      * `salary` as `app.salary`).
      */
-    protected parseKeyed<
+    protected parseKeyValue<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
         groups: Record<string, string[]>,
@@ -722,7 +722,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                         path: name,
                         schema: scope.schema,
                         throwOnFailure: scope.throwOnFailure,
-                        keyed: true,
+                        keyValue: true,
                     });
                 }
             }

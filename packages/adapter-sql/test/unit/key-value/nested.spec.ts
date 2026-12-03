@@ -310,7 +310,7 @@ describe('src/adapter/key-value (nested mount)', () => {
             expect(output.relations).toEqual(['attributes']);
         });
 
-        it('renders a keyed filter as the key-value exists', () => {
+        it('renders a key-value filter as the key-value exists', () => {
             const output = createAdapter().execute(query({ filters: and(eq('attributes.department', 'sales')) }));
 
             expect(output.where).toEqual(
@@ -323,7 +323,7 @@ describe('src/adapter/key-value (nested mount)', () => {
             expect(output.relations).toEqual([]);
         });
 
-        it('renders one exists per keyed filter', () => {
+        it('renders one exists per key-value filter', () => {
             const output = createAdapter().execute(query({
                 filters: and(
                     eq('attributes.department', 'sales'),
@@ -477,7 +477,7 @@ describe('src/adapter/key-value (nested mount)', () => {
         it('refuses a relation below a served relation in a hand-built query', () => {
             expectUnsupported(
                 () => createAdapter().execute(query({ relations: ['attributes.x'] })),
-                'relations:keyed-child',
+                'relations:key-value-child',
             );
         });
 
@@ -486,14 +486,14 @@ describe('src/adapter/key-value (nested mount)', () => {
             // referenced by a rendered condition.
             expectUnsupported(
                 () => createAdapter().execute(query({ filters: elemMatch('attributes', eq('name', 'x')) })),
-                'relations:keyed-join',
+                'relations:key-value-join',
             );
             expectUnsupported(
                 () => createAdapter().execute(query({
                     relations: ['attributes'],
                     filters: elemMatch('attributes', eq('name', 'x')),
                 })),
-                'relations:keyed-join',
+                'relations:key-value-join',
             );
         });
 

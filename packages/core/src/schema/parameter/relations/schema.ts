@@ -48,18 +48,18 @@ export class RelationsSchema<
     }
 
     /**
-     * The declared keyed relations, undefined when none are declared.
+     * The declared key-value relations, undefined when none are declared.
      */
-    get keyed() : string[] | undefined {
-        return this.options.keyed;
+    get keyValue() : string[] | undefined {
+        return this.options.keyValue;
     }
 
     /**
-     * Whether `name` is declared a keyed relation: its entries form a
+     * Whether `name` is declared a key-value relation: its entries form a
      * free-form map whose keys follow `<name>.` (dots included).
      */
-    isKeyed(name: string) : boolean {
-        return !!this.options.keyed && this.options.keyed.includes(name);
+    isKeyValue(name: string) : boolean {
+        return !!this.options.keyValue && this.options.keyValue.includes(name);
     }
 
     // ---------------------------------------------------------
@@ -126,9 +126,9 @@ export class RelationsSchema<
             default: typeof this.options.default === 'undefined' ?
                 null :
                 [...this.options.default],
-            keyed: typeof this.options.keyed === 'undefined' ?
+            keyValue: typeof this.options.keyValue === 'undefined' ?
                 null :
-                [...this.options.keyed],
+                [...this.options.keyValue],
             schemas: null,
         };
     }

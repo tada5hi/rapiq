@@ -20,7 +20,7 @@ function buildRegistry() : SchemaRegistry {
         relations: {
             allowed: ['items'],
             default: ['realm', 'attributes'],
-            keyed: ['attributes'],
+            keyValue: ['attributes'],
             validate: () => false,
         },
     }));
@@ -38,9 +38,9 @@ describe('relations.default', () => {
 
         expect(query.relations.value.map((relation) => relation.name)).toEqual(['realm', 'attributes']);
 
-        const keyed = query.relations.value.find((relation) => relation.name === 'attributes');
+        const keyValue = query.relations.value.find((relation) => relation.name === 'attributes');
 
-        expect(keyed!.validateKeys!(['attributes.salary', 'attributes.a'])).toEqual(['attributes.a']);
+        expect(keyValue!.validateKeys!(['attributes.salary', 'attributes.a'])).toEqual(['attributes.a']);
     });
 
     it('is replaced by an explicit include', () => {

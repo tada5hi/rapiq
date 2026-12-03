@@ -40,7 +40,7 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
  * A `Field` carrying a `condition` is a per-actor visibility verdict: the
  * projection depends on who asked, which the cache key cannot carry. A
  * `Relation` carrying a key gate (`validateKeys`, bound by the parser for
- * a keyed relation) decides per request which keys a whole-map read
+ * a key-value relation) decides per request which keys a whole-map read
  * exposes, so the same holds for it.
  */
 export function isCacheable(query: IQuery) : boolean {
@@ -213,9 +213,9 @@ function resolveRelationChain(registry: SchemaRegistry, root: Schema, path: stri
     let current = root;
 
     for (const segment of toIssuePath(path)) {
-        // a keyed relation has no schema and no collection of its own;
+        // a key-value relation has no schema and no collection of its own;
         // nothing below it is walked either.
-        if (current.relations.isKeyed(segment)) {
+        if (current.relations.isKeyValue(segment)) {
             break;
         }
 

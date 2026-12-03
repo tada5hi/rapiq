@@ -48,7 +48,7 @@ describe('src/schema/**/describe', () => {
             relations: {
                 allowed: ['realm', 'items'],
                 default: null,
-                keyed: null,
+                keyValue: null,
                 schemas: {
                     realm: 'realm',
                     items: 'item',
@@ -84,7 +84,7 @@ describe('src/schema/**/describe', () => {
             relations: {
                 allowed: null,
                 default: null,
-                keyed: null,
+                keyValue: null,
                 schemas: null,
             },
             sorts: {
@@ -111,7 +111,7 @@ describe('src/schema/**/describe', () => {
         expect(output.relations).toEqual({
             allowed: [],
             default: null,
-            keyed: null,
+            keyValue: null,
             schemas: {},
         });
         expect(output.filters).toEqual({
@@ -156,7 +156,7 @@ describe('src/schema/**/describe', () => {
             relations: {
                 allowed: ['realm'],
                 default: null,
-                keyed: null,
+                keyValue: null,
                 schemas: { realm: 'realm' },
             },
         });
@@ -245,7 +245,7 @@ describe('src/schema/**/describe', () => {
         expect(output.relations).toEqual({
             allowed: ['items', 'realm'],
             default: ['realm'],
-            keyed: null,
+            keyValue: null,
             schemas: { items: 'items', realm: 'realm' },
         });
 

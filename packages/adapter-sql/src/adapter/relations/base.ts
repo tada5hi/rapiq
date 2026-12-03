@@ -147,7 +147,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
             // against an alias that is never joined: refused rather than
             // answered with a join that did not happen.
             if (!include) {
-                throw AdapterError.featureUnsupported('relations:keyed-join');
+                throw AdapterError.featureUnsupported('relations:key-value-join');
             }
 
             if (!this.keyValueRelations.includes(relation)) {
@@ -170,7 +170,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
         // a served relation has no relation below it: a hand-built
         // query reaching past it is refused rather than joined.
         if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelationKey(relation)) {
-            throw AdapterError.featureUnsupported('relations:keyed-child');
+            throw AdapterError.featureUnsupported('relations:key-value-child');
         }
 
         let path : string | undefined;
