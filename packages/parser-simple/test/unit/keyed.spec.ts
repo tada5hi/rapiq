@@ -189,6 +189,20 @@ describe('simple keyed relations', () => {
             expect(field?.operator).toEqual(FieldOperator.INCLUDE);
         });
 
+        it('keeps the operator of a key below a dotted group (encoder wire form)', () => {
+            const parser = new SimpleFieldsParser(buildRegistry());
+
+            const output = parser.parse({ 'attributes.app': ['-theme', '+mode', 'size'] }, { schema: 'user', throwOnFailure: true });
+
+            expect(output.value
+                .filter((element) => element.name.startsWith('attributes.'))
+                .map((element) => [element.name, element.operator])).toEqual([
+                ['attributes.app.theme', FieldOperator.EXCLUDE],
+                ['attributes.app.mode', FieldOperator.INCLUDE],
+                ['attributes.app.size', undefined],
+            ]);
+        });
+
         it('hands the full keys to the parent validateMany at the root position', () => {
             const validateMany = vi.fn((names: string[], _context?: unknown, _position?: unknown) => Object.fromEntries(
                 names.map((name) => [name, name !== 'attributes.salary']),
@@ -490,6 +504,26 @@ describe('simple keyed relations', () => {
             expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
                 'attributes.app.salary',
                 'attributes.app.ui.theme',
+            ]);
+        });
+
+        it('keeps the operator of a mapped keyed field', () => {
+            const validateMany = vi.fn((names: string[]) => Object.fromEntries(names.map((name) => [name, true])));
+            const parser = new SimpleParser(buildMappedRegistry(undefined, validateMany));
+
+            const query = parser.parse({ fields: { custom: ['-theme', '+salary', 'mode', '-ui.size'] } }, { schema: 'user' });
+
+            expect(query.fields.value
+                .filter((field) => field.name.startsWith('attributes.'))
+                .map((field) => [field.name, field.operator])).toEqual([
+                ['attributes.app.theme', FieldOperator.EXCLUDE],
+                ['attributes.app.salary', FieldOperator.INCLUDE],
+                ['attributes.app.mode', undefined],
+                ['attributes.app.ui.size', FieldOperator.EXCLUDE],
+            ]);
+            expect([...validateMany.mock.calls[0]![0]].sort()).toEqual([
+                'attributes.app.mode',
+                'attributes.app.salary',
             ]);
         });
 
