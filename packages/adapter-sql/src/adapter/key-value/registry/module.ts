@@ -299,6 +299,9 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
             }
         }
 
+        const names = selection.names ? new Set(selection.names) : undefined;
+        const excluded = selection.excluded ? new Set(selection.excluded) : undefined;
+
         for (const record of records) {
             // no prototype: a stored name such as `__proto__` stays an
             // own property instead of reaching the prototype setter.
@@ -315,11 +318,11 @@ export class KeyValueTableRegistry<T extends KeyValueTableBase = KeyValueTableBa
             for (const row of byParent.get(normalizeParentId(read.parentOf(record))) || []) {
                 const name = read.nameOfRow(row);
 
-                if (selection.names && !selection.names.includes(name)) {
+                if (names && !names.has(name)) {
                     continue;
                 }
 
-                if (selection.excluded && selection.excluded.includes(name)) {
+                if (excluded && excluded.has(name)) {
                     continue;
                 }
 

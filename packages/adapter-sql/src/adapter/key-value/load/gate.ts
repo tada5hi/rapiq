@@ -32,32 +32,34 @@ export function gateKeyValueSelection<T extends KeyValueTableBase = KeyValueTabl
     }
 
     const prefix = `${relation}.`;
-    const keys : string[] = [];
+    const excluded = new Set(selection.excluded || []);
+    const keys = new Set<string>();
 
     for (const row of rows) {
         const name = nameOfRow(row);
 
-        if (
-            typeof name === 'string' &&
-            !(selection.excluded && selection.excluded.includes(name)) &&
-            !keys.includes(prefix + name)
-        ) {
-            keys.push(prefix + name);
+        if (typeof name === 'string' && !excluded.has(name)) {
+            keys.add(prefix + name);
         }
     }
 
-    const narrow = (kept: string[]) : KeyValueSelection<T> => ({
-        table: selection.table,
-        names: kept
-            .filter((key) => key.startsWith(prefix) && keys.includes(key))
-            .map((key) => key.substring(prefix.length)),
-    });
+    const narrow = (kept: string[]) : KeyValueSelection<T> => {
+        const names = new Set<string>();
 
-    if (keys.length === 0) {
+        for (const key of kept) {
+            if (key.startsWith(prefix) && keys.has(key)) {
+                names.add(key.substring(prefix.length));
+            }
+        }
+
+        return { table: selection.table, names: [...names] };
+    };
+
+    if (keys.size === 0) {
         return narrow([]);
     }
 
-    const kept = validateKeys(keys);
+    const kept = validateKeys([...keys]);
 
     if (isPromiseLike(kept)) {
         return Promise.resolve(kept).then(narrow);
