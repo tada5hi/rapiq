@@ -315,7 +315,9 @@ export abstract class FiltersBaseAdapter<
      * `table` (qualified by `alias`, bare without one): conditions
      * rendered into it address the side table, never the root, and a
      * served key in them is not routed to a key-value table again.
-     * It shares the placeholder numbering of this adapter.
+     * It shares the placeholder numbering of this adapter. The filter
+     * `exists` and a key-value load (`KeyValueLoader.where`) render
+     * into it.
      *
      * @experimental
      */
@@ -324,7 +326,7 @@ export abstract class FiltersBaseAdapter<
 
         child.setKeyValueTableRegistry(undefined);
         child.setFieldPrefix('');
-        child.setKeyValueScope({ table, alias });
+        child.keyValueScope = { table, alias };
 
         return child;
     }
@@ -443,33 +445,10 @@ export abstract class FiltersBaseAdapter<
         child.setFieldPrefix(this.fieldPrefix);
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
         child.setKeyValueTableRegistry(this.keyValueTableRegistry);
-        child.setKeyValueAliasIndexer(this.keyValueAliasIndexer);
-        child.setKeyValueScope(this.keyValueScope);
+        child.keyValueAliasIndexer = this.keyValueAliasIndexer;
+        child.keyValueScope = this.keyValueScope;
 
         return child;
-    }
-
-    // -----------------------------------------------------------
-
-    /**
-     * @experimental
-     */
-    setKeyValueAliasIndexer(input: ParamPlaceholderIndexer) {
-        this.keyValueAliasIndexer = input;
-    }
-
-    /**
-     * @experimental
-     */
-    getKeyValueScope() : KeyValueConditionScope | undefined {
-        return this.keyValueScope;
-    }
-
-    /**
-     * @experimental
-     */
-    setKeyValueScope(scope: KeyValueConditionScope | undefined) {
-        this.keyValueScope = scope;
     }
 
     // -----------------------------------------------------------

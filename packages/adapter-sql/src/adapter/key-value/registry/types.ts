@@ -45,7 +45,7 @@ export type KeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase> =
      * The deferred key gate of the relation a nested mount serves, set
      * only when `names` is undefined (a whole-map read): the loaded names
      * run through it as `<relation>.<name>` before mounting (see
-     * `gateKeyValueSelection`). Named keys were gated at parse time.
+     * `KeyValueLoader.merge`). Named keys were gated at parse time.
      */
     validateKeys?: RelationKeysValidator,
 };

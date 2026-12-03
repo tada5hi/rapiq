@@ -12,10 +12,9 @@ import type {
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, IQuery, ObjectLiteral } from '@rapiq/core';
+import type { IQuery } from '@rapiq/core';
 import { AdapterError, isGroupedQuery } from '@rapiq/core';
-import { ParamPlaceholderIndexer } from '../helpers';
-import { FiltersVisitor, QueryVisitor } from '../visitor';
+import { QueryVisitor } from '../visitor';
 
 
 import { FieldsAdapter } from './fields';
@@ -24,11 +23,10 @@ import { buildGroupedClauses } from './grouped';
 import type {
     IKeyValueTableRegistry,
     KeyValueLoad,
-    KeyValueLoadParents,
     KeyValueTable,
 } from './key-value';
-import { KeyValueTableRegistry } from './key-value';
-import { createKeyValueLoad } from './key-value/load/module';
+import { KeyValueTableRegistry, createKeyValueLoaders } from './key-value';
+import { createKeyValueLoad } from './key-value/load/statement';
 import { PaginationAdapter } from './pagination';
 import { RelationsAdapter } from './relations';
 import { SortsAdapter } from './sort';
@@ -155,47 +153,25 @@ export class Adapter implements IRootAdapter<SqlFragments> {
 
     /**
      * One load per key-value table with names to read (see
-     * `FieldsBaseAdapter.planKeyValueLoads`).
+     * `FieldsBaseAdapter.planKeyValueLoads`), its rows restricted on
+     * the table's bare columns.
      */
     protected buildKeyValueLoads(registry: IKeyValueTableRegistry<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
         const { items } = this.fields.planKeyValueLoads<KeyValueTable>(columns);
-        const parents : KeyValueLoadParents = {
-            appended: items.filter((item) => item.appended).map((item) => item.parentKey),
-            pending: items.length,
-            dropped: new WeakMap<ObjectLiteral, ObjectLiteral>(),
-        };
+        const loaders = createKeyValueLoaders(
+            registry,
+            items.map((item) => item.selection),
+            items.filter((item) => item.appended).map((item) => item.parentKey),
+        );
 
-        return items.map((item) => createKeyValueLoad(registry, item.selection, {
+        return loaders.map((loader) => createKeyValueLoad(loader, {
             escapeField: this.options.escapeField,
-            paramPlaceholder: this.options.paramPlaceholder,
-            renderCondition: (table, condition, offset) => this.renderKeyValueCondition(table, condition, offset),
-            parents,
+            createScope: (table) => new FiltersAdapter(this.relations, {
+                ...this.options,
+                rootAlias: undefined,
+                keyValueTables: undefined,
+            }).createKeyValueScope(table),
         }));
-    }
-
-    /**
-     * Render a key-value table condition on the table's bare columns
-     * through the filters visitor, so it follows the same plan rules as
-     * in the filter `exists`, case-sensitively like there.
-     */
-    protected renderKeyValueCondition(
-        table: KeyValueTable,
-        condition: ICondition,
-        offset: number,
-    ) : [string, unknown[]] {
-        const filters = new FiltersAdapter(this.relations, {
-            ...this.options,
-            rootAlias: undefined,
-            keyValueTables: undefined,
-        });
-
-        filters.setLastPlaceholderIndexer(new ParamPlaceholderIndexer(offset));
-
-        const scope = filters.createKeyValueScope(table);
-
-        new FiltersVisitor(scope, { caseSensitive: true }).visitFilters(condition);
-
-        return scope.getQueryAndParameters();
     }
 
     /**

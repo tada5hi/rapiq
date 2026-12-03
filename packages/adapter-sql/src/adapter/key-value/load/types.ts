@@ -5,9 +5,10 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, ObjectLiteral } from '@rapiq/core';
+import type { ObjectLiteral } from '@rapiq/core';
+import type { IFiltersAdapter } from '../../filters';
 import type { KeyValueSelection } from '../registry';
-import type { KeyValueTable, KeyValueTableBase } from '../table';
+import type { KeyValueTableBase } from '../table';
 
 /**
  * One follow-up read of a key-value table for a page of records
@@ -39,44 +40,42 @@ export type KeyValueLoad = {
 };
 
 /**
- * The adapter's wiring of one key-value load.
+ * The backend-neutral half of one key-value load: which parents it
+ * reads, which rows of the table it restricts to, and how the rows
+ * mount. A backend owns only the statement around it: it restricts the
+ * foreign key to `parentIds`, renders `where` into a filters adapter
+ * whose fields are the table's columns
+ * (`FiltersBaseAdapter.createKeyValueScope`), runs the statement and
+ * hands the rows to `merge`. `@rapiq/adapter-sql` wraps it as a
+ * `KeyValueLoad` (`SqlFragments.loads`), `@rapiq/adapter-typeorm`
+ * runs it in `hydrate()`.
  *
- * @internal
+ * @experimental
  */
-export type KeyValueLoadContext = {
-    escapeField: (input: string) => string,
-    paramPlaceholder: (index: number) => string,
+export type KeyValueLoader<T extends KeyValueTableBase = KeyValueTableBase> = {
+    selection: KeyValueSelection<T>,
     /**
-     * Render a key-value table condition on the table's bare columns,
-     * its placeholders numbered after the first `offset`.
+     * The distinct parent ids of `records` (null and undefined
+     * skipped), read under the table's `parentKey` (default `id`),
+     * also after an earlier merge removed an appended parent key.
      */
-    renderCondition: (table: KeyValueTable, condition: ICondition, offset: number) => [string, unknown[]],
+    parentIds(records: ObjectLiteral[]): unknown[],
     /**
-     * The parent-key state shared by the loads of one execute().
+     * Render which rows of the table to read into `scope`, whose fields
+     * are columns of the table: the table's `condition`
+     * (case-sensitively, by the plan rules of a filter), then
+     * `<keyColumn> in (<names>)`, or `<keyColumn> not in (<excluded>)`
+     * for a whole-map read with exclusions. The backend adds the
+     * parent restriction `<foreignKey> in (<parentIds>)` first, binding
+     * the list its own way.
      */
-    parents: KeyValueLoadParents,
-};
-
-/**
- * The parent keys the loads of one execute() share.
- *
- * @internal
- */
-export type KeyValueLoadParents = {
+    where(scope: IFiltersAdapter): void,
     /**
-     * Parent keys appended to the selection for the loads only; the
-     * last merge removes them from each record.
+     * Gate, decode and mount the rows onto `records`, then drop the
+     * appended parent keys once every loader of the set has merged
+     * (see `KeyValueLoad.merge`).
      */
-    appended: string[],
-    /**
-     * Loads that have not merged yet.
-     */
-    pending: number,
-    /**
-     * Parent keys already removed from a record: a repeated merge
-     * still finds a record's parent after the key was dropped.
-     */
-    dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
+    merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void | Promise<void>,
 };
 
 /**
