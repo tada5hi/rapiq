@@ -28,8 +28,14 @@ export type KeyValueLoad = {
      * run, drops the parent keys the adapter appended to the
      * selection only for the loads; until then the records keep them
      * for the next `build`.
+     *
+     * A whole-map read of a keyed relation (`names` undefined) first runs
+     * the loaded names through the relation's key gate
+     * (`Relation.validateKeys`) and mounts only the kept ones. The merge
+     * then answers with a Promise when the gate does, and must be awaited
+     * before the records are read; otherwise it completes synchronously.
      */
-    merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void,
+    merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void | Promise<void>,
 };
 
 /**

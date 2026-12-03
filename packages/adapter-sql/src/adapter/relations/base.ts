@@ -6,6 +6,7 @@
  */
 
 import type { RelationAliasFn } from '../../helpers';
+import type { RelationKeysValidator } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
 import type { IKeyValueTableRegistry } from '../key-value';
@@ -49,11 +50,18 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
      */
     protected keyValueRelations : string[];
 
+    /**
+     * The deferred key gates of the included relations a key-value
+     * mount serves, by relation.
+     */
+    protected keyValueGates : Map<string, RelationKeysValidator>;
+
     // -----------------------------------------------------------
 
     protected constructor(options: RelationsAdapterBaseOptions = {}) {
         this.value = [];
         this.keyValueRelations = [];
+        this.keyValueGates = new Map();
         this.relationAlias = options.relationAlias ?? buildRelationAlias;
     }
 
@@ -74,6 +82,16 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
      */
     getKeyValueRelations() : string[] {
         return [...this.keyValueRelations];
+    }
+
+    /**
+     * The deferred key gate an included relation a key-value mount
+     * serves was added with (`Relation.validateKeys`), if any.
+     *
+     * @experimental
+     */
+    getKeyValueGate(relation: string) : RelationKeysValidator | undefined {
+        return this.keyValueGates.get(relation);
     }
 
     // -----------------------------------------------------------
@@ -105,6 +123,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
     clear() {
         this.value = [];
         this.keyValueRelations = [];
+        this.keyValueGates.clear();
     }
 
     // -----------------------------------------------------------
@@ -125,6 +144,10 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
         if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelation(relation)) {
             if (include && !this.keyValueRelations.includes(relation)) {
                 this.keyValueRelations.push(relation);
+            }
+
+            if (include && options.validateKeys && !this.keyValueGates.has(relation)) {
+                this.keyValueGates.set(relation, options.validateKeys);
             }
 
             return true;

@@ -6,6 +6,7 @@
  */
 
 import { escapeTableName } from '../../../helpers';
+import { gateKeyValueSelection } from './gate';
 import { readKeyValueParent, stripKeyValueParent } from './parent';
 import type { IKeyValueTableRegistry, KeyValueSelection } from '../registry';
 import type { KeyValueTable } from '../table';
@@ -69,28 +70,40 @@ export function createKeyValueLoad(
             return { sql: `select * from ${name} where ${conditions.join(' and ')}`, params };
         },
         merge(records, rows) {
-            registry.mount(records, selection, rows, {
-                parentOf: (record) => readKeyValueParent(record, parentKey, parents.dropped),
-                parentOfRow: (row) => row[table.foreignKey],
-                nameOfRow: (row) => row[keyColumn],
-            });
+            const finish = (gated: KeyValueSelection<KeyValueTable>) => {
+                registry.mount(records, gated, rows, {
+                    parentOf: (record) => readKeyValueParent(record, parentKey, parents.dropped),
+                    parentOfRow: (row) => row[table.foreignKey],
+                    nameOfRow: (row) => row[keyColumn],
+                });
 
-            if (!merged) {
-                merged = true;
-                parents.pending--;
-            }
-
-            // a caller builds the next load from the records' parent
-            // keys, so only the last merge drops the appended ones.
-            if (parents.pending > 0) {
-                return;
-            }
-
-            for (const key of parents.appended) {
-                for (const record of records) {
-                    stripKeyValueParent(record, key, parents.dropped);
+                if (!merged) {
+                    merged = true;
+                    parents.pending--;
                 }
+
+                // a caller builds the next load from the records' parent
+                // keys, so only the last merge drops the appended ones.
+                if (parents.pending > 0) {
+                    return;
+                }
+
+                for (const key of parents.appended) {
+                    for (const record of records) {
+                        stripKeyValueParent(record, key, parents.dropped);
+                    }
+                }
+            };
+
+            // a whole-map read runs the loaded names through the
+            // relation's key gate before anything is mounted.
+            const gated = gateKeyValueSelection(selection, rows, (row) => row[keyColumn]);
+
+            if (gated instanceof Promise) {
+                return gated.then(finish);
             }
+
+            return finish(gated);
         },
     };
 }

@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { FieldOperator, ObjectLiteral } from '@rapiq/core';
+import type { FieldOperator, ObjectLiteral, RelationKeysValidator } from '@rapiq/core';
 import type { KeyValueTableBase } from '../table';
 
 /**
@@ -41,6 +41,13 @@ export type KeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase> =
      * undefined: the load reads every row, the mount skips these.
      */
     excluded?: string[],
+    /**
+     * The deferred key gate of the relation a nested mount serves, set
+     * only when `names` is undefined (a whole-map read): the loaded names
+     * run through it as `<relation>.<name>` before mounting (see
+     * `gateKeyValueSelection`). Named keys were gated at parse time.
+     */
+    validateKeys?: RelationKeysValidator,
 };
 
 /**

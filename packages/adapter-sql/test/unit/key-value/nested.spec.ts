@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { RelationKeysValidator } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -82,10 +83,11 @@ const rows = [
 function query(input: {
     relations?: string[], 
     fields?: [string, string?][], 
-    filters?: Query['filters'] 
+    filters?: Query['filters'],
+    validateKeys?: RelationKeysValidator,
 }) : Query {
     return new Query({
-        relations: new Relations((input.relations || []).map((name) => new Relation(name))),
+        relations: new Relations((input.relations || []).map((name) => new Relation(name, input.validateKeys))),
         fields: new Fields((input.fields || []).map(([name, operator]) => new Field(name, operator))),
         filters: input.filters,
     });
@@ -351,6 +353,74 @@ describe('src/adapter/key-value (nested mount)', () => {
                 { id: 1, attributes: { department: 'sales', 'app.theme': 'dark' } },
                 { id: 3, attributes: {} },
             ]);
+        });
+
+        it('applies a sync key gate to the loaded names before mounting, synchronously', () => {
+            const validateKeys = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
+            const output = createAdapter().execute(query({ relations: ['attributes'], validateKeys }));
+
+            const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
+            const result = output.loads![0]!.merge(records, rows);
+
+            expect(result).toBeUndefined();
+            expect(validateKeys).toHaveBeenCalledTimes(1);
+            expect([...validateKeys.mock.calls[0]![0]].sort()).toEqual(['attributes.app.theme', 'attributes.department']);
+            expect(records).toEqual([
+                { id: 1, attributes: { 'app.theme': 'dark' } },
+                { id: 2, attributes: {} },
+            ]);
+        });
+
+        it('applies an async key gate through the returned promise', async () => {
+            const validateKeys = async (keys: string[]) => keys.filter((key) => key === 'attributes.department');
+            const output = createAdapter().execute(query({
+                relations: ['attributes'],
+                fields: [['name']],
+                validateKeys,
+            }));
+
+            const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
+            const result = output.loads![0]!.merge(records, rows);
+
+            expect(result).toBeInstanceOf(Promise);
+            // nothing is mounted before the gate answered.
+            expect(records).toEqual([{ id: 1, name: 'x' }]);
+
+            await result;
+
+            expect(records).toEqual([{ name: 'x', attributes: { department: 'sales' } }]);
+        });
+
+        it('applies the key gate to an exclusion-only fieldset', () => {
+            const validateKeys = vi.fn((keys: string[]) => keys);
+            const output = createAdapter().execute(query({
+                relations: ['attributes'],
+                fields: [['attributes.department', '-']],
+                validateKeys,
+            }));
+
+            const records : Record<string, unknown>[] = [{ id: 1 }];
+
+            output.loads![0]!.merge(records, rows);
+
+            expect(validateKeys).toHaveBeenCalledWith(['attributes.app.theme']);
+            expect(records).toEqual([{ id: 1, attributes: { 'app.theme': 'dark' } }]);
+        });
+
+        it('does not call the key gate for named keys', () => {
+            const validateKeys = vi.fn((keys: string[]) => keys);
+            const output = createAdapter().execute(query({
+                relations: ['attributes'],
+                fields: [['attributes.department']],
+                validateKeys,
+            }));
+
+            const records : Record<string, unknown>[] = [{ id: 1 }];
+
+            output.loads![0]!.merge(records, rows);
+
+            expect(validateKeys).not.toHaveBeenCalled();
+            expect(records).toEqual([{ id: 1, attributes: { department: 'sales' } }]);
         });
 
         it('loads the requested keys only', () => {

@@ -118,6 +118,15 @@ export abstract class FieldsBaseAdapter<
                     columns.length === 0 ||
                     includes)
                 .map((selection) => {
+                    const { relation } = selection.table.mount;
+                    const validateKeys = typeof relation !== 'undefined' && !selection.names ?
+                        this.relations.getKeyValueGate(relation) :
+                        undefined;
+
+                    if (validateKeys) {
+                        selection = { ...selection, validateKeys };
+                    }
+
                     const parentKey = selection.table.parentKey || 'id';
                     let appended = false;
 
