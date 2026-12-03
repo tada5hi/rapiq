@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     ErrorMessage,
     Parameter,
     Relation,
@@ -255,7 +256,7 @@ describe('src/parameter/fields/module.ts', () => {
             expect(conditionOf(output, 'secret')).toBe(secretCondition);
         });
 
-        it('should not ask about excluded fields or defaults', () => {
+        it('should not ask about excluded fields, only the rest of the expansion', () => {
             const validateMany = vi.fn((names: string[]) => Object.fromEntries(
                 names.map((name) => [name, true]),
             ));
@@ -269,7 +270,8 @@ describe('src/parameter/fields/module.ts', () => {
             const output = parser.parse(['-secret'], { schema });
 
             expect(fieldNames(output)).toEqual(['id', 'name']);
-            expect(validateMany).not.toHaveBeenCalled();
+            expect(validateMany).toHaveBeenCalledTimes(1);
+            expect(validateMany.mock.calls[0][0]).toEqual(['id', 'name']);
         });
     });
 
@@ -433,7 +435,9 @@ describe('src/parameter/fields/module.ts (rejection safety)', () => {
         expect(fieldNames(parser.parse(['secret'], { schema }))).toEqual(['token']);
     });
 
-    it('should stay empty when every fallback field is denied too', () => {
+    it('should refuse the parse when every fallback field is denied too', () => {
+        // an empty projection reads as "every column": it would return the
+        // denied field, so the parse fails closed instead (#1017).
         const schema = defineSchema({
             fields: {
                 allowed: ['secret'],
@@ -441,7 +445,10 @@ describe('src/parameter/fields/module.ts (rejection safety)', () => {
             },
         });
 
-        expect(fieldNames(parser.parse(['secret'], { schema }))).toEqual([]);
+        expectRejected(
+            () => parser.parse(['secret'], { schema }),
+            { code: ErrorCode.KEY_VALIDATE_REJECTED, message: ErrorMessage.keyValidateRejected('secret') },
+        );
     });
 
     it('should honour the child schema throwOnFailure for a validate rejection', () => {
