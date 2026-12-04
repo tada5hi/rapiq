@@ -10,6 +10,25 @@ export function isPropertyNameValid(input: string): boolean {
 }
 
 /**
+ * A segment of a key below a key-value relation. The key is data (bound as
+ * a parameter, a key of the mounted map), never an identifier, so it takes
+ * a leading digit and an inner `-` or `:` (`app-theme`, `2fa`, `oidc:sub`).
+ * It neither starts nor ends with either: a leading `-` is the fields
+ * exclusion operator, and the expression dialect's tokenizer accepts the
+ * same grammar.
+ */
+const KEY_VALUE_KEY_SEGMENT_REGEX = /^[a-zA-Z0-9_](?:[a-zA-Z0-9_:-]*[a-zA-Z0-9_])?$/u;
+
+/**
+ * Whether `input` is a valid segment of a key below a key-value relation
+ * ({@link KEY_VALUE_KEY_SEGMENT_REGEX}). Reserved names are checked apart,
+ * by {@link isReservedPropertyName}.
+ */
+export function isKeyValueKeySegmentValid(input: string): boolean {
+    return KEY_VALUE_KEY_SEGMENT_REGEX.test(input);
+}
+
+/**
  * Relation names may contain digits and dashes (unlike attribute names).
  */
 const RELATION_NAME_REGEX = /^[a-zA-Z0-9_-]+([.]*[a-zA-Z0-9_-])*$/u;

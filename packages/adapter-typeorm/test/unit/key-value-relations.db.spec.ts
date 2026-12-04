@@ -515,6 +515,33 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
         expect(entities.map((entity) => entity.first_name)).toEqual(['alpha']);
     });
 
+    it('should filter on and narrow to keys with a dash or a colon', async () => {
+        const attributes = dataSource.getRepository(UserAttribute);
+        const beta = await dataSource.getRepository(User).findOneByOrFail({ first_name: 'beta' });
+        const rows = await attributes.save([
+            { name: 'oidc:sub', value: 's1' },
+            { name: 'app-theme', value: 'light' },
+        ].map((row) => attributes.create({
+            ...row,
+            kind: 'custom',
+            valueType: 'string',
+            userId: beta.id,
+        })));
+
+        try {
+            const filtered = await load(parse({ filters: { 'attributes.oidc:sub': 's1' } }));
+
+            expect(filtered.map((entity) => entity.first_name)).toEqual(['beta']);
+
+            const entities = byName(await load(parse({ fields: { attributes: 'oidc:sub,app-theme' } })));
+
+            expect(entities.beta!.attributes).toEqual({ 'oidc:sub': 's1', 'app-theme': 'light' });
+            expect(entities.alpha!.attributes).toEqual({});
+        } finally {
+            await attributes.remove(rows);
+        }
+    });
+
     it('should include a parent without the row in ne and null', async () => {
         const ne = await load(parse({ filters: { 'attributes.department': '!sales' } }));
         const isNull = await load(parse({ filters: { 'attributes.department': 'null' } }));

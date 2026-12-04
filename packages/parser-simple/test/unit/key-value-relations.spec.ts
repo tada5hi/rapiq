@@ -158,6 +158,20 @@ describe('simple key-value relations', () => {
             expect(query.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
         });
 
+        it('parses keys with a dash, a colon or a leading digit and keeps their operator', () => {
+            const parser = new SimpleFieldsParser(buildRegistry());
+
+            const output = parser.parse({ attributes: 'app-theme,-oidc:sub,+2fa' }, { schema: 'user', throwOnFailure: true });
+
+            expect(output.value
+                .filter((element) => element.name.startsWith('attributes.'))
+                .map((element) => [element.name, element.operator])).toEqual([
+                ['attributes.app-theme', undefined],
+                ['attributes.oidc:sub', FieldOperator.EXCLUDE],
+                ['attributes.2fa', FieldOperator.INCLUDE],
+            ]);
+        });
+
         it('implies the include on the async path', async () => {
             const parser = new SimpleParser(buildRegistry());
 
@@ -230,9 +244,9 @@ describe('simple key-value relations', () => {
             ]);
             expect(context).toBeUndefined();
             expect(position).toEqual({
-                parameter: Parameter.FIELDS, 
-                path: '', 
-                schema: 'user', 
+                parameter: Parameter.FIELDS,
+                path: '',
+                schema: 'user',
             });
             expect(query.fields.value.map((field) => field.name)).toEqual([
                 'id',
@@ -363,6 +377,22 @@ describe('simple key-value relations', () => {
 
             expect(leaves(output).map((leaf) => [leaf.field, leaf.operator, leaf.value])).toEqual([
                 ['attributes.app.theme', FilterFieldOperator.EQUAL, 'dark'],
+            ]);
+        });
+
+        it('parses a key with a dash, a colon or a leading digit', () => {
+            const parser = new SimpleFiltersParser(buildRegistry());
+
+            const output = parser.parse({
+                'attributes.x-request-id': 'r1',
+                'attributes.oidc:sub': 's1',
+                'attributes.2fa': 'true',
+            }, { schema: 'user' });
+
+            expect(leaves(output).map((leaf) => leaf.field)).toEqual([
+                'attributes.x-request-id',
+                'attributes.oidc:sub',
+                'attributes.2fa',
             ]);
         });
 
@@ -533,9 +563,9 @@ describe('simple key-value relations', () => {
             const query = parser.parse({
                 relations: ['user'],
                 filters: {
-                    'user.attributes.name': 'salary', 
-                    'user.attributes.value': '100', 
-                    id: '1', 
+                    'user.attributes.name': 'salary',
+                    'user.attributes.value': '100',
+                    id: '1',
                 },
             }, { schema: 'user_role' });
 
@@ -689,9 +719,9 @@ describe('simple key-value relations', () => {
                 ['attributes.department', 'attributes.salary'],
                 context,
                 {
-                    parameter: 'fields', 
-                    path: '', 
-                    schema: 'user', 
+                    parameter: 'fields',
+                    path: '',
+                    schema: 'user',
                 },
             );
         });

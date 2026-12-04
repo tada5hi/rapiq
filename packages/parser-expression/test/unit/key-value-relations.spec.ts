@@ -182,6 +182,27 @@ describe('expression key-value relations', () => {
         expect(leaves(query.filters).map((leaf) => leaf.field)).toEqual(['name']);
     });
 
+    it('parses a key with a dash, a colon or a leading digit below a key-value relation', () => {
+        const parser = new ExpressionFiltersParser(buildRegistry());
+
+        const output = parser.parse(
+            "and(eq(attributes.app-theme, 'dark'), eq(attributes.oidc:sub, 'x'), eq(attributes.2fa, 'true'))",
+            { schema: 'user' },
+        );
+
+        expect(leaves(output).map((leaf) => leaf.field)).toEqual([
+            'attributes.app-theme',
+            'attributes.oidc:sub',
+            'attributes.2fa',
+        ]);
+    });
+
+    it('refuses a colon in a column name', () => {
+        const parser = new ExpressionFiltersParser(buildRegistry());
+
+        expect(() => parser.parse("eq(na:me, 'x')", { schema: 'user', throwOnFailure: true })).toThrow();
+    });
+
     it('refuses an empty key below a key-value relation', () => {
         const parser = new ExpressionFiltersParser(buildRegistry());
 

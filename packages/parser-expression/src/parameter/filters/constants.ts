@@ -63,6 +63,9 @@ export const FILTER_EXPRESSION_KEYWORDS = {
 /**
  * Identifier grammar of a single field segment as accepted by the
  * expression tokenizer (unanchored regex source; consumers anchor
- * it as needed).
+ * it as needed). It matches the key-value key segment grammar of
+ * `@rapiq/core` (an inner `-` or `:`), so every key of a key-value
+ * relation is addressable; a column name is still held to the
+ * property-name rule by the schema resolver.
  */
-export const FILTER_FIELD_SEGMENT_PATTERN = '[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?';
+export const FILTER_FIELD_SEGMENT_PATTERN = '[A-Za-z0-9_](?:[A-Za-z0-9_:-]*[A-Za-z0-9_])?';

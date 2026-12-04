@@ -145,6 +145,26 @@ describe('key-value relations', () => {
             expect(scope.resolveKey('attributes.a b')).toMatchObject({ success: false, code: 'keyInvalid' });
         });
 
+        it('resolves a key segment with a dash, a colon or a leading digit', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+            for (const name of ['app-theme', '2fa', 'oidc:sub', 'x-request-id', 'app.oidc:sub', '_a-1']) {
+                expect(scope.resolveKey(`attributes.${name}`)).toMatchObject({
+                    success: true,
+                    path: ['attributes'],
+                    name,
+                });
+            }
+        });
+
+        it('refuses a key segment starting or ending with a dash or a colon', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+            for (const name of ['-a', 'a-', ':a', 'a:', 'a.-b', 'a/b', 'a$b']) {
+                expect(scope.resolveKey(`attributes.${name}`)).toMatchObject({ success: false, code: 'keyInvalid' });
+            }
+        });
+
         it('refuses a reserved property name as a key segment', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
 

@@ -20,6 +20,7 @@ import type { ObjectLiteral } from '../../types';
 import {
     applyMapping,
     hasOwnProperty,
+    isKeyValueKeySegmentValid,
     isPathAllowed,
     isPropertyNameValid,
     isRelationNameValid,
@@ -956,7 +957,8 @@ export class ResolutionScope<
 
     /**
      * Resolve the rest of a key below a key-value relation: one free-form name,
-     * dots included, each segment a valid, non-reserved property name (the round trip
+     * dots included, each segment a valid, non-reserved key-value key segment
+     * ({@link isKeyValueKeySegmentValid}; the round trip
      * catches the empty segments `a..b`, `a.` the split drops). Under the
      * relations parameter the rest would be a relation below the key-value one
      * and is refused (`pathNotPermitted`); an array operator target is
@@ -978,7 +980,7 @@ export class ResolutionScope<
         // reach the prototype once the key becomes a key of the mounted map.
         const segments = toIssuePath(key);
         const invalid = segments.some(
-            (segment) => !isPropertyNameValid(segment) || isReservedPropertyName(segment),
+            (segment) => !isKeyValueKeySegmentValid(segment) || isReservedPropertyName(segment),
         ) || arrayToPath(segments) !== key;
 
         if (key.length === 0 || segments.length === 0 || invalid) {
