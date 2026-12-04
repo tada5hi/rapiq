@@ -73,6 +73,9 @@ The default is 200 runs per property. For a longer run, raise the count and lift
 RAPIQ_PROPERTY_RUNS=5000 npm run test --workspace=packages/conformance -- --testTimeout=0
 ```
 
+The normal CI runs the default. A nightly workflow (`.github/workflows/conformance.yml`, also
+startable by hand) runs every property with `RAPIQ_PROPERTY_RUNS=5000`.
+
 A failure prints the shrunk counterexample with its `seed` and `path`; replay it with
 `RAPIQ_PROPERTY_SEED=<seed> RAPIQ_PROPERTY_PATH=<path>`.
 
