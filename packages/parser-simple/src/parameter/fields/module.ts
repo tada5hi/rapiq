@@ -483,10 +483,15 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * the level `scope` governs, and the key it is judged under. A dotted
      * name (`items.secret` in a root `default`) is a field of the related
      * record, so the related schema's hook judges its leaf, under the
-     * relation path, exactly as it judges `fields[items]=secret`. The walk
-     * runs on a silent probe of the scope: the name is server-authored, so
-     * it neither records a relation obligation nor reports a failure. A
-     * relation the probe cannot resolve to a registered schema, and a key-value
+     * relation path, exactly as it judges `fields[items]=secret`. The
+     * relation path ends where the rest is a wildcard name of the schema
+     * reached: a key below its prefix (`user.attributes.department` is
+     * judged as `attributes.department`), or the prefix itself, a
+     * whole-prefix read judged under its wildcard entry
+     * (`user.attributes` as `attributes.*`). The walk runs on a silent
+     * probe of the scope: the name is server-authored, so it neither
+     * records a relation obligation nor reports a failure. A relation the
+     * probe cannot resolve to a registered schema, and a key-value
      * relation (its keys belong to the parent record), leave the name with
      * the hook of `scope`.
      *
@@ -497,28 +502,48 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     >(
         scope: FieldsScope<RECORD>,
         name: string,
-    ) : Pick<FieldObligation, 'key' | 'schema'> {
-        const separatorIndex = name.lastIndexOf('.');
-        const head = separatorIndex === -1 ? '' : name.substring(0, separatorIndex);
+    ) : Pick<FieldObligation, 'key' | 'schema' | 'wholePrefix'> {
+        const segments = toIssuePath(name);
+
+        if (scope.isWildcardPrefix(name)) {
+            return { ...wholePrefixObligation(name), schema: scope.schema };
+        }
 
         if (
-            head.length === 0 ||
-            scope.isKeyValueRelation(head.split('.')[0] as string)
+            segments.length === 1 ||
+            scope.isKeyValueRelation(segments[0] as string) ||
+            scope.isWildcardName(name)
         ) {
             return { key: name, schema: scope.schema };
         }
 
-        const probe = ResolutionScope.for(this.registry, Parameter.FIELDS, scope.schema, {
+        let target = ResolutionScope.for(this.registry, Parameter.FIELDS, scope.schema, {
             throwOnFailure: false,
             obligationSink: [],
         });
-        const child = probe.descend(head, { optional: true, gated: false });
+        let offset = 0;
 
-        if (!(child instanceof ResolutionScope) || !child.schema.name) {
-            return { key: name, schema: scope.schema };
+        do {
+            const child = target.descend(segments[offset] as string, { optional: true, gated: false });
+
+            if (!(child instanceof ResolutionScope) || !child.schema.name) {
+                return { key: name, schema: scope.schema };
+            }
+
+            target = child;
+            offset++;
+        } while (
+            offset < segments.length - 1 &&
+            !target.isWildcardName(arrayToPath(segments.slice(offset)))
+        );
+
+        const key = arrayToPath(segments.slice(offset));
+
+        if (target.isWildcardPrefix(key)) {
+            return { ...wholePrefixObligation(key), schema: target.schema };
         }
 
-        return { key: name.substring(separatorIndex + 1), schema: child.schema };
+        return { key, schema: target.schema };
     }
 
     /**
@@ -647,18 +672,6 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         for (const field of output.value) {
             if (requested.has(field.name) || field.operator === FieldOperator.EXCLUDE) {
-                continue;
-            }
-
-            if (scope.isWildcardPrefix(field.name)) {
-                pending.push({
-                    ...wholePrefixObligation(field.name),
-                    path: field.name,
-                    schema: scope.schema,
-                    throwOnFailure: false,
-                    implicit: true,
-                });
-
                 continue;
             }
 

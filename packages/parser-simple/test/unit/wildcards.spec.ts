@@ -348,6 +348,40 @@ describe('wildcard allow-list entries', () => {
             expect(() => parse(keyGate)).toThrow(SchemaError);
         });
 
+        it('judges a default reaching a related wildcard prefix by the related schema', () => {
+            const parse = (verdict: KeyValidationVerdict) => {
+                const seen : [string, string][] = [];
+                const registry = buildRegistry({
+                    validate: (name, _context, scope) => {
+                        seen.push([name, scope.path]);
+
+                        return name === 'attributes.*' ? verdict : name !== 'attributes.salary';
+                    },
+                });
+
+                registry.add(defineSchema({
+                    name: 'user_role',
+                    fields: {
+                        allowed: ['id'],
+                        default: ['id', 'user.attributes', 'user.attributes.department', 'user.attributes.salary'],
+                    },
+                    relations: { allowed: ['user'] },
+                    schemaMapping: { user: 'user' },
+                }), { force: true } as any);
+
+                const output = new SimpleFieldsParser(registry).parse(undefined, { schema: 'user_role', throwOnFailure: true });
+
+                return { names: names(output), seen };
+            };
+
+            expect(parse(true)).toEqual({
+                names: ['id', 'user.attributes', 'user.attributes.department'],
+                seen: [['attributes.*', 'user'], ['attributes.department', 'user'], ['attributes.salary', 'user']],
+            });
+            expect(parse(false).names).toEqual(['id', 'user.attributes.department']);
+            expect(() => parse(keyGate)).toThrow(SchemaError);
+        });
+
         it('judges a read below a relation by the related schema, in its scope', () => {
             const seen : [string, string][] = [];
             const parser = new SimpleParser(buildRegistry({
