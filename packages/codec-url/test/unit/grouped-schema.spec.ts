@@ -24,7 +24,7 @@ import {
     URLParameter,
     URL_SIMPLE_CODEC,
     createURLCodec,
-    formatErrors,
+    formatIssues,
 } from '../../src';
 import { buildQueryParameters } from '../../src/utils';
 import { groupedRegistry } from '../data/schema';
@@ -163,7 +163,7 @@ describe('src/utils/encode.ts', () => {
 
             expect(isParseError(error)).toBe(true);
             expect(error!.code).toBe(ErrorCode.INPUT_REJECTED);
-            expect(formatErrors(error!.issues)).toEqual([{
+            expect(formatIssues(error!.issues)).toEqual([{
                 code: ErrorCode.KEY_VALUE_INVALID,
                 detail: ErrorMessage.callArgumentsInvalid('period'),
                 source: { parameter: URLParameter.GROUPS },

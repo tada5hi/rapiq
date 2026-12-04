@@ -31,9 +31,14 @@ export type FormattedError = {
     },
 };
 
-export type FormatErrorsOptions = {
+export type FormatIssuesOptions = {
     /**
      * HTTP status to stamp on every error, e.g. `'400'`.
      */
     status?: string,
 };
+
+/**
+ * @deprecated use {@link FormatIssuesOptions}. Removed in 3.0.
+ */
+export type FormatErrorsOptions = FormatIssuesOptions;
