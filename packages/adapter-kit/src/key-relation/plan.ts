@@ -57,9 +57,7 @@ function pickScope(name: string) : string {
  *   closed set at a level read without a fieldset.
  * - A claimed key of a relation (`user.locale`) loads for that relation
  *   even without an include; a relation only filtered by loads nothing.
- * - An include of a claimed name (`relationPaths` leaves it out) reads
- *   it whole without narrowing its level, unless the fieldset names
- *   keys below it.
+ *   An include of a claimed key is refused before (`assertKeyUsage()`).
  *
  * The relation of rows of a load is the load's own: a query requesting
  * it itself (an include of it, a field below it, or a field condition
@@ -71,7 +69,7 @@ function pickScope(name: string) : string {
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
     keys: KeyResolverSet<CONTEXT, RESOLVER>,
-    query: Pick<IQuery, 'fields' | 'relations'>,
+    query: Pick<IQuery, 'fields'>,
     relationPaths: string[],
     isSelected: (scope: string, relation: string) => boolean = () => false,
 ) : KeyRelationLoadItem<RESOLVER>[] {
@@ -110,24 +108,6 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
         if (!exclude) {
             narrowed.add('');
             narrowed.add(resolver ? key.scope : pickScope(field.name));
-        }
-    }
-
-    for (const relation of query.relations.value) {
-        const { key, resolver } = keys.resolve(relation.name);
-
-        if (!resolver) {
-            continue;
-        }
-
-        // the fieldset names keys below the include: those are read.
-        const named = reads.some((item) => item.resolver === resolver &&
-            !item.read.exclude &&
-            item.read.scope === key.scope &&
-            item.read.name.startsWith(`${key.name}.`));
-
-        if (!named) {
-            reads.push({ resolver, read: { scope: key.scope, name: key.name } });
         }
     }
 

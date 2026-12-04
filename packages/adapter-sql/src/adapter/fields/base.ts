@@ -139,13 +139,6 @@ export abstract class FieldsBaseAdapter<
         const loadsRelations = this.loadsRelationKeys();
         const reads = this.getKeyReads();
 
-        // an include of a claimed name reads it whole unless the
-        // fieldset names keys below it.
-        const includes = this.relations.getKeyIncludes().filter((include) => reads.every(({ resolver, read }) => !(resolver === include.resolver &&
-            !read.exclude &&
-            read.scope === include.read.scope &&
-            read.name.startsWith(`${include.read.name}.`))));
-
         const included = new Set<string>();
         let rootIncluded = false;
 
@@ -188,7 +181,7 @@ export abstract class FieldsBaseAdapter<
         const items : KeyLoadPlan<LOAD, RESOLVER>['items'] = [];
 
         for (const resolver of this.keyResolvers.resolvers as readonly RESOLVER[]) {
-            const keys : KeyRead[] = [...reads, ...includes]
+            const keys : KeyRead[] = reads
                 .filter((item) => item.resolver === resolver)
                 .map((item) => item.read)
                 .filter((read) => loadsRelations || read.scope.length === 0);

@@ -135,8 +135,7 @@ function pickScope(name: string) : string {
  *   without a fieldset.
  * - A claimed key of a relation (`user.locale`) loads for that relation
  *   even without an include; a relation only filtered by loads nothing.
- * - An include of a claimed name reads it whole without narrowing the
- *   root, unless the fieldset names keys below it.
+ *   An include of a claimed key is refused before (`assertKeyUsage()`).
  *
  * The records keep every property, so no parent key is appended.
  *
@@ -183,30 +182,8 @@ export function planKeyLoads(
 
         // the projection keeps every relation on the way to an included
         // one whole, unless the fieldset narrows it.
-        for (let i = 1; i < segments.length; i++) {
-            const path = segments.slice(0, i).join('.');
-
-            if (!keys.resolve(path).resolver) {
-                addScope(path);
-            }
-        }
-
-        const { key, resolver } = keys.resolve(relation.name);
-
-        if (!resolver) {
-            addScope(relation.name);
-
-            continue;
-        }
-
-        // the fieldset names keys below the include: those are read.
-        const named = reads.some((item) => item.resolver === resolver &&
-            !item.read.exclude &&
-            item.read.scope === key.scope &&
-            item.read.name.startsWith(`${key.name}.`));
-
-        if (!named) {
-            reads.push({ resolver, read: { scope: key.scope, name: key.name } });
+        for (let i = 1; i <= segments.length; i++) {
+            addScope(segments.slice(0, i).join('.'));
         }
     }
 

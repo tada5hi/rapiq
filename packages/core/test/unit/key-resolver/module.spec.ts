@@ -16,6 +16,8 @@ import {
     Groups,
     ITSELF,
     Query,
+    Relation,
+    Relations,
     Sort,
     Sorts,
     assertKeyUsage,
@@ -182,6 +184,13 @@ describe('src/key-resolver', () => {
                 })]),
                 sorts: new Sorts([new Sort('count', 'DESC')]),
             }), resolveCount)).not.toThrow();
+        });
+
+        it('refuses an include naming a claimed key: a key is no relation', () => {
+            expectFeature(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('attributes.app.theme')]) }), resolve), 'relations:key-resolver');
+            expectFeature(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('user.locale')]) }), resolve), 'relations:key-resolver');
+
+            expect(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('user'), new Relation('user.realm')]) }), resolve)).not.toThrow();
         });
 
         it('refuses a group or a measure over a claimed key', () => {

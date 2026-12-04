@@ -71,7 +71,8 @@ export type KeyLoadRequest = {
  *
  * A claimed key is only known once loaded, after the record was read,
  * so an adapter refuses it for a sort, a group, an aggregate and as an
- * operand of a field's condition (`assertKeyUsage()`).
+ * operand of a field's condition, and it is no relation to include
+ * (`assertKeyUsage()`).
  */
 export interface IKeyResolver<
     CONTEXT = unknown,

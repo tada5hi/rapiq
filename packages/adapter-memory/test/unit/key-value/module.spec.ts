@@ -854,13 +854,13 @@ describe('src/key-value (keyRowsResolver)', () => {
             );
         });
 
-        it('should read an included prefix whole, without narrowing the root', () => {
-            const { data } = applyQuery(new Query({
-                relations: new Relations([new Relation('attributes')]),
-                fields: new Fields([new Field('id')]),
-            }), tickets(), options());
-
-            expect(data[1]).toEqual({ id: 2, attributes: { department: 'ops' } });
+        it('should refuse an include of a served prefix: the prefix is no relation', () => {
+            for (const name of ['attributes', 'attributes.department']) {
+                expectFeature(() => applyQuery(new Query({
+                    relations: new Relations([new Relation(name)]),
+                    fields: new Fields([new Field('id')]),
+                }), tickets(), options()), 'relations:key-resolver');
+            }
         });
 
         it('should replace an input map with the mounted one', () => {

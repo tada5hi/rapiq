@@ -103,9 +103,11 @@ function isScopeWithin(path: string, scope: string) : boolean {
  * Refuse what every adapter refuses on a claimed key, which is only
  * mounted onto the record after the record was read: a sort by one
  * (`featureUnsupported('sorts:key-resolver')`), a group or a measure
- * over one (`groups:key-resolver`, `aggregates:key-resolver`), and the
- * condition of an included field (`Field.condition`, hiding the field's
- * value on some rows) reading one as an operand
+ * over one (`groups:key-resolver`, `aggregates:key-resolver`), an
+ * include naming one (`relations:key-resolver`: a key, a wildcard prefix
+ * included, is no relation; its keys are read through the fieldset),
+ * and the condition of an included field (`Field.condition`, hiding the
+ * field's value on some rows) reading one as an operand
  * (`fields:condition-key-resolver`). The operands of a condition are
  * keys of the records its field is read from: `resolve` places the field
  * in its scope, and an operand counts as claimed only in that scope or a
@@ -115,10 +117,16 @@ function isScopeWithin(path: string, scope: string) : boolean {
  * field is never projected, so its condition never runs.
  */
 export function assertKeyUsage(
-    query: Pick<IQuery, 'fields' | 'sorts' | 'groups' | 'aggregates'>,
+    query: Pick<IQuery, 'fields' | 'sorts' | 'groups' | 'aggregates' | 'relations'>,
     resolve: (name: string) => ResolvedKey<unknown>,
 ) : void {
     const claims = (name: string) => typeof resolve(name).resolver !== 'undefined';
+
+    for (const relation of query.relations.value) {
+        if (claims(relation.name)) {
+            throw AdapterError.featureUnsupported('relations:key-resolver');
+        }
+    }
 
     // a grouped read sorts by its output keys (group and aggregate names),
     // never by a record key, so only an ungrouped sort can read a claimed key;

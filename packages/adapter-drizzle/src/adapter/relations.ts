@@ -9,18 +9,14 @@ import type { IRelations } from '@rapiq/core';
 
 /**
  * Canonical relation paths a query hydrates, parents included and
- * deduplicated, e.g. `['items', 'items.realm']`. A path a key resolver
- * claims (`claimed`, a prefix read whole) is no relation: it is left out,
- * together with anything below it.
+ * deduplicated, e.g. `['items', 'items.realm']`. An include of a key a
+ * resolver claims is refused before (`assertKeyUsage()`).
  *
  * Unlike the SQL backends there are no join aliases to derive:
  * drizzle addresses relations positionally through nested `with`
  * entries, so paths are all the selection needs.
  */
-export function collectRelationPaths(
-    relations: IRelations,
-    claimed: (path: string) => boolean = () => false,
-) : string[] {
+export function collectRelationPaths(relations: IRelations) : string[] {
     const output : string[] = [];
 
     for (const relation of relations.value) {
@@ -28,10 +24,6 @@ export function collectRelationPaths(
 
         for (let i = 0; i < segments.length; i++) {
             const current = segments.slice(0, i + 1).join('.');
-
-            if (claimed(current)) {
-                break;
-            }
 
             if (!output.includes(current)) {
                 output.push(current);

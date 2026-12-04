@@ -128,10 +128,7 @@ export class DrizzleAdapter<
             produced.where = filters.where;
         }
 
-        const relationPaths = collectRelationPaths(
-            query.relations,
-            keyResolvers ? (path) => !!keyResolvers.resolve(path).resolver : undefined,
-        );
+        const relationPaths = collectRelationPaths(query.relations);
         const loads = keyResolvers ?
             planKeyRelationLoads(keyResolvers, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];

@@ -7,10 +7,8 @@
 
 import type { KeyResolverSet } from '@rapiq/adapter-kit';
 import type { RelationAliasFn } from '../../helpers';
-import type { IKeyResolver } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
-import type { KeyResolverRead } from '../keys';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
 
 export abstract class RelationsBaseAdapter implements IRelationsAdapter {
@@ -45,17 +43,10 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     protected keyResolvers : KeyResolverSet<any, any> | undefined;
 
-    /**
-     * Included relation paths a key resolver claims as a key: loaded by
-     * the resolver, never joined.
-     */
-    protected keyIncludes : KeyResolverRead[];
-
     // -----------------------------------------------------------
 
     protected constructor(options: RelationsAdapterBaseOptions = {}) {
         this.value = [];
-        this.keyIncludes = [];
         this.relationAlias = options.relationAlias ?? buildRelationAlias;
     }
 
@@ -68,16 +59,6 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
      */
     setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
         this.keyResolvers = keys;
-    }
-
-    /**
-     * The included relation paths a key resolver claims as a key, each
-     * read whole by its resolver.
-     *
-     * @internal
-     */
-    getKeyIncludes() : KeyResolverRead[] {
-        return this.keyIncludes.map((item) => ({ ...item, read: { ...item.read } }));
     }
 
     // -----------------------------------------------------------
@@ -108,7 +89,6 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     clear() {
         this.value = [];
-        this.keyIncludes = [];
     }
 
     // -----------------------------------------------------------
@@ -124,29 +104,14 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
     add(relation: string, options: RelationAddOptions = {}) {
         const include = options.include ?? false;
 
-        // a relation path a key resolver claims as a key is loaded by
-        // the resolver, never joined.
-        const claimed = this.keyResolvers ? this.keyResolvers.resolve(relation) : undefined;
-
-        if (claimed && claimed.resolver) {
-            // a traversal (an array operator interior in a hand-built
-            // query, e.g. `elemMatch('attributes', ...)`) would render
-            // against an alias that is never joined: refused rather than
-            // answered with a join that did not happen.
-            if (!include) {
-                throw AdapterError.featureUnsupported('relations:key-resolver-join');
-            }
-
-            // an include of a claimed key below a relation (a hand-built
-            // `user.attributes`) never joins the relation its load needs
-            // the parent key of: refused rather than answered with nothing.
-            if (claimed.key.scope.length > 0) {
-                throw AdapterError.featureUnsupported('relations:key-resolver');
-            }
-
-            this.addKeyInclude(claimed.resolver, claimed.key);
-
-            return true;
+        // a key a resolver claims is no relation: a traversal of one (an
+        // array operator interior in a hand-built query, e.g.
+        // `elemMatch('attributes', ...)`) would render against an alias
+        // that is never joined, so it is refused rather than answered
+        // with a join that did not happen. An include of one is refused
+        // before (`assertKeyUsage()`).
+        if (this.keyResolvers && this.keyResolvers.resolve(relation).resolver) {
+            throw AdapterError.featureUnsupported('relations:key-resolver-join');
         }
 
         let path : string | undefined;
@@ -215,23 +180,5 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
         return this.value
             .filter((join) => join.include)
             .map((join) => join.path);
-    }
-
-    /**
-     * Record an include a key resolver claims, once per resolver and key.
-     *
-     * @internal
-     */
-    protected addKeyInclude(
-        resolver: IKeyResolver<any, any, any>,
-        key: { scope: string, name: string },
-    ) : void {
-        const existing = this.keyIncludes.some((item) => item.resolver === resolver &&
-            item.read.scope === key.scope &&
-            item.read.name === key.name);
-
-        if (!existing) {
-            this.keyIncludes.push({ resolver, read: { scope: key.scope, name: key.name } });
-        }
     }
 }
