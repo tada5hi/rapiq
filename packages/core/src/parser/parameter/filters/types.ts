@@ -51,13 +51,15 @@ export type FiltersValidationOptions = {
      */
     path?: string[],
     /**
-     * The resolution scope the tree was parsed in. With it, every leaf is
-     * judged by the filters `validate` hook of the schema that owns its
-     * field, under the field relative to that schema (key-value keys stay
-     * with the record under the full name, an array element under the
-     * column-prefixed path), and a replacement is placed back at the
-     * leaf's position. Without it, the `schema` argument's hook judges
-     * every leaf as written.
+     * The resolution scope the tree was parsed in. With it, the `schema`
+     * argument of the validation call is ignored (the scope's schema is the
+     * root), and every leaf is judged by the filters `validate` hook of the
+     * schema that owns its field, under the field relative to that schema
+     * (key-value keys stay with the record under the full name, an array
+     * element under the column-prefixed path), and, for a leaf the root
+     * does not own, by the root schema's hook under its full path. A
+     * replacement is placed back at the leaf's position. Without it, the
+     * `schema` argument's hook judges every leaf as written.
      */
     scope?: ResolutionScope<'filters', any>,
 };

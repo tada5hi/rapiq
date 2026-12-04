@@ -518,14 +518,15 @@ describe('relations.validate for traversed relation paths (#815)', () => {
             it('drops the client leaf and keeps the residual, no error', () => {
                 const parser = new SimpleParser(buildLocalRegistry(localResidual));
 
-                // a residual of the user hook (on the user's own leaf) stays;
-                // the client leaf through the rejected relation is pruned.
+                // the root hook judges the dotted leaf under its full path too:
+                // its residual stays, the client leaf through the rejected
+                // relation is pruned.
                 const query = parser.parse(
-                    { filters: { name: 'John', 'realm.name': 'master' } },
+                    { filters: { 'realm.name': 'master' } },
                     { schema: 'user', context: actor },
                 );
 
-                expect(filterFields(query.filters)).toEqual(['name', 'realm_id']);
+                expect(filterFields(query.filters)).toEqual(['realm_id']);
             });
 
             it('refuses the client leaf whose owner residual needs the rejected relation', () => {

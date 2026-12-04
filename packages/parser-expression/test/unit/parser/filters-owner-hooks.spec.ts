@@ -183,3 +183,39 @@ describe('owner residual under a rejected relation', () => {
             .toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_PRESERVED_CONDITION_PRUNED }));
     });
 });
+
+describe('filters validate hook: root hook', () => {
+    function setupRoot(hook: (leaf: IFilter) => unknown) {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            schemaMapping: { realm: 'realm' },
+            filters: { arrays: ['tags'], validate: hook as (leaf: IFilter) => IFilter | undefined },
+        }));
+        registry.add(defineSchema({ name: 'realm', filters: { validate: (leaf) => leaf } }));
+
+        const parser = new ExpressionParser(registry);
+
+        return (filters: string) => parser.parse({ filters }, { schema: 'user', parameters: ['filters'] }).filters;
+    }
+
+    it('should keep rejecting realm.secret by the root hook with the realm schema registered', () => {
+        const parse = setupRoot((leaf) => (leaf.field === 'realm.secret' ? undefined : leaf));
+
+        expect(parse("eq(realm.secret,'x')").value).toEqual([]);
+        expect(parse("elemMatch(realm,eq(secret,'x'))").value).toEqual([]);
+        expect(parse("eq(realm.name,'x')").value).toHaveLength(1);
+    });
+
+    it('should hoist a root residual out of a JSON array elemMatch instead of failing', () => {
+        const parse = setupRoot((leaf) => and(leaf, preserve(eq('tenant_id', 't1'))));
+
+        for (const input of ["elemMatch(tags,eq(label,'x'))", "elemMatch(tags,eq($this,'x'))"]) {
+            const output = JSON.stringify(parse(input));
+
+            expect(output).toContain('"tenant_id"');
+            expect(output).not.toContain('tags.tenant_id');
+        }
+    });
+});

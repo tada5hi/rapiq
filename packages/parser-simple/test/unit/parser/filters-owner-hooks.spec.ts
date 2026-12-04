@@ -171,3 +171,22 @@ describe('owner residual under a rejected relation', () => {
             .toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_PRESERVED_CONDITION_PRUNED }));
     });
 });
+
+describe('filters validate hook: root hook', () => {
+    it('should keep rejecting realm.secret by the root hook with the realm schema registered', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            schemaMapping: { realm: 'realm' },
+            filters: { validate: (leaf) => (leaf.field === 'realm.secret' ? undefined : leaf) },
+        }));
+        registry.add(defineSchema({ name: 'realm', filters: { validate: (leaf) => leaf } }));
+
+        const parser = new SimpleParser(registry);
+        const parse = (filters: Record<string, any>) => parser.parse({ filters }, { schema: 'user', parameters: ['filters'] }).filters;
+
+        expect(parse({ 'realm.secret': 'x' }).value).toEqual([]);
+        expect(parse({ 'realm.name': 'x' }).value).toHaveLength(1);
+    });
+});

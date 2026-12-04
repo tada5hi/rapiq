@@ -84,12 +84,13 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
         expect(seen).toEqual(['realm:secret', 'realm:secret']);
     });
 
-    it('should judge a multi-hop leaf by the hook of the last hop', () => {
+    it('should judge a multi-hop leaf by the hook of the last hop, then by the root hook', () => {
         const { seen, run } = setup();
 
         expect(run(and(eq('realm.owner.secret', 'x')))).toBeUndefined();
         expect(run(and(eq('realm.owner.name', 'x')))).toEqual(and(eq('realm.owner.name', 'x')));
-        expect(seen).toEqual(['user:secret', 'user:name']);
+        // a rejection by the owner hook ends the judgement.
+        expect(seen).toEqual(['user:secret', 'user:name', 'user:realm.owner.name']);
     });
 
     it('should judge an elemMatch interior leaf by the related schema hook', async () => {
@@ -111,7 +112,7 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
         const input = and(elemMatch('realm', eq('name', 'x')));
 
         expect(run(input)).toBe(input);
-        expect(seen).toEqual(['realm:name', 'user:realm']);
+        expect(seen).toEqual(['realm:name', 'user:realm.name', 'user:realm']);
     });
 
     it('should judge the element ITSELF of a relation interior by the related schema', () => {
@@ -119,7 +120,9 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
 
         run(and(elemMatch('realm', eq(ITSELF, 'x'))));
 
-        expect(seen).toEqual([`realm:${ITSELF}`, 'user:realm']);
+        // the root hook sees the related record as the relation path, the
+        // operator telling it apart from the elemMatch leaf that follows.
+        expect(seen).toEqual([`realm:${ITSELF}`, 'user:realm', 'user:realm']);
     });
 
     it('should re-prefix a replacement to the position of the leaf', () => {
@@ -186,7 +189,7 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
         expect(output).toEqual(and(elemMatch('tags', or(eq('name', 'x'), eq('label', 'z')))));
     });
 
-    it('should refuse an element replacement outside the element', () => {
+    it('should hoist an element replacement outside the element next to the elemMatch leaf', () => {
         const registry = new SchemaRegistry();
 
         registry.add(defineSchema({
@@ -199,12 +202,12 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
 
         const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
 
-        expect(() => applyFiltersSchemaValidation(
+        expect(applyFiltersSchemaValidation(
             and(elemMatch('tags', eq('name', 'x'))),
             scope.schema,
             undefined,
             { scope },
-        )).toThrowError(SchemaError);
+        )).toEqual(and(and(elemMatch('tags', eq('name', 'x')), eq('tenant', 't1'))));
     });
 
     it('should keep judging a key-value key by the root hook under the full name', () => {
@@ -215,7 +218,7 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
         expect(seen).toEqual(['user:attributes.app.theme']);
     });
 
-    it('should accept a leaf whose owner declares no hook', () => {
+    it('should leave a leaf whose owner declares no hook to the root hook', () => {
         const registry = new SchemaRegistry();
 
         registry.add(defineSchema({
@@ -228,7 +231,20 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
         const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
         const input = and(eq('realm.secret', 'x'));
 
-        expect(applyFiltersSchemaValidation(input, scope.schema, undefined, { scope })).toBe(input);
+        expect(applyFiltersSchemaValidation(input, scope.schema, undefined, { scope })).toBeUndefined();
+
+        const open = new SchemaRegistry();
+
+        open.add(defineSchema({
+            name: 'user', 
+            schemaMapping: { realm: 'realm' }, 
+            filters: { validate: (leaf) => leaf }, 
+        }));
+        open.add(defineSchema({ name: 'realm' }));
+
+        const openScope = ResolutionScope.for(open, Parameter.FILTERS, 'user');
+
+        expect(applyFiltersSchemaValidation(input, openScope.schema, undefined, { scope: openScope })).toBe(input);
     });
 
     it('should apply the failure policy of the owning schema', () => {
@@ -419,6 +435,245 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
 
             expect(() => pruneFiltersByRelations(validated, ['realm']))
                 .toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_PRESERVED_CONDITION_PRUNED }));
+        });
+    });
+});
+
+describe('src/parser/parameter/filters/validate.ts (root hook)', () => {
+    /**
+     * user -> realm (registered); both declare the JSON array column
+     * `tags`. By default the root hook records what it saw and rejects
+     * `realm.secret`, `realm.tags.password` and `tags.password`; the realm
+     * hook records what it saw and accepts everything.
+     */
+    function setup(root?: (leaf: IFilter) => ICondition | undefined) {
+        const seen : string[] = [];
+        const registry = new SchemaRegistry();
+        const denied = ['realm.secret', 'realm.tags.password', 'tags.password'];
+
+        registry.add(defineSchema({
+            name: 'user',
+            schemaMapping: { realm: 'realm' },
+            filters: {
+                arrays: ['tags'],
+                validate: root ?? ((leaf) => {
+                    seen.push(`user:${leaf.field}:${leaf.operator}`);
+
+                    return denied.includes(leaf.field) ? undefined : leaf;
+                }),
+            },
+        }));
+        registry.add(defineSchema({
+            name: 'realm',
+            filters: {
+                arrays: ['tags'],
+                validate: (leaf) => {
+                    seen.push(`realm:${leaf.field}:${leaf.operator}`);
+
+                    return leaf;
+                },
+            },
+        }));
+
+        const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+        const run = (input: ICondition) => applyFiltersSchemaValidation(input, scope.schema, undefined, { scope });
+        const runAsync = (input: ICondition) => applyFiltersSchemaValidationAsync(input, scope.schema, undefined, { scope });
+
+        return {
+            seen, 
+            run, 
+            runAsync, 
+        };
+    }
+
+    it('should keep rejecting a dotted leaf the root hook rejects with the related schema registered', async () => {
+        const {
+            seen, 
+            run, 
+            runAsync, 
+        } = setup();
+
+        expect(run(and(eq('realm.secret', 'x')))).toBeUndefined();
+        expect(await runAsync(and(eq('realm.secret', 'x')))).toBeUndefined();
+        // the owner hook still runs, first.
+        expect(seen).toEqual([
+            'realm:secret:eq',
+            'user:realm.secret:eq',
+            'realm:secret:eq',
+            'user:realm.secret:eq',
+        ]);
+    });
+
+    it('should show the root hook an elemMatch interior leaf under its full path', () => {
+        const { seen, run } = setup();
+
+        expect(run(and(elemMatch('realm', eq('secret', 'x'))))).toBeUndefined();
+        expect(seen).toEqual(['realm:secret:eq', 'user:realm.secret:eq']);
+    });
+
+    it('should show the root hook an element interior leaf under its full path', () => {
+        const { seen, run } = setup();
+
+        expect(run(and(elemMatch('tags', eq('password', 'x'))))).toBeUndefined();
+        expect(run(and(elemMatch('realm', elemMatch('tags', eq('password', 'x')))))).toBeUndefined();
+        expect(seen).toEqual([
+            // a column of the root: the root owns it, one judgement.
+            'user:tags.password:eq',
+            // a column of the realm: the realm hook relative, then the root.
+            'realm:tags.password:eq',
+            'user:realm.tags.password:eq',
+        ]);
+    });
+
+    it('should show the root hook the element ITSELF as the column path', () => {
+        const { seen, run } = setup();
+
+        const input = and(elemMatch('realm', elemMatch('tags', eq(ITSELF, 'x'))));
+
+        expect(run(input)).toBe(input);
+        // the operator tells the element leaf apart from the elemMatch leaf.
+        expect(seen).toEqual([
+            'realm:tags:eq',
+            'user:realm.tags:eq',
+            'realm:tags:elemMatch',
+            'user:realm.tags:elemMatch',
+            'user:realm:elemMatch',
+        ]);
+    });
+
+    it('should wrap the owner hook replacement in the root hook replacement', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            schemaMapping: { realm: 'realm' },
+            filters: { validate: (leaf) => (leaf.field === 'realm.name' ? and(leaf, eq('tenant_id', 't1')) : leaf) },
+        }));
+        registry.add(defineSchema({
+            name: 'realm',
+            filters: { validate: (leaf) => and(leaf, eq('visible', true)) },
+        }));
+
+        const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+
+        expect(applyFiltersSchemaValidation(and(eq('realm.name', 'x')), scope.schema, undefined, { scope }))
+            .toEqual(and(and(and(eq('realm.name', 'x'), eq('realm.visible', true)), eq('tenant_id', 't1'))));
+    });
+
+    it('should apply the failure policy of the root schema to a leaf the root hook rejects', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            schemaMapping: { realm: 'realm' },
+            filters: { throwOnFailure: true, validate: (leaf) => (leaf.field === 'realm.secret' ? undefined : leaf) },
+        }));
+        registry.add(defineSchema({ name: 'realm', filters: { validate: (leaf) => leaf } }));
+
+        const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+
+        expect(() => applyFiltersSchemaValidation(
+            and(elemMatch('realm', eq('secret', 'x'))),
+            scope.schema,
+            undefined,
+            { scope },
+        )).toThrowError(expect.objectContaining({ code: ErrorCode.KEY_VALIDATE_REJECTED }));
+    });
+
+    describe('hoisting a residual out of an elemMatch interior', () => {
+        function tenant(leaf: IFilter) : ICondition {
+            return leaf.operator === FilterFieldOperator.ELEM_MATCH ?
+                leaf :
+                and(leaf, preserve(eq('tenant_id', 't1')));
+        }
+
+        it('should hoist a root residual next to a JSON array elemMatch', () => {
+            const { run } = setup(tenant);
+
+            for (const interior of [eq('label', 'x'), eq(ITSELF, 'x')]) {
+                expect(run(and(elemMatch('tags', interior))))
+                    .toEqual(and(and(elemMatch('tags', interior), preserve(eq('tenant_id', 't1')))));
+            }
+        });
+
+        it('should hoist a root residual next to a relation elemMatch', () => {
+            const { run } = setup(tenant);
+
+            expect(run(and(elemMatch('realm', eq('name', 'x')))))
+                .toEqual(and(and(elemMatch('realm', eq('name', 'x')), preserve(eq('tenant_id', 't1')))));
+        });
+
+        it('should hoist a residual through nested interiors to the position it belongs to', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                schemaMapping: { realm: 'realm' },
+                filters: {
+                    validate: (leaf) => (leaf.operator === FilterFieldOperator.ELEM_MATCH ?
+                        leaf :
+                        and(leaf, eq('tenant_id', 't1'))),
+                },
+            }));
+            registry.add(defineSchema({
+                name: 'realm',
+                filters: {
+                    arrays: ['tags'],
+                    validate: (leaf) => (leaf.operator === FilterFieldOperator.ELEM_MATCH ?
+                        leaf :
+                        and(leaf, eq('active', true))),
+                },
+            }));
+
+            const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+
+            // the realm residual lands in the realm interior, the root one at the root.
+            expect(applyFiltersSchemaValidation(
+                and(elemMatch('realm', elemMatch('tags', eq('label', 'x')))),
+                scope.schema,
+                undefined,
+                { scope },
+            )).toEqual(and(and(
+                elemMatch('realm', and(elemMatch('tags', eq('label', 'x')), eq('active', true))),
+                eq('tenant_id', 't1'),
+            )));
+        });
+
+        it('should keep a residual on the element inside the element', () => {
+            const { run } = setup((leaf) => (leaf.field === 'tags.label' ? and(leaf, eq('tags.kind', 'k')) : leaf));
+
+            expect(run(and(elemMatch('tags', eq('label', 'x')))))
+                .toEqual(and(elemMatch('tags', and(eq('label', 'x'), eq('kind', 'k')))));
+        });
+
+        it('should refuse a root residual on the column path itself', () => {
+            const { run } = setup((leaf) => (leaf.field === 'tags.label' ? and(leaf, eq('tags', 'x')) : leaf));
+
+            expect(() => run(and(elemMatch('tags', eq('label', 'x')))))
+                .toThrowError(expect.objectContaining({ name: SchemaError.name, code: ErrorCode.KEY_INVALID }));
+        });
+
+        it('should refuse a conjunct mixing element and outside fields', () => {
+            const { run } = setup((leaf) => (leaf.field === 'tags.label' ?
+                and(leaf, or(eq('tags.kind', 'k'), eq('tenant_id', 't1'))) :
+                leaf));
+
+            expect(() => run(and(elemMatch('tags', eq('label', 'x')))))
+                .toThrowError(expect.objectContaining({ name: SchemaError.name, code: ErrorCode.KEY_INVALID }));
+        });
+
+        it('should refuse a replacement leaving nothing inside the element', () => {
+            const { run } = setup((leaf) => (leaf.field === 'tags.label' ? eq('tenant_id', 't1') : leaf));
+
+            expect(() => run(and(elemMatch('tags', eq('label', 'x')))))
+                .toThrowError(expect.objectContaining({ name: SchemaError.name, code: ErrorCode.KEY_INVALID }));
+        });
+
+        it('should hoist the same way through the async driver', async () => {
+            const { runAsync } = setup(tenant);
+
+            expect(await runAsync(and(elemMatch('tags', eq('label', 'x')))))
+                .toEqual(and(and(elemMatch('tags', eq('label', 'x')), preserve(eq('tenant_id', 't1')))));
         });
     });
 });
