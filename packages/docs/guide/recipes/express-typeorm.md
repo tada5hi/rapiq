@@ -34,7 +34,8 @@ registry.add(defineSchema<User>({
         allowed: ['id', 'name', 'email', 'age'],
         default: ['id', 'name'],
     },
-    filters: { allowed: ['id', 'name', 'age', 'realm.id'] },
+    // realm.* filters are judged by the realm schema
+    filters: { allowed: ['id', 'name', 'age'] },
     relations: { allowed: ['realm'] },
     sorts: {
         allowed: ['id', 'name', 'age'],
