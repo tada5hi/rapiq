@@ -15,7 +15,6 @@ import type {
     KeyLoadMounter,
     KeyLoadPlan,
     KeyLoadPlanItem,
-    KeyLoadRound,
     KeyLoadSelectedKey,
 } from './types';
 
@@ -30,15 +29,14 @@ import type {
  * The merges up to a repeated one form a hydration round (`hydrate()`
  * is one): what two loads of a round mount onto one record adds up, a
  * later round replaces it. The appended parent keys stay on the records
- * of a round until its last load merged. A merge belongs to the round it
- * started in, also when its mount finishes after the next round
- * started; a round superseded that way, finishing while the current
- * round still merges, leaves its records to it, stripped with its own
- * after its last merge.
+ * of a round until its last load merged.
  *
  * `items` are the plan's own items: `merge` takes one of them (from
  * `items` or from the plan) and refuses any other with
- * `featureUnsupported('key-load:item')`.
+ * `featureUnsupported('key-load:item')`. The merges of one set run one
+ * at a time: while an asynchronous mount of the set is unfinished, a
+ * merge (and `hydrate()`) is refused with
+ * `featureUnsupported('key-load:overlap')`.
  */
 export class KeyLoadSet<
     LOAD extends KeyLoad = KeyLoad,
@@ -50,9 +48,15 @@ export class KeyLoadSet<
 
     protected selected: KeyLoadSelectedKey[];
 
+    protected pending: Set<KeyLoadPlanItem<LOAD, RESOLVER>>;
+
     protected dropped: WeakMap<ObjectLiteral, ObjectLiteral>;
 
-    protected round: KeyLoadRound<LOAD, RESOLVER>;
+    protected merged: Set<KeyLoadPlanItem<LOAD, RESOLVER>>;
+
+    protected round: WeakSet<ObjectLiteral>;
+
+    protected mounting: boolean;
 
     constructor(plan: KeyLoadPlan<LOAD, RESOLVER>) {
         this.items = [...plan.items];
@@ -60,8 +64,11 @@ export class KeyLoadSet<
         this.selected = plan.selected ?
             plan.selected.map((item) => ({ ...item })) :
             this.assumeSelected();
+        this.pending = new Set(this.items);
         this.dropped = new WeakMap();
-        this.round = this.createRound();
+        this.merged = new Set();
+        this.round = new WeakSet();
+        this.mounting = false;
     }
 
     /**
@@ -96,27 +103,40 @@ export class KeyLoadSet<
             );
         }
 
-        if (this.round.merged.has(item)) {
+        this.assertIdle();
+
+        if (this.merged.has(item)) {
             this.startRound();
         }
 
-        const { round } = this;
-
-        round.merged.add(item);
+        this.merged.add(item);
 
         const { load } = item;
         const output = item.resolver.mount(collectScopeRecords(records, load.scope), {
             load,
             rows,
             parentOf: (record) => readParentKey(record, load.parentKey, this.dropped),
-            round: round.objects,
+            round: this.round,
         });
 
         if (isPromiseLike(output)) {
-            return Promise.resolve(output).then(() => this.settle(records, item, round));
+            this.mounting = true;
+
+            // settled in the same callback, so no merge slips in between.
+            return Promise.resolve(output).then(
+                () => {
+                    this.mounting = false;
+                    this.settle(records, item);
+                },
+                (error: unknown) => {
+                    this.mounting = false;
+
+                    throw error;
+                },
+            );
         }
 
-        this.settle(records, item, round);
+        this.settle(records, item);
 
         return undefined;
     }
@@ -140,6 +160,8 @@ export class KeyLoadSet<
             return;
         }
 
+        // before the round starts, so an unfinished mount keeps its own.
+        this.assertIdle();
         this.startRound();
 
         for (const item of this.items) {
@@ -151,49 +173,32 @@ export class KeyLoadSet<
     }
 
     /**
-     * Count the merge of `item` as finished in the `round` it started in.
+     * Refuse a merge while an asynchronous mount of the set is
+     * unfinished: it still reads the appended parent keys of its round.
      */
-    protected settle(
-        records: ObjectLiteral[],
-        item: KeyLoadPlanItem<LOAD, RESOLVER>,
-        round: KeyLoadRound<LOAD, RESOLVER>,
-    ) : void {
-        round.pending.delete(item);
+    protected assertIdle() : void {
+        if (this.mounting) {
+            throw AdapterError.featureUnsupported(
+                'key-load:overlap',
+                'A load set merges one load at a time; an asynchronous mount of it is still unfinished.',
+            );
+        }
+    }
+
+    protected settle(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : void {
+        this.pending.delete(item);
 
         // a caller builds the next load from the records' parent keys,
         // so only the last merge drops the appended ones.
-        if (round.pending.size > 0) {
-            return;
-        }
-
-        const output = [records, ...round.carried];
-
-        round.carried = [];
-
-        // a superseded round: the current one may still mount onto the
-        // same records, so it strips them after its own last merge.
-        if (round !== this.round && this.round.pending.size > 0) {
-            this.round.carried.push(...output);
-
-            return;
-        }
-
-        for (const entities of output) {
-            this.strip(entities);
+        if (this.pending.size === 0) {
+            this.strip(records);
         }
     }
 
     protected startRound() : void {
-        this.round = this.createRound();
-    }
-
-    protected createRound() : KeyLoadRound<LOAD, RESOLVER> {
-        return {
-            pending: new Set(this.items),
-            merged: new Set(),
-            objects: new WeakSet(),
-            carried: [],
-        };
+        this.merged = new Set();
+        this.pending = new Set(this.items);
+        this.round = new WeakSet();
     }
 
     /**
