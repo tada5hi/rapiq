@@ -5,289 +5,123 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import { flattenIssueItems } from '@ebec/core';
 import { fc, test } from '@fast-check/vitest';
 import type { IFilters, ParseQueryOptions } from '@rapiq/core';
-import {
-    ITSELF,
-    isObject,
-    isParseError,
-} from '@rapiq/core';
-import { ExpressionParser } from '@rapiq/parser-expression';
-import { MongoParser } from '@rapiq/parser-mongo';
-import { SimpleParser } from '@rapiq/parser-simple';
-import { condition } from '../../arbitraries/condition';
+import { ErrorCode } from '@rapiq/core';
 import { graphModel } from '../../model/arbitrary';
+import { defineGraph } from '../../model/fixtures';
+import { buildRegistry } from '../../model/registry';
+import type { GraphModel } from '../../model/types';
+import type { AbstractCondition } from '../../requests/filters';
+import { condition } from '../../requests/filters';
 import { PROPERTY_PARAMETERS } from '../../support/config';
-import type { GraphModel } from '../../model/model';
-import { buildRegistry } from '../../model/model';
-import type { Parser } from '../../support/parse';
-import { describeThrow, parseRuns } from '../../support/parse';
+import type { Dialect } from '../../support/dialects';
+import { DIALECTS } from '../../support/dialects';
 import { useLiveness } from '../../support/liveness';
-import type { AbstractCondition } from '../../support/render';
-import { toExpression, toMongo, toSimple } from '../../support/render';
+import { parseBothWays } from '../../support/outcome';
 
-type Dialect = {
-    name: string,
-    filters: unknown,
-    parser: Parser,
-    /**
-     * The dialect resolves keys under an always-throwing scope and stops at
-     * the first key violation (guide/errors.md, The raise condition: "A
-     * site that fails fast rather than recording"), so it records a subset
-     * of the issues a collecting dialect records.
-     */
-    failFast: boolean,
-    /**
-     * The dialect negates algebraically, by De Morgan operator flipping
-     * (packages/parser-mongo.md, Deviations from MongoDB), where the others
-     * keep a null-inclusive `not` node (guide/filters.md, Negation), so the
-     * parsed trees of a negation are not comparable.
-     */
-    algebraic: boolean,
-    /**
-     * The dialect's keys combine with AND (guide/filters.md, Legacy simple
-     * input: "Multiple keys combine with **and**"), but it groups fields
-     * before relation paths, so its root conjuncts are compared in no
-     * particular order.
-     */
-    unordered: boolean,
-    /**
-     * The dialect groups its keys by relation prefix before resolving them,
-     * so a rejected relation is ONE issue for every key below it, where the
-     * other dialects record one per key (guide/errors.md, One issue per key
-     * or per relation), so codes are compared as sets.
-     */
-    grouped: boolean,
+// Invariant: every dialect that can spell a condition parses it like the others, and parse like parseAsync.
+
+type Result = {
+    dialect: Dialect, 
+    label: string, 
+    outcome: { filters: IFilters } | { codes: string[] } 
 };
 
 /**
- * What one parse ends in: the parsed filters, or the sorted issue codes
- * of the parse error it threw.
+ * One throwing parse per comparable dialect (a dropping parse is not
+ * comparable: the expression dialect throws on every key violation),
+ * after checking that parseAsync ends the same way.
  */
-type Outcome = { filters: IFilters } | { codes: string[] };
-
-type Result = Dialect & {
-    label: string,
-    outcome: Outcome,
-};
-
-/**
- * Two dialects agree when they parse the same filters, or both refuse the
- * condition with the same issue codes. A fail-fast dialect only needs its
- * codes among the collecting dialect's codes, and an algebraic negation
- * only needs to be accepted too.
- */
-function compare(a: Result, b: Result) {
-    const message = `${b.label} differs from ${a.label}`;
-
-    if ('codes' in a.outcome && 'codes' in b.outcome && a.failFast !== b.failFast) {
-        const fast = a.failFast ? a.outcome.codes : b.outcome.codes;
-        const full = a.failFast ? b.outcome.codes : a.outcome.codes;
-
-        expect(full, message).toEqual(expect.arrayContaining(fast));
-
-        return;
-    }
-
-    if ('codes' in a.outcome && 'codes' in b.outcome && (a.grouped || b.grouped)) {
-        expect(new Set(b.outcome.codes), message).toEqual(new Set(a.outcome.codes));
-
-        return;
-    }
-
-    if ('filters' in a.outcome && 'filters' in b.outcome) {
-        if (a.algebraic || b.algebraic) {
-            return;
-        }
-
-        if (a.unordered || b.unordered) {
-            expect(conjuncts(b.outcome.filters), message).toEqual(conjuncts(a.outcome.filters));
-
-            return;
-        }
-    }
-
-    expect(b.outcome, message).toEqual(a.outcome);
-}
-
-/**
- * The root conjuncts of a parsed AND, in a canonical order.
- */
-function conjuncts(input: IFilters) : { operator: string, value: string[] } {
-    return {
-        operator: input.operator,
-        value: input.value.map((child) => JSON.stringify(child)).sort(),
-    };
-}
-
-/**
- * Whether a negation in the tree is more than a negated twin of a leaf
- * (`not(eq)` is `ne`, `not(in)` is `nin`, packages/parser-expression.md,
- * The language): only those parse to the same tree in every dialect.
- */
-function negatesBeyondTwin(input: AbstractCondition) : boolean {
-    switch (input.kind) {
-        case 'and':
-        case 'or':
-            return input.children.some(negatesBeyondTwin);
-        case 'not':
-            return input.child.kind !== 'leaf' || input.child.op === 'gt';
-        case 'elemMatch':
-            return negatesBeyondTwin(input.child);
-        default:
-            return false;
-    }
-}
-
-/**
- * Whether an array operator sits below a negation. The mongo dialect
- * cannot negate `$size` or `$elemMatch` (packages/parser-mongo.md, Failure
- * model: "non-negatable operators under `$not`/`$nor`" raise
- * `OPERATOR_UNSUPPORTED`), so such a condition has no mongo spelling.
- */
-function negatesArrayOperator(input: AbstractCondition, negated = false) : boolean {
-    switch (input.kind) {
-        case 'and':
-        case 'or':
-            return input.children.some((child) => negatesArrayOperator(child, negated));
-        case 'not':
-            return negatesArrayOperator(input.child, true);
-        case 'elemMatch':
-            return negated || negatesArrayOperator(input.child, negated);
-        case 'size':
-            return negated;
-        default:
-            return false;
-    }
-}
-
-/**
- * Whether the document names the element ITSELF as a key. The mongo
- * dialect addresses the element only through an operator object directly
- * below `$elemMatch` (packages/parser-mongo.md, The dialect); anywhere else
- * `$this` is a `$`-prefixed key, which is never a field name but a grammar
- * error (packages/parser-mongo.md, Failure model).
- */
-function namesItself(input: unknown) : boolean {
-    if (Array.isArray(input)) {
-        return input.some(namesItself);
-    }
-
-    if (!isObject(input)) {
-        return false;
-    }
-
-    return Object.entries(input).some(([key, value]) => key === ITSELF || namesItself(value));
-}
-
-function dialects(model: GraphModel, input: AbstractCondition) : Dialect[] {
+async function parseComparable(model: GraphModel, input: AbstractCondition) : Promise<Result[]> {
     const registry = buildRegistry(model);
-    const output : Dialect[] = [
-        {
-            name: 'expression',
-            filters: toExpression(input),
-            parser: new ExpressionParser(registry),
-            failFast: true,
-            algebraic: false,
-            unordered: false,
-            grouped: false,
-        },
-    ];
+    const options : ParseQueryOptions = {
+        schema: model.root, 
+        throwOnFailure: true, 
+        parameters: ['relations', 'filters'], 
+    };
+    const results : Result[] = [];
 
-    const mongo = toMongo(input);
+    for (const dialect of DIALECTS) {
+        const filters = dialect.renderFilters(input);
 
-    if (!negatesArrayOperator(input) && !namesItself(mongo)) {
-        output.push({
-            name: 'mongo',
-            filters: mongo,
-            parser: new MongoParser(registry),
-            failFast: false,
-            algebraic: negatesBeyondTwin(input),
-            unordered: false,
-            grouped: false,
-        });
-    }
-
-    const simple = toSimple(input);
-
-    if (typeof simple !== 'undefined') {
-        output.push({
-            name: 'simple',
-            filters: simple,
-            parser: new SimpleParser(registry),
-            failFast: false,
-            algebraic: false,
-            unordered: true,
-            grouped: true,
-        });
-    }
-
-    return output;
-}
-
-async function attempt(dialect: Dialect, options: ParseQueryOptions) : Promise<Result> {
-    let result : Result | undefined;
-
-    for (const [method, run] of parseRuns(dialect.parser, { filters: dialect.filters }, options)) {
-        const label = `${dialect.name}.${method} ${JSON.stringify(dialect.filters)}`;
-        let outcome : Outcome;
-
-        try {
-            outcome = { filters: (await run()).filters };
-        } catch (error) {
-            if (!isParseError(error)) {
-                throw new Error(`${label} threw ${describeThrow(error)}`, { cause: error });
-            }
-
-            outcome = { codes: flattenIssueItems([...error.issues]).map((issue) => issue.code).sort() };
+        if (typeof filters === 'undefined' || dialect.differences.cannotCompare(input)) {
+            continue;
         }
 
-        if (result) {
-            expect(outcome, `${label} differs from ${result.label}`).toEqual(result.outcome);
+        const [sync, async] = (await parseBothWays(dialect.name, dialect.createParser(registry), { filters }, options))
+            .map(({ label, outcome }) => ({
+                dialect, 
+                label, 
+                outcome: 'query' in outcome ? { filters: outcome.query.filters } : outcome, 
+            })) as [Result, Result];
+
+        expect(async.outcome, `${async.label} differs from ${sync.label}`).toEqual(sync.outcome);
+        results.push(sync);
+    }
+
+    return results;
+}
+
+/** The root conjuncts of a parsed AND in a canonical order. */
+function conjuncts(input: IFilters) : string[] {
+    return [input.operator, ...input.value.map((child) => JSON.stringify(child)).sort()];
+}
+
+/** Two dialects agree up to their documented differences (support/dialects). */
+function expectAgreement(a: Result, b: Result, input: AbstractCondition) {
+    const message = `${b.label} differs from ${a.label}`;
+    const differs = (key: 'failsFast' | 'groupsIssuesByRelation' | 'reordersConjuncts') => a.dialect.differences[key] || b.dialect.differences[key];
+
+    if ('codes' in a.outcome && 'codes' in b.outcome) {
+        if (a.dialect.differences.failsFast !== b.dialect.differences.failsFast) {
+            const [fast, full] = a.dialect.differences.failsFast ? [a.outcome, b.outcome] : [b.outcome, a.outcome];
+
+            expect(full.codes, message).toEqual(expect.arrayContaining(fast.codes));
+        } else if (differs('groupsIssuesByRelation')) {
+            expect(new Set(b.outcome.codes), message).toEqual(new Set(a.outcome.codes));
         } else {
-            result = {
-                ...dialect,
-                label,
-                outcome,
-            };
+            expect(b.outcome, message).toEqual(a.outcome);
         }
+    } else if ('filters' in a.outcome && 'filters' in b.outcome) {
+        if (a.dialect.differences.divergesOn(input) || b.dialect.differences.divergesOn(input)) {
+            return;
+        }
+
+        if (differs('reordersConjuncts')) {
+            expect(conjuncts(b.outcome.filters), message).toEqual(conjuncts(a.outcome.filters));
+        } else {
+            expect(b.outcome, message).toEqual(a.outcome);
+        }
+    } else {
+        expect(b.outcome, message).toEqual(a.outcome);
     }
-
-    return result as Result;
 }
-
-const arbitrary = graphModel()
-    .chain((model) => fc.tuple(fc.constant(model), condition(model)));
 
 describe('policy/agreement', () => {
-    const liveness = useLiveness('policy/agreement');
+    it('should refuse eq(secret) alike in every dialect when the filters allow-list holds only name', async () => {
+        const model = defineGraph({ s0: { allowed: { filters: ['name'] } } });
+        const results = await parseComparable(model, {
+            kind: 'leaf', 
+            op: 'eq', 
+            field: 'secret', 
+            value: ['x'],
+        });
 
-    test.prop([arbitrary], PROPERTY_PARAMETERS)('parses the same condition alike in every dialect and mode', async ([model, input]) => {
-        // Only throwing parses are compared: the expression dialect throws on
-        // every key violation, so a dropping parse is not comparable across
-        // dialects. fields and sorts are masked out as in the filters property.
-        const options : ParseQueryOptions = {
-            schema: model.root,
-            throwOnFailure: true,
-            parameters: ['relations', 'filters'],
-        };
+        expect(results.map((result) => result.outcome)).toEqual(DIALECTS.map(() => ({ codes: [ErrorCode.KEY_NOT_ALLOWED] })));
+    });
 
-        const results : Result[] = [];
+    const observe = useLiveness('policy/agreement');
+    const scenario = graphModel().chain((model) => fc.tuple(fc.constant(model), condition(model)));
 
-        for (const dialect of dialects(model, input)) {
-            results.push(await attempt(dialect, options));
-        }
-
-        for (const result of results) {
-            const { outcome } = result;
-
-            liveness.observe('filters' in outcome && outcome.filters.value.length > 0);
-        }
+    test.prop([scenario], PROPERTY_PARAMETERS)('should parse a condition alike in every dialect and mode', async ([model, input]) => {
+        const results = await parseComparable(model, input);
 
         for (const [index, a] of results.entries()) {
+            observe('filters' in a.outcome && a.outcome.filters.value.length > 0);
+
             for (const b of results.slice(index + 1)) {
-                compare(a, b);
+                expectAgreement(a, b, input);
             }
         }
     });

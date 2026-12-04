@@ -6,121 +6,74 @@
  */
 
 import { fc, test } from '@fast-check/vitest';
-import type { IFilters, ParseQueryOptions, Query } from '@rapiq/core';
-import { isParseError } from '@rapiq/core';
-import { ExpressionParser } from '@rapiq/parser-expression';
-import { MongoParser } from '@rapiq/parser-mongo';
-import { SimpleParser } from '@rapiq/parser-simple';
-import { condition } from '../../arbitraries/condition';
+import type { ParseQueryOptions } from '@rapiq/core';
 import { graphModel } from '../../model/arbitrary';
-import { collectFilterPaths } from '../../support/collect';
+import { defineGraph } from '../../model/fixtures';
+import { buildRegistry } from '../../model/registry';
+import type { GraphModel } from '../../model/types';
+import { refusedFilterKeys } from '../../oracle/filters';
+import type { AbstractCondition } from '../../requests/filters';
+import { condition } from '../../requests/filters';
 import { PROPERTY_PARAMETERS } from '../../support/config';
-import type { GraphModel } from '../../model/model';
-import { buildRegistry } from '../../model/model';
-import type { Verdict } from '../../oracle/oracle';
-import { checkArrayTarget, checkInteriorPath, checkPath } from '../../oracle/oracle';
-import type { Parser } from '../../support/parse';
-import { describeThrow, parseRuns } from '../../support/parse';
+import { DIALECTS } from '../../support/dialects';
 import { useLiveness } from '../../support/liveness';
-import type { AbstractCondition } from '../../support/render';
-import { toExpression, toMongo, toSimple } from '../../support/render';
+import type { Run } from '../../support/outcome';
+import { parseBothWays, queryOf } from '../../support/outcome';
 
-type Attempt = {
-    dialect: string, 
-    filters: unknown, 
-    parser: Parser 
-};
+// Invariant: no dialect, sync or async, returns a filter key or array target the oracle refuses.
 
-function attempts(model: GraphModel, input: AbstractCondition) : Attempt[] {
+/** Parse `input` in every dialect that can spell it, both ways; relations stay so default includes meet the traversals. */
+async function parseEverywhere(model: GraphModel, input: AbstractCondition, throwOnFailure: boolean) : Promise<Run[]> {
     const registry = buildRegistry(model);
-    const output : Attempt[] = [
-        {
-            dialect: 'expression', 
-            filters: toExpression(input), 
-            parser: new ExpressionParser(registry), 
-        },
-        {
-            dialect: 'mongo', 
-            filters: toMongo(input), 
-            parser: new MongoParser(registry), 
-        },
-    ];
+    const options : ParseQueryOptions = {
+        schema: model.root, 
+        throwOnFailure, 
+        parameters: ['relations', 'filters'], 
+    };
+    const runs : Run[] = [];
 
-    const simple = toSimple(input);
+    for (const dialect of DIALECTS) {
+        const filters = dialect.renderFilters(input);
 
-    if (typeof simple !== 'undefined') {
-        output.push({
-            dialect: 'simple', 
-            filters: simple, 
-            parser: new SimpleParser(registry), 
-        });
-    }
-
-    return output;
-}
-
-function judge(model: GraphModel, filters: IFilters) : string[] {
-    const failures : string[] = [];
-
-    for (const entry of collectFilterPaths(filters)) {
-        let verdict : Verdict;
-
-        if (entry.array) {
-            verdict = checkArrayTarget(model, [...entry.targets, entry.path]);
-        } else if (entry.targets.length > 0) {
-            verdict = checkInteriorPath(model, entry.targets, entry.path);
-        } else {
-            verdict = checkPath(model, 'filters', entry.path);
-        }
-
-        if (!verdict.permitted) {
-            const where = entry.targets.length > 0 ? ` in [${entry.targets.join(', ')}]` : '';
-
-            failures.push(`${entry.array ? 'target' : 'key'} '${entry.path}'${where}: ${verdict.reason}`);
+        if (typeof filters !== 'undefined') {
+            runs.push(...await parseBothWays(dialect.name, dialect.createParser(registry), { filters }, options));
         }
     }
 
-    return failures;
+    return runs;
 }
-
-const arbitrary = graphModel()
-    .chain((model) => fc.tuple(fc.constant(model), condition(model), fc.boolean()));
 
 describe('policy/filters', () => {
-    const liveness = useLiveness('policy/filters');
+    it('should drop elemMatch(realm, eq(secret)) when the root hook denies realm.secret', async () => {
+        const model = defineGraph({ s0: { relations: { realm: 's1' }, deny: { filters: ['realm.secret'] } } });
+        const input : AbstractCondition = {
+            kind: 'elemMatch',
+            field: 'realm',
+            child: {
+                kind: 'leaf', 
+                op: 'eq', 
+                field: 'secret', 
+                value: ['x'],
+            },
+        };
 
-    test.prop([arbitrary], PROPERTY_PARAMETERS)('never parses a forbidden filter key', async ([model, input, throwOnFailure]) => {
-        for (const {
-            dialect, 
-            filters, 
-            parser, 
-        } of attempts(model, input)) {
-            // fields and sorts are masked out: their defaults pass the fields
-            // hook, which would fail the parse for reasons unrelated to filters.
-            // Relations stay, so default includes meet the filter traversals.
-            const options : ParseQueryOptions = {
-                schema: model.root,
-                throwOnFailure,
-                parameters: ['relations', 'filters'],
-            };
-            const runs = parseRuns(parser, { filters }, options);
+        for (const { label, outcome } of await parseEverywhere(model, input, false)) {
+            expect(queryOf(outcome)?.filters.value, label).toEqual([]);
+        }
+    });
 
-            for (const [method, run] of runs) {
-                const label = `${dialect}.${method} ${JSON.stringify(filters)}`;
-                let query : Query | undefined;
+    const observe = useLiveness('policy/filters');
+    const scenario = graphModel().chain((model) => fc.tuple(fc.constant(model), condition(model), fc.boolean()));
 
-                try {
-                    query = await run();
-                } catch (error) {
-                    expect(isParseError(error), `${label} threw ${describeThrow(error)}`).toBe(true);
-                }
+    test.prop([scenario], PROPERTY_PARAMETERS)('should never return a filter key the oracle refuses', async ([model, input, throwOnFailure]) => {
+        for (const { label, outcome } of await parseEverywhere(model, input, throwOnFailure)) {
+            const query = queryOf(outcome);
 
-                if (query) {
-                    expect(judge(model, query.filters), label).toEqual([]);
-                }
-
-                liveness.observe(!!query && query.filters.value.length > 0);
+            if (query) {
+                expect(refusedFilterKeys(model, query.filters), label).toEqual([]);
             }
+
+            observe(!!query && query.filters.value.length > 0);
         }
     });
 });
