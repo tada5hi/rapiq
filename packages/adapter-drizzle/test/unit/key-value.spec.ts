@@ -360,6 +360,22 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(records).toEqual([{ id: 1, attributes: { DEPARTMENT: 'ops' } }]);
         });
 
+        it('should project the operands of a field condition on a key from the record of its scope', () => {
+            const root = createAdapter('users').execute(buildQuery({ fields: ['id', new Field('attributes.app.theme', undefined, eq('email', 'x'))] }));
+
+            expect(root.config).toEqual({
+                columns: { id: true, email: true },
+                with: { attributeRows: { where: { name: { in: ['app.theme'] } } } },
+            });
+
+            const nested = createAdapter('items').execute(buildQuery({ fields: ['id', new Field('user.attributes.app.theme', undefined, eq('email', 'x'))] }));
+
+            expect(nested.config).toEqual({
+                columns: { id: true },
+                with: { user: { columns: { email: true }, with: { attributeRows: { where: { name: { in: ['app.theme'] } } } } } },
+            });
+        });
+
         it('should never narrow the load of a whole-prefix read by its name suffix condition', () => {
             const { config } = createAdapter('users').execute(buildQuery({ fields: ['id', new Field('attributes', undefined, undefined, not(eq(ITSELF, 'salary')))] }));
 

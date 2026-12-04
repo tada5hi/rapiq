@@ -802,6 +802,45 @@ describe('src/key-value (keyRowsResolver)', () => {
             expect(negated.data.map((item) => item.attributes)).toEqual([{ 'app.theme': 'dark', 'APP.secret': 's' }, {}, {}]);
         });
 
+        it('should hide a named key a field condition fails, judged on the record carrying the map', () => {
+            const { data } = applyQuery(
+                fields('id', 'title', 'attributes.department', new Field('attributes.app.theme', undefined, not(eq('title', 'one')))),
+                tickets(),
+                options(),
+            );
+
+            // the sibling entry stays.
+            expect(data).toEqual([
+                {
+                    id: 1, 
+                    title: 'one', 
+                    attributes: { department: 'sales' }, 
+                },
+                {
+                    id: 2, 
+                    title: 'two', 
+                    attributes: { department: 'ops' }, 
+                },
+                {
+                    id: 3, 
+                    title: 'three', 
+                    attributes: {}, 
+                },
+            ]);
+
+            const kept = applyQuery(
+                fields('id', new Field('attributes.app.theme', undefined, eq('title', 'one')), new Field('attributes.department', undefined, eq('title', 'one'))),
+                tickets(),
+                options(),
+            );
+
+            expect(kept.data).toEqual([
+                { id: 1, attributes: { department: 'sales', 'app.theme': 'dark' } },
+                { id: 2, attributes: {} },
+                { id: 3, attributes: {} },
+            ]);
+        });
+
         it('should filter on a key, dots kept', () => {
             const { data } = applyQuery(new Query({ filters: and(eq('attributes.app.theme', 'dark')) }), tickets(), options());
 

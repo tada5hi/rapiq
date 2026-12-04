@@ -378,6 +378,23 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(records).toEqual([{ id: 1, attributes: { DEPARTMENT: 'ops' } }]);
         });
 
+        it('should project the operands of a field condition on a key from the record of its scope', () => {
+            const root = createAdapter('User').execute(buildQuery({ fields: ['id', new Field('attributes.app.theme', undefined, eq('email', 'x'))] }));
+
+            expect(root.args.select).toEqual({
+                id: true,
+                email: true,
+                attributeRows: { where: { name: { in: ['app.theme'] } } },
+            });
+
+            const nested = createAdapter('Item').execute(buildQuery({ fields: ['id', new Field('user.attributes.app.theme', undefined, eq('email', 'x'))] }));
+
+            expect(nested.args.select).toEqual({
+                id: true,
+                user: { select: { email: true, attributeRows: { where: { name: { in: ['app.theme'] } } } } },
+            });
+        });
+
         it('should never load a prefix for a read without a fieldset', () => {
             expect(createAdapter('User').execute(buildQuery({})).args)
                 .toEqual({ include: { settings: { where: { AND: [kind, { name: { in: ['locale', 'theme'] } }] } } } });

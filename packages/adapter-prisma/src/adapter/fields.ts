@@ -183,10 +183,11 @@ export function buildSelection(
         }
 
         // A gate is evaluated against the record its field is read from: a
-        // gate on `items.secret` has operands relative to the item record.
-        const prefix = field.name.split('.');
-
-        prefix.pop();
+        // gate on `items.secret` has operands relative to the item record,
+        // one on a claimed key (`attributes.app.theme`) relative to the
+        // record of the key's scope.
+        const key = keys ? keys.claimed(field.name) : undefined;
+        const prefix = key ? toIssuePath(key.scope) : field.name.split('.').slice(0, -1);
 
         for (const operand of collectConditionFields(field.condition)) {
             // ITSELF addresses the record (or bound element) itself,

@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { isKeyValueMap } from '@rapiq/adapter-kit';
 import type { ICondition, IField } from '@rapiq/core';
 import {
     and,
@@ -20,12 +21,14 @@ import type { FiltersVisitorOptions } from '../filters';
  * The visibility gates of one relation level: a predicate per gated
  * property name, a predicate over the keys of a map property (the name
  * suffix condition of a whole-prefix read, hiding the keys below the
- * prefix that fail it), plus the deeper levels reached by a dotted field
- * name.
+ * prefix that fail it), a predicate per entry of a key-value map
+ * property (a named key below the prefix), plus the deeper levels
+ * reached by a dotted field name.
  */
 type GateNode = {
     gates: Map<string, Predicate>,
     nameSuffixConditions: Map<string, (key: string) => boolean>,
+    entries: Map<string, Map<string, Predicate>>,
     children: Map<string, GateNode>
 };
 
@@ -33,6 +36,7 @@ function createGateNode() : GateNode {
     return {
         gates: new Map(),
         nameSuffixConditions: new Map(),
+        entries: new Map(),
         children: new Map(),
     };
 }
@@ -76,6 +80,7 @@ function redactKeys(map: Record<string, any>, keep: (key: string) => boolean) : 
 type GateDraft = {
     conditions: Map<string, ICondition[]>,
     nameSuffixConditions: Map<string, ICondition[]>,
+    entries: Map<string, Map<string, ICondition[]>>,
 };
 
 function pushCondition(map: Map<string, ICondition[]>, name: string, condition: ICondition) : void {
@@ -161,11 +166,35 @@ function redact(node: GateNode, input: unknown) : unknown {
         }
     });
 
+    // a named key of a map a key resolver mounted is a literal entry of
+    // it (`app.theme` of `attributes`), read from this record: its
+    // condition is judged here, and a failing one removes the entry.
+    node.entries.forEach((entries, name) => {
+        const map = input[name];
+
+        if (!isPropertySet(output, name) || !isKeyValueMap(map)) {
+            return;
+        }
+
+        const hidden = new Set<string>();
+
+        entries.forEach((predicate, entry) => {
+            if (isPropertySet(map, entry) && !predicate(input)) {
+                hidden.add(entry);
+            }
+        });
+
+        if (hidden.size > 0) {
+            detach()[name] = redactKeys(map, (key) => !hidden.has(key));
+        }
+    });
+
     node.children.forEach((child, segment) => {
         // presence is checked on OUTPUT: a property this level's own gate
         // just deleted must stay deleted; descending via the input would
-        // resurrect it in child-redacted form.
-        if (!isPropertySet(output, segment)) {
+        // resurrect it in child-redacted form. A key-value map holds
+        // literal entries, judged above.
+        if (!isPropertySet(output, segment) || isKeyValueMap(input[segment])) {
             return;
         }
 
@@ -208,7 +237,10 @@ function redact(node: GateNode, input: unknown) : unknown {
  * read from. For a dotted name (`client.secret`) that is the related
  * record, so the condition's own field names stay relative to it, matching
  * how the projector resolves the same path. Every element of a to-many
- * relation is gated on its own.
+ * relation is gated on its own. A named key below the wildcard prefix of
+ * a map a key resolver mounted (`attributes.app.theme`) is the literal
+ * entry `app.theme` of that map: its condition is evaluated against the
+ * record carrying the map, and a failing one removes that entry alone.
  */
 export function createFieldConditionRedactor<T = Record<string, any>>(
     fields: IField[],
@@ -216,6 +248,20 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
 ) : Projector<T> | undefined {
     const root = createGateNode();
     const drafts = new Map<GateNode, GateDraft>();
+    const draftOf = (node: GateNode) : GateDraft => {
+        let draft = drafts.get(node);
+
+        if (!draft) {
+            draft = {
+                conditions: new Map(),
+                nameSuffixConditions: new Map(),
+                entries: new Map(),
+            };
+            drafts.set(node, draft);
+        }
+
+        return draft;
+    };
     let count = 0;
 
     const visitor = new FiltersVisitor(options);
@@ -232,16 +278,25 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
 
         const segments = field.name.split('.');
         const name = segments.pop() as string;
-        const node = descend(root, segments);
-        let draft = drafts.get(node);
-
-        if (!draft) {
-            draft = { conditions: new Map(), nameSuffixConditions: new Map() };
-            drafts.set(node, draft);
-        }
+        const draft = draftOf(descend(root, segments));
 
         if (condition) {
             pushCondition(draft.conditions, name, condition);
+
+            // whether a level holds a key-value map is only known per
+            // record: every level of the name may.
+            for (let i = 0; i < segments.length; i++) {
+                const { entries } = draftOf(descend(root, segments.slice(0, i)));
+                const property = segments[i] as string;
+                let map = entries.get(property);
+
+                if (!map) {
+                    map = new Map();
+                    entries.set(property, map);
+                }
+
+                pushCondition(map, [...segments.slice(i + 1), name].join('.'), condition);
+            }
         }
 
         if (nameSuffixCondition) {
@@ -265,6 +320,16 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
             const predicate = nameSuffixVisitor.compile(elemMatch(NAME_SUFFIX_PROPERTY, conjoin(conditions)));
 
             node.nameSuffixConditions.set(name, (key) => predicate({ [NAME_SUFFIX_PROPERTY]: [key] }));
+        });
+
+        draft.entries.forEach((entries, name) => {
+            const predicates = new Map<string, Predicate>();
+
+            entries.forEach((conditions, entry) => {
+                predicates.set(entry, visitor.compile(conjoin(conditions)));
+            });
+
+            node.entries.set(name, predicates);
         });
     });
 

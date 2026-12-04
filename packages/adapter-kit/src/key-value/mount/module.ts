@@ -16,6 +16,24 @@ import type { ObjectLiteral } from '@rapiq/core';
 import type { KeyValueMount } from './types';
 
 /**
+ * The brand of a map a prefix mount wrote, shared by every copy of the
+ * package.
+ */
+const KEY_VALUE_MAP = Symbol.for('@rapiq/adapter-kit/key-value-map');
+
+/**
+ * Whether `input` is a map a prefix mount wrote
+ * (`prefixKeyValueMount()`), of this or another copy of the package: its
+ * keys are literal entries (`app.theme` for `attributes.app.theme`) of
+ * the record carrying it. The post-fetch pass reads a named key's
+ * field condition through it: judged on that record, a failing one
+ * removes the entry.
+ */
+export function isKeyValueMap(input: unknown) : input is ObjectLiteral {
+    return isObject(input) && (input as Record<symbol, unknown>)[KEY_VALUE_MAP] === true;
+}
+
+/**
  * Assign `value` as an own property: assigning `__proto__` would run
  * the prototype setter and replace the target's prototype.
  */
@@ -96,9 +114,16 @@ export function prefixKeyValueMount(prefix: string) : KeyValueMount {
         },
         apply: (entity, values, round) => {
             const existing = entity[prefix];
-            const map : ObjectLiteral = isObject(existing) && round && round.has(existing) ?
-                existing :
-                {};
+            let map : ObjectLiteral;
+
+            if (isObject(existing) && round && round.has(existing)) {
+                map = existing;
+            } else {
+                // a non-enumerable brand: a copy, a comparison or a
+                // serialization of the map never sees it.
+                map = {};
+                Object.defineProperty(map, KEY_VALUE_MAP, { value: true });
+            }
 
             for (const [key, value] of Object.entries(values)) {
                 assignOwn(map, key, value);

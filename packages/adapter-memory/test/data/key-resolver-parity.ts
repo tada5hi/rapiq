@@ -66,6 +66,11 @@ export type KeyResolverParityCase = {
          * (a field of the fieldset): it hides the keys failing it.
          */
         nameSuffixCondition?: ICondition,
+        /**
+         * The field conditions of fields of the fieldset, by name: each
+         * hides its field's value on the records failing it.
+         */
+        conditions?: Record<string, ICondition>,
         filters?: ICondition,
         pagination?: { limit: number, offset: number },
     },
@@ -1232,6 +1237,82 @@ export const keyResolverParityCases : KeyResolverParityCase[] = [
             { id: 4, attributes: {} },
         ],
     },
+    {
+        id: 'C1',
+        label: 'field conditions on named keys of a prefix, failing',
+        root: 'users',
+        // a named key is the literal entry of the map, judged on the
+        // record carrying the map: a failing condition removes that
+        // entry alone. Judged on the map itself, the negations would
+        // hold (`email` and `realm_id` are no keys of it).
+        input: {
+            fields: ['id', 'email', 'realm_id', 'attributes.department', 'attributes.app.theme'],
+            conditions: {
+                'attributes.department': not(eq('email', '2@example.com')),
+                'attributes.app.theme': not(eq('realm_id', 1)),
+            },
+        },
+        expected: [
+            {
+                id: 1,
+                email: '1@example.com',
+                realm_id: 1,
+                attributes: { department: 'sales' },
+            },
+            {
+                id: 2,
+                email: '2@example.com',
+                realm_id: null,
+                attributes: {},
+            },
+            {
+                id: 3,
+                email: '3@example.com',
+                realm_id: 2,
+                attributes: {},
+            },
+            {
+                id: 4,
+                email: '4@example.com',
+                realm_id: 1,
+                attributes: {},
+            },
+        ],
+    },
+    {
+        id: 'C2',
+        label: 'field conditions on named keys of a prefix, holding',
+        root: 'users',
+        input: {
+            fields: ['id', 'realm_id', 'attributes.department', 'attributes.app.theme'],
+            conditions: {
+                'attributes.department': eq('realm_id', 1),
+                'attributes.app.theme': eq('realm_id', 1),
+            },
+        },
+        expected: [
+            {
+                id: 1, 
+                realm_id: 1, 
+                attributes: { department: 'sales', 'app.theme': 'dark' }, 
+            },
+            {
+                id: 2, 
+                realm_id: null, 
+                attributes: {}, 
+            },
+            {
+                id: 3, 
+                realm_id: 2, 
+                attributes: {}, 
+            },
+            {
+                id: 4, 
+                realm_id: 1, 
+                attributes: {}, 
+            },
+        ],
+    },
 ];
 
 // -----------------------------------------------------------
@@ -1249,7 +1330,7 @@ export function buildKeyResolverParityQuery(input: KeyResolverParityCase['input'
             return new Field(name, undefined, undefined, input.nameSuffixCondition);
         }
 
-        return new Field(name);
+        return new Field(name, undefined, input.conditions ? input.conditions[name] : undefined);
     });
 
     return new Query({
