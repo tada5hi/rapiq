@@ -82,6 +82,12 @@ export type KeyRelationContext<WHERE extends ObjectLiteral = ObjectLiteral> = {
      */
     isNullable(path: string): boolean | undefined,
     /**
+     * An operand of the field at `path` as the backend binds it (the
+     * instant a date field's operand denotes, say); a value it cannot
+     * bind is refused (`KEY_VALUE_INVALID`), never handed to the driver.
+     */
+    bindValue(path: string, value: unknown): unknown,
+    /**
      * Render a server-authored condition on the records of the relation
      * path `base` (the rows of a resolver, say) into a `where`, by the
      * plan rules of a filter and case-sensitively: its fields are fields

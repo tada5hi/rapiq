@@ -97,6 +97,7 @@ const context : KeyRelationContext<Where> = {
     ownerOf: (scope) => owners[scope],
     hasField: (owner, name) => owner === 'User' && ['id', 'email', 'settings', 'realm'].includes(name),
     isNullable: () => true,
+    bindValue: (_path, value) => value,
     renderCondition: (condition) => JSON.parse(JSON.stringify(condition)),
 };
 

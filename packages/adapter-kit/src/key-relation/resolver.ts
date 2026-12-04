@@ -144,8 +144,8 @@ export abstract class BaseKeyRelationResolver<
 
     /**
      * The equality of the row field `field` (at `path` from the root)
-     * with an operand's stored `value`, case-folded by `fold` where the
-     * backend can.
+     * with an operand's stored `value` (bound by the context's
+     * `bindValue`), case-folded by `fold` where the backend can.
      */
     protected abstract renderValueEquals(field: string, path: string, value: unknown, fold: boolean, context: CONTEXT): WHERE;
 
@@ -341,7 +341,7 @@ export abstract class BaseKeyRelationResolver<
 
         if (operands) {
             parts.push(orWhere(operands.map((operand) => andWhere([
-                this.renderValueEquals(valueColumn, path, operand.value, operand.fold, context),
+                this.renderValueEquals(valueColumn, path, context.bindValue(path, operand.value), operand.fold, context),
                 operand.condition ? context.renderCondition(operand.condition, base) : true,
             ]))));
         } else if (context.isNullable(path) !== false) {

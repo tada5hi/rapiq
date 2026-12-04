@@ -210,6 +210,7 @@ export class WhereRenderer {
             ownerOf: (scope) => this.metadata.getModel?.(scope.length > 0 ? scope : undefined),
             hasField: (owner, name) => this.metadata.hasField?.(owner, name) === true,
             isNullable: (path) => this.metadata.isNullable(path),
+            bindValue: (path, value) => this.bindValue(path, value),
             renderCondition: (condition, base) => this.buildRowCondition(condition, base),
             buildMode: (path, caseFold, values) => this.buildMode(path, caseFold, values),
         };

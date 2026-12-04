@@ -222,6 +222,26 @@ describe('src/key-value (keyRelationResolver)', () => {
             expectCode(() => createAdapter('Item').execute(buildQuery({ filters: eq('user.locale', 5) })), ErrorCode.KEY_VALUE_INVALID);
         });
 
+        it('should read an operand of a date value field as an instant, refusing a malformed one', () => {
+            const adapter = new PrismaAdapter({
+                provider: 'postgresql',
+                metadata: defineMetadata({
+                    models: keyValueDatamodel.models.map((model) => (model.name === 'UserSetting' ? {
+                        ...model,
+                        fields: model.fields.map((field) => (field.name === 'value' ? { ...field, type: 'DateTime' } : field)),
+                    } : model)),
+                }, 'User'),
+                keyResolvers: resolvers(),
+            });
+
+            expectCode(() => adapter.execute(buildQuery({ fields: ['id'], filters: eq('locale', 'not a date') })), ErrorCode.KEY_VALUE_INVALID);
+            expectCode(() => adapter.execute(buildQuery({ fields: ['id'], filters: inArray('locale', ['2024-01-02', 'nope']) })), ErrorCode.KEY_VALUE_INVALID);
+
+            const { args } = adapter.execute(buildQuery({ fields: ['id'], filters: eq('locale', '2024-01-02T00:00:00.000Z') }));
+
+            expect(args.where).toEqual({ settings: { some: { AND: [kind, { name: 'locale' }, { value: { equals: new Date('2024-01-02T00:00:00.000Z') } }] } } });
+        });
+
         it('should refuse an operator without a key-value form', () => {
             for (const condition of [gt('user.locale', 'a'), contains('user.locale', 'd')]) {
                 expectCode(() => createAdapter('Item').execute(buildQuery({ filters: condition })), ErrorCode.OPERATOR_UNSUPPORTED);
