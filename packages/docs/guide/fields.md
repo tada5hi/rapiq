@@ -120,11 +120,37 @@ A [wildcard entry](/guide/schemas#wildcards) (`allowed: ['id', 'attributes.*']`)
 
 A wildcard names no key, so it never expands into the projection: without a `fields` input the schema projects its `default`, or the `allowed` entries other than the wildcard. To read the keys by default, list the prefix itself in `default` (`default: ['id', 'attributes']`).
 
-The prefix alone is a **whole-prefix read**: `fields=attributes` reads every key below it. Only `fields` names one: the prefix is no relation, so `include=attributes` reads none of its keys. Its keys are only known once loaded, so the parse-time hooks never judge the prefix itself. Instead the parser binds the governing schema's `fields.validate` / `validateMany` hook, with the parse context, onto the parsed `Field` as its key gate (`Field.keyGate`). An adapter calls it with the loaded keys (`['department', 'salary']`); the hook judges each as `attributes.<key>`, and the key gate answers with the keys to keep. A truthy verdict keeps a key; a condition, a falsy verdict or a key the record omits drops it. The key gate is synchronous whenever the hook is: behind `parseAsync()` / `decodeAsync()` an async hook makes it answer with a Promise, behind a synchronous `parse()` it throws `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` when called. Without a hook no key gate is bound.
+The prefix alone is a **whole-prefix read**: `fields=attributes` reads every key below it. Only `fields` names one: the prefix is no relation, so `include=attributes` reads none of its keys. Its keys are only known once loaded, so the hooks judge the read once, at parse time, under its wildcard entry: the governing schema's `fields.validate` / `validateMany` hook sees the name `attributes.*` (below a relation, with the relation path as its [scope](/guide/schemas#where-the-key-sits-the-scope-argument); a `default` entry such as `user.attributes` is judged by the related `user` schema). The verdict decides:
+
+| Verdict for `attributes.*` | Meaning |
+|---|---|
+| `true` | Every key below the prefix is readable; the field carries no key gate. |
+| `false` / `undefined` | The read is rejected like any rejected field: dropped, or `KEY_VALIDATE_REJECTED` under `throwOnFailure`. A read the schema projects itself (its `default`) is dropped silently. |
+| an `ICondition` | The read's **key gate** (`Field.keyGate`): a condition over the key name, which only the keys satisfying it pass. Every leaf names `ITSELF` (`$this`), which stands for one key below the prefix (`app.theme`); a condition naming any other field is refused like a rejection. |
+
+```typescript
+import { ITSELF, eq, not } from '@rapiq/core';
+
+defineSchema<User, Actor>({
+    name: 'user',
+    fields: {
+        allowed: ['id', 'name', 'attributes.*'],
+        validate: (name, actor) => (name === 'attributes.*' ?
+            not(eq(ITSELF, 'salary_band')) :
+            true),
+    },
+});
+```
+
+::: warning Key gates are refused for now
+No adapter applies a key gate yet, so while a whole-prefix read would carry one it is **refused at parse time**: a read the client requests follows the failure policy as `FEATURE_UNSUPPORTED` (dropped, or recorded under `throwOnFailure`), and a read the schema projects itself (its `default`, or the `allowed` expansion) throws a `SchemaError` with `FEATURE_UNSUPPORTED`, since the client never asked for it. A `true` verdict, or no hook at all, keeps the read working; naming the keys (`fields=attributes.department`) works either way. The adapters will apply key gates in a later release, and the refusal will be lifted then.
+:::
+
+A named key below the prefix (`fields=attributes.department`) is judged per name as before: the hook sees `attributes.department`, and a condition verdict is its value gate (`Field.valueGate`). So the hook sees `attributes.<key>` for a named read and `attributes.*` for a whole-prefix read, and should answer the two consistently: rapiq has no condition evaluator to cross-check a key gate against the per-key verdicts.
 
 An exclusion below a whole-prefix read (`fields=attributes,-attributes.salary`) stays on the parsed fields as an exclusion, so the read can subtract it; without the whole-prefix read an exclusion of a key subtracts nothing.
 
-The gate never reaches the wire, and the closure captures the request context, so a parsed `Query` carrying one is request-bound. [`mergeQueries`](/guide/merging-queries) keeps a gate from either side; when both sides carry one, a key survives only if both keep it.
+A key gate never reaches the wire: `encode()` throws `FEATURE_UNSUPPORTED` (`fields:key-gate`), as for a value gate. [`mergeQueries`](/guide/merging-queries) keeps a key gate from either side; when both sides carry one, they compose with `and()`, so a key passes only if both keep it.
 
 ## Key-value table fields
 

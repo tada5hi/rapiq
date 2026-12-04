@@ -106,6 +106,23 @@ export class SchemaError extends BaseError {
     }
 
     /**
+     * A key gate (a condition verdict of the fields hook for
+     * `'<prefix>.*'`) on a whole-prefix read the schema projects without
+     * a request (its `default` or `allowed` expansion). No adapter
+     * applies a key gate yet, so the read cannot be served; the client
+     * did not ask for it, so this is no client error. Thrown at parse
+     * time.
+     */
+    static keyGateUnsupported(key: string) {
+        return new this({
+            message: `The fields hook answered a key gate for the whole-prefix read ${key}, which the schema ` +
+                'projects without a request, but no adapter applies a key gate yet: answer true or false ' +
+                'for its wildcard entry, or name the keys instead.',
+            code: ErrorCode.FEATURE_UNSUPPORTED,
+        });
+    }
+
+    /**
      * A wildcard entry (`'<prefix>.*'`) that cannot be honoured: a
      * malformed one, one outside an allow-list, or one whose prefix the
      * schema also declares a relation. Thrown at definition time, never

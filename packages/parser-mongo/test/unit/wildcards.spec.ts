@@ -7,9 +7,12 @@
 
 import {
     ErrorCode,
+    ITSELF,
     SchemaRegistry,
     defineSchema,
+    eq,
     isFilter,
+    not,
 } from '@rapiq/core';
 import type { IFilter, IFilters } from '@rapiq/core';
 import { MongoFiltersParser, MongoParser } from '../../src';
@@ -93,5 +96,26 @@ describe('wildcard allow-list entries (mongo)', () => {
 
         expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'attributes.app.theme']);
         expect(query.sorts.value.map((sort) => [sort.name, sort.operator])).toEqual([['attributes.app.theme', 'DESC']]);
+    });
+
+    it('judges a whole-prefix read under its wildcard entry, refusing a key gate', () => {
+        const registry = buildRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            fields: {
+                allowed: ['id', 'attributes.*'],
+                validate: (name: string) => (name === 'attributes.*' ? not(eq(ITSELF, 'salary_band')) : true),
+            },
+        }), { force: true } as any);
+
+        const parser = new MongoParser(registry);
+
+        expect(() => parser.parse({ fields: 'id,attributes' }, { schema: 'user', throwOnFailure: true }))
+            .toThrow(expect.objectContaining({ issues: [expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['attributes'] })] }));
+        expect(parser.parse({ fields: 'id,attributes' }, { schema: 'user' }).fields.value.map((field) => field.name))
+            .toEqual(['id']);
+        expect(new MongoParser(buildRegistry()).parse({ fields: 'id,attributes' }, { schema: 'user' }).fields.value
+            .map((field) => [field.name, field.keyGate])).toEqual([['id', undefined], ['attributes', undefined]]);
     });
 });

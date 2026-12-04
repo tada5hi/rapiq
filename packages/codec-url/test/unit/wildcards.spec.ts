@@ -6,9 +6,11 @@
  */
 
 import {
+    ErrorCode,
     Field,
     FieldOperator,
     Fields,
+    ITSELF,
     SchemaRegistry,
     Sort,
     Sorts,
@@ -16,19 +18,22 @@ import {
     defineQuery,
     defineSchema,
     eq,
+    not,
 } from '@rapiq/core';
-import type { IFilter, IFilters } from '@rapiq/core';
-import { createURLCodec } from '../../src';
+import type { IFilter, IFilters, KeyValidationVerdict } from '@rapiq/core';
+import { URL_SIMPLE_CODEC, createURLCodec } from '../../src';
 import { SimpleURLDecoder, SimpleURLEncoder } from '../../src/simple';
 
-function buildRegistry() : SchemaRegistry {
+function buildRegistry(
+    verdict: (name: string) => KeyValidationVerdict = (name) => name !== 'attributes.salary',
+) : SchemaRegistry {
     const registry = new SchemaRegistry();
 
     registry.add(defineSchema({
         name: 'user',
         fields: {
             allowed: ['id', 'attributes.*'],
-            validateMany: (names) => Object.fromEntries(names.map((name) => [name, name !== 'attributes.salary'])),
+            validateMany: (names) => Object.fromEntries(names.map((name) => [name, verdict(name)])),
         },
         filters: { allowed: ['id', 'attributes.*'] },
         sorts: { allowed: ['id', 'attributes.*'] },
@@ -87,15 +92,21 @@ describe('wildcard keys through the URL codec', () => {
         expect(decoded.sorts.value.map((sort) => [sort.name, sort.operator])).toEqual([['attributes.app.theme', 'DESC']]);
     });
 
-    it('never encodes a deferred gate, and binds it again on decode', () => {
-        const codec = createURLCodec(buildRegistry());
+    it('never encodes a key gate, in either dialect', () => {
+        const registry = buildRegistry();
+        const gated = defineQuery({ fields: new Fields([new Field('attributes', undefined, undefined, not(eq(ITSELF, 'salary')))]) });
 
-        const gated = defineQuery({
-            fields: new Fields([
-                new Field('attributes', undefined, undefined, (names) => names),
-                new Field('attributes.salary', FieldOperator.EXCLUDE),
-            ]),
-        });
+        for (const encode of [
+            () => createURLCodec(registry).encode(gated),
+            () => createURLCodec(registry).encode(gated, { codec: URL_SIMPLE_CODEC }),
+            () => createURLCodec(registry).encode(gated, { schema: 'user' }),
+            () => new SimpleURLEncoder(registry).encodeFields(gated.fields),
+        ]) {
+            expect(encode).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
+        }
+    });
+
+    it('round-trips a whole-prefix read, refusing one whose hook answers a key gate', () => {
         const plain = defineQuery({
             fields: new Fields([
                 new Field('attributes'),
@@ -103,17 +114,19 @@ describe('wildcard keys through the URL codec', () => {
             ]),
         });
 
-        const encoded = codec.encode(gated, { schema: 'user' })!;
+        const codec = createURLCodec(buildRegistry());
+        const decoded = codec.decode(codec.encode(plain, { schema: 'user' })!, { schema: 'user', throwOnFailure: true })!;
 
-        expect(encoded).toEqual(codec.encode(plain, { schema: 'user' }));
-
-        const decoded = codec.decode(encoded, { schema: 'user' })!;
-        const field = decoded.fields.value.find((item) => item.name === 'attributes')!;
-
-        expect(decoded.fields.value.map((item) => [item.name, item.operator])).toEqual([
-            ['attributes', undefined],
-            ['attributes.salary', FieldOperator.EXCLUDE],
+        expect(decoded.fields.value.map((item) => [item.name, item.operator, item.keyGate])).toEqual([
+            ['attributes', undefined, undefined],
+            ['attributes.salary', FieldOperator.EXCLUDE, undefined],
         ]);
-        expect(field.keyGate!(['salary', 'department'])).toEqual(['department']);
+
+        const gating = createURLCodec(buildRegistry((name) => (name === 'attributes.*' ? not(eq(ITSELF, 'salary')) : true)));
+
+        expect(() => gating.decode('fields=id,attributes', { schema: 'user', throwOnFailure: true }))
+            .toThrow(expect.objectContaining({ issues: [expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['attributes'] })] }));
+        expect(gating.decode('fields=id,attributes', { schema: 'user' })!.fields.value.map((item) => item.name))
+            .toEqual(['id']);
     });
 });

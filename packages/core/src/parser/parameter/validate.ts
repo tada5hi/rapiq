@@ -11,7 +11,12 @@ import type {
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { isPromiseLike, toIssuePath } from '../../utils';
+import {
+    getWildcardPrefix,
+    isPromiseLike,
+    isWildcardKey,
+    toIssuePath,
+} from '../../utils';
 import { Parameter } from '../../constants';
 import {
     ErrorCode,
@@ -21,8 +26,13 @@ import {
 } from '../../errors';
 import type { IssueInput } from '../../errors';
 
-import { isCondition } from '../../parameter';
-import type { KeyGate, KeyValueGate } from '../../parameter';
+import {
+    ITSELF,
+    isCondition,
+    isFilter,
+    isFilters,
+} from '../../parameter';
+import type { ICondition, KeyValueGate } from '../../parameter';
 
 import type { KeyValidationVerdict, KeyValidationVerdictRecord } from '../../schema';
 import type { MaybeAsync } from '../../types';
@@ -121,14 +131,11 @@ export async function applyKeySchemaValidationAsync(
 }
 
 /**
- * Bind a fields `validate` / `validateMany` hook into a deferred gate
- * ({@link KeyGate}) for the whole-prefix read of `prefix`, with the
- * context of the parse that bound it. The hook judges each loaded key
- * under its full name (`<prefix>.<key>`) and the relation path of the
- * governing schema (`path`, `''` for the root), as it judges a named key
- * at parse time; the gate answers with the kept keys below the prefix.
- * Without `prefix` the names are judged as given. Undefined when the
- * schema declares no hook.
+ * Bind a fields `validate` / `validateMany` hook of a parent schema into
+ * the deferred key gate of one of its key-value relations
+ * ({@link KeyValueGate}), with the context of the parse that
+ * bound it and the root scope (`''`), as at parse time. Undefined when
+ * the schema declares no hook.
  *
  * The gate keeps a key under the parse-time rule: a truthy verdict
  * accepts it. A condition verdict gates the value of a requested field
@@ -142,32 +149,27 @@ export async function applyKeySchemaValidationAsync(
  * Promise is refused with `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER`,
  * as for named keys; otherwise such a hook makes the gate answer with a
  * Promise, the per-key hook then awaited sequentially.
- *
- * For the dialect fields parsers, which bind it onto a whole-prefix
- * read; not a stable API.
- *
- * @experimental
  */
-export function bindKeyGate(
+export function bindKeyValueGate(
     schema: KeyValidatableSchema,
     context: unknown,
-    options: {
-        sync?: boolean, 
-        prefix?: string, 
-        path?: string 
-    } = {},
-) : KeyGate | undefined {
+    options: { sync?: boolean } = {},
+) : KeyValueGate | undefined {
     if (!schema.hasValidator()) {
         return undefined;
     }
 
     const sync = options.sync ?? false;
-    const path = options.path ?? '';
-    const { prefix } = options;
 
-    const gate = (keys: string[]) : MaybeAsync<string[]> => {
+    return (input) => {
+        const keys = [...new Set(input)];
+
+        if (keys.length === 0) {
+            return [];
+        }
+
         if (schema.hasManyValidator?.() && schema.validateMany) {
-            const record = schema.validateMany(keys, context, path);
+            const record = schema.validateMany(keys, context, '');
 
             if (isPromiseLike(record)) {
                 if (sync) {
@@ -184,14 +186,14 @@ export function bindKeyGate(
 
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i] as string;
-            const verdict = schema.validate(key, context, path);
+            const verdict = schema.validate(key, context, '');
 
             if (isPromiseLike(verdict)) {
                 if (sync) {
                     refuseAsync(verdict);
                 }
 
-                return settleKeysAsync(schema, context, path, keys.slice(i + 1), output, key, verdict);
+                return settleKeysAsync(schema, context, keys.slice(i + 1), output, key, verdict);
             }
 
             if (isAccepted(verdict)) {
@@ -201,47 +203,6 @@ export function bindKeyGate(
 
         return output;
     };
-
-    return (input) => {
-        const names = [...new Set(input)];
-
-        if (names.length === 0) {
-            return [];
-        }
-
-        if (typeof prefix === 'undefined') {
-            return gate(names);
-        }
-
-        const head = `${prefix}.`;
-        const strip = (kept: string[]) => kept
-            .filter((key) => key.startsWith(head))
-            .map((key) => key.substring(head.length));
-        const kept = gate(names.map((name) => head + name));
-
-        if (isPromiseLike(kept)) {
-            return Promise.resolve(kept).then(strip);
-        }
-
-        return strip(kept);
-    };
-}
-
-/**
- * Bind a fields `validate` / `validateMany` hook of a parent schema into
- * the deferred key gate of one of its key-value relations
- * ({@link KeyValueGate}), with the context of the parse that
- * bound it and the root scope (`''`), as at parse time. The gate takes
- * and answers query keys (`<relation>.<key>`); see
- * {@link bindKeyGate} for the verdict rules. Undefined when the
- * schema declares no hook.
- */
-export function bindKeyValueGate(
-    schema: KeyValidatableSchema,
-    context: unknown,
-    options: { sync?: boolean } = {},
-) : KeyValueGate | undefined {
-    return bindKeyGate(schema, context, { sync: options.sync });
 }
 
 /**
@@ -263,7 +224,6 @@ function keepAccepted(keys: string[], record: KeyValidationVerdictRecord) : stri
 async function settleKeysAsync(
     schema: KeyValidatableSchema,
     context: unknown,
-    path: string,
     rest: string[],
     output: string[],
     key: string,
@@ -274,7 +234,7 @@ async function settleKeysAsync(
     }
 
     for (const next of rest) {
-        if (isAccepted(await schema.validate(next, context, path))) {
+        if (isAccepted(await schema.validate(next, context, ''))) {
             output.push(next);
         }
     }
@@ -439,12 +399,16 @@ class BatchCache {
  * Every recorded `path` ends with its `key`: root entries record
  * `path === key`, and parsers prefix a relation segment while their
  * recursion unwinds, so the remaining prefix is the governing scope.
+ * A whole-prefix read is judged under its wildcard entry
+ * (`attributes.*`) while its path names the prefix (`items.attributes`),
+ * so the prefix stands in for its key.
  */
 function scopePathOf(entry: PendingKeyValidation) : string {
-    const offset = entry.path.length - entry.key.length - 1;
+    const key = getWildcardPrefix(entry.key) ?? entry.key;
+    const offset = entry.path.length - key.length - 1;
 
     if ((offset < 0) || (entry.path.charAt(offset) !== '.' ||
-        entry.path.slice(offset + 1) !== entry.key)) {
+        entry.path.slice(offset + 1) !== key)) {
         return '';
     }
 
@@ -513,6 +477,11 @@ function readVerdict(
  * when the caller supplied a sink to carry it onward; a sort key or a
  * relation has no column to gate, and a condition there is refused
  * rather than silently dropped.
+ *
+ * A whole-prefix read is judged under its wildcard entry
+ * (`attributes.*`): its condition is a key gate, a condition over the
+ * key name (see {@link isKeyGateCondition}). One that names any other
+ * field has no meaning over a key and is refused the same way.
  */
 function settle(
     verdict: KeyValidationVerdict,
@@ -522,7 +491,8 @@ function settle(
     if (isCondition(verdict)) {
         if (
             options.conditions &&
-            entry.schema.parameter === Parameter.FIELDS
+            entry.schema.parameter === Parameter.FIELDS &&
+            (!isWildcardKey(entry.key) || isKeyGateCondition(verdict))
         ) {
             options.conditions.set(entry.path, verdict);
 
@@ -533,6 +503,25 @@ function settle(
     }
 
     return !!verdict;
+}
+
+/**
+ * Whether `condition` is a valid key gate: `Filter` leaves combined by
+ * `Filters` (`and`, `or`, `not`), each leaf naming the field `ITSELF`
+ * (the key below the prefix) and comparing it with a value. A leaf
+ * naming any other field, an array operator interior and an opaque
+ * custom condition have no meaning over a key name.
+ */
+function isKeyGateCondition(condition: ICondition) : boolean {
+    if (isFilters(condition)) {
+        return condition.value.every((child) => isKeyGateCondition(child));
+    }
+
+    if (isFilter(condition)) {
+        return condition.field === ITSELF && !isCondition(condition.value);
+    }
+
+    return false;
 }
 
 /**

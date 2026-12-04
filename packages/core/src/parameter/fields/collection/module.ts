@@ -6,8 +6,10 @@
  */
 
 import { MergeError } from '../../../errors';
+import type { ICondition } from '../../filters';
+import { and } from '../../filters/helpers';
 import type { IField } from '../record';
-import { Field, composeKeyGates } from '../record';
+import { Field } from '../record';
 import { FieldOperator } from '../../../schema';
 import {
     isWildcardKey,
@@ -20,6 +22,21 @@ type FieldsExecuteOptions = {
     default: string[],
     allowed: string[],
 };
+
+/**
+ * Compose two key gates of one name: a key is exposed only if both keep
+ * it. Either side absent (or both the same instance) yields the other.
+ */
+function composeKeyGates(
+    left: ICondition | undefined,
+    right: ICondition | undefined,
+) : ICondition | undefined {
+    if (!left || !right || left === right) {
+        return left || right;
+    }
+
+    return and(left, right);
+}
 
 export class Fields implements IFields {
     readonly value : IField[];
@@ -46,7 +63,8 @@ export class Fields implements IFields {
      * conjunct while a field is either gated or not.
      *
      * A key gate (`IField.keyGate`) survives from either side: when both
-     * occurrences carry one, a loaded key passes only if both keep it.
+     * occurrences carry one, they compose with `and()`, so a loaded key is
+     * exposed only if both keep it.
      */
     merge(other: IFields) : IFields {
         const output : IField[] = [];

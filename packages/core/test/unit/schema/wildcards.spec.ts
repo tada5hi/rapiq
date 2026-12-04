@@ -10,16 +10,25 @@ import {
     Field,
     FieldOperator,
     Fields,
+    FieldsParseError,
+    ITSELF,
     KeyResolutionErrorCode,
     Parameter,
+    Query,
     ResolutionScope,
     SchemaRegistry,
-    bindKeyGate,
-    composeKeyGates,
+    and,
+    applyKeySchemaValidation,
+    applyKeySchemaValidationAsync,
     defineQuery,
     defineSchema,
+    eq,
+    mergeQueries,
+    not,
+    or,
+    startsWith,
 } from '../../../src';
-import type { KeyGate, MapKeys, WildcardKeys } from '../../../src';
+import type { ICondition, MapKeys, WildcardKeys } from '../../../src';
 import { isFreeFormKeyValid, matchWildcard } from '../../../src/utils';
 
 function buildRegistry() : SchemaRegistry {
@@ -200,7 +209,11 @@ describe('wildcard allow-list entries', () => {
             expect(ResolutionScope.for(registry, Parameter.FIELDS, 'user', { obligationSink: root as any })
                 .resolveKey('attributes')).toMatchObject({ success: true, name: 'attributes' });
             expect(ResolutionScope.for(registry, Parameter.FIELDS, 'user_role', { obligationSink: nested as any })
-                .resolveKey('user.attributes')).toMatchObject({ success: true, name: 'attributes', path: ['user'] });
+                .resolveKey('user.attributes')).toMatchObject({
+                success: true, 
+                name: 'attributes', 
+                path: ['user'], 
+            });
 
             expect(root).toEqual([]);
             expect(nested.map((entry) => entry.path)).toEqual(['user']);
@@ -242,46 +255,116 @@ describe('wildcard allow-list entries', () => {
             expect(none.value.map((field) => field.name)).toEqual(['id']);
         });
 
-        it('keeps the deferred gate of a field', () => {
-            const gate : KeyGate = (names) => names;
+        it('keeps the key gate of a field', () => {
+            const gate = not(eq(ITSELF, 'salary'));
             const output = new Fields([new Field('attributes', undefined, undefined, gate)]).execute(options);
 
             expect(output.value[0]!.keyGate).toBe(gate);
         });
     });
 
-    describe('deferred gate', () => {
-        it('composes on merge: a name survives only if both sides keep it', async () => {
-            const left = new Fields([new Field('attributes', undefined, undefined, (names) => names.filter((name) => name !== 'a'))]);
-            const right = new Fields([new Field('attributes', undefined, undefined, async (names) => names.filter((name) => name !== 'b'))]);
+    describe('key gate', () => {
+        const a = not(eq(ITSELF, 'a'));
+        const b = not(startsWith(ITSELF, 'b.'));
+
+        it('composes on merge with and(): a key is exposed only if both sides keep it', () => {
+            const left = new Fields([new Field('attributes', undefined, undefined, a)]);
+            const right = new Fields([new Field('attributes', undefined, undefined, b)]);
             const only = new Fields([new Field('attributes')]);
 
-            const merged = left.merge(right).value[0]!;
-
-            await expect(merged.keyGate!(['a', 'b', 'c'])).resolves.toEqual(['c']);
-            expect(only.merge(left).value[0]!.keyGate!(['a', 'c'])).toEqual(['c']);
-            expect(composeKeyGates(undefined, undefined)).toBeUndefined();
+            expect(left.merge(right).value[0]!.keyGate).toEqual(and(a, b));
+            expect(only.merge(left).value[0]!.keyGate).toBe(a);
+            expect(left.merge(only).value[0]!.keyGate).toBe(a);
+            expect(left.merge(left).value[0]!.keyGate).toBe(a);
+            expect(mergeQueries(new Query({ fields: left }), new Query({ fields: right }))
+                .fields.value[0]!.keyGate).toEqual(and(a, b));
         });
 
-        it('binds a fields hook over the full names and answers with the keys below the prefix', () => {
-            const seen : [string, unknown][] = [];
+        function judge(verdict: unknown, path = 'user.attributes') {
+            const seen : [string, string][] = [];
             const schema = defineSchema({
                 name: 'user',
                 fields: {
-                    allowed: ['attributes.*'],
-                    validate: (name: string, _context: unknown, path: unknown) => {
-                        seen.push([name, (path as { path?: string }).path]);
+                    allowed: ['id', 'attributes.*'],
+                    validate: (name: string, _context: unknown, scope: { path: string }) => {
+                        seen.push([name, scope.path]);
 
-                        return name !== 'attributes.salary';
+                        return verdict as ICondition;
                     },
                 },
             });
+            const conditions = new Map<string, ICondition>();
+            const rejected = applyKeySchemaValidation(
+                [{
+                    key: 'attributes.*', 
+                    path, 
+                    schema: schema.fields, 
+                }],
+                undefined,
+                {
+                    throwOnFailure: false, 
+                    errors: FieldsParseError, 
+                    conditions, 
+                },
+            );
 
-            const gate = bindKeyGate(schema.fields, undefined, { prefix: 'attributes', path: 'user' })!;
+            return {
+                seen, 
+                conditions, 
+                rejected, 
+            };
+        }
 
-            expect(gate(['department', 'salary', 'department'])).toEqual(['department']);
-            expect(seen).toEqual([['attributes.department', 'user'], ['attributes.salary', 'user']]);
-            expect(bindKeyGate(defineSchema({ name: 'x' }).fields, undefined, { prefix: 'attributes' })).toBeUndefined();
+        it('judges a whole-prefix read under its wildcard entry, in the scope of its relation path', () => {
+            expect(judge(true).seen).toEqual([['attributes.*', 'user']]);
+            expect(judge(true, 'attributes').seen).toEqual([['attributes.*', '']]);
+            expect(judge(false).rejected).toEqual(['user.attributes']);
+        });
+
+        it('takes a condition over ITSELF as the key gate', () => {
+            for (const gate of [
+                not(eq(ITSELF, 'salary')),
+                or(startsWith(ITSELF, 'app.'), eq(ITSELF, 'department')),
+                and(),
+            ]) {
+                const { conditions, rejected } = judge(gate);
+
+                expect(rejected).toEqual([]);
+                expect(conditions.get('user.attributes')).toBe(gate);
+            }
+        });
+
+        it('refuses a key gate naming any other field than ITSELF', () => {
+            for (const gate of [
+                eq('realm_id', 'a'),
+                and(eq(ITSELF, 'x'), eq('realm_id', 'a')),
+            ]) {
+                const { conditions, rejected } = judge(gate);
+
+                expect(rejected).toEqual(['user.attributes']);
+                expect(conditions.size).toBe(0);
+            }
+        });
+
+        it('refuses it under throwOnFailure, sync and async', async () => {
+            const schema = defineSchema({
+                name: 'user',
+                fields: { allowed: ['attributes.*'], validate: async () => eq('realm_id', 'a') },
+            });
+
+            await expect(applyKeySchemaValidationAsync(
+                [{
+                    key: 'attributes.*', 
+                    path: 'attributes', 
+                    schema: schema.fields, 
+                }],
+                undefined,
+                {
+                    throwOnFailure: true, 
+                    errors: FieldsParseError, 
+                    conditions: new Map(), 
+                },
+            )).rejects.toMatchObject({ code: ErrorCode.KEY_VALIDATE_REJECTED });
         });
     });
 });

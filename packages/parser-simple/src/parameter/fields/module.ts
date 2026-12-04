@@ -18,9 +18,9 @@ import {
     Parameter,
     RelationsParseError,
     ResolutionScope,
+    SchemaError,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
-    bindKeyGate,
     isObject,
     isWildcardKey,
     pruneFieldsByRelations,
@@ -45,21 +45,23 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
  * name the schema added to the projection (its `default` or `allowed`
  * expansion) rather than one the client requested. `keyValue` marks a key of
  * a key-value relation, whose level never fails closed (see `refuseEmptied`).
- * `deferred` marks a whole-prefix read (a wildcard prefix, `attributes`):
- * it is not judged at parse time, the hook is bound onto the field as its
- * deferred gate instead (see `bindGates`).
+ * `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
+ * the hook judges its wildcard entry (`attributes.*`), and a condition it
+ * answers is the read's key gate (see `refuseKeyGates`).
  */
 type FieldObligation = PendingKeyValidation & {
     implicit?: boolean,
     keyValue?: boolean,
-    deferred?: boolean,
+    wholePrefix?: boolean,
 };
 
 /**
- * The obligations judged at parse time: every one but a whole-prefix read.
+ * The hook argument of the whole-prefix read of `prefix` (`attributes`):
+ * the hook judges its wildcard entry (`attributes.*`) once, never the
+ * keys the read loads.
  */
-function judged(pending: FieldObligation[]) : FieldObligation[] {
-    return pending.filter((entry) => !entry.deferred);
+function wholePrefixObligation(prefix: string) : Pick<FieldObligation, 'key' | 'wholePrefix'> {
+    return { key: `${prefix}.*`, wholePrefix: true };
 }
 
 /**
@@ -177,12 +179,14 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const output = this.parseWithScope(input, scope, pending, excluded);
         const conditions = new Map<string, ICondition>();
 
-        const rejected = applyKeySchemaValidation(judged(pending), options.context, {
+        const rejected = applyKeySchemaValidation(pending, options.context, {
             throwOnFailure: scope.throwOnFailure,
             errors: FieldsParseError,
             conditions,
             issueCollector,
         });
+
+        this.refuseKeyGates(pending, conditions, rejected, scope);
 
         let result = this.prune(output, rejected, conditions);
 
@@ -190,12 +194,14 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         if (fallback) {
             const fallbackConditions = new Map<string, ICondition>();
-            const fallbackRejected = applyKeySchemaValidation(judged(fallback.pending), options.context, {
+            const fallbackRejected = applyKeySchemaValidation(fallback.pending, options.context, {
                 throwOnFailure: false,
                 errors: FieldsParseError,
                 conditions: fallbackConditions,
                 issueCollector,
             });
+
+            this.refuseKeyGates(fallback.pending, fallbackConditions, fallbackRejected, scope);
 
             result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
             pending.push(...fallback.pending);
@@ -212,7 +218,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             options.relations,
         );
 
-        return { output: this.bindGates(result, pending, options, true), scope };
+        return { output: result, scope };
     }
 
     protected async buildAsync<
@@ -232,12 +238,14 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const output = this.parseWithScope(input, scope, pending, excluded);
         const conditions = new Map<string, ICondition>();
 
-        const rejected = await applyKeySchemaValidationAsync(judged(pending), options.context, {
+        const rejected = await applyKeySchemaValidationAsync(pending, options.context, {
             throwOnFailure: scope.throwOnFailure,
             errors: FieldsParseError,
             conditions,
             issueCollector,
         });
+
+        this.refuseKeyGates(pending, conditions, rejected, scope);
 
         let result = this.prune(output, rejected, conditions);
 
@@ -245,12 +253,14 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         if (fallback) {
             const fallbackConditions = new Map<string, ICondition>();
-            const fallbackRejected = await applyKeySchemaValidationAsync(judged(fallback.pending), options.context, {
+            const fallbackRejected = await applyKeySchemaValidationAsync(fallback.pending, options.context, {
                 throwOnFailure: false,
                 errors: FieldsParseError,
                 conditions: fallbackConditions,
                 issueCollector,
             });
+
+            this.refuseKeyGates(fallback.pending, fallbackConditions, fallbackRejected, scope);
 
             result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
             pending.push(...fallback.pending);
@@ -267,61 +277,50 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             options.relations,
         );
 
-        return { output: this.bindGates(result, pending, options, false), scope };
+        return { output: result, scope };
     }
 
     /**
-     * Bind the fields hook of the governing schema onto every whole-prefix
-     * read of the result (`attributes`, with `'attributes.*'` allowed) as
-     * its key gate (`IField.keyGate`), with this parse's context: the
-     * read loads keys nobody named, which the parse-time hook never saw.
-     * The hook judges each loaded key under its full name
-     * (`attributes.<key>`). No hook, no gate. A synchronous parse binds a
-     * gate refusing an async hook, like the parse-time hooks do.
+     * A condition the hook answers for the wildcard entry of a whole-prefix
+     * read (`attributes.*`) is the read's key gate (`IField.keyGate`). No
+     * adapter applies a key gate yet, so such a read is refused rather than
+     * served with every key: one the client requested under the failure
+     * policy of its scope, as `FEATURE_UNSUPPORTED` (recorded when
+     * throwing, dropped otherwise), one the schema projects itself (its
+     * `default` or `allowed` expansion) with a `SchemaError`, since the
+     * client never asked for it and the server cannot serve it. Either way
+     * its path joins `rejected` and leaves `conditions`.
      *
      * @internal
      */
-    protected bindGates<
+    protected refuseKeyGates<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
-        fields: IFields,
         pending: FieldObligation[],
-        options: SimpleFieldsParseOptions<RECORD>,
-        sync: boolean,
-    ) : IFields {
-        const deferred = pending.filter((entry) => entry.deferred);
-
-        if (deferred.length === 0) {
-            return fields;
-        }
-
-        let changed = false;
-
-        const value = fields.value.map((field) => {
-            const entry = deferred.find((item) => item.path === field.name);
-
-            if (!entry || field.operator === FieldOperator.EXCLUDE) {
-                return field;
+        conditions: Map<string, ICondition>,
+        rejected: string[],
+        scope: FieldsScope<RECORD>,
+    ) : void {
+        for (const entry of pending) {
+            if (!entry.wholePrefix || !conditions.has(entry.path)) {
+                continue;
             }
 
-            const gate = bindKeyGate(entry.schema, options.context, {
-                sync,
-                prefix: entry.key,
-                path: entry.path.length > entry.key.length ?
-                    entry.path.substring(0, entry.path.length - entry.key.length - 1) :
-                    '',
+            conditions.delete(entry.path);
+            rejected.push(entry.path);
+
+            if (entry.implicit) {
+                throw SchemaError.keyGateUnsupported(entry.path);
+            }
+
+            scope.refuse({
+                code: ErrorCode.FEATURE_UNSUPPORTED,
+                message: ErrorMessage.keyGateUnsupported(entry.path),
+                path: toIssuePath(entry.path),
+                key: entry.path,
+                throwOnFailure: entry.throwOnFailure,
             });
-
-            if (!gate) {
-                return field;
-            }
-
-            changed = true;
-
-            return new Field(field.name, field.operator, field.valueGate, gate);
-        });
-
-        return changed ? new Fields(value) : fields;
+        }
     }
 
     /**
@@ -546,7 +545,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     return field;
                 }
 
-                return new Field(field.name, field.operator, condition);
+                return new Field(field.name, field.operator, condition, field.keyGate);
             }));
     }
 
@@ -622,9 +621,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                         // throwOnFailure applies to its validate rejections just
                         // as it already does to its allow-list failures.
                         throwOnFailure: resolved.scope.throwOnFailure,
-                        // a whole-prefix read names no key: its loaded keys
-                        // are judged by the deferred gate instead.
-                        ...(scope.isWildcardPrefix(resolved.name) ? { deferred: true } : {}),
+                        // a whole-prefix read names no key: the hook judges
+                        // its wildcard entry instead.
+                        ...(scope.isWildcardPrefix(resolved.name) ? wholePrefixObligation(resolved.name) : {}),
                     });
                 }
             }
@@ -653,12 +652,11 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
             if (scope.isWildcardPrefix(field.name)) {
                 pending.push({
-                    key: field.name,
+                    ...wholePrefixObligation(field.name),
                     path: field.name,
                     schema: scope.schema,
                     throwOnFailure: false,
                     implicit: true,
-                    deferred: true,
                 });
 
                 continue;

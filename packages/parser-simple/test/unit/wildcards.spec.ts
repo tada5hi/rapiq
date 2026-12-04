@@ -9,16 +9,20 @@ import {
     ErrorCode,
     FieldOperator,
     FilterFieldOperator,
+    ITSELF,
     SchemaError,
     SchemaRegistry,
     defineSchema,
+    eq,
     isFilter,
-    mergeQueries,
+    not,
 } from '@rapiq/core';
 import type {
     IField,
     IFilter,
     IFilters,
+    KeyValidationScope,
+    KeyValidationVerdict,
     KeyValidationVerdictRecord,
 } from '@rapiq/core';
 import {
@@ -30,7 +34,13 @@ import {
 
 type Hook = (names: string[]) => KeyValidationVerdictRecord | Promise<KeyValidationVerdictRecord>;
 
-function buildRegistry(options: { hook?: Hook, default?: string[] } = {}) : SchemaRegistry {
+type Validate = (name: string, context: unknown, scope: KeyValidationScope) => KeyValidationVerdict;
+
+function buildRegistry(options: {
+    hook?: Hook,
+    validate?: Validate,
+    default?: string[] 
+} = {}) : SchemaRegistry {
     const registry = new SchemaRegistry();
 
     registry.add(defineSchema({
@@ -39,6 +49,7 @@ function buildRegistry(options: { hook?: Hook, default?: string[] } = {}) : Sche
             allowed: ['id', 'name', 'attributes.*'],
             ...(options.default ? { default: options.default } : {}),
             ...(options.hook ? { validateMany: options.hook } : {}),
+            ...(options.validate ? { validate: options.validate } : {}),
         },
         filters: { allowed: ['id', 'attributes.*'] },
         sorts: { allowed: ['id', 'attributes.*'] },
@@ -256,81 +267,102 @@ describe('wildcard allow-list entries', () => {
         });
     });
 
-    describe('whole-prefix read gate', () => {
-        const hook : Hook = (input) => Object.fromEntries(input.map((name) => [name, name !== 'attributes.salary']));
+    describe('whole-prefix read', () => {
+        const keyGate = not(eq(ITSELF, 'salary_band'));
+        // the documented shape: the wildcard entry names the whole-prefix
+        // read, every other name a field or a named key.
+        const gated = (verdict: unknown) : Hook => (input) => Object.fromEntries(
+            input.map((name) => [name, name === 'attributes.*' ? verdict : name !== 'attributes.salary']),
+        ) as KeyValidationVerdictRecord;
 
-        it('binds no gate without a hook', () => {
-            const parser = new SimpleFieldsParser(buildRegistry());
-
-            const field = parser.parse('attributes', { schema: 'user' }).value[0] as IField;
+        it('reads every key without a hook', () => {
+            const field = new SimpleFieldsParser(buildRegistry()).parse('attributes', { schema: 'user' }).value[0] as IField;
 
             expect(field.name).toEqual('attributes');
             expect(field.keyGate).toBeUndefined();
         });
 
-        it('binds the hook as a deferred gate over the loaded keys, never judging the prefix itself', () => {
-            const seen : string[] = [];
+        it('judges the wildcard entry once, alongside the named keys of its level', () => {
+            const seen : string[][] = [];
             const parser = new SimpleFieldsParser(buildRegistry({
                 hook: (input) => {
-                    seen.push(...input);
+                    seen.push(input);
 
-                    return hook(input) as KeyValidationVerdictRecord;
+                    return gated(true)(input);
                 },
             }));
 
-            const field = parser.parse('id,attributes', { schema: 'user', throwOnFailure: true }).value
-                .find((item) => item.name === 'attributes') as IField;
+            const output = parser.parse('id,attributes,attributes.department', { schema: 'user', throwOnFailure: true });
 
-            expect(seen).toEqual(['id']);
-            expect(field.keyGate).toBeDefined();
-            expect(field.keyGate!(['department', 'salary', 'app.theme'])).toEqual(['department', 'app.theme']);
-            expect(seen).toEqual(['id', 'attributes.department', 'attributes.salary', 'attributes.app.theme']);
+            expect(names(output)).toEqual(['id', 'attributes', 'attributes.department']);
+            expect(output.value.every((field) => typeof field.keyGate === 'undefined')).toBe(true);
+            expect(seen).toEqual([['id', 'attributes.*', 'attributes.department']]);
         });
 
-        it('binds the gate for a whole-prefix read listed in default', () => {
-            const parser = new SimpleFieldsParser(buildRegistry({ hook, default: ['id', 'attributes'] }));
+        it('rejects the read on a false verdict like any field', () => {
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: gated(false) }));
 
-            const field = parser.parse(undefined, { schema: 'user' }).value
-                .find((item) => item.name === 'attributes') as IField;
-
-            expect(field.keyGate!(['salary', 'x'])).toEqual(['x']);
+            expect(names(parser.parse('id,attributes', { schema: 'user' }))).toEqual(['id']);
+            expect(issueCodes(() => parser.parse('id,attributes', { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_VALIDATE_REJECTED]);
         });
 
-        it('binds the hook of the related schema below a relation', () => {
-            const parser = new SimpleParser(buildRegistry({ hook }));
+        it('refuses a requested read whose hook answers a key gate', async () => {
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: gated(keyGate) }));
 
-            const query = parser.parse({ relations: ['user'], fields: { user: 'id,attributes' } }, { schema: 'user_role' });
-            const field = query.fields.value.find((item) => item.name === 'user.attributes') as IField;
+            expect(names(parser.parse('id,attributes', { schema: 'user' }))).toEqual(['id']);
+            expect(names(parser.parse('attributes', { schema: 'user' }))).toEqual(['id', 'name']);
+            expect(issueCodes(() => parser.parse('id,attributes', { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.FEATURE_UNSUPPORTED]);
 
-            expect(field.keyGate!(['salary', 'x'])).toEqual(['x']);
+            const async = new SimpleFieldsParser(buildRegistry({ hook: async (input) => gated(keyGate)(input) }));
+
+            await expect(async.parseAsync('id,attributes', { schema: 'user', throwOnFailure: true }))
+                .rejects.toMatchObject({ issues: [{ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['attributes'] }] });
         });
 
-        it('refuses an async hook behind a synchronous parse when called', () => {
-            const parser = new SimpleFieldsParser(buildRegistry({ hook: async (input) => hook(input) }));
+        it('refuses a key gate naming another field than ITSELF', () => {
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: gated(eq('realm_id', 'a')) }));
 
-            const field = parser.parse('attributes', { schema: 'user' }).value[0] as IField;
-
-            expect(() => field.keyGate!(['x'])).toThrow(SchemaError);
+            expect(names(parser.parse('id,attributes', { schema: 'user' }))).toEqual(['id']);
+            expect(issueCodes(() => parser.parse('id,attributes', { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_VALIDATE_REJECTED]);
         });
 
-        it('answers with a Promise behind parseAsync with an async hook', async () => {
-            const parser = new SimpleFieldsParser(buildRegistry({ hook: async (input) => hook(input) }));
+        it('keeps a named key judged per name, a condition gating its value', () => {
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: (input) => Object.fromEntries(input.map((name) => [name, name === 'attributes.salary' ? eq('realm_id', 'a') : true])) }));
 
-            const output = await parser.parseAsync('attributes', { schema: 'user' });
-            const kept = (output.value[0] as IField).keyGate!(['salary', 'x']);
+            const field = parser.parse('attributes.salary', { schema: 'user' }).value[0] as IField;
 
-            expect(kept).toBeInstanceOf(Promise);
-            await expect(kept).resolves.toEqual(['x']);
+            expect(field.valueGate).toEqual(eq('realm_id', 'a'));
+            expect(field.keyGate).toBeUndefined();
         });
 
-        it('composes the gates of both sides on merge', () => {
-            const left = new SimpleParser(buildRegistry({ hook })).parse({ fields: 'attributes' }, { schema: 'user' });
-            const right = new SimpleParser(buildRegistry({ hook: (input) => Object.fromEntries(input.map((name) => [name, name !== 'attributes.x'])) })).parse({ fields: 'attributes' }, { schema: 'user' });
+        it('serves, drops or refuses a read listed in default by its verdict', () => {
+            const parse = (verdict: unknown) => new SimpleFieldsParser(buildRegistry({ hook: gated(verdict), default: ['id', 'attributes'] }))
+                .parse(undefined, { schema: 'user', throwOnFailure: true });
 
-            const merged = mergeQueries(left, right);
-            const field = merged.fields.value.find((item) => item.name === 'attributes') as IField;
+            expect(names(parse(true))).toEqual(['id', 'attributes']);
+            expect(names(parse(false))).toEqual(['id']);
+            expect(() => parse(keyGate)).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
+            expect(() => parse(keyGate)).toThrow(SchemaError);
+        });
 
-            expect(field.keyGate!(['salary', 'x', 'y'])).toEqual(['y']);
+        it('judges a read below a relation by the related schema, in its scope', () => {
+            const seen : [string, string][] = [];
+            const parser = new SimpleParser(buildRegistry({
+                validate: (name, _context, scope) => {
+                    seen.push([name, scope.path]);
+
+                    return name === 'attributes.*' ? keyGate : true;
+                },
+            }));
+
+            expect(issueCodes(() => parser.parse(
+                { relations: ['user'], fields: { user: 'id,attributes' } },
+                { schema: 'user_role', throwOnFailure: true },
+            ))).toEqual([ErrorCode.FEATURE_UNSUPPORTED]);
+            expect(seen).toEqual([['id', 'user'], ['attributes.*', 'user']]);
         });
     });
 

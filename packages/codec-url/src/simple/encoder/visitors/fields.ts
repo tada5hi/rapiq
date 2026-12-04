@@ -55,6 +55,12 @@ IFieldVisitor<RecordArraySerializer> {
             throw AdapterError.featureUnsupported('fields:condition');
         }
 
+        // a key gate is the same kind of artifact: emitting the bare
+        // whole-prefix read would expose every key the gate withholds.
+        if (typeof expr.keyGate !== 'undefined') {
+            throw AdapterError.featureUnsupported('fields:key-gate');
+        }
+
         const key = parseKey(expr.name);
 
         this.serializer.add(
