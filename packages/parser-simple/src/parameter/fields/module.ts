@@ -478,6 +478,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         delete normalized[DEFAULT_ID];
 
         const fields = new Fields();
+        const levelExcluded : string[] = [];
 
         if (data.length > 0) {
             for (const datum of data) {
@@ -506,6 +507,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
                 if (operator === FieldOperator.EXCLUDE) {
                     excluded.push(resolved.name);
+                    levelExcluded.push(resolved.name);
                 }
 
                 // an excluded field never reaches the output — validating its
@@ -530,6 +532,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             default: schema.default,
             allowed: schema.allowed,
         });
+
+        this.refillSelfEmptied(output, schema.default, schema.allowed, levelExcluded, scope);
 
         // the schema expands `default` (or `allowed`) into the projection when
         // the client names nothing or only `+`/`-` modifiers. Those names reach
@@ -676,6 +680,61 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         });
 
         return new Fields(unique);
+    }
+
+    /**
+     * Every backend reads an empty level as "project everything", so a client
+     * input that empties a level on its own (`id,-id`, or a `-` on every name
+     * the level would project) would widen it to every column, the names a
+     * hook denies included. Refill the level with its input-less projection
+     * (the `default`, or the `allowed` expansion) minus the names the client
+     * excluded; the caller judges them by the hooks like any implicit name.
+     * When the excludes leave nothing, the parse fails closed with
+     * `KEY_VALIDATE_REJECTED` for the excluded names, whatever the failure
+     * policy, as for a level the hooks empty. A level whose schema projects
+     * nothing without input (no `default`, no `allowed`) keeps its empty
+     * projection: there is nothing to fall back to.
+     *
+     * @internal
+     */
+    protected refillSelfEmptied<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        output: IFields,
+        defaults: string[],
+        allowed: string[],
+        excluded: string[],
+        scope: FieldsScope<RECORD>,
+    ) : void {
+        if (output.value.length > 0 || excluded.length === 0) {
+            return;
+        }
+
+        const projection = defaults.length > 0 ? defaults : allowed;
+
+        if (projection.length === 0) {
+            return;
+        }
+
+        const names = projection.filter((name) => !excluded.includes(name));
+
+        if (names.length > 0) {
+            output.value.push(...names.map((name) => new Field(name)));
+
+            return;
+        }
+
+        for (const name of projection) {
+            const path = [...scope.path, name].join('.');
+
+            scope.refuse({
+                code: ErrorCode.KEY_VALIDATE_REJECTED,
+                message: ErrorMessage.keyValidateRejected(path),
+                path: toIssuePath(path),
+                key: name,
+                throwOnFailure: true,
+            });
+        }
     }
 
     /**

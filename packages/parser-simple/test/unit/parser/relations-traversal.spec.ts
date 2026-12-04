@@ -161,7 +161,17 @@ describe('relations.validate for traversed relation paths (#815)', () => {
             // excluding items.id selects no column, but the SQL adapters still
             // join the relation for the dotted path — it must clear the gate too.
             const validate = vi.fn((name: string) => name !== 'items');
-            const parser = new SimpleParser(buildRegistry(validate));
+            const registry = buildRegistry(validate);
+
+            // a second item column, so the exclude does not empty the level
+            registry.add(defineSchema({
+                name: 'item',
+                fields: { allowed: ['id', 'name'] },
+                relations: { allowed: ['realm'] },
+                schemaMapping: { realm: 'realm' },
+            }));
+
+            const parser = new SimpleParser(registry);
 
             const query = parser.parse(
                 { fields: { items: ['-id'] } },
