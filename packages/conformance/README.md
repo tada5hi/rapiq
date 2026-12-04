@@ -133,11 +133,14 @@ RAPIQ_PROPERTY_RUNS=5000 npm run test --workspace=packages/conformance -- --test
 
 The normal CI runs the default. The nightly workflow [`.github/workflows/conformance.yml`](../../.github/workflows/conformance.yml) (scheduled, and startable by hand through `workflow_dispatch`) runs every property with `RAPIQ_PROPERTY_RUNS=5000`.
 
-A failure prints the shrunk counterexample with its `seed` and `path`. Replay exactly that case:
+A failure prints the shrunk counterexample with its `seed` and `path`. Replay exactly that case in the property that failed: the variables apply to every property, and the others draw different cases, so select its spec file and its test name:
 
 ```sh
-RAPIQ_PROPERTY_SEED=<seed> RAPIQ_PROPERTY_PATH=<path> npm run test --workspace=packages/conformance
+RAPIQ_PROPERTY_SEED=<seed> RAPIQ_PROPERTY_PATH=<path> npm run test --workspace=packages/conformance -- \
+    properties/fields.spec.ts -t "should never project a field the oracle refuses"
 ```
+
+The other properties are `properties/filters.spec.ts` and `properties/agreement.spec.ts`; the failure report names the file and the test. A replayed case that parses to nothing in every dialect also trips the liveness check of its spec, which expects at least one non-empty output.
 
 ## Extending
 
