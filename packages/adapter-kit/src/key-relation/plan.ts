@@ -143,9 +143,12 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
  * Compile the loads of a record read into the `hydrate` step of an
  * execute result: each load mounts onto the records of its scope reached
  * from the root records, one after the other; the relations of rows are
- * removed once every load has mounted. Records it hydrated before are
- * skipped, so a repeated call never mounts again from relations it
- * already removed.
+ * removed once every load has mounted. A record is hydrated once every
+ * load mounted onto it and its relations of rows are removed: a repeated
+ * call skips it, a call overlapping one in progress waits for that one
+ * and then hydrates what it left. A mount failing (a throw or a
+ * rejection) fails the call and leaves its records for a later call,
+ * which mounts only the loads that did not mount onto them yet.
  */
 export function createKeyRelationHydrate<RESOLVER extends KeyRelationResolver>(
     items: KeyRelationLoadItem<RESOLVER>[],
@@ -155,49 +158,102 @@ export function createKeyRelationHydrate<RESOLVER extends KeyRelationResolver>(
     }
 
     const hydrated = new WeakSet<ObjectLiteral>();
+    // per load, the records it mounted onto.
+    const mounted = items.map(() => new WeakSet<ObjectLiteral>());
+    const running = new WeakMap<ObjectLiteral, Promise<unknown>>();
 
-    return (input) : MaybeAsync<void> => {
-        const records = input.filter((record) => isObject(record) && !hydrated.has(record));
+    const hydrate : KeyRelationHydrate = (input) : MaybeAsync<void> => {
+        const records = new Set<ObjectLiteral>();
+        const waits = new Set<Promise<unknown>>();
 
-        if (records.length === 0) {
+        for (const record of input) {
+            if (!isObject(record) || hydrated.has(record)) {
+                continue;
+            }
+
+            const pending = running.get(record);
+
+            if (pending) {
+                waits.add(pending);
+            } else {
+                records.add(record);
+            }
+        }
+
+        if (waits.size > 0) {
+            return Promise.allSettled(waits).then(() => hydrate(input));
+        }
+
+        if (records.size === 0) {
             return undefined;
         }
 
-        records.forEach((record) => hydrated.add(record));
+        const targets = [...records];
+        const steps = items.map((item, index) => () : MaybeAsync<void> => {
+            const owners = targets.filter((record) => !mounted[index]!.has(record));
+            const done = () => owners.forEach((record) => mounted[index]!.add(record));
 
-        const runs = items.map((item) => ({ item, entities: collectScopeRecords(records, item.load.scope) }));
+            if (owners.length === 0) {
+                return undefined;
+            }
+
+            const output = item.resolver.mount(collectScopeRecords(owners, item.load.scope), { load: item.load });
+
+            if (isPromiseLike(output)) {
+                return Promise.resolve(output).then(done);
+            }
+
+            done();
+
+            return undefined;
+        });
         const settle = () => {
-            for (const { item, entities } of runs) {
-                for (const entity of entities) {
+            for (const item of items) {
+                for (const entity of collectScopeRecords(targets, item.load.scope)) {
                     delete entity[item.load.relation];
                 }
             }
+
+            targets.forEach((record) => hydrated.add(record));
         };
 
         let pending : Promise<unknown> | undefined;
 
-        for (const { item, entities } of runs) {
-            const mount = () => item.resolver.mount(entities, { load: item.load });
-
+        for (const step of steps) {
             if (pending) {
-                pending = pending.then(mount);
+                pending = pending.then(step);
 
                 continue;
             }
 
-            const output = mount();
+            const output = step();
 
             if (isPromiseLike(output)) {
                 pending = Promise.resolve(output);
             }
         }
 
-        if (pending) {
-            return pending.then(settle);
+        if (!pending) {
+            settle();
+
+            return undefined;
         }
 
-        settle();
+        const work = pending.then(settle);
+        const release = () => targets.forEach((record) => {
+            if (running.get(record) === work) {
+                running.delete(record);
+            }
+        });
 
-        return undefined;
+        targets.forEach((record) => running.set(record, work));
+
+        return work.then(release, (error: unknown) => {
+            release();
+
+            throw error;
+        });
     };
+
+    return hydrate;
 }
