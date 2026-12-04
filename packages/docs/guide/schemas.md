@@ -68,7 +68,9 @@ Every sub-schema also accepts its own `throwOnFailure` and `strict`.
 | `groups` | `allowed` (bare columns), `functions` (built-in `bucket` or [named functions](/guide/grouping#named-functions)), `validate` ([per-term hook](/guide/grouping#validate-hooks)); fail-closed, see [Declaring what may be grouped](/guide/grouping#declaring) |
 | `aggregates` | `functions` (built-in `count` / `sum` or named functions), `validate` (per-term hook); fail-closed |
 
-A `mapping` alias replaces the head of a key: the longest leading run of segments the schema declares as an alias. The segments below it sit in the related schema, which applies its own `mapping`: with `mapping: { owner: 'items', alias: 'secret' }`, the key `owner.alias` resolves to `items.alias`, not `items.secret`, in every dialect.
+A `mapping` alias replaces the head of a key. The segments below it sit in the related schema, which applies its own `mapping`: with `mapping: { owner: 'items', alias: 'secret' }`, the key `owner.alias` resolves to `items.alias`, not `items.secret`, in every dialect.
+
+An alias may itself be dotted. Where a parser resolves the whole key at once, the head is the longest leading run of segments the schema declares as an alias: filters in the expression and mongo dialects. Simple filters, and fields and sorts in every dialect, split the key at its first segment before resolving it, so only a single-segment alias applies there. With `mapping: { owner: 'items', 'owner.tag': 'realm.name' }`, the filter key `owner.tag` resolves to `realm.name` in the expression and mongo dialects, but to `items.tag` in simple filters and in fields and sorts. `owner.id` resolves to `items.id` everywhere.
 
 Standalone factories exist for each parameter (`defineFieldsSchema`, `defineFiltersSchema`, `defineRelationsSchema`, `defineSortsSchema`, `definePaginationSchema`, `defineGroupsSchema`, `defineAggregatesSchema`), useful when calling a single parameter parser directly. `groups` and `aggregates` accept neither `throwOnFailure` nor `strict`: every rejection fails the parse, and a bound schema without their block permits nothing.
 
