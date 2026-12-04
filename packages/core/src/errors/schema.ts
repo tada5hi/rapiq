@@ -106,6 +106,20 @@ export class SchemaError extends BaseError {
     }
 
     /**
+     * A leftover `relations.keyValue` declaration (from a variable, a
+     * spread or plain JS, which the types no longer catch). Ignoring it
+     * would read the side table as a plain relation, past the fields
+     * hook. `name` is the first declared relation, for the migration
+     * hint. Thrown at definition time, never for client input.
+     */
+    static relationKeyValueRemoved(name: string) {
+        return new this({
+            message: ErrorMessage.relationKeyValueRemoved(name),
+            code: ErrorCode.KEY_UNKNOWN,
+        });
+    }
+
+    /**
      * A wildcard entry (`'<prefix>.*'`) that cannot be honoured: a
      * malformed one, one outside an allow-list, or one whose prefix the
      * schema also declares a relation. Thrown at definition time, never

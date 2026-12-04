@@ -8,9 +8,23 @@
 import { Parameter } from '../../../constants';
 import { SchemaError } from '../../../errors';
 import type { ObjectLiteral, SimpleResourceKeys } from '../../../types';
-import { isRelationNameValid } from '../../../utils';
+import { assertKnownInputKeys, isRelationNameValid } from '../../../utils';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import type { RelationsOptions, RelationsSchemaDescription } from './types';
+
+const RELATIONS_INPUT_KEYS = [
+    'name',
+    'throwOnFailure',
+    'strict',
+    'schemaMapping',
+    'allowed',
+    'default',
+    'includeParents',
+    'mapping',
+    'pathMapping',
+    'validate',
+    'validateMany',
+];
 
 export class RelationsSchema<
     T extends ObjectLiteral = ObjectLiteral,
@@ -22,6 +36,7 @@ export class RelationsSchema<
     constructor(input: RelationsOptions<T, CONTEXT> = {}) {
         super(input, Parameter.RELATIONS);
 
+        this.assertInputKeys();
         this.assertDefault();
 
         this.allowedEffective = this.buildAllowed();
@@ -49,6 +64,32 @@ export class RelationsSchema<
     }
 
     // ---------------------------------------------------------
+
+    /**
+     * Refuse an option this schema does not understand, as the schema
+     * refuses an unknown top-level key: an ignored option silently
+     * changes what a client may read. A leftover `keyValue` gets its
+     * migration hint: ignored, it would turn the side table into a plain
+     * relation whose rows (keys the fields hook denies included) an
+     * include reads.
+     *
+     * @internal
+     */
+    protected assertInputKeys() : void {
+        const options = this.options as RelationsOptions<T, CONTEXT> & { keyValue?: unknown };
+
+        if (Object.hasOwn(options, 'keyValue')) {
+            const names = Array.isArray(options.keyValue) ? options.keyValue : [];
+
+            throw SchemaError.relationKeyValueRemoved(typeof names[0] === 'string' ? names[0] : 'attributes');
+        }
+
+        assertKnownInputKeys(
+            options,
+            RELATIONS_INPUT_KEYS,
+            (key) => SchemaError.keyUnknown(key),
+        );
+    }
 
     /**
      * A default is applied as is, never resolved: an entry must name a

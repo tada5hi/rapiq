@@ -68,6 +68,10 @@ export const ErrorMessage = {
 
     relationDefaultInvalid: (name: string, reason: string) => `The default relation ${name} is invalid: ${reason}.`,
 
+    relationKeyValueRemoved: (name: string) => 'The relations option keyValue is removed: a key-value relation ' +
+        `is no relation. List '${name}.*' in the fields and filters allow-lists, and serve the keys through a key ` +
+        `resolver of the adapter with prefix: '${name}'.`,
+
     wildcardInvalid: (entry: string, reason: string) => `The wildcard entry ${entry} is invalid: ${reason}.`,
 
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +

@@ -16,11 +16,13 @@ import {
     Parameter,
     Query,
     ResolutionScope,
+    SchemaError,
     SchemaRegistry,
     and,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
     defineQuery,
+    defineRelationsSchema,
     defineSchema,
     eq,
     mergeQueries,
@@ -109,6 +111,49 @@ describe('wildcard allow-list entries', () => {
             expect(schema.fields.default).toEqual([]);
             expect(schema.fields.allowed).toEqual(['id', 'attributes.*']);
             expect(schema.filters.allowed).toEqual(['id', 'attributes.*']);
+        });
+
+        it('refuses a leftover relations.keyValue declaration with a migration hint', () => {
+            // from a variable, a spread or plain JS: the type no longer
+            // carries it, so only the runtime can tell.
+            const legacy : Record<string, any> = { allowed: ['attributes'], keyValue: ['attributes'] };
+
+            let error : unknown;
+
+            try {
+                defineSchema({ name: 'user', relations: legacy });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(error).toBeInstanceOf(SchemaError);
+            expect(error).toMatchObject({ code: ErrorCode.KEY_UNKNOWN });
+            expect((error as Error).message).toContain('attributes.*');
+            expect((error as Error).message).toContain('prefix');
+
+            expect(() => defineRelationsSchema({ ...legacy, keyValue: undefined } as Record<string, any>))
+                .toThrow(expect.objectContaining({ code: ErrorCode.KEY_UNKNOWN }));
+        });
+
+        it('refuses an unknown relations option', () => {
+            expect(() => defineSchema({ name: 'user', relations: { allowed: ['realm'], include: ['realm'] } as any }))
+                .toThrow(expect.objectContaining({ code: ErrorCode.KEY_UNKNOWN }));
+
+            expect(() => defineSchema({
+                name: 'user',
+                relations: {
+                    name: 'user',
+                    throwOnFailure: true,
+                    strict: true,
+                    schemaMapping: {},
+                    allowed: ['realm'],
+                    default: ['realm'],
+                    includeParents: true,
+                    mapping: { r: 'realm' },
+                    pathMapping: {},
+                    validate: () => true,
+                },
+            })).not.toThrow();
         });
 
         it('refuses a wildcard prefix the schema also declares a relation', () => {
