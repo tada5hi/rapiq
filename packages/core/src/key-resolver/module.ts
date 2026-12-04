@@ -1,0 +1,151 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import { AdapterError } from '../errors';
+import type { IField, IQuery } from '../parameter';
+import { ITSELF, collectConditionFields } from '../parameter';
+import { FieldOperator } from '../schema';
+import type {
+    IKeyResolver,
+    ResolveKeyOptions,
+    ResolvedKey,
+    ScopedKey,
+} from './types';
+
+/**
+ * The readings of the query key `name` as a key of the records of a
+ * relation path: one per dotted head that `isRelationPath` confirms,
+ * walking the segments from the left and stopping at the first head it
+ * does not confirm, longest relation path first; the root reading
+ * (`{ scope: '', name }`) comes last. A key never splits at the last dot
+ * alone: `attributes.app.theme` of the root reads as
+ * `{ scope: '', name: 'attributes.app.theme' }` unless `attributes` is a
+ * relation path.
+ *
+ * @internal
+ */
+export function toScopedKeys(
+    name: string,
+    isRelationPath: (path: string) => boolean = () => false,
+) : ScopedKey[] {
+    const output : ScopedKey[] = [];
+
+    let index = name.indexOf('.');
+
+    while (index > 0 && index < name.length - 1) {
+        const scope = name.substring(0, index);
+
+        if (!isRelationPath(scope)) {
+            break;
+        }
+
+        output.unshift({ scope, name: name.substring(index + 1) });
+
+        index = name.indexOf('.', index + 1);
+    }
+
+    output.push({ scope: '', name });
+
+    return output;
+}
+
+/**
+ * Read the query key `name` through `resolvers`: the first reading of
+ * {@link toScopedKeys} (longest relation path first) a resolver claims,
+ * else the longest reading with no resolver. Two resolvers claiming one
+ * reading are a server configuration fault
+ * (`featureUnsupported('key-resolver:overlap')`).
+ */
+export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, any>>(
+    resolvers: readonly RESOLVER[],
+    name: string,
+    options: ResolveKeyOptions<CONTEXT>,
+) : ResolvedKey<RESOLVER> {
+    const readings = toScopedKeys(name, options.isRelationPath);
+
+    for (const key of readings) {
+        let found : RESOLVER | undefined;
+
+        for (const resolver of resolvers) {
+            if (!resolver.has(key, options.context)) {
+                continue;
+            }
+
+            if (found) {
+                throw AdapterError.featureUnsupported('key-resolver:overlap');
+            }
+
+            found = resolver;
+        }
+
+        if (found) {
+            return { key, resolver: found };
+        }
+    }
+
+    return { key: readings[0] as ScopedKey, resolver: undefined };
+}
+
+/**
+ * Refuse what every adapter refuses on a claimed key, which is only
+ * mounted onto the record after the record was read: a sort by one
+ * (`featureUnsupported('sorts:key-resolver')`), a group or a measure
+ * over one (`groups:key-resolver`, `aggregates:key-resolver`), and the
+ * condition of an included field (`Field.condition`, hiding the field's
+ * value on some rows) reading one as an operand
+ * (`fields:condition-key-resolver`). The operands of a condition are
+ * keys of the records its field is read from: `resolve` places the field
+ * in its scope. `ITSELF` addresses the record (or the field) itself, no
+ * key, and an excluded field is never projected, so its condition never
+ * runs.
+ */
+export function assertKeyUsage(
+    query: Pick<IQuery, 'fields' | 'sorts' | 'groups' | 'aggregates'>,
+    resolve: (name: string) => ResolvedKey<unknown>,
+) : void {
+    const claims = (name: string) => typeof resolve(name).resolver !== 'undefined';
+
+    for (const sort of query.sorts.value) {
+        if (claims(sort.name)) {
+            throw AdapterError.featureUnsupported('sorts:key-resolver');
+        }
+    }
+
+    for (const group of query.groups?.value || []) {
+        if (claims(group.lowering?.field ?? group.name)) {
+            throw AdapterError.featureUnsupported('groups:key-resolver');
+        }
+    }
+
+    for (const aggregate of query.aggregates?.value || []) {
+        const field = aggregate.lowering?.field;
+
+        if (typeof field !== 'undefined' && claims(field)) {
+            throw AdapterError.featureUnsupported('aggregates:key-resolver');
+        }
+    }
+
+    for (const field of query.fields.value as IField[]) {
+        const { condition } = field;
+
+        if (!condition || field.operator === FieldOperator.EXCLUDE) {
+            continue;
+        }
+
+        const { scope } = resolve(field.name).key;
+
+        for (const operand of collectConditionFields(condition)) {
+            if (operand === ITSELF) {
+                continue;
+            }
+
+            if (claims(scope.length > 0 ? `${scope}.${operand}` : operand)) {
+                throw AdapterError.featureUnsupported('fields:condition-key-resolver');
+            }
+        }
+    }
+}

@@ -7,6 +7,7 @@
 
 export * from './build';
 export * from './errors';
+export * from './key-resolver';
 export * from './constants';
 export * from './parameter';
 export * from './parser';
@@ -15,9 +16,12 @@ export * from './types';
 
 export {
     isEmptyParameterInput,
+    isFreeFormKeyValid,
     isObject,
+    isPromiseLike,
     isPropertySet,
     isWildcardKey,
+    isWildcardPrefixValid,
     normalizeParameter,
     parseKey,
     resolveAliasedKey,

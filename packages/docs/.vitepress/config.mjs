@@ -84,6 +84,7 @@ export default defineConfig({
                         { text: 'Merging & Composition', link: '/guide/merging-queries' },
                         { text: 'Error Handling', link: '/guide/errors' },
                         { text: 'The Query AST', link: '/guide/query-ast' },
+                        { text: 'Key Resolvers', link: '/guide/key-resolvers' },
                     ],
                 },
                 {

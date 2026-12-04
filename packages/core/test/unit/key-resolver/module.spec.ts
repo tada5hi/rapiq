@@ -1,0 +1,207 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    AdapterError,
+    Aggregate,
+    Aggregates,
+    Field,
+    FieldOperator,
+    Fields,
+    Group,
+    Groups,
+    ITSELF,
+    Query,
+    Sort,
+    Sorts,
+    assertKeyUsage,
+    eq,
+    resolveKey,
+} from '../../../src';
+import { toScopedKeys } from '../../../src/key-resolver/module';
+import type { IKeyResolver, ScopedKey } from '../../../src';
+
+type Context = { calls: ScopedKey[] };
+
+/**
+ * A resolver claiming `names` on the relation paths `paths`.
+ */
+function claim(names: string[], paths: string[] = ['']) : IKeyResolver<Context> {
+    return {
+        has: (key, context) => {
+            context.calls.push(key);
+
+            return paths.includes(key.scope) && names.includes(key.name);
+        },
+        filter: () => undefined,
+        load: () => undefined,
+        mount: () => undefined,
+    };
+}
+
+function expectFeature(fn: () => unknown, feature: string) {
+    let error : unknown;
+
+    try {
+        fn();
+    } catch (e) {
+        error = e;
+    }
+
+    expect(error).toBeInstanceOf(AdapterError);
+    expect((error as AdapterError).feature).toEqual(feature);
+}
+
+const relations = ['user', 'user.realm'];
+const isRelationPath = (path: string) => relations.includes(path);
+
+describe('src/key-resolver', () => {
+    describe('toScopedKeys', () => {
+        it('reads an undotted key at the root', () => {
+            expect(toScopedKeys('locale', isRelationPath)).toEqual([{ scope: '', name: 'locale' }]);
+        });
+
+        it('reads a dotted key at the root without a relation path', () => {
+            expect(toScopedKeys('attributes.app.theme')).toEqual([
+                { scope: '', name: 'attributes.app.theme' },
+            ]);
+            expect(toScopedKeys('attributes.app.theme', isRelationPath)).toEqual([
+                { scope: '', name: 'attributes.app.theme' },
+            ]);
+        });
+
+        it('reads the longest relation path first', () => {
+            expect(toScopedKeys('user.realm.attributes.app', isRelationPath)).toEqual([
+                { scope: 'user.realm', name: 'attributes.app' },
+                { scope: 'user', name: 'realm.attributes.app' },
+                { scope: '', name: 'user.realm.attributes.app' },
+            ]);
+        });
+
+        it('stops at the first head that is no relation path', () => {
+            // `realm` alone is no relation path of the root.
+            expect(toScopedKeys('realm.user.name', isRelationPath)).toEqual([
+                { scope: '', name: 'realm.user.name' },
+            ]);
+        });
+
+        it('never splits at an empty segment', () => {
+            expect(toScopedKeys('user.', () => true)).toEqual([{ scope: '', name: 'user.' }]);
+            expect(toScopedKeys('.user', () => true)).toEqual([{ scope: '', name: '.user' }]);
+        });
+    });
+
+    describe('resolveKey', () => {
+        it('answers the reading a resolver claims, with its context', () => {
+            const resolver = claim(['locale'], ['user']);
+            const context : Context = { calls: [] };
+
+            expect(resolveKey([resolver], 'user.locale', { context, isRelationPath })).toEqual({
+                key: { scope: 'user', name: 'locale' },
+                resolver,
+            });
+            expect(context.calls).toEqual([{ scope: 'user', name: 'locale' }]);
+        });
+
+        it('reads a dotted wildcard key at the root, never at its last dot', () => {
+            const resolver = claim(['attributes.app.theme']);
+
+            expect(resolveKey([resolver], 'attributes.app.theme', { context: { calls: [] }, isRelationPath })).toEqual({
+                key: { scope: '', name: 'attributes.app.theme' },
+                resolver,
+            });
+        });
+
+        it('places an unclaimed key at its longest relation path', () => {
+            const resolver = claim(['locale']);
+
+            expect(resolveKey([resolver], 'user.attributes.app.theme', { context: { calls: [] }, isRelationPath })).toEqual({
+                key: { scope: 'user', name: 'attributes.app.theme' },
+                resolver: undefined,
+            });
+            expect(resolveKey([], 'name', { context: { calls: [] } })).toEqual({
+                key: { scope: '', name: 'name' },
+                resolver: undefined,
+            });
+        });
+
+        it('prefers the claim of the longer relation path', () => {
+            const root = claim(['user.locale']);
+            const user = claim(['locale'], ['user']);
+
+            expect(resolveKey([root, user], 'user.locale', { context: { calls: [] }, isRelationPath }).resolver).toBe(user);
+        });
+
+        it('refuses one reading two resolvers claim', () => {
+            expectFeature(
+                () => resolveKey([claim(['locale']), claim(['locale'])], 'locale', { context: { calls: [] } }),
+                'key-resolver:overlap',
+            );
+        });
+    });
+
+    describe('assertKeyUsage', () => {
+        const resolvers = [claim(['locale', 'attributes.app.theme']), claim(['locale'], ['user'])];
+        const resolve = (name: string) => resolveKey(resolvers, name, { context: { calls: [] }, isRelationPath });
+
+        it('accepts a query reading claimed keys as fields and filters', () => {
+            expect(() => assertKeyUsage(new Query({ fields: new Fields([new Field('locale'), new Field('user.locale')]) }), resolve)).not.toThrow();
+        });
+
+        it('refuses a sort by a claimed key', () => {
+            expectFeature(() => assertKeyUsage(new Query({ sorts: new Sorts([new Sort('user.locale', 'ASC')]) }), resolve), 'sorts:key-resolver');
+
+            expect(() => assertKeyUsage(new Query({ sorts: new Sorts([new Sort('user.name', 'ASC')]) }), resolve)).not.toThrow();
+        });
+
+        it('refuses a group or a measure over a claimed key', () => {
+            const lowering = (field: string) => ({
+                fn: undefined, 
+                field, 
+                args: [], 
+            });
+
+            expectFeature(() => assertKeyUsage(new Query({ groups: new Groups([new Group({ name: 'locale', lowering: lowering('locale') })]) }), resolve), 'groups:key-resolver');
+
+            expectFeature(() => assertKeyUsage(new Query({
+                aggregates: new Aggregates([new Aggregate({
+                    name: 'count',
+                    params: ['locale'],
+                    lowering: {
+                        fn: 'count', 
+                        field: 'locale', 
+                        args: [], 
+                    },
+                })]),
+            }), resolve), 'aggregates:key-resolver');
+        });
+
+        it('refuses a field condition reading a claimed key of the field\'s records', () => {
+            expectFeature(() => assertKeyUsage(new Query({ fields: new Fields([new Field('user.email', undefined, eq('locale', 'de'))]) }), resolve), 'fields:condition-key-resolver');
+
+            // the operand of a dotted root key reads at the root, not
+            // below the key's last dot.
+            expectFeature(() => assertKeyUsage(new Query({ fields: new Fields([new Field('attributes.app.theme', undefined, eq('locale', 'de'))]) }), resolve), 'fields:condition-key-resolver');
+
+            expect(() => assertKeyUsage(new Query({ fields: new Fields([new Field('user.email', undefined, eq('name', 'de'))]) }), resolve)).not.toThrow();
+        });
+
+        it('ignores the condition of an excluded field', () => {
+            // an excluded field is never projected, so its condition
+            // never runs.
+            const fields = new Fields([new Field('user.email', FieldOperator.EXCLUDE, eq('locale', 'de'))]);
+
+            expect(() => assertKeyUsage(new Query({ fields }), resolve)).not.toThrow();
+        });
+
+        it('accepts a condition on a claimed key addressing the record itself', () => {
+            const fields = new Fields([new Field('locale', undefined, eq(ITSELF, 'de'))]);
+
+            expect(() => assertKeyUsage(new Query({ fields }), resolve)).not.toThrow();
+        });
+    });
+});
