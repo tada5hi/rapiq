@@ -5,14 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { SimpleResourceKeys } from '../../../types';
+import type { KeyValueKeys, SimpleResourceKeys } from '../../../types';
 import type { KeyValidatableSchemaOptions, KeyValidator, KeyValidatorMany } from '../../types';
 
 export type RelationsOptions<
     T extends Record<string, any> = Record<string, any>,
     CONTEXT = any,
 > = KeyValidatableSchemaOptions<CONTEXT> & {
-    allowed?: SimpleResourceKeys<T>[],
+    allowed?: (SimpleResourceKeys<T> | KeyValueKeys<T>)[],
     /**
      * Relations included when the client sends no (or an empty)
      * relations input; any include of the client replaces them. Like
@@ -24,7 +24,7 @@ export type RelationsOptions<
      * a `mapping` alias is refused when the schema is defined. Applies
      * to the root schema of a parse only.
      */
-    default?: SimpleResourceKeys<T>[],
+    default?: (SimpleResourceKeys<T> | KeyValueKeys<T>)[],
     includeParents?: boolean | string[] | string,
     // maps input name to local name
     mapping?: Record<string, string>,
@@ -44,7 +44,7 @@ export type RelationsOptions<
      * schema is mapped to it. A key-value relation can neither be sorted by
      * nor entered further (`include=attributes.x`).
      */
-    keyValue?: SimpleResourceKeys<T>[],
+    keyValue?: (SimpleResourceKeys<T> | KeyValueKeys<T>)[],
     /**
      * Dynamic per-relation gate, e.g. an actor permission check.
      * Runs on the canonical relation name relative to this schema —
