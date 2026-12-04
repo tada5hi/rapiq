@@ -84,7 +84,7 @@ export const rapiqErrorHandler : ErrorRequestHandler = (err, req, res, next) => 
 
 Register it after the routes: `app.get('/users', getUsers); app.use(rapiqErrorHandler);`. Express 5 hands an error thrown by an async route to the error middleware; on Express 4, catch it in the route and call `next(e)`.
 
-## 4. The endpoint
+## 4. The endpoint {#_3-the-endpoint}
 
 ```typescript
 // src/routes/users.ts

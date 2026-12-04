@@ -146,7 +146,7 @@ The one emitted `NOT` negates a relation **presence test** (`{ realm: true }`), 
 ] } }
 ```
 
-A record whose elements satisfy the two conditions only separately does not match, on any backend. Trees mixing root and relation conditions are expanded distributively first (bounded; a tree beyond the bound fails typed instead of degrading), and every quantifier gains a `NOT: { relation: true }` empty-collection arm exactly when its interior holds at the all-null binding an empty collection contributes. [`elemMatch`](/guide/filters#elemmatch) remains the explicit same-element construct and maps onto the same single scope.
+A record whose elements satisfy the two conditions only separately does not match, on any backend. Trees mixing root and relation conditions are expanded distributively first (bounded; a tree beyond the bound fails typed instead of degrading), and every quantifier gains a `NOT: { relation: true }` empty-collection arm exactly when its interior holds at the all-null binding an empty collection contributes. [`elemMatch`](/guide/filters#nested-fields) remains the explicit same-element construct and maps onto the same single scope.
 
 ## Case sensitivity
 

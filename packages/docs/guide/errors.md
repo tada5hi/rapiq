@@ -152,7 +152,7 @@ A single-parameter parse names its parameter because the caller asked about one 
 
 Issues are plain data, never `Error` instances: a request may produce many, and only the one error a parse ultimately throws pays for a stack. Every issue is a **failure**: there is no severity, and nothing a parse does without rejecting anything (a substituted default, an entry a rejected relation dragged along) is recorded.
 
-The nodes are [blemish](https://github.com/tada5hi/blemish) issues, the shared issue-tree model, so a rapiq trace crosses library boundaries unchanged: a validator you call inside a [`validate` hook](/guide/schemas#validate-hooks) speaks the same shape, and a consumer can nest a rapiq trace inside its own. An issue is one of two node kinds, discriminated by `type`. Both carry:
+The nodes are [blemish](https://github.com/tada5hi/blemish) issues, the shared issue-tree model, so a rapiq trace crosses library boundaries unchanged: a validator you call inside a [`validate` hook](/guide/schemas#validate-hooks-parse-context) speaks the same shape, and a consumer can nest a rapiq trace inside its own. An issue is one of two node kinds, discriminated by `type`. Both carry:
 
 | Field | Meaning |
 |---|---|

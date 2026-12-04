@@ -232,7 +232,7 @@ A **to-many** path quantifies existentially, for the negated form too: the SQL b
 ] } } }
 ```
 
-A record whose elements satisfy the two conditions only separately does not match, on any backend. Trees mixing root and relation conditions are expanded distributively first, so the guarantee also covers nested expression-dialect input. [`elemMatch`](/guide/filters#elemmatch) remains the explicit same-element construct.
+A record whose elements satisfy the two conditions only separately does not match, on any backend. Trees mixing root and relation conditions are expanded distributively first, so the guarantee also covers nested expression-dialect input. [`elemMatch`](/guide/filters#nested-fields) remains the explicit same-element construct.
 
 ## Case sensitivity
 
