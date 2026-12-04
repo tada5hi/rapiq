@@ -137,6 +137,8 @@ type Dispatch = {
      * server contradiction (see ./residual.ts).
      */
     owned: boolean,
+    /** the leaf as it sits in the tree (before relocation) */
+    original: IFilter,
 };
 
 function isOwned(root: FiltersScope | undefined, owner: FiltersScope | undefined) : boolean {
@@ -169,6 +171,7 @@ function dispatch(leaf: IFilter, position: Position, root: FiltersScope | undefi
                 return undefined;
             },
             position: prefix,
+            original: leaf,
             owned: isOwned(root, position.owner),
         };
     }
@@ -179,6 +182,7 @@ function dispatch(leaf: IFilter, position: Position, root: FiltersScope | undefi
             schema: position.schema,
             leaf,
             position: '',
+            original: leaf,
             owned: isOwned(root, position.scope),
         };
     }
@@ -190,6 +194,7 @@ function dispatch(leaf: IFilter, position: Position, root: FiltersScope | undefi
             schema: owner.scope.schema,
             leaf,
             position: '',
+            original: leaf,
             owned: isOwned(root, owner.scope),
         };
     }
@@ -202,6 +207,7 @@ function dispatch(leaf: IFilter, position: Position, root: FiltersScope | undefi
         // ITSELF names no record at a schema position.
         place: (next) => (next === ITSELF ? undefined : `${prefix}.${next}`),
         position: prefix,
+        original: leaf,
         owned: isOwned(root, owner.scope),
     };
 }
@@ -250,6 +256,13 @@ function interiorOf(target: string, position: Position) : Position {
 }
 
 function place(input: ICondition, target: Dispatch) : ICondition {
+    // the hook's own leaf returned inside a compound (`and(filter,
+    // residual)`) goes back as the leaf it stands for: only a NEW
+    // condition is placed (and possibly refused).
+    if (input === target.leaf) {
+        return target.original;
+    }
+
     const fn = target.place;
 
     if (!fn) {
@@ -305,13 +318,13 @@ function settle(
 
     // The replacement stands in for the leaf, so it inherits
     // relation-pruning preservation.
-    const result = leaf.preserved ? preserve(placed) : placed;
-
+    // only nodes the hook introduced are its residual: neither the leaf
+    // itself nor the preserve() wrap a server-preserved leaf passes on.
     if (target.owned) {
-        markOwnerResidual(result);
+        markOwnerResidual(placed, leaf);
     }
 
-    return result;
+    return leaf.preserved ? preserve(placed) : placed;
 }
 
 function rebuild(input: IFilters, conditions: ICondition[]) : ICondition | undefined {

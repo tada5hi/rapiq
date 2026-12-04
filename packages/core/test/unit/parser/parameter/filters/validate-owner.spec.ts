@@ -274,7 +274,7 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
             const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
 
             expect(() => applyFiltersSchemaValidation(and(eq('realm.name', 'x')), scope.schema, undefined, { scope }))
-                .toThrowError(SchemaError);
+                .toThrowError(expect.objectContaining({ name: SchemaError.name, code: ErrorCode.KEY_INVALID }));
         });
 
         it('should refuse an element residual on the column itself', () => {
@@ -295,7 +295,7 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
                 scope.schema,
                 undefined,
                 { scope },
-            )).toThrowError(SchemaError);
+            )).toThrowError(expect.objectContaining({ name: SchemaError.name, code: ErrorCode.KEY_INVALID }));
         });
 
         it('should keep a preserved leaf preserved through owner dispatch and re-prefixing', () => {
@@ -318,6 +318,32 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
 
             expect(replacement.preserved).toBe(true);
             expect(replacement.value.map((child) => (child as IFilter).field)).toEqual(['realm.name', 'realm.tenant']);
+        });
+
+        it('should place the hook\'s own element leaf returned inside a compound', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                filters: {
+                    arrays: ['tags'],
+                    // the element ITSELF reaches the hook as the column path.
+                    validate: (leaf) => (leaf.field === 'tags' && leaf.operator !== 'elemMatch' ?
+                        and(leaf, eq('tags.label', 'z')) :
+                        leaf),
+                },
+            }));
+
+            const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+
+            const output = applyFiltersSchemaValidation(
+                and(elemMatch('tags', eq(ITSELF, 'x'))),
+                scope.schema,
+                undefined,
+                { scope },
+            );
+
+            expect(output).toEqual(and(elemMatch('tags', and(eq(ITSELF, 'x'), eq('label', 'z')))));
         });
     });
 
@@ -362,6 +388,29 @@ describe('src/parser/parameter/filters/validate.ts (owner dispatch)', () => {
                 expect(pruneFiltersByRelations(validated, ['realm'], undefined, collector).value).toEqual([]);
                 expect(collector.failed).toBe(true);
             }
+        });
+
+        it('should keep the server contradiction for a server-preserved leaf judged by an owner hook', () => {
+            // the realm hook adds an unpreserved residual; the preservation
+            // is the server's (a preserved leaf), so it is not an owner residual.
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({ name: 'user', schemaMapping: { realm: 'realm' } }));
+            registry.add(defineSchema({
+                name: 'realm',
+                filters: { validate: (leaf) => and(leaf, eq('tenant', 't1')) },
+            }));
+
+            const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
+            const validated = applyFiltersSchemaValidation(
+                and(preserve(eq('realm.name', 'x'))),
+                scope.schema,
+                undefined,
+                { scope },
+            ) as Filters;
+
+            expect(() => pruneFiltersByRelations(validated, ['realm']))
+                .toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_PRESERVED_CONDITION_PRUNED }));
         });
 
         it('should keep raising the server contradiction for a root residual', () => {

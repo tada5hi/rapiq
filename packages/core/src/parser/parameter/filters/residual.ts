@@ -23,25 +23,31 @@ import type { ICondition } from '../../../parameter';
 const OWNER_RESIDUALS = new WeakSet<ICondition>();
 
 /**
- * Mark every preserved node of a replacement an owner hook returned.
+ * Mark every preserved node of a replacement an owner hook returned,
+ * except `leaf`, the judged leaf itself (and everything below it), which
+ * the hook did not introduce.
  *
  * @internal
  */
-export function markOwnerResidual(input: ICondition) : void {
+export function markOwnerResidual(input: ICondition, leaf?: ICondition) : void {
+    if (input === leaf) {
+        return;
+    }
+
     if (input.preserved === true) {
         OWNER_RESIDUALS.add(input);
     }
 
     if (isFilters(input)) {
         for (const child of input.value) {
-            markOwnerResidual(child);
+            markOwnerResidual(child, leaf);
         }
 
         return;
     }
 
     if (isFilter(input) && isCondition(input.value)) {
-        markOwnerResidual(input.value);
+        markOwnerResidual(input.value, leaf);
     }
 }
 
