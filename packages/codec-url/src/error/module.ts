@@ -76,10 +76,16 @@ export function formatErrors(
  * unknown codec stamp. The build layer's `KEY_VALUE_INVALID` is not one: it
  * is raised for a query the server built.
  *
+ * The decision goes by the error, not by where it was raised: a server-side
+ * `codec.encode()` that fails with the same codes (an unknown codec name, a
+ * schema-aware encode the schema rejects) would be answered as a client
+ * error too. Keep such encodes out of the scope this guards, or rethrow
+ * their errors wrapped.
+ *
  * ```ts
  * try {
  *     const query = codec.decode(request.query, { schema: 'user' });
- *     adapter.execute(query);
+ *     if (query) adapter.execute(query);
  * } catch (e) {
  *     const errors = formatClientErrors(e, { status: '400' });
  *     if (!errors) throw e;
@@ -91,13 +97,17 @@ export function formatClientErrors(
     input: unknown,
     options: FormatErrorsOptions = {},
 ) : FormattedError[] | undefined {
-    if (isParseError(input)) {
+    if (isParseError(input) && input.issues.length > 0) {
         return formatErrors(input.issues, options);
     }
 
     let error : FormattedError | undefined;
 
-    if (isAdapterError(input) && input.code === ErrorCode.KEY_VALUE_INVALID) {
+    if (
+        // a parse error raised without a trace (rapiq's parsers always record one)
+        isParseError(input) ||
+        (isAdapterError(input) && input.code === ErrorCode.KEY_VALUE_INVALID)
+    ) {
         error = { code: input.code, detail: input.message };
     } else if (isBaseError(input) && input.code === ErrorCode.CODEC_UNRESOLVABLE) {
         error = {

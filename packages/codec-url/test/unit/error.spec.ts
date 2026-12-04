@@ -142,6 +142,15 @@ describe('src/error/*.ts', () => {
                 .toEqual(formatErrors(error.issues, { status: '400' }));
         });
 
+        it('should render a parse error without a trace as one error', () => {
+            const error = new ParseError({ message: 'Invalid input.', code: ErrorCode.INPUT_INVALID });
+
+            expect(formatClientErrors(error)).toEqual([{
+                code: ErrorCode.INPUT_INVALID,
+                detail: 'Invalid input.',
+            }]);
+        });
+
         it('should render an operand an adapter refused', () => {
             // no source: the adapter does not say which parameter carried it
             expect(formatClientErrors(AdapterError.keyValueInvalid('realm.id'), { status: '400' })).toEqual([{
