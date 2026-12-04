@@ -9,17 +9,18 @@ import type { IFields, IQuery } from '@rapiq/core';
 import { Field, Fields, Query } from '@rapiq/core';
 
 /**
- * Drop the value gates and key gates of a decoded field set.
+ * Drop the per-row and name suffix conditions of a decoded field set.
  *
  * The schema-aware encode pass runs its own output through the
  * schema-bound decoder, which re-invokes the schema's `fields.validate`
  * hook, and a hook may answer with an `ICondition`. That verdict is an
- * *acceptance*: the field stays requestable, its value is merely gated
- * on the rows the condition matches. The wire the server would accept
- * therefore still names the field, so the validation round trip must
- * discard the gate it just derived instead of tripping the encoder's
- * condition guard on it. A key gate the hook answers for a whole-prefix
- * read (`attributes.*`) is an acceptance of the same kind.
+ * *acceptance*: the field stays requestable, its value is merely hidden
+ * on the rows the condition does not match. The wire the server would
+ * accept therefore still names the field, so the validation round trip
+ * must discard the condition it just derived instead of tripping the
+ * encoder's condition guard on it. A name suffix condition the hook
+ * answers for a whole-prefix read (`attributes.*`) is an acceptance of
+ * the same kind.
  *
  * Conditions on the *caller's* input query are a different matter and
  * stay a hard encode failure (see the fields visitor).
@@ -31,8 +32,8 @@ export function stripFieldConditions(input: IFields) : IFields {
 
     const value = input.value.map((field) => {
         if (
-            typeof (field.valueGate ?? field.condition) === 'undefined' &&
-            typeof field.keyGate === 'undefined'
+            typeof field.condition === 'undefined' &&
+            typeof field.nameSuffixCondition === 'undefined'
         ) {
             return field;
         }

@@ -140,7 +140,7 @@ collectQueryTags({
 
 ### What is not cached
 
-`isCacheable(query)` is `false` when any `Field`, at the root or under a relation, carries a value gate (`Field.valueGate`). That is a per-actor visibility verdict a schema hook attached (see [field conditions](/guide/fields)): the projection depends on who asked, which the key cannot carry. `rememberQuery` calls the read directly for such a query.
+`isCacheable(query)` is `false` when any `Field`, at the root or under a relation, carries a `condition`. That is a per-actor visibility verdict a schema hook attached (see [field conditions](/guide/fields)): the projection depends on who asked, which the key cannot carry. `rememberQuery` calls the read directly for such a query.
 
 It is also `false` when any `Relation` carries a key gate (`keyValueGate`): the parser binds one onto a [key-value relation](/guide/relations#gating-keys) when the root schema declares a fields `validate` / `validateMany` hook, and the gate decides per request which keys a whole-map read keeps. A key-value relation without a gate is cacheable, and so is a gated one whose keys the fieldset names (`fields[attributes]=department`): only those keys load, judged at parse time, and the gate never runs.
 

@@ -479,9 +479,10 @@ function readVerdict(
  * rather than silently dropped.
  *
  * A whole-prefix read is judged under its wildcard entry
- * (`attributes.*`): its condition is a key gate, a condition over the
- * key name (see {@link isKeyGateCondition}). One that names any other
- * field has no meaning over a key and is refused the same way.
+ * (`attributes.*`): its condition restricts which suffixes after the
+ * prefix the read returns, a condition over the suffix (see
+ * {@link isNameSuffixCondition}). One that names any other field has
+ * no meaning over a suffix and is refused the same way.
  */
 function settle(
     verdict: KeyValidationVerdict,
@@ -492,7 +493,7 @@ function settle(
         if (
             options.conditions &&
             entry.schema.parameter === Parameter.FIELDS &&
-            (!isWildcardKey(entry.key) || isKeyGateCondition(verdict))
+            (!isWildcardKey(entry.key) || isNameSuffixCondition(verdict))
         ) {
             options.conditions.set(entry.path, verdict);
 
@@ -506,15 +507,15 @@ function settle(
 }
 
 /**
- * Whether `condition` is a valid key gate: `Filter` leaves combined by
- * `Filters` (`and`, `or`, `not`), each leaf naming the field `ITSELF`
- * (the key below the prefix) and comparing it with a value. A leaf
- * naming any other field, an array operator interior and an opaque
- * custom condition have no meaning over a key name.
+ * Whether `condition` is a valid name suffix condition: `Filter` leaves
+ * combined by `Filters` (`and`, `or`, `not`), each leaf naming the field
+ * `ITSELF` (the suffix after the prefix) and comparing it with a value.
+ * A leaf naming any other field, an array operator interior and an
+ * opaque custom condition have no meaning over a suffix.
  */
-function isKeyGateCondition(condition: ICondition) : boolean {
+function isNameSuffixCondition(condition: ICondition) : boolean {
     if (isFilters(condition)) {
-        return condition.value.every((child) => isKeyGateCondition(child));
+        return condition.value.every((child) => isNameSuffixCondition(child));
     }
 
     if (isFilter(condition)) {

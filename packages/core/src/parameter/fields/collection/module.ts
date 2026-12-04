@@ -9,7 +9,7 @@ import { MergeError } from '../../../errors';
 import type { ICondition } from '../../filters';
 import { and } from '../../filters/helpers';
 import type { IField } from '../record';
-import { Field, getValueGate } from '../record';
+import { Field } from '../record';
 import { FieldOperator } from '../../../schema';
 import {
     isWildcardKey,
@@ -25,23 +25,25 @@ type FieldsExecuteOptions = {
 
 /**
  * Refuse a collision of two occurrences of one name whose `survivor`
- * would discard the value gate of `item`: a gate is a server-authored
+ * would discard the condition of `item`: a condition is a server-authored
  * authorization decision, and dropping it silently would widen
  * disclosure. The identical condition instance on both is fine.
  */
-function assertValueGateKept(survivor: IField, item: IField) : void {
-    const valueGate = getValueGate(item);
-
-    if (typeof valueGate !== 'undefined' && valueGate !== getValueGate(survivor)) {
+function assertConditionKept(survivor: IField, item: IField) : void {
+    if (
+        typeof item.condition !== 'undefined' &&
+        item.condition !== survivor.condition
+    ) {
         throw MergeError.fieldsConditionDiscarded(item.name);
     }
 }
 
 /**
- * Compose two key gates of one name: a key is exposed only if both keep
- * it. Either side absent (or both the same instance) yields the other.
+ * Compose two name suffix conditions of one name: a key is exposed only
+ * if both keep it. Either side absent (or both the same instance) yields
+ * the other.
  */
-function composeKeyGates(
+function composeNameSuffixConditions(
     left: ICondition | undefined,
     right: ICondition | undefined,
 ) : ICondition | undefined {
@@ -67,18 +69,18 @@ export class Fields implements IFields {
      * Keyed by name, left/receiver priority; order = first occurrence.
      * Immutable — returns a new collection.
      *
-     * A name collision that would discard a value gate (see
-     * `IField.valueGate`) throws a typed MergeError instead: a gate is a
-     * server-authored authorization decision, and dropping it silently
-     * would widen disclosure. The surviving node keeping the identical
-     * condition instance is fine; anything else refuses. Filters express
-     * the same protection differently: a preserved condition stays atomic
-     * through `Filters.merge()` because a filter can be combined as a
-     * conjunct while a field is either gated or not.
+     * A name collision that would discard a per-row condition (see
+     * `IField.condition`) throws a typed MergeError instead: a condition
+     * is a server-authored authorization decision, and dropping it
+     * silently would widen disclosure. The surviving node keeping the
+     * identical condition instance is fine; anything else refuses. Filters
+     * express the same protection differently: a preserved condition stays
+     * atomic through `Filters.merge()` because a filter can be combined as
+     * a conjunct while a field either carries a condition or not.
      *
-     * A key gate (`IField.keyGate`) survives from either side: when both
-     * occurrences carry one, they compose with `and()`, so a loaded key is
-     * exposed only if both keep it.
+     * A name suffix condition (`IField.nameSuffixCondition`) survives from
+     * either side: when both occurrences carry one, they compose with
+     * `and()`, so a loaded key is exposed only if both keep it.
      */
     merge(other: IFields) : IFields {
         const output : IField[] = [];
@@ -91,14 +93,20 @@ export class Fields implements IFields {
             if (typeof position !== 'undefined') {
                 const survivor = output[position] as IField;
 
-                assertValueGateKept(survivor, item);
+                assertConditionKept(survivor, item);
 
-                if (item.keyGate && item.keyGate !== survivor.keyGate) {
+                if (
+                    item.nameSuffixCondition &&
+                    item.nameSuffixCondition !== survivor.nameSuffixCondition
+                ) {
                     output[position] = new Field(
                         survivor.name,
                         survivor.operator,
-                        getValueGate(survivor),
-                        composeKeyGates(survivor.keyGate, item.keyGate),
+                        survivor.condition,
+                        composeNameSuffixConditions(
+                            survivor.nameSuffixCondition,
+                            item.nameSuffixCondition,
+                        ),
                     );
                 }
 
@@ -193,14 +201,14 @@ export class Fields implements IFields {
 
     /**
      * Rebuild the resolved field `name`. The include/exclude operator is
-     * deliberately consumed (execute() resolves it), but a value gate
-     * is orthogonal metadata and must survive, so a gated field cannot
-     * lose its gate by being run through the projection resolver.
+     * deliberately consumed (execute() resolves it), but a per-row
+     * condition is orthogonal metadata and must survive, so a field cannot
+     * lose its condition by being run through the projection resolver.
      *
      * A name listed more than once collapses like a merge collision: the
-     * first occurrence survives, a later one carrying a different value
-     * gate throws `FIELDS_CONDITION_DISCARDED` rather than lose it, and the
-     * key gates of every occurrence compose with `and()`.
+     * first occurrence survives, a later one carrying a different condition
+     * throws `FIELDS_CONDITION_DISCARDED` rather than lose it, and the name
+     * suffix conditions of every occurrence compose with `and()`.
      */
     protected rebuild(name: string) : IField {
         const [source, ...others] = this.value.filter((item) => item.name === name);
@@ -209,15 +217,18 @@ export class Fields implements IFields {
             return new Field(name);
         }
 
-        let { keyGate } = source;
+        let { nameSuffixCondition } = source;
 
         for (const item of others) {
-            assertValueGateKept(source, item);
+            assertConditionKept(source, item);
 
-            keyGate = composeKeyGates(keyGate, item.keyGate);
+            nameSuffixCondition = composeNameSuffixConditions(
+                nameSuffixCondition,
+                item.nameSuffixCondition,
+            );
         }
 
-        return new Field(name, undefined, getValueGate(source), keyGate);
+        return new Field(name, undefined, source.condition, nameSuffixCondition);
     }
 
     protected toUnique(input: string[]) : string[] {

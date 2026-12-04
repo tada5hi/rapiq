@@ -255,14 +255,14 @@ describe('wildcard allow-list entries', () => {
             expect(none.value.map((field) => field.name)).toEqual(['id']);
         });
 
-        it('keeps the key gate of a field', () => {
-            const gate = not(eq(ITSELF, 'salary'));
-            const output = new Fields([new Field('attributes', undefined, undefined, gate)]).execute(options);
+        it('keeps the name suffix condition of a field', () => {
+            const condition = not(eq(ITSELF, 'salary'));
+            const output = new Fields([new Field('attributes', undefined, undefined, condition)]).execute(options);
 
-            expect(output.value[0]!.keyGate).toBe(gate);
+            expect(output.value[0]!.nameSuffixCondition).toBe(condition);
         });
 
-        it('composes the key gates of every occurrence of a name', () => {
+        it('composes the name suffix conditions of every occurrence of a name', () => {
             const left = not(eq(ITSELF, 'a'));
             const right = not(eq(ITSELF, 'b'));
             const fields = new Fields([
@@ -272,12 +272,12 @@ describe('wildcard allow-list entries', () => {
 
             for (const output of [fields.execute(options), fields.execute({ default: [], allowed: [] })]) {
                 expect(output.value.map((field) => field.name)).toEqual(['attributes']);
-                expect(output.value[0]!.keyGate).toEqual(and(left, right));
+                expect(output.value[0]!.nameSuffixCondition).toEqual(and(left, right));
             }
         });
     });
 
-    describe('key gate', () => {
+    describe('name suffix condition', () => {
         const a = not(eq(ITSELF, 'a'));
         const b = not(startsWith(ITSELF, 'b.'));
 
@@ -286,12 +286,12 @@ describe('wildcard allow-list entries', () => {
             const right = new Fields([new Field('attributes', undefined, undefined, b)]);
             const only = new Fields([new Field('attributes')]);
 
-            expect(left.merge(right).value[0]!.keyGate).toEqual(and(a, b));
-            expect(only.merge(left).value[0]!.keyGate).toBe(a);
-            expect(left.merge(only).value[0]!.keyGate).toBe(a);
-            expect(left.merge(left).value[0]!.keyGate).toBe(a);
+            expect(left.merge(right).value[0]!.nameSuffixCondition).toEqual(and(a, b));
+            expect(only.merge(left).value[0]!.nameSuffixCondition).toBe(a);
+            expect(left.merge(only).value[0]!.nameSuffixCondition).toBe(a);
+            expect(left.merge(left).value[0]!.nameSuffixCondition).toBe(a);
             expect(mergeQueries(new Query({ fields: left }), new Query({ fields: right }))
-                .fields.value[0]!.keyGate).toEqual(and(a, b));
+                .fields.value[0]!.nameSuffixCondition).toEqual(and(a, b));
         });
 
         function judge(verdict: unknown, path = 'user.attributes') {
@@ -335,25 +335,25 @@ describe('wildcard allow-list entries', () => {
             expect(judge(false).rejected).toEqual(['user.attributes']);
         });
 
-        it('takes a condition over ITSELF as the key gate', () => {
-            for (const gate of [
+        it('takes a condition over ITSELF as the name suffix condition', () => {
+            for (const condition of [
                 not(eq(ITSELF, 'salary')),
                 or(startsWith(ITSELF, 'app.'), eq(ITSELF, 'department')),
                 and(),
             ]) {
-                const { conditions, rejected } = judge(gate);
+                const { conditions, rejected } = judge(condition);
 
                 expect(rejected).toEqual([]);
-                expect(conditions.get('user.attributes')).toBe(gate);
+                expect(conditions.get('user.attributes')).toBe(condition);
             }
         });
 
-        it('refuses a key gate naming any other field than ITSELF', () => {
-            for (const gate of [
+        it('refuses a name suffix condition naming any other field than ITSELF', () => {
+            for (const condition of [
                 eq('realm_id', 'a'),
                 and(eq(ITSELF, 'x'), eq('realm_id', 'a')),
             ]) {
-                const { conditions, rejected } = judge(gate);
+                const { conditions, rejected } = judge(condition);
 
                 expect(rejected).toEqual(['user.attributes']);
                 expect(conditions.size).toBe(0);
