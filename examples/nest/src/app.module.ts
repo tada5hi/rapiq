@@ -6,7 +6,9 @@
  */
 
 import { Module } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { RapiqExceptionFilter } from './rapiq/error.filter.ts';
 import { Realm } from './users/realm.entity.ts';
 import { User } from './users/user.entity.ts';
 import { UsersModule } from './users/users.module.ts';
@@ -20,6 +22,9 @@ import { UsersModule } from './users/users.module.ts';
             synchronize: true,
         }),
         UsersModule,
+    ],
+    providers: [
+        { provide: APP_FILTER, useClass: RapiqExceptionFilter },
     ],
 })
 export class AppModule {}

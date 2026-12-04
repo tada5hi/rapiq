@@ -5,7 +5,7 @@ A runnable NestJS + TypeORM app serving one rapiq-powered list endpoint, `GET /u
 ## What it shows
 
 - `src/schema.ts`: the contract; which fields, filters, relations, sorts and page sizes a client may request.
-- `src/rapiq/`: the Nest glue. `@RapiqQuery('user')` hands the raw query string to `RapiqQueryPipe`, which decodes it against the schema and answers contract violations with a `400` listing every rejected key.
+- `src/rapiq/`: the Nest glue. `@RapiqQuery('user')` hands the raw query string to `RapiqQueryPipe`, which decodes it against the schema. `RapiqExceptionFilter` answers errors caused by the client (contract violations, an operand the column cannot hold, an unknown codec stamp) with a `400` listing every rejected key; everything else stays a `500`.
 - `src/users/users.controller.ts`: applies the validated query to a TypeORM query builder with `@rapiq/adapter-typeorm` and returns `data` plus a `meta` block.
 
 The database is in-memory SQLite, seeded on startup with two realms and four users.
@@ -36,6 +36,7 @@ curl -g 'http://localhost:3000/users?filter[age]=>=18&sort=-age'
 | `/users?page[limit]=2&page[offset]=2` | paged |
 | `/users?page[limit]=100` | `400`: above the maximum of 50 |
 | `/users?filter[email]=x` | `400`: key not allowed |
+| `/users?filter[realm.id]=abc` | `400`: not a uuid |
 
 ## Using it in your own app
 

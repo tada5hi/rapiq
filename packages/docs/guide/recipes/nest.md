@@ -2,7 +2,7 @@
 
 *A variant of [chapter 3](/guide/recipes/express-typeorm) of the [recipes storyline](/guide/recipes/): the same realm/user API, wired into NestJS. The contract (`src/schema.ts`) and the codec (`src/codec.ts`) are reused verbatim; only the HTTP glue changes.*
 
-Rapiq needs no Nest module. Two small pieces connect it: a parameter decorator that hands the raw query string to a pipe, and the pipe that decodes it against a schema and turns contract violations into `400`s. Controllers then receive a validated `IQuery` like any other argument. Neither piece knows about the database: the controller hands the query to whichever backend adapter you use (TypeORM, Prisma or Drizzle below).
+Rapiq needs no Nest module. Three small pieces connect it: a parameter decorator that hands the raw query string to a pipe, the pipe that decodes it against a schema, and an exception filter that turns errors caused by the client into `400`s. Controllers then receive a validated `IQuery` like any other argument. None of the pieces knows about the database: the controller hands the query to whichever backend adapter you use (TypeORM, Prisma or Drizzle below).
 
 ::: tip Runnable example
 The TypeORM variant of this recipe is a complete, tested Nest application in the repository: [`examples/nest`](https://github.com/tada5hi/rapiq/tree/master/examples/nest).
@@ -15,8 +15,9 @@ src/
 ├── schema.ts                 # schemas + registry (from chapter 3)
 ├── codec.ts                  # shared URL codec (from chapter 3)
 ├── rapiq/
-│   ├── query.pipe.ts         # decode + validate, 400 on violations
-│   └── query.decorator.ts    # @RapiqQuery('user'), backend-independent
+│   ├── query.pipe.ts         # decode + validate against a schema
+│   ├── query.decorator.ts    # @RapiqQuery('user'), backend-independent
+│   └── error.filter.ts       # client errors become 400s
 └── users/users.controller.ts # the only backend-specific file
 ```
 
@@ -25,8 +26,7 @@ src/
 ```typescript
 // src/rapiq/query.pipe.ts
 import { BadRequestException, type PipeTransform } from '@nestjs/common';
-import { type IQuery, isParseError } from '@rapiq/core';
-import { formatErrors } from '@rapiq/codec-url';
+import type { IQuery } from '@rapiq/core';
 import { codec } from '../codec';
 
 export type RapiqInput = {
@@ -38,22 +38,11 @@ export class RapiqQueryPipe implements PipeTransform<RapiqInput, Promise<IQuery>
     constructor(protected readonly schema: string) {}
 
     async transform(input: RapiqInput) : Promise<IQuery> {
-        let query : IQuery | null;
-        try {
-            query = await codec.decodeAsync(input.query, {
-                schema: this.schema,
-                context: input.context,
-            });
-        } catch (e) {
-            if (isParseError(e)) {
-                // every violation of the request, not just the first one
-                throw new BadRequestException({
-                    errors: formatErrors(e.issues, { status: '400' }),
-                });
-            }
-
-            throw e;
-        }
+        // a ParseError (or a CodecError) propagates to the exception filter
+        const query = await codec.decodeAsync(input.query, {
+            schema: this.schema,
+            context: input.context,
+        });
 
         if (!query) {
             throw new BadRequestException('Invalid query input.');
@@ -64,7 +53,7 @@ export class RapiqQueryPipe implements PipeTransform<RapiqInput, Promise<IQuery>
 }
 ```
 
-`decodeAsync` lets the schema's validate hooks be asynchronous (a permission lookup, for example); with synchronous hooks only, `decode` works the same way. Errors that are not parse errors are rethrown, so a server fault stays a `500` instead of turning into a client error.
+`decodeAsync` lets the schema's validate hooks be asynchronous (a permission lookup, for example); with synchronous hooks only, `decode` works the same way. The pipe does not catch anything: errors are mapped in one place, the [exception filter](#3-the-exception-filter), because the adapter in the controller can raise a client error too.
 
 ## 2. The decorator
 
@@ -97,7 +86,62 @@ The decorator reads the **raw query string** rather than `@Query()`. That keeps 
 
 Replace `request.user` with whatever your authentication guard attaches to the request; it reaches the schema's validate hooks as `context`, see [Authorization & Scoping](/guide/recipes/authorization).
 
-## 3. The controller
+## 3. The exception filter
+
+Three rapiq errors are the client's fault: a `ParseError` (the request breaks the contract), an `AdapterError` with `KEY_VALUE_INVALID` (an operand the column cannot hold, such as `filter[realm.id]=abc` against a uuid key) and a `CodecError` with `CODEC_UNRESOLVABLE` (an unknown `codec=` stamp). The filter answers them with a `400` and hands everything else to Nest's default handling, so a server fault stays a `500`. See [mapping to HTTP responses](/guide/errors#mapping-to-http-responses).
+
+```typescript
+// src/rapiq/error.filter.ts
+import { type ArgumentsHost, BadRequestException, Catch } from '@nestjs/common';
+import { BaseExceptionFilter } from '@nestjs/core';
+import { ErrorCode, isBaseError, isParseError } from '@rapiq/core';
+import { formatErrors } from '@rapiq/codec-url';
+
+const CLIENT_ERROR_CODES : string[] = [
+    ErrorCode.KEY_VALUE_INVALID,
+    ErrorCode.CODEC_UNRESOLVABLE,
+];
+
+@Catch()
+export class RapiqExceptionFilter extends BaseExceptionFilter {
+    override catch(exception: unknown, host: ArgumentsHost) : void {
+        if (isParseError(exception)) {
+            // every violation of the request, not just the first one
+            super.catch(new BadRequestException({
+                errors: formatErrors(exception.issues, { status: '400' }),
+            }), host);
+            return;
+        }
+
+        if (isBaseError(exception) && CLIENT_ERROR_CODES.includes(exception.code)) {
+            super.catch(new BadRequestException({
+                errors: [{ code: exception.code, detail: exception.message, status: '400' }],
+            }), host);
+            return;
+        }
+
+        super.catch(exception, host);
+    }
+}
+```
+
+Register it for the whole application in the root module:
+
+```typescript
+// src/app.module.ts
+import { APP_FILTER } from '@nestjs/core';
+import { RapiqExceptionFilter } from './rapiq/error.filter';
+
+@Module({
+    // imports: TypeOrmModule.forRoot(...), UsersModule, ...
+    providers: [
+        { provide: APP_FILTER, useClass: RapiqExceptionFilter },
+    ],
+})
+export class AppModule {}
+```
+
+## 4. The controller
 
 The controller is the only place the backend shows up. The decorator, the pipe and the `meta` envelope stay identical; only the lines between receiving the query and returning the data change.
 
@@ -229,4 +273,4 @@ GET /users?filter[secret]=x                           400: key not allowed
 
 - **Scope by the authenticated user**: the decorator already forwards `request.user` as the parse context; add server conditions as shown in [Authorization & Scoping](/guide/recipes/authorization).
 - **Testing without a database**: run the same query against fixture arrays with [`@rapiq/adapter-memory`](/guide/recipes/testing-memory); the decorator and the pipe need no change.
-- **Error shape**: the pipe returns JSON:API-style `errors`; if your API has its own error envelope, map `e.issues` in the pipe or let a Nest exception filter format a rethrown `ParseError`.
+- **Error shape**: the filter returns JSON:API-style `errors`; if your API has its own error envelope, change the two `BadRequestException` bodies in the filter.

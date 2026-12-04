@@ -87,13 +87,42 @@ describe('GET /users', () => {
         const { status, body } = await get('?page[limit]=100');
 
         expect(status).toBe(400);
-        expect(body.errors.length).toBeGreaterThan(0);
+        expect(body.errors).toMatchObject([{
+            code: 'limitExceeded',
+            status: '400',
+            source: { parameter: 'page' },
+        }]);
     });
 
     it('should reject a filter on a key that is not allowed', async () => {
         const { status, body } = await get('?filter[email]=x');
 
         expect(status).toBe(400);
-        expect(body.errors[0].code).toBeDefined();
+        expect(body.errors).toMatchObject([{
+            code: 'keyNotAllowed',
+            status: '400',
+            source: { parameter: 'filter' },
+        }]);
+    });
+
+    it('should reject an operand the column cannot hold', async () => {
+        // realm ids are uuids: the adapter refuses the operand
+        const { status, body } = await get('?filter[realm.id]=abc');
+
+        expect(status).toBe(400);
+        expect(body.errors).toMatchObject([{ code: 'keyValueInvalid', status: '400' }]);
+    });
+
+    it('should reject an unknown codec stamp', async () => {
+        const { status, body } = await get('?codec=unknown');
+
+        expect(status).toBe(400);
+        expect(body.errors).toMatchObject([{ code: 'codecUnresolvable', status: '400' }]);
+    });
+
+    it('should keep unknown routes a 404', async () => {
+        const response = await fetch(`${baseURL}/unknown`);
+
+        expect(response.status).toBe(404);
     });
 });

@@ -320,6 +320,7 @@ app.get('/users', async (req, res) => {
 
 - `ParseError` (with `throwOnFailure`) → **400**: the client broke the contract; inspect `e.issues` for each offending key. The aggregate envelope's `e.message` does not name a specific key.
 - `BuildError` / `MergeError` / `AdapterError` / `SchemaError` on the server → **500**: these mean *your* code produced or forwarded something invalid. The exception is an `AdapterError` carrying `KEY_VALUE_INVALID`: an operand the column's type cannot hold, which is a **400** when it came from the client. The adapter cannot tell who wrote the operand, so a condition your own code injects (a validate-hook replacement, a policy conjunct) must hold valid values for its column, or it raises the same code.
+- `CodecError` with `CODEC_UNRESOLVABLE` on decode → **400**: the client stamped a `codec=` name the server does not know.
 - `AdapterError` on the caller (encode) → fix the query or switch wire dialect; it never leaves the caller.
 
 ## Adding failure modes of your own
