@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { arrayToPath } from 'pathtrace';
 import {
     BaseParser,
     DEFAULT_ID,
@@ -312,6 +313,17 @@ export class SimpleFiltersParser extends BaseParser<
                 continue;
             }
 
+            // a key below a wildcard prefix (`attributes.app.theme`) is one
+            // key of its level, dots included: it is placed whole, never
+            // expanded along its dotted path.
+            const wildcard = this.classifyWildcard(path, scope);
+
+            if (wildcard) {
+                this.insertLeaf(output, wildcard, value);
+
+                continue;
+            }
+
             // an array value is an assignment of the whole array, which
             // replaces an earlier one; only arrays the index segments of a
             // path generate (`name.0` next to `name.1`) merge.
@@ -433,12 +445,13 @@ export class SimpleFiltersParser extends BaseParser<
     ) : IFilter[] {
         const output : IFilter[] = [];
 
-        let keys = Object.keys(data.attributes);
+        const { attributes } = data;
+
+        let keys = Object.keys(attributes);
 
         for (const key_ of keys) {
-            const key = parseKey(key_);
-
-            const resolved = scope.resolveKey(key.name);
+            // a key below a wildcard prefix resolves whole.
+            const resolved = scope.resolveKey(scope.isWildcardPath(key_) ? key_ : parseKey(key_).name);
 
             if (!resolved.success) {
                 continue;
@@ -449,7 +462,7 @@ export class SimpleFiltersParser extends BaseParser<
             // the wire grammar owns value decoding, including the
             // empty-value verdict; the parser only applies the
             // schema drop-vs-throw policy.
-            const decoded = decodeFilterWireValue(data.attributes[key_]);
+            const decoded = decodeFilterWireValue(attributes[key_]);
 
             if (!decoded.success) {
                 // absolute: `resolved.path` is relative to this scope, which
@@ -460,8 +473,8 @@ export class SimpleFiltersParser extends BaseParser<
                     code: ErrorCode.KEY_VALUE_INVALID,
                     message: ErrorMessage.keyValueInvalid(path.join('.')),
                     path,
-                    key: key.name,
-                    input: data.attributes[key_],
+                    key: key_,
+                    input: attributes[key_],
                 });
 
                 continue;
@@ -555,6 +568,60 @@ export class SimpleFiltersParser extends BaseParser<
         }
 
         return output;
+    }
+
+    /**
+     * Classify the leaf `path` before the grouping: when it names a key
+     * below a wildcard prefix of the scope it reaches (`attributes.app.theme`
+     * on the root, `user.attributes.app.theme` through the relation `user`),
+     * the segments to place it at, the key itself whole
+     * (`['user', 'attributes.app.theme']`); `undefined` otherwise. The
+     * relation path is walked on a silent probe of `scope`: the walk
+     * records no obligation and reports no failure, the parse does both
+     * when it resolves the placed key.
+     *
+     * @internal
+     */
+    protected classifyWildcard<RECORD extends ObjectLiteral = ObjectLiteral>(
+        path: string,
+        scope: FiltersScope<RECORD>,
+    ) : string[] | undefined {
+        if (scope.isWildcardPath(path)) {
+            return [path];
+        }
+
+        const segments = toIssuePath(path);
+
+        if (segments.length < 2) {
+            return undefined;
+        }
+
+        const probe = ResolutionScope.for(this.registry, Parameter.FILTERS, scope.schema, {
+            throwOnFailure: false,
+            obligationSink: [],
+        });
+
+        for (let index = 1; index < segments.length; index++) {
+            const head = arrayToPath(segments.slice(0, index));
+
+            if (!path.startsWith(`${head}.`)) {
+                return undefined;
+            }
+
+            const child = probe.descend(head, { optional: true, gated: false });
+
+            if (!(child instanceof ResolutionScope)) {
+                return undefined;
+            }
+
+            const rest = path.substring(head.length + 1);
+
+            if (child.isWildcardPath(rest)) {
+                return [...segments.slice(0, index), rest];
+            }
+        }
+
+        return undefined;
     }
 
     /**

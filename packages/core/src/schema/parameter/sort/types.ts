@@ -8,6 +8,7 @@
 import type {
     SimpleKeys,
     SimpleResourceKeys,
+    WildcardKeys,
 } from '../../../types';
 import type { SortDirection } from './constants';
 import type { KeyValidatableSchemaOptions, KeyValidator, KeyValidatorMany } from '../../types';
@@ -22,7 +23,11 @@ export type SortsOptions<
     T extends Record<string, any> = Record<string, any>,
     CONTEXT = any,
 > = KeyValidatableSchemaOptions<CONTEXT> & {
-    allowed?: SimpleKeys<T>[],
+    /**
+     * The keys a client may sort by. A wildcard entry (`'attributes.*'`)
+     * admits every key below its prefix, dots included.
+     */
+    allowed?: (SimpleKeys<T> | WildcardKeys<T>)[],
     mapping?: Record<string, string>,
     default?: SortsOptionDefault<T>,
     /**

@@ -6,15 +6,51 @@
  */
 
 import { MergeError } from '../../../errors';
+import type { ICondition } from '../../filters';
+import { and } from '../../filters/helpers';
 import type { IField } from '../record';
-import { Field } from '../record';
+import { Field, getValueGate } from '../record';
 import { FieldOperator } from '../../../schema';
+import {
+    isWildcardKey,
+    isWildcardPrefixOf,
+    matchWildcard,
+} from '../../../utils';
 import type { IFields, IFieldsVisitor } from './types';
 
 type FieldsExecuteOptions = {
     default: string[],
     allowed: string[],
 };
+
+/**
+ * Refuse a collision of two occurrences of one name whose `survivor`
+ * would discard the value gate of `item`: a gate is a server-authored
+ * authorization decision, and dropping it silently would widen
+ * disclosure. The identical condition instance on both is fine.
+ */
+function assertValueGateKept(survivor: IField, item: IField) : void {
+    const valueGate = getValueGate(item);
+
+    if (typeof valueGate !== 'undefined' && valueGate !== getValueGate(survivor)) {
+        throw MergeError.fieldsConditionDiscarded(item.name);
+    }
+}
+
+/**
+ * Compose two key gates of one name: a key is exposed only if both keep
+ * it. Either side absent (or both the same instance) yields the other.
+ */
+function composeKeyGates(
+    left: ICondition | undefined,
+    right: ICondition | undefined,
+) : ICondition | undefined {
+    if (!left || !right || left === right) {
+        return left || right;
+    }
+
+    return and(left, right);
+}
 
 export class Fields implements IFields {
     readonly value : IField[];
@@ -31,35 +67,45 @@ export class Fields implements IFields {
      * Keyed by name, left/receiver priority; order = first occurrence.
      * Immutable — returns a new collection.
      *
-     * A name collision that would discard a visibility condition (see
-     * `IField.condition`) throws a typed MergeError instead: a gate is a
+     * A name collision that would discard a value gate (see
+     * `IField.valueGate`) throws a typed MergeError instead: a gate is a
      * server-authored authorization decision, and dropping it silently
      * would widen disclosure. The surviving node keeping the identical
      * condition instance is fine; anything else refuses. Filters express
      * the same protection differently: a preserved condition stays atomic
      * through `Filters.merge()` because a filter can be combined as a
      * conjunct while a field is either gated or not.
+     *
+     * A key gate (`IField.keyGate`) survives from either side: when both
+     * occurrences carry one, they compose with `and()`, so a loaded key is
+     * exposed only if both keep it.
      */
     merge(other: IFields) : IFields {
         const output : IField[] = [];
 
-        const seen = new Map<string, IField>();
+        const seen = new Map<string, number>();
 
         for (const item of [...this.value, ...other.value]) {
-            const survivor = seen.get(item.name);
+            const position = seen.get(item.name);
 
-            if (survivor) {
-                if (
-                    typeof item.condition !== 'undefined' &&
-                    item.condition !== survivor.condition
-                ) {
-                    throw MergeError.fieldsConditionDiscarded(item.name);
+            if (typeof position !== 'undefined') {
+                const survivor = output[position] as IField;
+
+                assertValueGateKept(survivor, item);
+
+                if (item.keyGate && item.keyGate !== survivor.keyGate) {
+                    output[position] = new Field(
+                        survivor.name,
+                        survivor.operator,
+                        getValueGate(survivor),
+                        composeKeyGates(survivor.keyGate, item.keyGate),
+                    );
                 }
 
                 continue;
             }
 
-            seen.set(item.name, item);
+            seen.set(item.name, output.length);
             output.push(item);
         }
 
@@ -68,6 +114,12 @@ export class Fields implements IFields {
 
     /**
      * Extract field set, with includes and excludes.
+     *
+     * A wildcard entry of `allowed` (`'attributes.*'`) admits every name
+     * below its prefix and the prefix itself (a whole-prefix read), but
+     * names no key, so it never expands into the projection. An excluded
+     * key below a whole-prefix read of the result is kept as an exclusion
+     * (`-attributes.salary`): it subtracts from the keys the read loads.
      *
      * @param options
      */
@@ -108,27 +160,64 @@ export class Fields implements IFields {
         this.applyIncludes(output, includes, options);
 
         if (output.length === 0) {
-            output.push(...options.allowed);
+            output.push(...options.allowed.filter((name) => !isWildcardKey(name)));
         }
 
-        return new Fields(
-            this.applyExcludes(
-                this.toUnique(output),
-                excludes,
-            ).map((el) => this.rebuild(el)),
+        const projected = this.applyExcludes(
+            this.toUnique(output),
+            excludes,
         );
+
+        return new Fields([
+            ...projected.map((el) => this.rebuild(el)),
+            ...this.toUnique(excludes)
+                .filter((name) => {
+                    const match = matchWildcard(options.allowed, name);
+
+                    return !!match && projected.includes(match.prefix);
+                })
+                .map((name) => new Field(name, FieldOperator.EXCLUDE)),
+        ]);
+    }
+
+    /**
+     * Whether the schema lists `name`: in `default` or `allowed`, or below
+     * (or as the prefix of) a wildcard entry of `allowed`.
+     */
+    protected isListed(name: string, options: FieldsExecuteOptions) : boolean {
+        return options.default.includes(name) ||
+            options.allowed.includes(name) ||
+            isWildcardPrefixOf(options.allowed, name) ||
+            !!matchWildcard(options.allowed, name);
     }
 
     /**
      * Rebuild the resolved field `name`. The include/exclude operator is
-     * deliberately consumed (execute() resolves it), but a visibility
-     * condition is orthogonal metadata and must survive, so a gated field
-     * cannot lose its gate by being run through the projection resolver.
+     * deliberately consumed (execute() resolves it), but a value gate
+     * is orthogonal metadata and must survive, so a gated field cannot
+     * lose its gate by being run through the projection resolver.
+     *
+     * A name listed more than once collapses like a merge collision: the
+     * first occurrence survives, a later one carrying a different value
+     * gate throws `FIELDS_CONDITION_DISCARDED` rather than lose it, and the
+     * key gates of every occurrence compose with `and()`.
      */
     protected rebuild(name: string) : IField {
-        const source = this.value.find((item) => item.name === name);
+        const [source, ...others] = this.value.filter((item) => item.name === name);
 
-        return new Field(name, undefined, source?.condition);
+        if (!source) {
+            return new Field(name);
+        }
+
+        let { keyGate } = source;
+
+        for (const item of others) {
+            assertValueGateKept(source, item);
+
+            keyGate = composeKeyGates(keyGate, item.keyGate);
+        }
+
+        return new Field(name, undefined, getValueGate(source), keyGate);
     }
 
     protected toUnique(input: string[]) : string[] {
@@ -141,17 +230,7 @@ export class Fields implements IFields {
         options: FieldsExecuteOptions,
     ) {
         for (const explicate of explicates) {
-            let index = options.default.findIndex((item) => item === explicate);
-
-            if (index !== -1) {
-                input.push(explicate);
-
-                continue;
-            }
-
-            index = options.allowed.findIndex((item) => item === explicate);
-
-            if (index !== -1) {
+            if (this.isListed(explicate, options)) {
                 input.push(explicate);
             }
         }
@@ -163,17 +242,7 @@ export class Fields implements IFields {
         options: FieldsExecuteOptions,
     ) {
         for (const include of includes) {
-            let index = options.default.findIndex((item) => item === include);
-
-            if (index !== -1) {
-                input.push(include);
-
-                continue;
-            }
-
-            index = options.allowed.findIndex((item) => item === include);
-
-            if (index !== -1) {
+            if (this.isListed(include, options)) {
                 input.push(include);
             }
         }

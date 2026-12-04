@@ -106,6 +106,19 @@ export class SchemaError extends BaseError {
     }
 
     /**
+     * A wildcard entry (`'<prefix>.*'`) that cannot be honoured: a
+     * malformed one, one outside an allow-list, or one whose prefix the
+     * schema also declares a relation. Thrown at definition time, never
+     * for client input.
+     */
+    static wildcardInvalid(entry: string, reason: string) {
+        return new this({
+            message: ErrorMessage.wildcardInvalid(entry, reason),
+            code: ErrorCode.SCHEMA_WILDCARD_INVALID,
+        });
+    }
+
+    /**
      * A filters `arrays` entry (a JSON array column) the schema also
      * declares a relation: listed there, the relation would escape the
      * relation policy and the relations hook. Thrown at definition time,

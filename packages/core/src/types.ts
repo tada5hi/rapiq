@@ -162,14 +162,13 @@ export type SimpleResourceKeys<
 
 /**
  * The keys of `T` holding a pure string-indexed map (`Record<string, unknown>`,
- * optional or nullable): the read shape a key-value relation mounts, e.g.
- * `attributes: { department: 'sales' }`. A record with declared keys is a
- * resource ({@link SimpleResourceKeys}) and an array of maps is a JSON array
- * column, so neither qualifies. A JSON column typed as such a map is
- * structurally identical; listing it as a key-value relation is caller error.
- * Not recursive: one level of conditional types per key.
+ * optional or nullable), e.g. `attributes: { department: 'sales' }`: a JSON
+ * column, or a map an adapter mounts from rows stored elsewhere. A record with
+ * declared keys is a resource ({@link SimpleResourceKeys}) and an array of maps
+ * is a JSON array column, so neither qualifies. Not recursive: one level of
+ * conditional types per key.
  */
-export type KeyValueKeys<
+export type MapKeys<
     T extends Record<PropertyKey, any>,
 > = {
     [Key in keyof T & string]: NonNullable<T[Key]> extends ReadonlyArray<any> ?
@@ -186,6 +185,34 @@ export type KeyValueKeys<
             ) :
             never
 }[keyof T & string];
+
+/**
+ * The keys of `T` a key-value relation may be declared for: the
+ * string-indexed maps of {@link MapKeys}.
+ *
+ * @deprecated use {@link MapKeys}.
+ */
+export type KeyValueKeys<
+    T extends Record<PropertyKey, any>,
+> = MapKeys<T>;
+
+/**
+ * The wildcard allow-list entries of `T` (`'attributes.*'`): one per
+ * string-indexed map property ({@link MapKeys}). A wildcard admits every
+ * key below its prefix, dots included.
+ */
+export type WildcardKeys<
+    T extends Record<PropertyKey, any>,
+> = `${MapKeys<T>}.*`;
+
+/**
+ * The keys below the string-indexed map properties of `T`
+ * (`attributes.department`, `attributes.app.theme`): what a wildcard
+ * allow-list entry ({@link WildcardKeys}) admits.
+ */
+export type MapEntryKeys<
+    T extends Record<PropertyKey, any>,
+> = `${MapKeys<T>}.${string}`;
 
 /**
  * Keys a `fields` projection may list: scalar/leaf columns ({@link SimpleKeys})

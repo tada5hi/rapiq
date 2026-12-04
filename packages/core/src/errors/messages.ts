@@ -48,6 +48,8 @@ export const ErrorMessage = {
 
     featureUnsupported: (feature: string) => `The feature ${feature} is not supported.`,
 
+    keyGateUnsupported: (key: string) => `The whole-prefix read ${key} is not supported: name the keys below it instead.`,
+
     mergeConflict: (parameter: string) => `Merging would combine two different ${parameter} definitions.`,
 
     keyAmbiguous: (canonical: string, alias: string) => `The keys ${canonical} and ${alias} are two spellings of the ` +
@@ -66,6 +68,8 @@ export const ErrorMessage = {
     functionInvalid: (name: string, reason: string) => `The function ${name} is invalid: ${reason}.`,
 
     relationDefaultInvalid: (name: string, reason: string) => `The default relation ${name} is invalid: ${reason}.`,
+
+    wildcardInvalid: (entry: string, reason: string) => `The wildcard entry ${entry} is invalid: ${reason}.`,
 
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +
         `relation by ${declaration}: an array column is never a relation, so a relation must not be listed in arrays.`,

@@ -13,15 +13,41 @@ export class Field implements IField {
 
     readonly operator: string | undefined;
 
-    readonly condition: ICondition | undefined;
+    readonly valueGate: ICondition | undefined;
 
-    constructor(name: string, operator?: string, condition?: ICondition) {
+    readonly keyGate: ICondition | undefined;
+
+    constructor(
+        name: string,
+        operator?: string,
+        valueGate?: ICondition,
+        keyGate?: ICondition,
+    ) {
         this.name = name;
         this.operator = operator;
-        this.condition = condition;
+        this.valueGate = valueGate;
+        this.keyGate = keyGate;
+    }
+
+    /**
+     * The value gate under its former name.
+     *
+     * @deprecated use {@link valueGate}; removed in v3 (#1052).
+     */
+    get condition() : ICondition | undefined {
+        return this.valueGate;
     }
 
     accept<R>(visitor: IFieldVisitor<R>): R {
         return visitor.visitField(this);
     }
+}
+
+/**
+ * The value gate of `field`: `valueGate`, or the deprecated `condition`
+ * of an `IField` implemented before `valueGate` existed. Read a field's
+ * value gate through this rather than either property.
+ */
+export function getValueGate(field: IField) : ICondition | undefined {
+    return field.valueGate ?? field.condition;
 }

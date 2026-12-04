@@ -59,7 +59,10 @@ export type PendingKeyValidation = {
     key: string,
     /**
      * Final dotted output name; parsers prefix it with the relation
-     * segment while their recursion unwinds. Used for pruning.
+     * segment while their recursion unwinds. Used for pruning. It ends
+     * with `key`, except for a whole-prefix read: judged under its
+     * wildcard entry (`attributes.*`), it names the prefix
+     * (`items.attributes`).
      */
     path: string,
     schema: KeyValidatableSchema,

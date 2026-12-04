@@ -55,6 +55,7 @@ Most parser parameters throw subclasses of `ParseError` when `throwOnFailure` is
 | `KEY_NOT_ALLOWED` | key outside the schema's allow-list |
 | `KEY_PATH_NOT_ALLOWED` | relation path rejected by an allow-list or the relations context |
 | `KEY_VALIDATE_REJECTED` | key rejected by a schema [`validate` hook](/guide/schemas#validate-hooks-parse-context) |
+| `FEATURE_UNSUPPORTED` | a requested [whole-prefix read](/guide/fields#wildcards) whose `fields` hook answers a key gate, refused while no adapter applies one |
 | `KEY_COMBINATION_NOT_INDEXED` | `filters` or `sorts` combination an [`indexed` schema](/guide/schemas#indexes)'s declared indexes cannot serve |
 | `KEY_INVALID` | syntactically invalid key under an open schema |
 | `KEY_PATH_INVALID` | unresolvable relation path |
@@ -77,7 +78,7 @@ Two dialects are stricter than the drop policy for grammar: **grammar errors alw
 | Code | Trigger |
 |---|---|
 | `OPERATOR_UNSUPPORTED` | e.g. `regex`/`mod`/`exists`/`elemMatch` on a URL wire |
-| `FEATURE_UNSUPPORTED` | e.g. `regex` on a dialect without regex support; `mod` on a dialect without a modulo spelling; `or(...)` over the simple URL dialect; values that wouldn't survive the wire round trip; a query whose `Field` carries a [validate-hook condition](/guide/schemas#condition-verdicts) |
+| `FEATURE_UNSUPPORTED` | e.g. `regex` on a dialect without regex support; `mod` on a dialect without a modulo spelling; `or(...)` over the simple URL dialect; values that wouldn't survive the wire round trip; a query whose `Field` carries a [value gate](/guide/schemas#condition-verdicts) (`fields:condition`) or a [key gate](/guide/fields#wildcards) (`fields:key-gate`) |
 | `KEY_VALUE_INVALID` | an operand the column's type cannot hold, found while binding it: a [date operand](/guide/filters#date-values) that denotes no instant, or a non-uuid operand on a TypeORM `uuid` column. Usually a **400**, see below |
 | `KEY_AMBIGUOUS` | a hand-built grouped query with a duplicate [output key](/guide/grouping#output-keys) or two groups of one column, refused by every grouped entry point (see [Grouping & Aggregates](/guide/grouping#errors)) |
 | `CONDITION_DETACHED` | a condition the built-in consumer cannot lower: either a live custom `ICondition` that needs a compatible custom adapter/visitor, or detached runtime data from a JSON/RPC/cache round trip. Rebuild detached data with the condition helpers; dropping either would silently widen the result set |
@@ -113,6 +114,7 @@ try {
 | `KEY_UNKNOWN` | `defineSchema()` with a top-level option key it doesn't recognize |
 | `KEY_AMBIGUOUS` | `defineSchema()` with both `sorts` and its deprecated alias `sort` |
 | `KEY_INVALID` | `defineSchema()` with an invalid `groups` / `aggregates` function declaration (`SchemaError.functionInvalid`), see [named functions](/guide/grouping#named-functions) |
+| `SCHEMA_WILDCARD_INVALID` | `defineSchema()` with a malformed [wildcard entry](/guide/schemas#wildcards), a wildcard in a `default`, or a wildcard prefix the schema also declares a relation |
 | `SCHEMA_KEY_VALIDATOR_CONFLICT` | a `fields`/`relations`/`sorts` sub-schema declares both [`validate` and `validateMany`](/guide/schemas#batched-validation-with-validatemany); thrown while the schema is constructed, since there is no sensible precedence between them |
 | `SCHEMA_PRESERVED_CONDITION_PRUNED` | the [relations gate](/guide/relations#validate-hooks) rejected a relation that a [`preserve()`](/guide/merging-queries#preservation-is-for-relation-pruning) filter condition needs; the two validators contradict each other, see [scoping a filterable field](/guide/recipes/authorization#scoping-server-conditions) |
 | `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` | `parse()` (or a synchronous codec method) encountered an async validator (a filter validator, a key validation hook or a groups / aggregates hook); use the corresponding `Async` method |

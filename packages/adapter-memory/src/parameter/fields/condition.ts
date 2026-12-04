@@ -6,7 +6,7 @@
  */
 
 import type { IField } from '@rapiq/core';
-import { isObject, isPropertySet } from '@rapiq/core';
+import { getValueGate, isObject, isPropertySet } from '@rapiq/core';
 import type { Predicate, Projector } from '../../types';
 import { FiltersVisitor } from '../filters';
 import type { FiltersVisitorOptions } from '../filters';
@@ -134,7 +134,9 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
     const visitor = new FiltersVisitor(options);
 
     for (const field of fields) {
-        if (!field.condition) {
+        const valueGate = getValueGate(field);
+
+        if (!valueGate) {
             continue;
         }
 
@@ -142,7 +144,7 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
         const name = segments.pop() as string;
 
         // compiled once, never per record.
-        descend(root, segments).gates.set(name, visitor.compile(field.condition));
+        descend(root, segments).gates.set(name, visitor.compile(valueGate));
         count++;
     }
 

@@ -196,7 +196,7 @@ export class SimpleSortsParser extends BaseParser<SortsParseOptions, ISorts> {
         const { schema } = scope;
 
         const normalized = this.normalize(input, scope);
-        const grouped = this.groupObjectByBasePath(normalized);
+        const grouped = this.group(normalized, scope);
 
         if (schema.name) {
             const named = grouped[schema.name];
@@ -218,9 +218,8 @@ export class SimpleSortsParser extends BaseParser<SortsParseOptions, ISorts> {
             const keys = Object.keys(data);
 
             for (const key_ of keys) {
-                const key = parseKey(key_);
-
-                const resolved = scope.resolveKey(key.name);
+                // a key below a wildcard prefix resolves whole.
+                const resolved = scope.resolveKey(scope.isWildcardPath(key_) ? key_ : parseKey(key_).name);
 
                 if (!resolved.success) {
                     continue;
@@ -270,6 +269,36 @@ export class SimpleSortsParser extends BaseParser<SortsParseOptions, ISorts> {
                 });
             }
         }
+
+        return output;
+    }
+
+    /**
+     * Group the normalized keys by the relation they sort by, as
+     * `groupObjectByBasePath` does, in input order. A key below a
+     * wildcard prefix of `scope` (`attributes.app.theme`) is classified
+     * before the grouping: it is a key of this level, kept whole.
+     *
+     * @internal
+     */
+    protected group<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        input: Record<string, SortDirection>,
+        scope: SortsScope<RECORD>,
+    ) : Record<string, Record<string, SortDirection>> {
+        const output : Record<string, Record<string, SortDirection>> = Object.create(null);
+        const keys = Object.keys(input);
+
+        this.groupByFieldPathWithFn(keys, (prefix, key, index) => {
+            const source = keys[index] as string;
+            const wildcard = scope.isWildcardPath(source);
+            const group = wildcard ? DEFAULT_ID : prefix;
+            const record = output[group] ?? Object.create(null);
+
+            output[group] = record;
+            record[wildcard ? source : key] = input[source] as SortDirection;
+        });
 
         return output;
     }

@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { IField } from '@rapiq/core';
 import {
     Field,
     FieldOperator,
@@ -95,6 +96,29 @@ describe('fields visibility gates', () => {
 
         expect(projector(records[0] as any)).toEqual({ secret: 'visible' });
         expect(projector({ ...records[0], name: 'other' } as any)).toEqual({});
+    });
+
+    it('should honour the value gate of a custom field carrying only valueGate', () => {
+        // raw IField objects, not Field instances: no deprecated getter
+        const fields = new Fields([
+            { name: 'id' },
+            { name: 'secret', valueGate: eq('kind', 'public') },
+        ] as IField[]);
+
+        expect(applyFieldConditions(fields, records)).toEqual([
+            {
+                id: 1, 
+                name: 'first', 
+                kind: 'public', 
+                secret: 'visible', 
+            },
+            {
+                id: 2, 
+                name: 'second', 
+                kind: 'private', 
+            },
+        ]);
+        expect(compileFields(fields)(records[1])).toEqual({ id: 2 });
     });
 
     it('should never remove a record', () => {

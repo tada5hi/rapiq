@@ -99,9 +99,9 @@ export function pruneFieldsByRelations(
     return new Fields(
         fields.value
             .filter((field) => !isRelationRejected(field.name, rejected))
-            // the visibility condition must survive the rebuild: dropping it
-            // would turn a gated field into an ungated one.
-            .map((field) => new Field(field.name, field.operator, field.condition)),
+            // the value gate must survive the rebuild: dropping it would
+            // turn a gated field into an ungated one.
+            .map((field) => new Field(field.name, field.operator, field.valueGate ?? field.condition, field.keyGate)),
     );
 }
 

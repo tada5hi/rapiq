@@ -21,7 +21,12 @@ import type {
     IQueryVisitor,
     ISorts,
 } from '@rapiq/core';
-import { AdapterError, FieldOperator, isGroupedQuery } from '@rapiq/core';
+import {
+    AdapterError, 
+    FieldOperator, 
+    getValueGate, 
+    isGroupedQuery,
+} from '@rapiq/core';
 import type { FieldsVisitorOptions, FiltersVisitorOptions } from './parameter';
 import {
     FieldsVisitor,
@@ -51,7 +56,7 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
         // a gated field needs the projector even without a pick,
         // to redact it out of the otherwise untouched record.
         const hasConditions = expr.fields.value.some(
-            (field) => !!field.condition,
+            (field) => !!getValueGate(field),
         );
 
         if (hasPicks || hasConditions) {

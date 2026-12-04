@@ -53,6 +53,10 @@ Keys are checked against the record type.
 
 `relation.field` keys (or nested records) sort by a related record's field. The relation must be listed in the schema's `sorts.relations` (which defaults to `relations.allowed`); it does not have to be requested via [relations](/guide/relations). A relation outside the list is a `keyPathNotAllowed` violation (dropped, or thrown under `throwOnFailure`). Without any list the relation is permitted, unless the schema is [strict](/guide/schemas#strict-mode). The field validates against the related schema via [`schemaMapping`](/guide/schemas#the-registry-relations).
 
+## Wildcards
+
+A [wildcard entry](/guide/schemas#wildcards) in `sorts.allowed` (`'attributes.*'`) admits `sort=-attributes.app.theme`. Without one a key below the prefix is refused, even when `fields` or `filters` declare the wildcard.
+
 ## Schema options
 
 ```typescript

@@ -21,7 +21,9 @@ import {
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
     isObject,
+    isWildcardKey,
     pruneFieldsByRelations,
+    stringifyKey,
     toIssuePath,
 } from '@rapiq/core';
 import type {
@@ -42,8 +44,24 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
  * name the schema added to the projection (its `default` or `allowed`
  * expansion) rather than one the client requested. `keyValue` marks a key of
  * a key-value relation, whose level never fails closed (see `refuseEmptied`).
+ * `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
+ * the hook judges its wildcard entry (`attributes.*`), and a condition it
+ * answers is the read's key gate (see `refuseKeyGates`).
  */
-type FieldObligation = PendingKeyValidation & { implicit?: boolean, keyValue?: boolean };
+type FieldObligation = PendingKeyValidation & {
+    implicit?: boolean,
+    keyValue?: boolean,
+    wholePrefix?: boolean,
+};
+
+/**
+ * The hook argument of the whole-prefix read of `prefix` (`attributes`):
+ * the hook judges its wildcard entry (`attributes.*`) once, never the
+ * keys the read loads.
+ */
+function wholePrefixObligation(prefix: string) : Pick<FieldObligation, 'key' | 'wholePrefix'> {
+    return { key: `${prefix}.*`, wholePrefix: true };
+}
 
 /**
  * The projection level a field name belongs to, as a comparable key: the
@@ -167,6 +185,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
+        this.refuseKeyGates(pending, conditions, rejected, scope);
+
         let result = this.prune(output, rejected, conditions);
 
         const fallback = this.fallback(result, output, rejected, excluded, pending, options, ledger, issueCollector);
@@ -179,6 +199,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 conditions: fallbackConditions,
                 issueCollector,
             });
+
+            this.refuseKeyGates(fallback.pending, fallbackConditions, fallbackRejected, scope);
 
             result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
             pending.push(...fallback.pending);
@@ -222,6 +244,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
+        this.refuseKeyGates(pending, conditions, rejected, scope);
+
         let result = this.prune(output, rejected, conditions);
 
         const fallback = this.fallback(result, output, rejected, excluded, pending, options, ledger, issueCollector);
@@ -234,6 +258,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 conditions: fallbackConditions,
                 issueCollector,
             });
+
+            this.refuseKeyGates(fallback.pending, fallbackConditions, fallbackRejected, scope);
 
             result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
             pending.push(...fallback.pending);
@@ -251,6 +277,49 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         );
 
         return { output: result, scope };
+    }
+
+    /**
+     * A condition the hook answers for the wildcard entry of a whole-prefix
+     * read (`attributes.*`) is the read's key gate (`IField.keyGate`). No
+     * adapter applies a key gate yet, so such a read is refused rather than
+     * served with every key: one the client requested under the failure
+     * policy of its scope, as `FEATURE_UNSUPPORTED` (recorded when
+     * throwing, dropped otherwise); one the schema projects itself (its
+     * `default` or `allowed` expansion) is dropped silently, like a name of
+     * that expansion a hook rejects, since the client never asked for it.
+     * Either way its path joins `rejected` and leaves `conditions`.
+     *
+     * @internal
+     */
+    protected refuseKeyGates<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        pending: FieldObligation[],
+        conditions: Map<string, ICondition>,
+        rejected: string[],
+        scope: FieldsScope<RECORD>,
+    ) : void {
+        for (const entry of pending) {
+            if (!entry.wholePrefix || !conditions.has(entry.path)) {
+                continue;
+            }
+
+            conditions.delete(entry.path);
+            rejected.push(entry.path);
+
+            if (entry.implicit) {
+                continue;
+            }
+
+            scope.refuse({
+                code: ErrorCode.FEATURE_UNSUPPORTED,
+                message: ErrorMessage.keyGateUnsupported(entry.path),
+                path: toIssuePath(entry.path),
+                key: entry.path,
+                throwOnFailure: entry.throwOnFailure,
+            });
+        }
     }
 
     /**
@@ -413,10 +482,15 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * the level `scope` governs, and the key it is judged under. A dotted
      * name (`items.secret` in a root `default`) is a field of the related
      * record, so the related schema's hook judges its leaf, under the
-     * relation path, exactly as it judges `fields[items]=secret`. The walk
-     * runs on a silent probe of the scope: the name is server-authored, so
-     * it neither records a relation obligation nor reports a failure. A
-     * relation the probe cannot resolve to a registered schema, and a key-value
+     * relation path, exactly as it judges `fields[items]=secret`. The
+     * relation path ends where the rest is a wildcard name of the schema
+     * reached: a key below its prefix (`user.attributes.department` is
+     * judged as `attributes.department`), or the prefix itself, a
+     * whole-prefix read judged under its wildcard entry
+     * (`user.attributes` as `attributes.*`). The walk runs on a silent
+     * probe of the scope: the name is server-authored, so it neither
+     * records a relation obligation nor reports a failure. A relation the
+     * probe cannot resolve to a registered schema, and a key-value
      * relation (its keys belong to the parent record), leave the name with
      * the hook of `scope`.
      *
@@ -427,28 +501,48 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     >(
         scope: FieldsScope<RECORD>,
         name: string,
-    ) : Pick<FieldObligation, 'key' | 'schema'> {
-        const separatorIndex = name.lastIndexOf('.');
-        const head = separatorIndex === -1 ? '' : name.substring(0, separatorIndex);
+    ) : Pick<FieldObligation, 'key' | 'schema' | 'wholePrefix'> {
+        const segments = toIssuePath(name);
+
+        if (scope.isWildcardPrefix(name)) {
+            return { ...wholePrefixObligation(name), schema: scope.schema };
+        }
 
         if (
-            head.length === 0 ||
-            scope.isKeyValueRelation(head.split('.')[0] as string)
+            segments.length === 1 ||
+            scope.isKeyValueRelation(segments[0] as string) ||
+            scope.isWildcardName(name)
         ) {
             return { key: name, schema: scope.schema };
         }
 
-        const probe = ResolutionScope.for(this.registry, Parameter.FIELDS, scope.schema, {
+        let target = ResolutionScope.for(this.registry, Parameter.FIELDS, scope.schema, {
             throwOnFailure: false,
             obligationSink: [],
         });
-        const child = probe.descend(head, { optional: true, gated: false });
+        let offset = 0;
 
-        if (!(child instanceof ResolutionScope) || !child.schema.name) {
-            return { key: name, schema: scope.schema };
+        do {
+            const child = target.descend(segments[offset] as string, { optional: true, gated: false });
+
+            if (!(child instanceof ResolutionScope) || !child.schema.name) {
+                return { key: name, schema: scope.schema };
+            }
+
+            target = child;
+            offset++;
+        } while (
+            offset < segments.length - 1 &&
+            !target.isWildcardName(arrayToPath(segments.slice(offset)))
+        );
+
+        const key = arrayToPath(segments.slice(offset));
+
+        if (target.isWildcardPrefix(key)) {
+            return { ...wholePrefixObligation(key), schema: target.schema };
         }
 
-        return { key: name.substring(separatorIndex + 1), schema: child.schema };
+        return { key, schema: target.schema };
     }
 
     /**
@@ -475,7 +569,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     return field;
                 }
 
-                return new Field(field.name, field.operator, condition);
+                return new Field(field.name, field.operator, condition, field.keyGate);
             }));
     }
 
@@ -551,6 +645,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                         // throwOnFailure applies to its validate rejections just
                         // as it already does to its allow-list failures.
                         throwOnFailure: resolved.scope.throwOnFailure,
+                        // a whole-prefix read names no key: the hook judges
+                        // its wildcard entry instead.
+                        ...(scope.isWildcardPrefix(resolved.name) ? wholePrefixObligation(resolved.name) : {}),
                     });
                 }
             }
@@ -573,7 +670,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const requested = new Set(pending.map((entry) => entry.path));
 
         for (const field of output.value) {
-            if (requested.has(field.name)) {
+            if (requested.has(field.name) || field.operator === FieldOperator.EXCLUDE) {
                 continue;
             }
 
@@ -744,7 +841,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         excluded: string[],
         scope: FieldsScope<RECORD>,
     ) : void {
-        const isDirect = (name: string) => toIssuePath(name).length === 1;
+        // a key below a wildcard prefix (`attributes.department`) is one
+        // key of this level, however many dots it holds.
+        const isDirect = (name: string) => toIssuePath(name).length === 1 ||
+            scope.isWildcardName(name);
 
         const projectsDirect = output.value.some((field) => isDirect(field.name));
 
@@ -752,7 +852,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             return;
         }
 
-        const projection = defaults.length > 0 ? defaults : allowed;
+        const projection = (defaults.length > 0 ? defaults : allowed)
+            .filter((name) => !isWildcardKey(name));
         const direct = projection.filter(isDirect);
 
         if (direct.length === 0) {
@@ -875,18 +976,29 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         return { value: input };
     }
 
+    /**
+     * Normalize the input into names grouped by their relation path
+     * (`{ [DEFAULT_ID]: ['id'], 'realm': ['name'] }`). A key below a
+     * wildcard prefix of `scope` (`attributes.app.theme`, or the group
+     * `fields[attributes]=app.theme`) is classified before the grouping:
+     * it is a key of this level, so it joins the own names whole, with its
+     * operator, instead of being grouped by its dotted path. Only the own
+     * names of `scope` (`level.own`) are classified; a group of another
+     * relation is classified once its own scope normalizes it.
+     */
     protected normalize<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
         input: unknown,
         scope: ResolutionScope<`${Parameter.FIELDS}`, RECORD>,
         path: string[] = [...scope.path],
+        level: { own?: boolean, wildcard?: string } = { own: true },
     ) : Record<string, string[]> {
         if (this.isTupleInput(input)) {
             return this.normalize({
                 [DEFAULT_ID]: input[0],
                 ...input[1],
-            }, scope, path);
+            }, scope, path, level);
         }
 
         if (
@@ -901,7 +1013,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 temp = input;
             }
 
-            const parts : string[] = [];
+            const output : Record<string, string[]> = Object.create(null);
 
             for (const element of temp) {
                 if (typeof element !== 'string') {
@@ -915,14 +1027,26 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     continue;
                 }
 
-                parts.push(element as string);
+                if (level.wildcard) {
+                    const { operator, value } = this.splitOperator(element);
+
+                    this.append(output, DEFAULT_ID, [`${operator ?? ''}${stringifyKey({ path: level.wildcard, name: value })}`]);
+
+                    continue;
+                }
+
+                if (level.own && scope.isWildcardPath(this.splitOperator(element).value)) {
+                    this.append(output, DEFAULT_ID, [element]);
+
+                    continue;
+                }
+
+                for (const [key, value] of Object.entries(this.groupArrayByKeyPath([element]))) {
+                    this.append(output, key, value);
+                }
             }
 
-            if (parts.length > 0) {
-                return this.groupArrayByKeyPath(parts);
-            }
-
-            return {};
+            return output;
         }
 
         if (isObject(input)) {
@@ -931,18 +1055,30 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             const keys = Object.keys(input);
 
             for (const key of keys) {
-                const temp = this.normalize(input[key], scope, [...path, ...toIssuePath(key)]);
+                let next : { own?: boolean, wildcard?: string };
+
+                if (level.wildcard) {
+                    next = { wildcard: stringifyKey({ path: level.wildcard, name: key }) };
+                } else if (key === DEFAULT_ID) {
+                    next = level;
+                } else if (level.own && scope.isWildcardPath(key)) {
+                    next = { wildcard: key };
+                } else {
+                    next = {};
+                }
+
+                const temp = this.normalize(input[key], scope, [...path, ...toIssuePath(key)], next);
 
                 for (const [tempKey, value] of Object.entries(temp)) {
                     let nextKey : string;
 
                     if (tempKey === DEFAULT_ID) {
-                        nextKey = key;
+                        nextKey = next.wildcard ? DEFAULT_ID : key;
                     } else {
                         nextKey = `${key}.${tempKey}`;
                     }
 
-                    output[nextKey] = value;
+                    this.append(output, nextKey, value);
                 }
             }
 
@@ -961,6 +1097,18 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         });
 
         return {};
+    }
+
+    /**
+     * Append `values` to the group `key` of `output`.
+     *
+     * @internal
+     */
+    protected append(output: Record<string, string[]>, key: string, values: string[]) : void {
+        const list = output[key] ?? [];
+
+        output[key] = list;
+        list.push(...values);
     }
 
     protected isTupleInput(input: unknown) : input is [string[], Record<string, any>] {

@@ -38,8 +38,9 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
 /**
  * Whether a result of the query may be shared between callers.
  *
- * A `Field` carrying a `condition` is a per-actor visibility verdict: the
- * projection depends on who asked, which the cache key cannot carry. A
+ * A `Field` carrying a value gate (`valueGate`) is a per-actor visibility
+ * verdict: the projection depends on who asked, which the cache key
+ * cannot carry. A
  * `Relation` carrying a key gate (`keyValueGate`, bound by the parser for
  * a key-value relation) decides per request which keys a whole-map read
  * exposes, so the same holds for it, unless the fieldset names keys of
@@ -48,7 +49,7 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
  */
 export function isCacheable(query: IQuery) : boolean {
     for (const field of query.fields.value) {
-        if (typeof field.condition !== 'undefined') {
+        if (typeof (field.valueGate ?? field.condition) !== 'undefined') {
             return false;
         }
     }

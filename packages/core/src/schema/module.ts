@@ -33,6 +33,7 @@ import { SchemaError } from '../errors';
 import type { ObjectLiteral } from '../types';
 import {
     assertKnownInputKeys,
+    getWildcardPrefix,
     isPathDeclared,
     normalizeParameter,
     resolveAliasedKey,
@@ -156,6 +157,7 @@ export class Schema<
         this.extendSchemasOptions();
 
         this.assertArrays();
+        this.assertWildcards();
     }
 
     // ---------------------------------------------------------
@@ -270,22 +272,61 @@ export class Schema<
         }
 
         for (const name of arrays) {
-            let declaration : string | undefined;
-
-            if (this.relations.default && isPathDeclared(name, this.relations.default)) {
-                declaration = 'relations.default';
-            } else if (this.relations.allowed && isPathDeclared(name, this.relations.allowed)) {
-                declaration = 'relations.allowed';
-            } else if (this.relations.isKeyValue(name)) {
-                declaration = 'relations.keyValue';
-            } else if (this.hasSchemaMapping(name)) {
-                declaration = 'schemaMapping';
-            }
+            const declaration = this.findRelationDeclaration(name);
 
             if (declaration) {
                 throw SchemaError.arrayColumnRelation(name, declaration);
             }
         }
+    }
+
+    /**
+     * A wildcard prefix (`'attributes.*'`) holds keys, never related
+     * records: one this schema also declares a relation (a key-value one
+     * included) would silently switch from relation to wildcard semantics.
+     * Refused at definition time.
+     */
+    private assertWildcards() {
+        const lists = [this.fields.allowed, this.filters.allowed, this.sorts.allowed];
+
+        for (const list of lists) {
+            for (const entry of list) {
+                const prefix = getWildcardPrefix(entry);
+
+                if (typeof prefix === 'undefined') {
+                    continue;
+                }
+
+                const declaration = this.findRelationDeclaration(prefix);
+
+                if (declaration) {
+                    throw SchemaError.wildcardInvalid(entry, `the prefix is declared a relation by ${declaration}`);
+                }
+            }
+        }
+    }
+
+    /**
+     * The declaration naming `name` a relation of this schema, if any.
+     */
+    private findRelationDeclaration(name: string) : string | undefined {
+        if (this.relations.default && isPathDeclared(name, this.relations.default)) {
+            return 'relations.default';
+        }
+
+        if (this.relations.allowed && isPathDeclared(name, this.relations.allowed)) {
+            return 'relations.allowed';
+        }
+
+        if (this.relations.isKeyValue(name)) {
+            return 'relations.keyValue';
+        }
+
+        if (this.hasSchemaMapping(name)) {
+            return 'schemaMapping';
+        }
+
+        return undefined;
     }
 
     private extendSchemasOptions() {

@@ -78,6 +78,33 @@ Standalone factories exist for each parameter (`defineFieldsSchema`, `defineFilt
 `allowed: []` blocks the parameter entirely; **omitting** `allowed` permits everything, unless [strict mode](#strict-mode) is on. Be deliberate about which one you mean.
 :::
 
+### Wildcard entries {#wildcards}
+
+An open key set (keys created at runtime, such as custom attributes or the keys of a JSON column) cannot be listed name by name. A wildcard entry `'<prefix>.*'` in the `allowed` list of `fields`, `filters` or `sorts` admits every key below `<prefix>`:
+
+```typescript
+defineSchema<User>({
+    name: 'user',
+    fields: {
+        allowed: ['id', 'name', 'attributes.*'],
+        default: ['id', 'name'],
+    },
+    filters: { allowed: ['id', 'attributes.*'] },
+    sorts: { allowed: ['id', 'name'] }, // no wildcard: sort=attributes.x is refused
+});
+```
+
+- **One key.** Everything after `<prefix>.` is one key, dots included: `attributes.app.theme` is the key `app.theme` below `attributes`, never a relation path.
+- **Free-form grammar.** A key is data, not a column name, so its segments take a wider grammar: letters, digits and `_`, plus `-` and `:` anywhere but the first or last character (`[A-Za-z0-9_](?:[A-Za-z0-9_:-]*[A-Za-z0-9_])?`). `app-theme`, `2fa`, `oidc:sub` and `tags.0` are addressable in all three dialects; a segment named `__proto__`, `constructor` or `prototype`, an empty segment (`attributes..x`, `attributes.`) and any other character are refused with `keyInvalid`. In the expression dialect a segment spelled like a keyword of the grammar (`eq`, `in`, `size`, `null`, ...) reads as that keyword, so such a key can only be filtered in the simple or mongo dialect.
+- **Wherever the schema applies.** A wildcard is part of its schema, so it applies below a relation too: on a `user_role` root, `include=user&fields[user]=attributes.department` and `filter[user.attributes.department]=sales` resolve against the `user` schema through `schemaMapping`.
+- **Hooks see the full name.** The `validate` / `validateMany` hooks receive `attributes.department`, the filters hook a leaf with `field: 'attributes.department'` (relative to the schema owning it). A whole-prefix read (`fields=attributes`) is judged once under its wildcard entry, `attributes.*`; its condition verdict is a key gate over the key names (see [fields](/guide/fields#wildcards)).
+- **Per parameter.** Each allow-list declares its own wildcards. `groups` and `aggregates` take none: a grouping or a measure needs a known column.
+- **Checked at definition time.** `defineSchema()` throws a `SchemaError` (`ErrorCode.SCHEMA_WILDCARD_INVALID`) for a malformed entry (`'*'`, `'.*'`, `'attributes.**'`, `'attributes.*.x'`), a prefix that is not one valid property name (`'a.b.*'`, `'__proto__.*'`), a wildcard in a `default` (`fields.default`, `sorts.default`: a default names keys rather than admitting them), and a prefix the schema also declares a relation (`relations.allowed`, `relations.default`, `relations.keyValue` or `schemaMapping`).
+
+In a typed schema, a wildcard entry is admitted for a property typed as a string-indexed map (`attributes?: Record<string, unknown>`), and `defineQuery<User>({ fields: ['attributes.department'] })` types the keys below it.
+
+Where the keys are stored is the adapter's business. See [fields](/guide/fields#wildcards) for the whole-prefix read.
+
 ### Reserved names {#reserved-names}
 
 A key segment named `__proto__`, `constructor` or `prototype` is never a key: as a column or a relation segment it is refused with `keyInvalid` in fields, filters, sorts and relations, in every dialect and whatever the allow-list says, under the usual [drop-vs-throw policy](#failure-behavior-drop-vs-throw) (an object nested below such a name in legacy simple filter input is hostile input and fails the parse with `inputInvalid`).
@@ -194,7 +221,7 @@ A hook is invoked once per resolved (alias-mapped, allow-listed) key and answers
 |---|---|
 | `true` (any truthy value that isn't a condition) | Accept the key. |
 | `false` / `undefined` (any falsy value) | Reject it: dropped by default, thrown (`ErrorCode.KEY_VALIDATE_REJECTED`) under [`throwOnFailure`](#failure-behavior-drop-vs-throw). |
-| an `ICondition` | Accept the key, but mark its column **visible only on rows satisfying that condition**. `fields` only; see [Condition verdicts](#condition-verdicts). |
+| an `ICondition` | Accept the key, but mark its column **visible only on rows satisfying that condition**. `fields` only; see [Condition verdicts](#condition-verdicts). For a whole-prefix read (`attributes.*`) it is a [key gate](/guide/fields#wildcards) over the key names instead. |
 | a `Promise` of any of the above | Same meaning, but the call must go through `parseAsync()` / `decodeAsync()`. |
 
 An inspect-only hook must therefore end with `return true`: a hook that falls off the end returns `undefined` and rejects every key.
@@ -264,7 +291,7 @@ const userSchema = defineSchema<User, Actor>({
 
 ### Condition verdicts
 
-A `fields` hook may answer with an `ICondition` instead of a boolean. The field is accepted and stays projected, but the condition rides along on the resulting `Field` node (`Field.condition`) and means: *this column is visible only on rows satisfying the condition*.
+A `fields` hook may answer with an `ICondition` instead of a boolean. The field is accepted and stays projected, but the condition rides along on the resulting `Field` node as its value gate (`Field.valueGate`) and means: *this column is visible only on rows satisfying the condition*. `Field.condition` is a deprecated alias of `Field.valueGate`, removed in v3 ([#1052](https://github.com/tada5hi/rapiq/issues/1052)); an `IField` of your own may still carry the value gate as `condition`, which core reads when `valueGate` is absent.
 
 ```typescript
 import { eq } from '@rapiq/core';
@@ -288,7 +315,7 @@ Where the gate is actually applied depends on the backend:
 
 | Backend | Behavior |
 |---|---|
-| [`@rapiq/adapter-memory`](/packages/adapter-memory) | Honours `Field.condition` **while projecting**: the property is dropped from records that don't satisfy it. |
+| [`@rapiq/adapter-memory`](/packages/adapter-memory) | Honours `Field.valueGate` **while projecting**: the property is dropped from records that don't satisfy it. |
 | [`@rapiq/adapter-sql`](/packages/adapter-sql), [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm) | Project the column **unconditionally**. A selection has to stay a bare `alias.property` for entity hydration, so the gate cannot be pushed into the statement; it is applied **after the fetch**. |
 | [`@rapiq/adapter-prisma`](/packages/adapter-prisma), [`@rapiq/adapter-drizzle`](/packages/adapter-drizzle) | Serialize plain argument objects, which cannot gate a value either; the gate is applied **after the fetch**. `PrismaAdapter.findMany()` refuses a gated query with a typed error instead of returning unredacted rows. |
 
@@ -310,7 +337,7 @@ For genuinely secret columns on an entity that is also reachable as an include, 
 
 `sorts` and `relations` have no column to gate, so a condition returned there is refused rather than silently ignored: it counts as a rejection and follows the failure policy. Narrowing the *rows* of an included relation is a separate, unrelated feature.
 
-A gate is server-side state and has no wire form, so a query carrying one cannot be encoded: `encode()` throws `FEATURE_UNSUPPORTED` (`fields:condition`) on both URL dialects rather than emitting the bare field name, which would hand the next hop an ungated column. This only affects re-encoding a query you decoded server-side, for example to build pagination links; strip the gated fields first, or rebuild the link from the original input. The schema-aware encode pass is unaffected, since it discards the conditions its own validation round trip derives.
+A gate is server-side state and has no wire form, so a query carrying one cannot be encoded: `encode()` throws `FEATURE_UNSUPPORTED` (`fields:condition`, or `fields:key-gate` for a [key gate](/guide/fields#wildcards)) on both URL dialects rather than emitting the bare field name, which would hand the next hop an ungated column. This only affects re-encoding a query you decoded server-side, for example to build pagination links; strip the gated fields first, or rebuild the link from the original input. The schema-aware encode pass is unaffected, since it discards the conditions its own validation round trip derives.
 
 ### Rules that apply to every hook
 

@@ -20,12 +20,14 @@ import type { ObjectLiteral } from '../../types';
 import {
     applyMapping,
     hasOwnProperty,
-    isKeyValueKeySegmentValid,
+    isFreeFormKeyValid,
     isPathAllowed,
     isPropertyNameValid,
     isRelationNameValid,
     isReservedPropertyName,
     isUnsafeKey,
+    isWildcardPrefixOf,
+    matchWildcard,
     toIssuePath,
 } from '../../utils';
 import { Schema } from '../module';
@@ -432,6 +434,12 @@ export class ResolutionScope<
 
         const mapped = this.mapKey(key);
 
+        const wildcard = this.resolveWildcardKey(mapped, key, raw, options);
+
+        if (wildcard) {
+            return wildcard;
+        }
+
         const separatorIndex = mapped.indexOf('.');
 
         if (separatorIndex === -1) {
@@ -599,6 +607,18 @@ export class ResolutionScope<
         const mapped = this.mapKey(key);
         const gated = options.gated ?? true;
 
+        // a wildcard prefix holds keys, never related records: nothing to
+        // enter, and no violation either, since the keys below it resolve
+        // through resolveKey.
+        if (this.isWildcardName(mapped)) {
+            return {
+                success: false,
+                code: KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE,
+                input: key,
+                segment: toIssuePath(mapped)[0] as string,
+            };
+        }
+
         const separatorIndex = mapped.indexOf('.');
 
         if (separatorIndex === -1) {
@@ -708,6 +728,7 @@ export class ResolutionScope<
             this.depth >= MAX_DEPTH ||
             this.isKeyValueRelation(name) ||
             this.isNestedKeyValueRelation(name) ||
+            this.isWildcardPrefix(name) ||
             this.isArrayColumn(name) ||
             this.checkSegment(name)
         ) {
@@ -958,7 +979,7 @@ export class ResolutionScope<
     /**
      * Resolve the rest of a key below a key-value relation: one free-form name,
      * dots included, each segment a valid, non-reserved key-value key segment
-     * ({@link isKeyValueKeySegmentValid}; the round trip
+     * ({@link isFreeFormKeyValid}; the round trip
      * catches the empty segments `a..b`, `a.` the split drops). Under the
      * relations parameter the rest would be a relation below the key-value one
      * and is refused (`pathNotPermitted`); an array operator target is
@@ -978,12 +999,7 @@ export class ResolutionScope<
 
         // a reserved name (`__proto__`, `constructor`, `prototype`) would
         // reach the prototype once the key becomes a key of the mounted map.
-        const segments = toIssuePath(key);
-        const invalid = segments.some(
-            (segment) => !isKeyValueKeySegmentValid(segment) || isReservedPropertyName(segment),
-        ) || arrayToPath(segments) !== key;
-
-        if (key.length === 0 || segments.length === 0 || invalid) {
+        if (!isFreeFormKeyValid(key)) {
             return this.fail(KeyResolutionErrorCode.KEY_INVALID, key, undefined, raw);
         }
 
@@ -998,6 +1014,118 @@ export class ResolutionScope<
         return {
             success: true,
             name: key,
+            path: [],
+            scope: this,
+        };
+    }
+
+    /**
+     * The wildcard allow-list entries (`'<prefix>.*'`) of this scope's
+     * parameter: fields, filters and sorts declare them in `allowed`.
+     * An element or key-value scope, and every other parameter, has none.
+     *
+     * @internal
+     */
+    protected get wildcards() : readonly string[] {
+        if (this.element || this.keyValue) {
+            return [];
+        }
+
+        switch (this.parameter as `${Parameter}`) {
+            case Parameter.FIELDS:
+            case Parameter.FILTERS:
+            case Parameter.SORTS:
+            case Parameter.SORT:
+                return (this.schema as FieldsSchema<RECORD> | FiltersSchema<RECORD> | SortsSchema<RECORD>).allowed;
+            default:
+                return [];
+        }
+    }
+
+    /**
+     * Whether `name`, a canonical (alias-resolved) leaf of this scope, is
+     * a wildcard prefix (`attributes`, with `'attributes.*'` allowed): a
+     * whole-prefix read under the fields parameter.
+     */
+    isWildcardPrefix(name: string) : boolean {
+        return isWildcardPrefixOf(this.wildcards, name);
+    }
+
+    /**
+     * Whether the raw client key `key` (alias-mapped here) is a wildcard
+     * prefix of this scope or lies below one: `attributes.app.theme`, or
+     * an alias landing inside a prefix (`custom.theme`, with `custom`
+     * mapped to `attributes.app`). Such a key is a key of this scope's
+     * level, everything after the prefix being one free-form name: a
+     * dialect keeps it whole instead of grouping it by its dotted path,
+     * and resolves it through {@link resolveKey}. A reserved segment is
+     * left for {@link resolveKey} to refuse.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
+     */
+    isWildcardPath(key: string) : boolean {
+        if (this.wildcards.length === 0) {
+            return false;
+        }
+
+        return this.isWildcardName(this.mapKey(key));
+    }
+
+    /**
+     * Whether the canonical (alias-resolved) name `name` is a wildcard
+     * prefix of this scope or lies below one.
+     *
+     * @experimental
+     */
+    isWildcardName(name: string) : boolean {
+        return this.isWildcardPrefix(name) ||
+            !!matchWildcard(this.wildcards, name);
+    }
+
+    /**
+     * Resolve the canonical (alias-resolved) key `mapped` against the
+     * wildcard entries of this scope: everything after `<prefix>.` is one
+     * free-form key, dots included (`attributes.app.theme` is the key
+     * `app.theme`), each segment a valid, non-reserved free-form key
+     * segment. Unlike a key-value relation the prefix is no relation: the
+     * key resolves in this scope under its full name, records only the
+     * relations this scope was entered through, and applies at any depth.
+     * An array operator target is refused (`keyNotPermitted`). Undefined
+     * when no wildcard covers the key.
+     *
+     * @internal
+     */
+    protected resolveWildcardKey(
+        mapped: string,
+        input: string,
+        raw: string,
+        options: { relationTarget?: boolean },
+    ) : KeyResolution<P, RECORD> | undefined {
+        const match = matchWildcard(this.wildcards, mapped);
+
+        if (!match) {
+            return undefined;
+        }
+
+        if (!isFreeFormKeyValid(match.key)) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, input, undefined, raw);
+        }
+
+        if (options.relationTarget) {
+            return this.fail(KeyResolutionErrorCode.KEY_NOT_PERMITTED, input, undefined, raw);
+        }
+
+        if (this.obligationSink) {
+            this.obligationSink.push(...this.relationObligations([]));
+        }
+
+        return {
+            success: true,
+            name: mapped,
             path: [],
             scope: this,
         };
@@ -1344,6 +1472,10 @@ export class ResolutionScope<
      * this scope's absolute {@link path}, plus `name` itself when it is a relation
      * an operator targets directly. Invoked from the {@link resolveKey} leaf case,
      * so it fires exactly once per resolved key across every dialect.
+     *
+     * A whole-prefix read (`attributes`, with `'attributes.*'` allowed) is
+     * no relation, even when a schema of the registry carries its name:
+     * only the relations it was entered through are recorded.
      */
     protected recordObligations(name: string) : void {
         if (!this.obligationSink) {
@@ -1351,7 +1483,10 @@ export class ResolutionScope<
         }
 
         this.obligationSink.push(...this.relationObligations([]));
-        this.obligationSink.push(...this.relationObligationForTerminal(name));
+
+        if (!this.isWildcardPrefix(name)) {
+            this.obligationSink.push(...this.relationObligationForTerminal(name));
+        }
     }
 
     /**

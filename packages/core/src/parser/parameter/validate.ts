@@ -11,7 +11,12 @@ import type {
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { toIssuePath } from '../../utils';
+import {
+    getWildcardPrefix,
+    isPromiseLike,
+    isWildcardKey,
+    toIssuePath,
+} from '../../utils';
 import { Parameter } from '../../constants';
 import {
     ErrorCode,
@@ -21,8 +26,13 @@ import {
 } from '../../errors';
 import type { IssueInput } from '../../errors';
 
-import { isCondition } from '../../parameter';
-import type { KeyValueGate } from '../../parameter';
+import {
+    ITSELF,
+    isCondition,
+    isFilter,
+    isFilters,
+} from '../../parameter';
+import type { ICondition, KeyValueGate } from '../../parameter';
 
 import type { KeyValidationVerdict, KeyValidationVerdictRecord } from '../../schema';
 import type { MaybeAsync } from '../../types';
@@ -389,12 +399,16 @@ class BatchCache {
  * Every recorded `path` ends with its `key`: root entries record
  * `path === key`, and parsers prefix a relation segment while their
  * recursion unwinds, so the remaining prefix is the governing scope.
+ * A whole-prefix read is judged under its wildcard entry
+ * (`attributes.*`) while its path names the prefix (`items.attributes`),
+ * so the prefix stands in for its key.
  */
 function scopePathOf(entry: PendingKeyValidation) : string {
-    const offset = entry.path.length - entry.key.length - 1;
+    const key = getWildcardPrefix(entry.key) ?? entry.key;
+    const offset = entry.path.length - key.length - 1;
 
     if ((offset < 0) || (entry.path.charAt(offset) !== '.' ||
-        entry.path.slice(offset + 1) !== entry.key)) {
+        entry.path.slice(offset + 1) !== key)) {
         return '';
     }
 
@@ -463,6 +477,11 @@ function readVerdict(
  * when the caller supplied a sink to carry it onward; a sort key or a
  * relation has no column to gate, and a condition there is refused
  * rather than silently dropped.
+ *
+ * A whole-prefix read is judged under its wildcard entry
+ * (`attributes.*`): its condition is a key gate, a condition over the
+ * key name (see {@link isKeyGateCondition}). One that names any other
+ * field has no meaning over a key and is refused the same way.
  */
 function settle(
     verdict: KeyValidationVerdict,
@@ -472,7 +491,8 @@ function settle(
     if (isCondition(verdict)) {
         if (
             options.conditions &&
-            entry.schema.parameter === Parameter.FIELDS
+            entry.schema.parameter === Parameter.FIELDS &&
+            (!isWildcardKey(entry.key) || isKeyGateCondition(verdict))
         ) {
             options.conditions.set(entry.path, verdict);
 
@@ -483,6 +503,25 @@ function settle(
     }
 
     return !!verdict;
+}
+
+/**
+ * Whether `condition` is a valid key gate: `Filter` leaves combined by
+ * `Filters` (`and`, `or`, `not`), each leaf naming the field `ITSELF`
+ * (the key below the prefix) and comparing it with a value. A leaf
+ * naming any other field, an array operator interior and an opaque
+ * custom condition have no meaning over a key name.
+ */
+function isKeyGateCondition(condition: ICondition) : boolean {
+    if (isFilters(condition)) {
+        return condition.value.every((child) => isKeyGateCondition(child));
+    }
+
+    if (isFilter(condition)) {
+        return condition.field === ITSELF && !isCondition(condition.value);
+    }
+
+    return false;
 }
 
 /**
@@ -553,13 +592,4 @@ function refuseAsync<T>(input: MaybeAsync<T>) : T {
     }
 
     return input;
-}
-
-function isPromiseLike(input: unknown) : input is PromiseLike<unknown> {
-    return (
-        input !== null &&
-        (typeof input === 'object' || typeof input === 'function') &&
-        'then' in input &&
-        typeof input.then === 'function'
-    );
 }

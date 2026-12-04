@@ -6,7 +6,12 @@
  */
 
 import type { ICondition, IFilter } from '../../../parameter';
-import type { MaybeAsync, ObjectLiteral, SimpleKeys } from '../../../types';
+import type {
+    MaybeAsync,
+    ObjectLiteral,
+    SimpleKeys,
+    WildcardKeys,
+} from '../../../types';
 import type { IndexedMode } from '../../indexes';
 import type {
     FiltersOptions,
@@ -15,6 +20,7 @@ import type {
 import { SchemaError } from '../../../errors';
 import { isPathDeclared } from '../../../utils';
 import { BaseSchema } from '../../base';
+import { assertWildcardEntries } from '../../wildcard';
 
 export class FiltersSchema<
     T extends ObjectLiteral = ObjectLiteral,
@@ -150,13 +156,15 @@ export class FiltersSchema<
         this.defaultIsUndefined = !input;
     }
 
-    setAllowed(input?: SimpleKeys<T>[]) {
+    setAllowed(input?: (SimpleKeys<T> | WildcardKeys<T>)[]) {
         if (typeof input === 'undefined') {
             this.allowed = [];
             this.allowedIsUndefined = true;
 
             return;
         }
+
+        assertWildcardEntries(input);
 
         this.allowed = input;
         this.allowedIsUndefined = false;
