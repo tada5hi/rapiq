@@ -106,7 +106,7 @@ describe('wildcard keys through the URL codec', () => {
         }
     });
 
-    it('round-trips a whole-prefix read, refusing one whose hook answers a name suffix condition', () => {
+    it('round-trips a whole-prefix read, decoding the name suffix condition a hook answers', () => {
         const plain = defineQuery({
             fields: new Fields([
                 new Field('attributes'),
@@ -124,9 +124,11 @@ describe('wildcard keys through the URL codec', () => {
 
         const restricting = createURLCodec(buildRegistry((name) => (name === 'attributes.*' ? not(eq(ITSELF, 'salary')) : true)));
 
-        expect(() => restricting.decode('fields=id,attributes', { schema: 'user', throwOnFailure: true }))
-            .toThrow(expect.objectContaining({ issues: [expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['attributes'] })] }));
-        expect(restricting.decode('fields=id,attributes', { schema: 'user' })!.fields.value.map((item) => item.name))
-            .toEqual(['id']);
+        expect(restricting.decode('fields=id,attributes', { schema: 'user', throwOnFailure: true })!.fields.value
+            .map((item) => [item.name, item.nameSuffixCondition])).toEqual([['id', undefined], ['attributes', not(eq(ITSELF, 'salary'))]]);
+
+        // the schema-aware encode drops the name suffix condition its own round trip
+        // derives: the wire names the read the server accepts.
+        expect(restricting.encode(defineQuery({ fields: ['id', 'attributes'] }), { schema: 'user' })).toContain('attributes');
     });
 });

@@ -10,6 +10,7 @@ import {
     Field,
     FieldOperator,
     Fields,
+    ITSELF,
     MergeError,
     Query,
     eq,
@@ -138,6 +139,12 @@ describe('src/parameter/fields/*.ts', () => {
             expect(hasFieldConditions(new Query({ fields: gated }))).toBe(true);
             expect(hasFieldConditions(new Query({ fields: plain }))).toBe(false);
             expect(hasFieldConditions(new Query({}))).toBe(false);
+        });
+
+        it('should detect the name suffix condition of a whole-prefix read', () => {
+            const restricted = new Fields([new Field('attributes', undefined, undefined, eq(ITSELF, 'department'))]);
+
+            expect(hasFieldConditions(restricted)).toBe(true);
         });
 
         it('should survive the projection resolver and relation pruning helpers', () => {

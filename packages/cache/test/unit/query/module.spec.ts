@@ -98,6 +98,12 @@ describe('src/query/module.ts', () => {
             expect(isCacheable(query)).toBeFalsy();
         });
 
+        it('should refuse a query whose whole-prefix read carries a name suffix condition', () => {
+            const query = new Query({ fields: new Fields([new Field('attributes', undefined, undefined, eq(ITSELF, 'department'))]) });
+
+            expect(isCacheable(query)).toBeFalsy();
+        });
+
         it('should refuse a query whose relation carries a key gate', () => {
             const query = new Query({
                 relations: new Relations([

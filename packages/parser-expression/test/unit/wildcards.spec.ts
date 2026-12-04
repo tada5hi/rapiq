@@ -101,7 +101,7 @@ describe('wildcard allow-list entries (expression)', () => {
         expect(query.sorts.value.map((sort) => [sort.name, sort.operator])).toEqual([['attributes.app.theme', 'DESC']]);
     });
 
-    it('judges a whole-prefix read under its wildcard entry, refusing a name suffix condition', () => {
+    it('judges a whole-prefix read under its wildcard entry, attaching a name suffix condition', () => {
         const registry = buildRegistry();
 
         registry.add(defineSchema({
@@ -114,10 +114,8 @@ describe('wildcard allow-list entries (expression)', () => {
 
         const parser = new ExpressionParser(registry);
 
-        expect(() => parser.parse({ fields: 'id,attributes' }, { schema: 'user', throwOnFailure: true }))
-            .toThrow(expect.objectContaining({ issues: [expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['attributes'] })] }));
-        expect(parser.parse({ fields: 'id,attributes' }, { schema: 'user' }).fields.value.map((field) => field.name))
-            .toEqual(['id']);
+        expect(parser.parse({ fields: 'id,attributes' }, { schema: 'user', throwOnFailure: true }).fields.value
+            .map((field) => [field.name, field.nameSuffixCondition])).toEqual([['id', undefined], ['attributes', not(eq(ITSELF, 'salary_band'))]]);
         expect(new ExpressionParser(buildRegistry()).parse({ fields: 'id,attributes' }, { schema: 'user' }).fields.value
             .map((field) => [field.name, field.nameSuffixCondition])).toEqual([['id', undefined], ['attributes', undefined]]);
     });

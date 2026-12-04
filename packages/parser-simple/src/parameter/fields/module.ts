@@ -46,8 +46,8 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
  * a key-value relation, whose level never fails closed (see `refuseEmptied`).
  * `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
  * the hook judges its wildcard entry (`attributes.*`), and a condition it
- * answers restricts which suffixes the read returns (see
- * `refuseNameSuffixConditions`).
+ * answers is the read's name suffix condition (see
+ * `takeNameSuffixConditions`).
  */
 type FieldObligation = PendingKeyValidation & {
     implicit?: boolean,
@@ -186,9 +186,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
-        this.refuseNameSuffixConditions(pending, conditions, rejected, scope);
+        const nameSuffixConditions = this.takeNameSuffixConditions(pending, conditions);
 
-        let result = this.prune(output, rejected, conditions);
+        let result = this.prune(output, rejected, conditions, nameSuffixConditions);
 
         const fallback = this.fallback(result, output, rejected, excluded, pending, options, ledger, issueCollector);
 
@@ -201,9 +201,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 issueCollector,
             });
 
-            this.refuseNameSuffixConditions(fallback.pending, fallbackConditions, fallbackRejected, scope);
+            const fallbackNameSuffixConditions = this.takeNameSuffixConditions(fallback.pending, fallbackConditions);
 
-            result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
+            result = this.prune(fallback.output, fallbackRejected, fallbackConditions, fallbackNameSuffixConditions);
             pending.push(...fallback.pending);
             rejected.push(...fallbackRejected);
         }
@@ -245,9 +245,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
-        this.refuseNameSuffixConditions(pending, conditions, rejected, scope);
+        const nameSuffixConditions = this.takeNameSuffixConditions(pending, conditions);
 
-        let result = this.prune(output, rejected, conditions);
+        let result = this.prune(output, rejected, conditions, nameSuffixConditions);
 
         const fallback = this.fallback(result, output, rejected, excluded, pending, options, ledger, issueCollector);
 
@@ -260,9 +260,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 issueCollector,
             });
 
-            this.refuseNameSuffixConditions(fallback.pending, fallbackConditions, fallbackRejected, scope);
+            const fallbackNameSuffixConditions = this.takeNameSuffixConditions(fallback.pending, fallbackConditions);
 
-            result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
+            result = this.prune(fallback.output, fallbackRejected, fallbackConditions, fallbackNameSuffixConditions);
             pending.push(...fallback.pending);
             rejected.push(...fallbackRejected);
         }
@@ -282,46 +282,33 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
     /**
      * A condition the hook answers for the wildcard entry of a whole-prefix
-     * read (`attributes.*`) restricts which suffixes the read returns
-     * (`IField.nameSuffixCondition`). No adapter applies one yet, so such a
-     * read is refused rather than served with every key: one the client
-     * requested under the failure policy of its scope, as
-     * `FEATURE_UNSUPPORTED` (recorded when throwing, dropped otherwise);
-     * one the schema projects itself (its `default` or `allowed`
-     * expansion) is dropped silently, like a name of that expansion a hook
-     * rejects, since the client never asked for it. Either way its path
-     * joins `rejected` and leaves `conditions`.
+     * read (`attributes.*`) is the read's name suffix condition
+     * (`IField.nameSuffixCondition`): it hides the keys below the prefix that fail it,
+     * not the field's value on some rows. It is taken out of `conditions`
+     * and answered by path. The read stays projected; the consumer's
+     * post-fetch pass (`applyFieldConditions` of `@rapiq/adapter-memory`)
+     * hides the failing keys, whatever the backend loaded.
      *
      * @internal
      */
-    protected refuseNameSuffixConditions<
-        RECORD extends ObjectLiteral = ObjectLiteral,
-    >(
+    protected takeNameSuffixConditions(
         pending: FieldObligation[],
         conditions: Map<string, ICondition>,
-        rejected: string[],
-        scope: FieldsScope<RECORD>,
-    ) : void {
+    ) : Map<string, ICondition> {
+        const output = new Map<string, ICondition>();
+
         for (const entry of pending) {
-            if (!entry.wholePrefix || !conditions.has(entry.path)) {
+            const condition = entry.wholePrefix ? conditions.get(entry.path) : undefined;
+
+            if (!condition) {
                 continue;
             }
 
             conditions.delete(entry.path);
-            rejected.push(entry.path);
-
-            if (entry.implicit) {
-                continue;
-            }
-
-            scope.refuse({
-                code: ErrorCode.FEATURE_UNSUPPORTED,
-                message: ErrorMessage.nameSuffixConditionUnsupported(entry.path),
-                path: toIssuePath(entry.path),
-                key: entry.path,
-                throwOnFailure: entry.throwOnFailure,
-            });
+            output.set(entry.path, condition);
         }
+
+        return output;
     }
 
     /**
@@ -548,17 +535,20 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     }
 
     /**
-     * Drop the rejected fields and attach the visibility condition of every
-     * condition-gated one. The gated field stays projected: its condition
-     * only restricts on which rows the value is visible, and is applied
-     * after the fetch (`@rapiq/adapter-memory` honours it while projecting).
+     * Drop the rejected fields and attach the condition a hook answered
+     * for a field, and the name suffix condition it answered for a
+     * whole-prefix read. Such a field stays projected: its condition only
+     * hides its value on the rows failing it, and is applied after the
+     * fetch (`@rapiq/adapter-memory` honours it while projecting); a name
+     * suffix condition only hides the keys below the prefix that fail it.
      */
     protected prune(
         fields: IFields,
         rejected: string[],
         conditions: Map<string, ICondition>,
+        nameSuffixConditions: Map<string, ICondition> = new Map(),
     ) : IFields {
-        if (rejected.length === 0 && conditions.size === 0) {
+        if (rejected.length === 0 && conditions.size === 0 && nameSuffixConditions.size === 0) {
             return fields;
         }
 
@@ -566,12 +556,18 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             .filter((field) => !rejected.includes(field.name))
             .map((field) => {
                 const condition = conditions.get(field.name);
+                const nameSuffixCondition = nameSuffixConditions.get(field.name);
 
-                if (!condition) {
+                if (!condition && !nameSuffixCondition) {
                     return field;
                 }
 
-                return new Field(field.name, field.operator, condition, field.nameSuffixCondition);
+                return new Field(
+                    field.name,
+                    field.operator,
+                    condition ?? field.condition,
+                    nameSuffixCondition ?? field.nameSuffixCondition,
+                );
             }));
     }
 

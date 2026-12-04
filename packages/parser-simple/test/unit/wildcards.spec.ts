@@ -307,18 +307,19 @@ describe('wildcard allow-list entries', () => {
                 .toEqual([ErrorCode.KEY_VALIDATE_REJECTED]);
         });
 
-        it('refuses a requested read whose hook answers a name suffix condition', async () => {
+        it('attaches the name suffix condition a hook answers to a requested read', async () => {
             const parser = new SimpleFieldsParser(buildRegistry({ hook: answering(nameSuffixCondition) }));
+            const output = parser.parse('id,attributes', { schema: 'user', throwOnFailure: true });
 
-            expect(names(parser.parse('id,attributes', { schema: 'user' }))).toEqual(['id']);
-            expect(names(parser.parse('attributes', { schema: 'user' }))).toEqual(['id', 'name']);
-            expect(issueCodes(() => parser.parse('id,attributes', { schema: 'user', throwOnFailure: true })))
-                .toEqual([ErrorCode.FEATURE_UNSUPPORTED]);
+            expect(names(output)).toEqual(['id', 'attributes']);
+            expect((output.value[1] as IField).nameSuffixCondition).toBe(nameSuffixCondition);
+            expect((output.value[1] as IField).condition).toBeUndefined();
+            expect((output.value[0] as IField).nameSuffixCondition).toBeUndefined();
 
             const async = new SimpleFieldsParser(buildRegistry({ hook: async (input) => answering(nameSuffixCondition)(input) }));
+            const asyncOutput = await async.parseAsync('id,attributes', { schema: 'user', throwOnFailure: true });
 
-            await expect(async.parseAsync('id,attributes', { schema: 'user', throwOnFailure: true }))
-                .rejects.toMatchObject({ issues: [{ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['attributes'] }] });
+            expect((asyncOutput.value[1] as IField).nameSuffixCondition).toBe(nameSuffixCondition);
         });
 
         it('refuses a name suffix condition naming another field than ITSELF', () => {
@@ -338,7 +339,7 @@ describe('wildcard allow-list entries', () => {
             expect(field.nameSuffixCondition).toBeUndefined();
         });
 
-        it('serves a read listed in default, dropping it silently on a false verdict or a name suffix condition', () => {
+        it('serves a read listed in default by its verdict: every key, none, or the keys a name suffix condition keeps', () => {
             // every key for an admin, a name suffix condition for everybody else
             const parser = new SimpleFieldsParser(buildRegistry({
                 default: ['id', 'attributes'],
@@ -351,28 +352,31 @@ describe('wildcard allow-list entries', () => {
                 },
             }));
 
-            expect(names(parser.parse(undefined, {
-                schema: 'user', 
-                throwOnFailure: true, 
-                context: { admin: true }, 
-            })))
-                .toEqual(['id', 'attributes']);
-            expect(names(parser.parse(undefined, {
-                schema: 'user', 
-                throwOnFailure: true, 
-                context: {}, 
-            })))
-                .toEqual(['id']);
+            const admin = parser.parse(undefined, {
+                schema: 'user',
+                throwOnFailure: true,
+                context: { admin: true },
+            });
+            const other = parser.parse(undefined, {
+                schema: 'user',
+                throwOnFailure: true,
+                context: {},
+            });
+
+            expect(names(admin)).toEqual(['id', 'attributes']);
+            expect((admin.value[1] as IField).nameSuffixCondition).toBeUndefined();
+            expect(names(other)).toEqual(['id', 'attributes']);
+            expect((other.value[1] as IField).nameSuffixCondition).toBe(nameSuffixCondition);
             expect(names(new SimpleFieldsParser(buildRegistry({ hook: answering(false), default: ['id', 'attributes'] }))
                 .parse(undefined, { schema: 'user', throwOnFailure: true }))).toEqual(['id']);
         });
 
-        it('drops a default read with a name suffix condition the fallback re-derives, reporting the requested one only', () => {
+        it('restricts the keys of a requested read the default lists too', () => {
             const parser = new SimpleFieldsParser(buildRegistry({ hook: answering(nameSuffixCondition), default: ['id', 'attributes'] }));
+            const output = parser.parse('attributes', { schema: 'user', throwOnFailure: true });
 
-            expect(names(parser.parse('attributes', { schema: 'user' }))).toEqual(['id']);
-            expect(issueCodes(() => parser.parse('attributes', { schema: 'user', throwOnFailure: true })))
-                .toEqual([ErrorCode.FEATURE_UNSUPPORTED]);
+            expect(names(output)).toEqual(['attributes']);
+            expect((output.value[0] as IField).nameSuffixCondition).toBe(nameSuffixCondition);
         });
 
         it('judges a default reaching a related wildcard prefix by the related schema', () => {
@@ -406,7 +410,7 @@ describe('wildcard allow-list entries', () => {
                 seen: [['attributes.*', 'user'], ['attributes.department', 'user'], ['attributes.salary', 'user']],
             });
             expect(parse(false).names).toEqual(['id', 'user.attributes.department']);
-            expect(parse(nameSuffixCondition).names).toEqual(['id', 'user.attributes.department']);
+            expect(parse(nameSuffixCondition).names).toEqual(['id', 'user.attributes', 'user.attributes.department']);
         });
 
         it('judges a read below a relation by the related schema, in its scope', () => {
@@ -419,10 +423,12 @@ describe('wildcard allow-list entries', () => {
                 },
             }));
 
-            expect(issueCodes(() => parser.parse(
+            const query = parser.parse(
                 { relations: ['user'], fields: { user: 'id,attributes' } },
                 { schema: 'user_role', throwOnFailure: true },
-            ))).toEqual([ErrorCode.FEATURE_UNSUPPORTED]);
+            );
+
+            expect(query.fields.value.find((field) => field.name === 'user.attributes')?.nameSuffixCondition).toBe(nameSuffixCondition);
             expect(seen).toEqual([['id', 'user'], ['attributes.*', 'user']]);
         });
     });
