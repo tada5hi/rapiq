@@ -46,7 +46,7 @@ const total = await adapter.count(query);
 `count` sees the query's filters (and any baseline `where`) but never the page window: the pre-pagination total a response meta block reports. The two compose however your endpoint needs them; there is deliberately no bundled rows-plus-total call, because it would hide a second query and, without a transaction, could pair mutually inconsistent results. On an adapter constructed with explicit `{ provider, metadata }` the runners reject with a typed error, since there is nothing to run against; `execute()` stays the pure serializer either way.
 
 ::: warning
-`findMany` refuses (typed) a query whose fields carry a [visibility condition](/guide/schemas#condition-verdicts): those gates are enforced post-fetch, and returning the delegate's rows raw would ship the gated columns unredacted. Serialize with `execute()` and run the fetched rows through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory) instead. `count` is unaffected: a gate changes column visibility, never the row set.
+`findMany` refuses (typed) a query whose fields carry a [visibility condition](/guide/schemas#condition-verdicts): those conditions are enforced post-fetch, and returning the delegate's rows raw would ship the hidden values unredacted. Serialize with `execute()` and run the fetched rows through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory) instead. `count` is unaffected: a condition changes column visibility, never the row set. The name suffix condition of a [whole-prefix read](/guide/fields#wildcards), which hides some keys below the prefix, is enforced by the same post-fetch pass, so `findMany` refuses a query carrying one too.
 :::
 
 ## Merging arguments

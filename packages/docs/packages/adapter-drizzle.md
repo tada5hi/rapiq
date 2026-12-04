@@ -86,7 +86,7 @@ Plain keys must be columns of the table, dotted keys must be headed by one of it
 
 Unlike Prisma's `select`/`include`, drizzle keeps scalar selection (`columns`) and relation hydration (`with`) in separate keys that compose at every level. An explicitly included relation without direct picks is hydrated whole; a per-relation fieldset (direct `relation.field` picks) narrows it to exactly those columns, matching the projection contract of [@rapiq/adapter-memory](/packages/adapter-memory) ([#847](https://github.com/tada5hi/rapiq/issues/847)). Picks belonging to a deeper relation never narrow the traversed prefix, and a level reached only to project deeper emits `columns: {}` (no scalars of its own).
 
-Every column a [field visibility gate](/guide/schemas#condition-verdicts) reads is force-projected into `columns` (the gates themselves are enforced post-fetch via `@rapiq/adapter-memory`'s `applyFieldConditions`, exactly as with the SQL backends). Those operand entries never narrow an include: behind a pick-free whole relation the hydration covers them anyway.
+Every column a [field condition](/guide/schemas#condition-verdicts) reads is force-projected into `columns` (the conditions themselves are enforced post-fetch via `@rapiq/adapter-memory`'s `applyFieldConditions`, exactly as with the SQL backends). Those operand entries never narrow an include: behind a pick-free whole relation the hydration covers them anyway. The name suffix condition of a [whole-prefix read](/guide/fields#wildcards), which hides some keys below the prefix, is enforced by the same post-fetch pass: run `applyFieldConditions` whenever `hasFieldConditions(query)` is true.
 
 ```typescript
 // fields: ['id', 'realm.name']
