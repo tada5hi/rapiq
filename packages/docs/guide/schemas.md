@@ -99,7 +99,7 @@ defineSchema<User>({
 - **Wherever the schema applies.** A wildcard is part of its schema, so it applies below a relation too: on a `user_role` root, `include=user&fields[user]=attributes.department` and `filter[user.attributes.department]=sales` resolve against the `user` schema through `schemaMapping`.
 - **Hooks see the full name.** The `validate` / `validateMany` hooks receive `attributes.department`, the filters hook a leaf with `field: 'attributes.department'` (relative to the schema owning it). A whole-prefix read (`fields=attributes`) is judged once under its wildcard entry, `attributes.*`; its condition verdict hides the keys whose suffix fails it (see [fields](/guide/fields#wildcards)).
 - **Per parameter.** Each allow-list declares its own wildcards. `groups` and `aggregates` take none: a grouping or a measure needs a known column.
-- **Checked at definition time.** `defineSchema()` throws a `SchemaError` (`ErrorCode.SCHEMA_WILDCARD_INVALID`) for a malformed entry (`'*'`, `'.*'`, `'attributes.**'`, `'attributes.*.x'`), a prefix that is not one valid property name (`'a.b.*'`, `'__proto__.*'`), a wildcard in a `default` (`fields.default`, `sorts.default`: a default names keys rather than admitting them), and a prefix the schema also declares a relation (`relations.allowed`, `relations.default`, `relations.keyValue` or `schemaMapping`).
+- **Checked at definition time.** `defineSchema()` throws a `SchemaError` (`ErrorCode.SCHEMA_WILDCARD_INVALID`) for a malformed entry (`'*'`, `'.*'`, `'attributes.**'`, `'attributes.*.x'`), a prefix that is not one valid property name (`'a.b.*'`, `'__proto__.*'`), a wildcard in a `default` (`fields.default`, `sorts.default`: a default names keys rather than admitting them), and a prefix the schema also declares a relation (`relations.allowed`, `relations.default` or `schemaMapping`). A wildcard prefix is no relation: an include of it is refused like a relation the schema does not permit, and `fields=<prefix>` reads its keys.
 
 In a typed schema, a wildcard entry is admitted for a property typed as a string-indexed map (`attributes?: Record<string, unknown>`), and `defineQuery<User>({ fields: ['attributes.department'] })` types the keys below it.
 
@@ -225,8 +225,6 @@ A hook is invoked once per resolved (alias-mapped, allow-listed) key and answers
 | a `Promise` of any of the above | Same meaning, but the call must go through `parseAsync()` / `decodeAsync()`. |
 
 An inspect-only hook must therefore end with `return true`: a hook that falls off the end returns `undefined` and rejects every key.
-
-The `fields` hooks also gate the keys a whole-map read of a [key-value relation](/guide/relations#gating-keys) loads, under the same rule, with one difference: a loaded key was never requested as a field, so a condition verdict rejects it there.
 
 ### Where the key sits: the scope argument
 
@@ -409,7 +407,6 @@ userSchema.describe();
 //     relations: {
 //         allowed: ['realm', 'items'],
 //         default: null,
-//         keyValue: null,
 //         schemas: { realm: 'realm', items: 'item' },
 //     },
 //     sorts: { allowed: ['id', 'name', 'age'], default: { id: 'DESC' }, relations: null, indexed: false },
