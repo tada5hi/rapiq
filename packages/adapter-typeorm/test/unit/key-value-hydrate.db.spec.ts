@@ -819,8 +819,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
     });
 
     it('should hydrate the served field next to a joined include while paging', async () => {
-        // typeorm's two-query paging of a joined read orders by selected
-        // columns only: order by the parent key (seeded in name order).
+        // a deterministic page: order by the parent key (seeded in name order).
         const queryBuilder = build().orderBy('user.id', 'ASC');
         const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
         const output = adapter.execute(defineQuery<ObjectLiteral>({

@@ -365,21 +365,6 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     }
 
     /**
-     * A root row matches a filter across a to-many relation when one of
-     * its join rows satisfies the whole tree, so such a tree is rendered
-     * into a builder of its own over the root entity, correlated with the
-     * bound builder on every primary key column, for `andWhereExists`:
-     * no join row reaches the grouping, the hydrated includes or the
-     * pagination. One rule for record reads and every grouped query,
-     * aggregates or not: an included relation keeps all of its rows
-     * (rapiq#1006), and groups alone no longer join rows only to
-     * collapse them again. The joins the filters
-     * need and the onJoin hooks (a tenant or authorization condition on a
-     * joined relation, say) apply inside it, with the same relations
-     * options. Undefined for a tree without to-many traversal: a to-one
-     * join repeats no row, so it stays a plain join on the bound builder.
-     */
-    /**
      * TypeORM pages a joined read (`take`/`skip` plus a join) in two
      * queries; the first selects the root primary key and every ORDER BY
      * column from the original query as a derived table, so each must be
@@ -430,6 +415,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         const projected = new Set(expressionMap.selects.map((select) => select.aliasName));
 
         for (const [aliasName, column] of columns) {
+            // a whole-alias selection maps every column onto the entity, so a
+            // `select: false` column must not be projected raw for it: that
+            // would serve the column. TypeORM leaves such a column out of the
+            // alias-wide select, so sorting on it there stays unsupported.
             if (selections.has(aliasName) || selections.has(`${aliasName}.${column.propertyPath}`)) {
                 continue;
             }
@@ -454,6 +443,21 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         }
     }
 
+    /**
+     * A root row matches a filter across a to-many relation when one of
+     * its join rows satisfies the whole tree, so such a tree is rendered
+     * into a builder of its own over the root entity, correlated with the
+     * bound builder on every primary key column, for `andWhereExists`:
+     * no join row reaches the grouping, the hydrated includes or the
+     * pagination. One rule for record reads and every grouped query,
+     * aggregates or not: an included relation keeps all of its rows
+     * (rapiq#1006), and groups alone no longer join rows only to
+     * collapse them again. The joins the filters
+     * need and the onJoin hooks (a tenant or authorization condition on a
+     * joined relation, say) apply inside it, with the same relations
+     * options. Undefined for a tree without to-many traversal: a to-one
+     * join repeats no row, so it stays a plain join on the bound builder.
+     */
     protected buildExistsFilter(query: IQuery, options: ExecuteOptions) : SelectQueryBuilder<any> | undefined {
         const { expressionMap } = this.queryBuilder;
 
