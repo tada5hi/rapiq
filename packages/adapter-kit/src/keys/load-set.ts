@@ -15,6 +15,7 @@ import type {
     KeyLoadMounter,
     KeyLoadPlan,
     KeyLoadPlanItem,
+    KeyLoadRound,
     KeyLoadSelectedKey,
 } from './types';
 
@@ -29,7 +30,11 @@ import type {
  * The merges up to a repeated one form a hydration round (`hydrate()`
  * is one): what two loads of a round mount onto one record adds up, a
  * later round replaces it. The appended parent keys stay on the records
- * of a round until its last load merged.
+ * of a round until its last load merged. A merge belongs to the round it
+ * started in, also when its mount finishes after the next round
+ * started; a round superseded that way, finishing while the current
+ * round still merges, leaves its records to it, stripped with its own
+ * after its last merge.
  *
  * `items` are the plan's own items: `merge` takes one of them (from
  * `items` or from the plan) and refuses any other with
@@ -45,13 +50,9 @@ export class KeyLoadSet<
 
     protected selected: KeyLoadSelectedKey[];
 
-    protected pending: Set<KeyLoadPlanItem<LOAD, RESOLVER>>;
-
     protected dropped: WeakMap<ObjectLiteral, ObjectLiteral>;
 
-    protected merged: Set<KeyLoadPlanItem<LOAD, RESOLVER>>;
-
-    protected round: WeakSet<ObjectLiteral>;
+    protected round: KeyLoadRound<LOAD, RESOLVER>;
 
     constructor(plan: KeyLoadPlan<LOAD, RESOLVER>) {
         this.items = [...plan.items];
@@ -59,10 +60,8 @@ export class KeyLoadSet<
         this.selected = plan.selected ?
             plan.selected.map((item) => ({ ...item })) :
             this.assumeSelected();
-        this.pending = new Set(this.items);
         this.dropped = new WeakMap();
-        this.merged = new Set();
-        this.round = new WeakSet();
+        this.round = this.createRound();
     }
 
     /**
@@ -97,25 +96,27 @@ export class KeyLoadSet<
             );
         }
 
-        if (this.merged.has(item)) {
+        if (this.round.merged.has(item)) {
             this.startRound();
         }
 
-        this.merged.add(item);
+        const { round } = this;
+
+        round.merged.add(item);
 
         const { load } = item;
         const output = item.resolver.mount(collectScopeRecords(records, load.scope), {
             load,
             rows,
             parentOf: (record) => readParentKey(record, load.parentKey, this.dropped),
-            round: this.round,
+            round: round.objects,
         });
 
         if (isPromiseLike(output)) {
-            return Promise.resolve(output).then(() => this.settle(records, item));
+            return Promise.resolve(output).then(() => this.settle(records, item, round));
         }
 
-        this.settle(records, item);
+        this.settle(records, item, round);
 
         return undefined;
     }
@@ -149,20 +150,50 @@ export class KeyLoadSet<
         }
     }
 
-    protected settle(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : void {
-        this.pending.delete(item);
+    /**
+     * Count the merge of `item` as finished in the `round` it started in.
+     */
+    protected settle(
+        records: ObjectLiteral[],
+        item: KeyLoadPlanItem<LOAD, RESOLVER>,
+        round: KeyLoadRound<LOAD, RESOLVER>,
+    ) : void {
+        round.pending.delete(item);
 
         // a caller builds the next load from the records' parent keys,
         // so only the last merge drops the appended ones.
-        if (this.pending.size === 0) {
-            this.strip(records);
+        if (round.pending.size > 0) {
+            return;
+        }
+
+        const output = [records, ...round.carried];
+
+        round.carried = [];
+
+        // a superseded round: the current one may still mount onto the
+        // same records, so it strips them after its own last merge.
+        if (round !== this.round && this.round.pending.size > 0) {
+            this.round.carried.push(...output);
+
+            return;
+        }
+
+        for (const entities of output) {
+            this.strip(entities);
         }
     }
 
     protected startRound() : void {
-        this.merged = new Set();
-        this.pending = new Set(this.items);
-        this.round = new WeakSet();
+        this.round = this.createRound();
+    }
+
+    protected createRound() : KeyLoadRound<LOAD, RESOLVER> {
+        return {
+            pending: new Set(this.items),
+            merged: new Set(),
+            objects: new WeakSet(),
+            carried: [],
+        };
     }
 
     /**

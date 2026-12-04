@@ -79,6 +79,34 @@ export type KeyLoadPlanItem<
 };
 
 /**
+ * One hydration round of a load set: a merge belongs to the round that
+ * was current when it started, also when its mount finishes later.
+ */
+export type KeyLoadRound<
+    LOAD extends KeyLoad = KeyLoad,
+    RESOLVER extends KeyLoadMounter<LOAD> = KeyLoadMounter<LOAD>,
+> = {
+    /**
+     * The items of the round not merged yet or whose mount has not
+     * finished.
+     */
+    pending: Set<KeyLoadPlanItem<LOAD, RESOLVER>>,
+    /**
+     * The items merged in the round; merging one again starts the next.
+     */
+    merged: Set<KeyLoadPlanItem<LOAD, RESOLVER>>,
+    /**
+     * The objects the mounts of the round created (`KeyLoaded.round`).
+     */
+    objects: WeakSet<ObjectLiteral>,
+    /**
+     * The records of superseded rounds that finished while this one
+     * still mounted: stripped with its own after its last merge.
+     */
+    carried: ObjectLiteral[][],
+};
+
+/**
  * The loads one record read needs, the parent keys appended to the
  * selection only for them and the scopes selecting an appended key on
  * their own.

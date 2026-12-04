@@ -235,5 +235,84 @@ describe('src/keys', () => {
             await output;
             expect(records).toEqual([{ name: 'a' }]);
         });
+
+        /**
+         * A load set of one root load whose mount records the `id` each
+         * record carries once `release()` lets it finish.
+         */
+        function deferred() {
+            const releases : (() => void)[] = [];
+            const seen : unknown[] = [];
+            const set = new KeyLoadSet({
+                items: [{
+                    load: { scope: '', parentKey: 'id' },
+                    resolver: {
+                        mount: (entities) => new Promise<void>((resolve) => {
+                            releases.push(() => {
+                                seen.push(entities.map((entity) => entity.id));
+                                resolve();
+                            });
+                        }),
+                    },
+                }],
+                appended: [{ scope: '', key: 'id' }],
+            });
+
+            return {
+                set,
+                seen,
+                release: (index: number) => releases[index]!(),
+            };
+        }
+
+        it('settles an overlapping merge in the round that started it', async () => {
+            const {
+                set,
+                seen,
+                release,
+            } = deferred();
+            const records : ObjectLiteral[] = [{ id: 1, name: 'a' }];
+
+            const first = set.merge(records, set.items[0]!, []);
+            // the same load again starts the next round before the
+            // first mount finished.
+            const second = set.merge(records, set.items[0]!, []);
+
+            release(0);
+            await first;
+
+            // the second round still mounts onto the records.
+            expect(records).toEqual([{ id: 1, name: 'a' }]);
+
+            release(1);
+            await second;
+
+            expect(seen).toEqual([[1], [1]]);
+            expect(records).toEqual([{ name: 'a' }]);
+        });
+
+        it('strips the records of a superseded round once the round superseding it merged', async () => {
+            const {
+                set,
+                seen,
+                release,
+            } = deferred();
+            const page : ObjectLiteral[] = [{ id: 1 }];
+            const next : ObjectLiteral[] = [{ id: 2 }];
+
+            const first = set.merge(page, set.items[0]!, []);
+            const second = set.merge(next, set.items[0]!, []);
+
+            release(1);
+            await second;
+
+            expect(next).toEqual([{}]);
+
+            release(0);
+            await first;
+
+            expect(seen).toEqual([[2], [1]]);
+            expect(page).toEqual([{}]);
+        });
     });
 });
