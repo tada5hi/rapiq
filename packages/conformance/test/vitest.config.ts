@@ -12,5 +12,11 @@ export default defineConfig({
         globals: true,
         environment: 'node',
         include: ['test/unit/**/*.{spec,test}.{ts,js}'],
+        coverage: {
+            provider: 'v8',
+            // the package has no src/: its code is the harness the specs run
+            // (schema and request models, the oracle, the shared support).
+            include: ['test/{model,oracle,requests,support}/**/*.ts'],
+        },
     },
 });

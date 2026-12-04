@@ -14,7 +14,7 @@
         "build:types": "tsc --noEmit -p tsconfig.json",
         "build": "npm run build:types",
         "test": "vitest --config test/vitest.config.ts --run",
-        "test:coverage": "vitest --config test/vitest.config.ts --run"
+        "test:coverage": "vitest --config test/vitest.config.ts --run --coverage"
     },
     "author": {
         "name": "Peter Placzek",
