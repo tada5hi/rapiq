@@ -7,7 +7,7 @@
 
 import { MergeError } from '../../../errors';
 import type { IField } from '../record';
-import { Field, composeDeferredGates } from '../record';
+import { Field, composeKeyGates } from '../record';
 import { FieldOperator } from '../../../schema';
 import {
     isWildcardKey,
@@ -45,7 +45,7 @@ export class Fields implements IFields {
      * through `Filters.merge()` because a filter can be combined as a
      * conjunct while a field is either gated or not.
      *
-     * A deferred gate (`IField.gate`) survives from either side: when both
+     * A key gate (`IField.keyGate`) survives from either side: when both
      * occurrences carry one, a loaded key passes only if both keep it.
      */
     merge(other: IFields) : IFields {
@@ -66,12 +66,12 @@ export class Fields implements IFields {
                     throw MergeError.fieldsConditionDiscarded(item.name);
                 }
 
-                if (item.gate && item.gate !== survivor.gate) {
+                if (item.keyGate && item.keyGate !== survivor.keyGate) {
                     output[position] = new Field(
                         survivor.name,
                         survivor.operator,
                         survivor.condition,
-                        composeDeferredGates(survivor.gate, item.gate),
+                        composeKeyGates(survivor.keyGate, item.keyGate),
                     );
                 }
 
@@ -173,7 +173,7 @@ export class Fields implements IFields {
     protected rebuild(name: string) : IField {
         const source = this.value.find((item) => item.name === name);
 
-        return new Field(name, undefined, source?.condition, source?.gate);
+        return new Field(name, undefined, source?.condition, source?.keyGate);
     }
 
     protected toUnique(input: string[]) : string[] {

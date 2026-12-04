@@ -24,7 +24,7 @@ import type { Field } from './module';
  * actor, typically), so a parsed `Query` carrying one belongs to that
  * request: never reuse it, or cache it, across requests.
  */
-export type DeferredGate = (names: string[]) => MaybeAsync<string[]>;
+export type KeyGate = (names: string[]) => MaybeAsync<string[]>;
 
 export interface IFieldVisitor<R> {
     visitField(expr: Field): R;
@@ -51,7 +51,7 @@ export interface IField {
     readonly condition: ICondition | undefined;
 
     /**
-     * Deferred gate of a whole-prefix read (see {@link DeferredGate}).
+     * Key gate of a whole-prefix read (see {@link KeyGate}).
      * Set by the parser on a field naming a wildcard prefix
      * (`attributes`, with `'attributes.*'` allowed) when the governing
      * schema declares a fields `validate` / `validateMany` hook;
@@ -59,7 +59,7 @@ export interface IField {
      * below the prefix before exposing them; keys the request named were
      * gated at parse time.
      */
-    readonly gate?: DeferredGate | undefined;
+    readonly keyGate?: KeyGate | undefined;
 
     accept<R>(visitor: IFieldVisitor<R>): R;
 }

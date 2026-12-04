@@ -242,7 +242,7 @@ describe('wildcard allow-list entries', () => {
             const field = parser.parse('attributes', { schema: 'user' }).value[0] as IField;
 
             expect(field.name).toEqual('attributes');
-            expect(field.gate).toBeUndefined();
+            expect(field.keyGate).toBeUndefined();
         });
 
         it('binds the hook as a deferred gate over the loaded keys, never judging the prefix itself', () => {
@@ -259,8 +259,8 @@ describe('wildcard allow-list entries', () => {
                 .find((item) => item.name === 'attributes') as IField;
 
             expect(seen).toEqual(['id']);
-            expect(field.gate).toBeDefined();
-            expect(field.gate!(['department', 'salary', 'app.theme'])).toEqual(['department', 'app.theme']);
+            expect(field.keyGate).toBeDefined();
+            expect(field.keyGate!(['department', 'salary', 'app.theme'])).toEqual(['department', 'app.theme']);
             expect(seen).toEqual(['id', 'attributes.department', 'attributes.salary', 'attributes.app.theme']);
         });
 
@@ -270,7 +270,7 @@ describe('wildcard allow-list entries', () => {
             const field = parser.parse(undefined, { schema: 'user' }).value
                 .find((item) => item.name === 'attributes') as IField;
 
-            expect(field.gate!(['salary', 'x'])).toEqual(['x']);
+            expect(field.keyGate!(['salary', 'x'])).toEqual(['x']);
         });
 
         it('binds the hook of the related schema below a relation', () => {
@@ -279,7 +279,7 @@ describe('wildcard allow-list entries', () => {
             const query = parser.parse({ relations: ['user'], fields: { user: 'id,attributes' } }, { schema: 'user_role' });
             const field = query.fields.value.find((item) => item.name === 'user.attributes') as IField;
 
-            expect(field.gate!(['salary', 'x'])).toEqual(['x']);
+            expect(field.keyGate!(['salary', 'x'])).toEqual(['x']);
         });
 
         it('refuses an async hook behind a synchronous parse when called', () => {
@@ -287,14 +287,14 @@ describe('wildcard allow-list entries', () => {
 
             const field = parser.parse('attributes', { schema: 'user' }).value[0] as IField;
 
-            expect(() => field.gate!(['x'])).toThrow(SchemaError);
+            expect(() => field.keyGate!(['x'])).toThrow(SchemaError);
         });
 
         it('answers with a Promise behind parseAsync with an async hook', async () => {
             const parser = new SimpleFieldsParser(buildRegistry({ hook: async (input) => hook(input) }));
 
             const output = await parser.parseAsync('attributes', { schema: 'user' });
-            const kept = (output.value[0] as IField).gate!(['salary', 'x']);
+            const kept = (output.value[0] as IField).keyGate!(['salary', 'x']);
 
             expect(kept).toBeInstanceOf(Promise);
             await expect(kept).resolves.toEqual(['x']);
@@ -307,7 +307,7 @@ describe('wildcard allow-list entries', () => {
             const merged = mergeQueries(left, right);
             const field = merged.fields.value.find((item) => item.name === 'attributes') as IField;
 
-            expect(field.gate!(['salary', 'x', 'y'])).toEqual(['y']);
+            expect(field.keyGate!(['salary', 'x', 'y'])).toEqual(['y']);
         });
     });
 

@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { composeDeferredGates } from '../../fields/record/module';
+import { composeKeyGates } from '../../fields/record/module';
 import type { IRelation, IRelationVisitor, KeyValueGate } from './types';
 
 export class Relation implements IRelation {
@@ -28,11 +28,11 @@ export class Relation implements IRelation {
  * keep it. The result is synchronous when both answers are, and a
  * Promise otherwise. Either side absent yields the other unchanged.
  *
- * @deprecated use {@link composeDeferredGates}.
+ * @deprecated use {@link composeKeyGates}.
  */
 export function composeKeyValueGates(
     left: KeyValueGate | undefined,
     right: KeyValueGate | undefined,
 ) : KeyValueGate | undefined {
-    return composeDeferredGates(left, right);
+    return composeKeyGates(left, right);
 }

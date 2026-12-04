@@ -13,9 +13,9 @@ export * from './pagination';
 export * from './relations';
 export * from './sort';
 // bindKeyValueGate stays internal: only the query parser binds a key gate.
-// bindDeferredGate is shared with the dialect fields parsers.
+// bindKeyGate is shared with the dialect fields parsers.
 export {
-    bindDeferredGate,
+    bindKeyGate,
     applyCallSchemaValidation,
     applyCallSchemaValidationAsync,
     applyKeySchemaValidation,

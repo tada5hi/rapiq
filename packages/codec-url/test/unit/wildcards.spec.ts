@@ -114,6 +114,6 @@ describe('wildcard keys through the URL codec', () => {
             ['attributes', undefined],
             ['attributes.salary', FieldOperator.EXCLUDE],
         ]);
-        expect(field.gate!(['salary', 'department'])).toEqual(['department']);
+        expect(field.keyGate!(['salary', 'department'])).toEqual(['department']);
     });
 });

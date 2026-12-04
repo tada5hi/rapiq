@@ -20,7 +20,7 @@ import {
     ResolutionScope,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
-    bindDeferredGate,
+    bindKeyGate,
     isObject,
     isWildcardKey,
     pruneFieldsByRelations,
@@ -273,7 +273,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     /**
      * Bind the fields hook of the governing schema onto every whole-prefix
      * read of the result (`attributes`, with `'attributes.*'` allowed) as
-     * its deferred gate (`IField.gate`), with this parse's context: the
+     * its key gate (`IField.keyGate`), with this parse's context: the
      * read loads keys nobody named, which the parse-time hook never saw.
      * The hook judges each loaded key under its full name
      * (`attributes.<key>`). No hook, no gate. A synchronous parse binds a
@@ -304,7 +304,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 return field;
             }
 
-            const gate = bindDeferredGate(entry.schema, options.context, {
+            const gate = bindKeyGate(entry.schema, options.context, {
                 sync,
                 prefix: entry.key,
                 path: entry.path.length > entry.key.length ?

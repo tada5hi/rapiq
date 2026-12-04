@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { DeferredGate } from '../../fields';
+import type { KeyGate } from '../../fields';
 
 /**
  * A request-bound gate over the keys of a key-value relation that only become
@@ -21,7 +21,7 @@ import type { DeferredGate } from '../../fields';
  * actor, typically), so a parsed `Query` carrying one belongs to that
  * request: never reuse it, or cache it, across requests.
  */
-export type KeyValueGate = DeferredGate;
+export type KeyValueGate = KeyGate;
 
 export interface IRelationVisitor<R> {
     visitRelation(expr: IRelation): R;

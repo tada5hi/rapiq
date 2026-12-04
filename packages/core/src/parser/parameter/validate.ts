@@ -22,7 +22,7 @@ import {
 import type { IssueInput } from '../../errors';
 
 import { isCondition } from '../../parameter';
-import type { DeferredGate, KeyValueGate } from '../../parameter';
+import type { KeyGate, KeyValueGate } from '../../parameter';
 
 import type { KeyValidationVerdict, KeyValidationVerdictRecord } from '../../schema';
 import type { MaybeAsync } from '../../types';
@@ -122,7 +122,7 @@ export async function applyKeySchemaValidationAsync(
 
 /**
  * Bind a fields `validate` / `validateMany` hook into a deferred gate
- * ({@link DeferredGate}) for the whole-prefix read of `prefix`, with the
+ * ({@link KeyGate}) for the whole-prefix read of `prefix`, with the
  * context of the parse that bound it. The hook judges each loaded key
  * under its full name (`<prefix>.<key>`) and the relation path of the
  * governing schema (`path`, `''` for the root), as it judges a named key
@@ -148,7 +148,7 @@ export async function applyKeySchemaValidationAsync(
  *
  * @experimental
  */
-export function bindDeferredGate(
+export function bindKeyGate(
     schema: KeyValidatableSchema,
     context: unknown,
     options: {
@@ -156,7 +156,7 @@ export function bindDeferredGate(
         prefix?: string, 
         path?: string 
     } = {},
-) : DeferredGate | undefined {
+) : KeyGate | undefined {
     if (!schema.hasValidator()) {
         return undefined;
     }
@@ -233,7 +233,7 @@ export function bindDeferredGate(
  * ({@link KeyValueGate}), with the context of the parse that
  * bound it and the root scope (`''`), as at parse time. The gate takes
  * and answers query keys (`<relation>.<key>`); see
- * {@link bindDeferredGate} for the verdict rules. Undefined when the
+ * {@link bindKeyGate} for the verdict rules. Undefined when the
  * schema declares no hook.
  */
 export function bindKeyValueGate(
@@ -241,7 +241,7 @@ export function bindKeyValueGate(
     context: unknown,
     options: { sync?: boolean } = {},
 ) : KeyValueGate | undefined {
-    return bindDeferredGate(schema, context, { sync: options.sync });
+    return bindKeyGate(schema, context, { sync: options.sync });
 }
 
 /**

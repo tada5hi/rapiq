@@ -7,7 +7,7 @@
 
 import { isPromiseLike } from '../../../utils';
 import type { ICondition } from '../../filters';
-import type { DeferredGate, IField, IFieldVisitor } from './types';
+import type { IField, IFieldVisitor, KeyGate } from './types';
 
 export class Field implements IField {
     readonly name: string;
@@ -16,18 +16,18 @@ export class Field implements IField {
 
     readonly condition: ICondition | undefined;
 
-    readonly gate: DeferredGate | undefined;
+    readonly keyGate: KeyGate | undefined;
 
     constructor(
         name: string,
         operator?: string,
         condition?: ICondition,
-        gate?: DeferredGate,
+        keyGate?: KeyGate,
     ) {
         this.name = name;
         this.operator = operator;
         this.condition = condition;
-        this.gate = gate;
+        this.keyGate = keyGate;
     }
 
     accept<R>(visitor: IFieldVisitor<R>): R {
@@ -40,10 +40,10 @@ export class Field implements IField {
  * keep it. The result is synchronous when both answers are, and a
  * Promise otherwise. Either side absent yields the other unchanged.
  */
-export function composeDeferredGates(
-    left: DeferredGate | undefined,
-    right: DeferredGate | undefined,
-) : DeferredGate | undefined {
+export function composeKeyGates(
+    left: KeyGate | undefined,
+    right: KeyGate | undefined,
+) : KeyGate | undefined {
     if (!left || !right) {
         return left || right;
     }
@@ -51,7 +51,7 @@ export function composeDeferredGates(
     return (names) => {
         const a = left(names);
 
-        let b : ReturnType<DeferredGate>;
+        let b : ReturnType<KeyGate>;
 
         try {
             b = right(names);

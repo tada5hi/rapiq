@@ -14,12 +14,12 @@ import {
     Parameter,
     ResolutionScope,
     SchemaRegistry,
-    bindDeferredGate,
-    composeDeferredGates,
+    bindKeyGate,
+    composeKeyGates,
     defineQuery,
     defineSchema,
 } from '../../../src';
-import type { DeferredGate, MapKeys, WildcardKeys } from '../../../src';
+import type { KeyGate, MapKeys, WildcardKeys } from '../../../src';
 import { isFreeFormKeyValid, matchWildcard } from '../../../src/utils';
 
 function buildRegistry() : SchemaRegistry {
@@ -206,10 +206,10 @@ describe('wildcard allow-list entries', () => {
         });
 
         it('keeps the deferred gate of a field', () => {
-            const gate : DeferredGate = (names) => names;
+            const gate : KeyGate = (names) => names;
             const output = new Fields([new Field('attributes', undefined, undefined, gate)]).execute(options);
 
-            expect(output.value[0]!.gate).toBe(gate);
+            expect(output.value[0]!.keyGate).toBe(gate);
         });
     });
 
@@ -221,9 +221,9 @@ describe('wildcard allow-list entries', () => {
 
             const merged = left.merge(right).value[0]!;
 
-            await expect(merged.gate!(['a', 'b', 'c'])).resolves.toEqual(['c']);
-            expect(only.merge(left).value[0]!.gate!(['a', 'c'])).toEqual(['c']);
-            expect(composeDeferredGates(undefined, undefined)).toBeUndefined();
+            await expect(merged.keyGate!(['a', 'b', 'c'])).resolves.toEqual(['c']);
+            expect(only.merge(left).value[0]!.keyGate!(['a', 'c'])).toEqual(['c']);
+            expect(composeKeyGates(undefined, undefined)).toBeUndefined();
         });
 
         it('binds a fields hook over the full names and answers with the keys below the prefix', () => {
@@ -240,11 +240,11 @@ describe('wildcard allow-list entries', () => {
                 },
             });
 
-            const gate = bindDeferredGate(schema.fields, undefined, { prefix: 'attributes', path: 'user' })!;
+            const gate = bindKeyGate(schema.fields, undefined, { prefix: 'attributes', path: 'user' })!;
 
             expect(gate(['department', 'salary', 'department'])).toEqual(['department']);
             expect(seen).toEqual([['attributes.department', 'user'], ['attributes.salary', 'user']]);
-            expect(bindDeferredGate(defineSchema({ name: 'x' }).fields, undefined, { prefix: 'attributes' })).toBeUndefined();
+            expect(bindKeyGate(defineSchema({ name: 'x' }).fields, undefined, { prefix: 'attributes' })).toBeUndefined();
         });
     });
 });
