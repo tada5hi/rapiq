@@ -140,7 +140,13 @@ function hop(
     name: string,
     hooked = true,
 ) : { permitted: true, schema: SchemaModel } | { permitted: false, reason: string } {
-    if (!Object.hasOwn(schema.relations, name)) {
+    // a name without a schemaMapping entry resolves to the schema registered
+    // under that name (schemas.md, Top-level options: `name` is "also used
+    // to resolve nested schemas"), so it is a relation where the relations
+    // allow-list lets an undeclared name through.
+    const declared = Object.hasOwn(schema.relations, name);
+
+    if (!declared && !Object.hasOwn(model.schemas, name)) {
         return refuse(`'${name}' is no relation of '${schema.name}'`);
     }
 
@@ -152,7 +158,7 @@ function hop(
 
     // moot for generated models, which map every relation to a schema of the
     // graph (filters.md gives an unregistered relation the row-scope interior).
-    const target = model.schemas[schema.relations[name] as string];
+    const target = model.schemas[declared ? schema.relations[name] as string : name];
 
     if (!target) {
         return refuse(`relation '${name}' of '${schema.name}' has no registered schema`);

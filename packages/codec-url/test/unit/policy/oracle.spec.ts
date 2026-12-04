@@ -86,6 +86,13 @@ describe('policy/oracle', () => {
             expect(checkPath(model, 'filters', 'owner.items.name').permitted).toBe(false);
         });
 
+        it('binds an undeclared name to the schema registered under it where relations are open', () => {
+            expect(checkPath(graph(), 'fields', 's1.name').permitted).toBe(true);
+            expect(checkPath(graph(), 'filters', 's2.owner.name').permitted).toBe(true);
+            expect(checkPath(graph({ s0: { strict: true } }), 'fields', 's1.name').permitted).toBe(false);
+            expect(checkPath(graph({ s0: { relationsAllowed: ['owner'] } }), 'sorts', 's1.name').permitted).toBe(false);
+        });
+
         it('refuses a hop through a relation outside relations.allowed', () => {
             const model = graph({ s0: { relationsAllowed: ['items', 'attributes'] } });
 

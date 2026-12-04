@@ -239,8 +239,10 @@ function written(entry: Entry) : string {
 /**
  * Does the parser address the entry as written? A dotted name in the
  * root list of a record or tuple form (keyed by DEFAULT_ID or the root
- * schema's name) becomes a group below that key, which names no
- * relation, so the name is dropped rather than resolved.
+ * schema's name) becomes a group below that key, so the name is not the
+ * one written: the group is dropped, or, keyed by the root schema's name
+ * at an open relations level, read as a relation bound to the root schema
+ * itself, which no default include ever names.
  */
 function addressed(entry: Entry, form: Form) : boolean {
     if (form === 'string' || form === 'array') {
