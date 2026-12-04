@@ -26,7 +26,7 @@ Default tests need no external servers. TypeORM tests include live in-memory SQL
 
 ### Policy Property Suite
 
-`packages/codec-url/test/unit/policy/` generates schema graphs and requests with fast-check and checks every parsed fields, filters, sorts and relations key against a plain-data oracle of the documented schema rules; it also checks that the dialects and `parse`/`parseAsync` agree. `RAPIQ_PROPERTY_RUNS` sets the runs per property (default 100), and a failure prints the `seed` and `path` to replay through `RAPIQ_PROPERTY_SEED` and `RAPIQ_PROPERTY_PATH`. Pass `--testTimeout=0` for large run counts.
+`packages/codec-url/test/unit/policy/` generates schema graphs and requests with fast-check and checks every parsed fields, filters, sorts and relations key against a plain-data oracle of the documented schema rules; it also checks that the dialects and `parse`/`parseAsync` agree. `RAPIQ_PROPERTY_RUNS` sets the runs per property (default 100), and a failure prints its shrunk counterexample with the `seed` and `path` to replay through `RAPIQ_PROPERTY_SEED` and `RAPIQ_PROPERTY_PATH`. Long runs (e.g. `RAPIQ_PROPERTY_RUNS=20000`) exceed the default 5 s test timeout: pass `--testTimeout=0`.
 
 ### Engine Tests
 
