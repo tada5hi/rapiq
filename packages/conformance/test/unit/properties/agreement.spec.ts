@@ -23,6 +23,7 @@ import type { GraphModel } from '../../model/model';
 import { buildRegistry } from '../../model/model';
 import type { Parser } from '../../support/parse';
 import { describeThrow, parseRuns } from '../../support/parse';
+import { useLiveness } from '../../support/liveness';
 import type { AbstractCondition } from '../../support/render';
 import { toExpression, toMongo, toSimple } from '../../support/render';
 
@@ -260,6 +261,8 @@ const arbitrary = graphModel()
     .chain((model) => fc.tuple(fc.constant(model), condition(model)));
 
 describe('policy/agreement', () => {
+    const liveness = useLiveness('policy/agreement');
+
     test.prop([arbitrary], PROPERTY_PARAMETERS)('parses the same condition alike in every dialect and mode', async ([model, input]) => {
         // Only throwing parses are compared: the expression dialect throws on
         // every key violation, so a dropping parse is not comparable across
@@ -274,6 +277,12 @@ describe('policy/agreement', () => {
 
         for (const dialect of dialects(model, input)) {
             results.push(await attempt(dialect, options));
+        }
+
+        for (const result of results) {
+            const { outcome } = result;
+
+            liveness.observe('filters' in outcome && outcome.filters.value.length > 0);
         }
 
         for (const [index, a] of results.entries()) {

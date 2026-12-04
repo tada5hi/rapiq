@@ -19,7 +19,8 @@ import type { GraphModel, SchemaModel } from '../../model/model';
 import { buildRegistry } from '../../model/model';
 import { checkPath } from '../../oracle/oracle';
 import type { Parser } from '../../support/parse';
-import { describeThrow, parseRuns } from '../../support/parse';
+import { describeThrow, parseRuns, tryParse } from '../../support/parse';
+import { useLiveness } from '../../support/liveness';
 import type { AbstractCondition } from '../../support/render';
 import { toExpression, toMongo, toSimple } from '../../support/render';
 
@@ -221,19 +222,13 @@ function judgeRelations(
     return failures;
 }
 
-function attempt(parser: Parser, data: Record<string, unknown>, options: ParseQueryOptions) : Query | undefined {
-    try {
-        return parser.parse(data, options);
-    } catch {
-        return undefined;
-    }
-}
-
 async function check(
     model: GraphModel,
     request: Request,
     throwOnFailure: boolean,
     judge: (query: Query, traversal: Set<string>) => string[],
+    output: (query: Query) => unknown[],
+    liveness: ReturnType<typeof useLiveness>,
 ) {
     for (const {
         dialect,
@@ -249,7 +244,7 @@ async function check(
             parameters: ['relations', 'sorts', 'filters'],
         };
         const runs = parseRuns(parser, data, options);
-        const traversal = traversed(attempt(unhooked, data, { ...options, throwOnFailure: false }));
+        const traversal = traversed(tryParse(unhooked, data, { ...options, throwOnFailure: false }));
 
         for (const [method, run] of runs) {
             const label = `${dialect}.${method} ${JSON.stringify(data)}`;
@@ -264,6 +259,8 @@ async function check(
             if (query) {
                 expect(judge(query, traversal), label).toEqual([]);
             }
+
+            liveness.observe(!!query && output(query).length > 0);
         }
     }
 }
@@ -295,11 +292,33 @@ const relationsArbitrary = graphModel()
     ));
 
 describe('policy/sorts-relations', () => {
-    test.prop([sortsArbitrary], PROPERTY_PARAMETERS)('never parses a forbidden sort key', async ([model, request, throwOnFailure]) => {
-        await check(model, request, throwOnFailure, (query) => judgeSorts(model, query));
+    describe('sorts', () => {
+        const liveness = useLiveness('policy/sorts');
+
+        test.prop([sortsArbitrary], PROPERTY_PARAMETERS)('never parses a forbidden sort key', async ([model, request, throwOnFailure]) => {
+            await check(
+                model,
+                request,
+                throwOnFailure,
+                (query) => judgeSorts(model, query),
+                (query) => query.sorts.value,
+                liveness,
+            );
+        });
     });
 
-    test.prop([relationsArbitrary], PROPERTY_PARAMETERS)('never includes a forbidden relation', async ([model, request, throwOnFailure]) => {
-        await check(model, request, throwOnFailure, (query, traversal) => judgeRelations(model, request, query, traversal));
+    describe('relations', () => {
+        const liveness = useLiveness('policy/relations');
+
+        test.prop([relationsArbitrary], PROPERTY_PARAMETERS)('never includes a forbidden relation', async ([model, request, throwOnFailure]) => {
+            await check(
+                model,
+                request,
+                throwOnFailure,
+                (query, traversal) => judgeRelations(model, request, query, traversal),
+                (query) => query.relations.value,
+                liveness,
+            );
+        });
     });
 });

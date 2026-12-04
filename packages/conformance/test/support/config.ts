@@ -20,7 +20,7 @@ function readInteger(value: string | undefined): number | undefined {
 /**
  * Shared run configuration of every policy property.
  *
- * RAPIQ_PROPERTY_RUNS: number of runs (default 100)
+ * RAPIQ_PROPERTY_RUNS: number of runs (default 200)
  * RAPIQ_PROPERTY_SEED: replay seed of a failing run
  * RAPIQ_PROPERTY_PATH: replay path of a failing run
  *
@@ -32,7 +32,7 @@ function readInteger(value: string | undefined): number | undefined {
  * predicate-typed callbacks), so no concrete T fits every arbitrary tuple.
  */
 export const PROPERTY_PARAMETERS: Parameters<any> = {
-    numRuns: readInteger(process.env.RAPIQ_PROPERTY_RUNS) ?? 100,
+    numRuns: readInteger(process.env.RAPIQ_PROPERTY_RUNS) ?? 200,
     seed: readInteger(process.env.RAPIQ_PROPERTY_SEED),
     path: process.env.RAPIQ_PROPERTY_PATH || undefined,
 };

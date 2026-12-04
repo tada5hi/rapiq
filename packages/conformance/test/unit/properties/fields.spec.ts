@@ -19,7 +19,8 @@ import type { GraphModel, SchemaModel } from '../../model/model';
 import { buildRegistry } from '../../model/model';
 import { checkPath } from '../../oracle/oracle';
 import type { Parser } from '../../support/parse';
-import { describeThrow, parseRuns } from '../../support/parse';
+import { describeThrow, parseRuns, tryParse } from '../../support/parse';
+import { useLiveness } from '../../support/liveness';
 
 type Dialect = {
     name: string,
@@ -214,14 +215,6 @@ function judge(
     return failures;
 }
 
-function attempt(parser: Parser, data: Record<string, unknown>, options: ParseQueryOptions) : Query | undefined {
-    try {
-        return parser.parse(data, options);
-    } catch {
-        return undefined;
-    }
-}
-
 // throwOnFailure is drawn false twice as often: one unknown name among the
 // generated ones fails a throwing parse, and only a parse that returns
 // has a projection to judge.
@@ -229,6 +222,8 @@ const arbitrary = graphModel()
     .chain((model) => fc.tuple(fc.constant(model), fieldsInput(model), fc.constantFrom(false, false, true)));
 
 describe('policy/fields', () => {
+    const liveness = useLiveness('policy/fields');
+
     test.prop([arbitrary], PROPERTY_PARAMETERS)('never projects a forbidden field', async ([model, input, throwOnFailure]) => {
         const data : Record<string, unknown> = {};
 
@@ -253,7 +248,7 @@ describe('policy/fields', () => {
                 parameters: ['relations', 'fields'],
             };
             const runs = parseRuns(parser, data, options);
-            const reference = attempt(unhooked, data, options);
+            const reference = tryParse(unhooked, data, options);
 
             for (const [method, run] of runs) {
                 const label = `${dialect}.${method} ${JSON.stringify(data)}`;
@@ -268,6 +263,8 @@ describe('policy/fields', () => {
                 if (query) {
                     expect(judge(model, input, query, reference), label).toEqual([]);
                 }
+
+                liveness.observe(!!query && query.fields.value.length > 0);
             }
         }
     });

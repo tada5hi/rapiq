@@ -21,6 +21,7 @@ import type { Verdict } from '../../oracle/oracle';
 import { checkArrayTarget, checkInteriorPath, checkPath } from '../../oracle/oracle';
 import type { Parser } from '../../support/parse';
 import { describeThrow, parseRuns } from '../../support/parse';
+import { useLiveness } from '../../support/liveness';
 import type { AbstractCondition } from '../../support/render';
 import { toExpression, toMongo, toSimple } from '../../support/render';
 
@@ -86,6 +87,8 @@ const arbitrary = graphModel()
     .chain((model) => fc.tuple(fc.constant(model), condition(model), fc.boolean()));
 
 describe('policy/filters', () => {
+    const liveness = useLiveness('policy/filters');
+
     test.prop([arbitrary], PROPERTY_PARAMETERS)('never parses a forbidden filter key', async ([model, input, throwOnFailure]) => {
         for (const {
             dialect, 
@@ -115,6 +118,8 @@ describe('policy/filters', () => {
                 if (query) {
                     expect(judge(model, query.filters), label).toEqual([]);
                 }
+
+                liveness.observe(!!query && query.filters.value.length > 0);
             }
         }
     });

@@ -6,6 +6,7 @@
  */
 
 import type { ParseQueryOptions, Query } from '@rapiq/core';
+import { isParseError } from '@rapiq/core';
 
 /**
  * The query entry points every dialect parser shares.
@@ -20,6 +21,27 @@ export type Parser = {
  */
 export function describeThrow(error: unknown) : string {
     return Error.isError(error) ? `${error.constructor.name}: ${error.message}` : String(error);
+}
+
+/**
+ * The synchronous parse of `data`, or `undefined` when the parser refuses
+ * it with a parse error. Any other throw is a defect, not a refusal, and
+ * is rethrown: swallowing it would loosen what the caller compares with.
+ */
+export function tryParse(
+    parser: Parser,
+    data: Record<string, unknown>,
+    options: ParseQueryOptions,
+) : Query | undefined {
+    try {
+        return parser.parse(data, options);
+    } catch (error) {
+        if (isParseError(error)) {
+            return undefined;
+        }
+
+        throw error;
+    }
 }
 
 /**
