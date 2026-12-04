@@ -10,12 +10,6 @@
         "@rapiq/parser-mongo": "*",
         "@rapiq/parser-simple": "*"
     },
-    "peerDependencies": {
-        "@rapiq/core": "*",
-        "@rapiq/parser-expression": "*",
-        "@rapiq/parser-mongo": "*",
-        "@rapiq/parser-simple": "*"
-    },
     "scripts": {
         "build:types": "tsc --noEmit -p tsconfig.json",
         "build": "npm run build:types",
