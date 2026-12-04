@@ -375,11 +375,9 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
             expect(fieldNames(query.fields)).toEqual(['id', 'items.id']);
             expect(itemHook).toHaveBeenCalledWith('secret', undefined, expect.objectContaining({ path: 'items' }));
 
-            // without the include the denial empties the items level: fail closed
-            expectRejected(
-                () => parser.parse({}, { schema: 'user' }),
-                { code: ErrorCode.KEY_VALIDATE_REJECTED },
-            );
+            // without the include the items level is never emitted: the
+            // denied name is dropped and nothing widens.
+            expect(fieldNames(parser.parse({}, { schema: 'user' }).fields)).toEqual(['id']);
         });
 
         it('should keep a dotted default the related schema\'s hook accepts', () => {

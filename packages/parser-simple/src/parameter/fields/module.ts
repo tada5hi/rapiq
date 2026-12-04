@@ -28,6 +28,7 @@ import type {
     ICondition,
     IFields,
     IIssueCollector,
+    IRelations,
     ObjectLiteral,
     PendingKeyValidation,
     RelationLedger,
@@ -174,6 +175,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             rejected,
             scope.throwOnFailure,
             issueCollector,
+            options.relations,
         );
 
         return { output: result, scope };
@@ -228,6 +230,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             rejected,
             scope.throwOnFailure,
             issueCollector,
+            options.relations,
         );
 
         return { output: result, scope };
@@ -310,6 +313,11 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * with one the whole map is read through the deferred key gate, which
      * runs the same hooks and keeps every denied key out.
      *
+     * Only an emitted level is refused: the root, or a relation the query
+     * includes. A relation level the query does not include hydrates
+     * nothing once its fields are gone, so emptying it widens nothing
+     * (the same rule `refillSelfEmptied` follows).
+     *
      * @internal
      */
     protected refuseEmptied(
@@ -319,15 +327,20 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         rejected: string[],
         throwOnFailure: boolean,
         issueCollector: IIssueCollector,
+        relations?: IRelations,
     ) : void {
         const remaining = new Set(after.value.map((field) => levelOf(field.name)));
+        const emitted = new Set([
+            JSON.stringify([]),
+            ...(relations?.value ?? []).map((relation) => JSON.stringify(toIssuePath(relation.name))),
+        ]);
         const emptied = new Set<string>();
 
         for (const fields of before) {
             for (const field of fields.value) {
                 const level = levelOf(field.name);
 
-                if (!remaining.has(level)) {
+                if (!remaining.has(level) && emitted.has(level)) {
                     emptied.add(level);
                 }
             }
