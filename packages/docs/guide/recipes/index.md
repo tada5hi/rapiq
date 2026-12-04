@@ -45,6 +45,7 @@ adapter.execute(query)                your backend runs it                chapte
 1. **You are here.** The map and the running example.
 2. [Type-Safe Frontend Queries](/guide/recipes/frontend) owns the **client layer**: component defaults, parent-imposed scope and user input, composed with `defineQuery` and `mergeQueries` and encoded on demand.
 3. [REST API with Express & TypeORM](/guide/recipes/express-typeorm) is the **server baseline**: schemas as the contract, the shared codec, TypeORM execution, the response `meta` envelope and clean 400s.
+   On NestJS? [REST API with NestJS](/guide/recipes/nest) wires the same contract and codec into a parameter decorator and a pipe, for any backend adapter.
 4. [Swapping the Backend: Prisma & Drizzle](/guide/recipes/prisma-drizzle) swaps the **execute layer**: same contract, same codec, same route shape; only the adapter changes.
 5. [MongoDB-Style Search Endpoint](/guide/recipes/mongo-search) swaps the **input dialect**: a POST search endpoint feeds MongoDB-style filter documents through `@rapiq/parser-mongo` into the same schema and the same adapter.
 6. [Testing with the Memory Adapter](/guide/recipes/testing-memory) replaces the database with **compiled functions**: `@rapiq/adapter-memory` runs the same contract against fixture arrays, so endpoint behavior is testable without infrastructure.

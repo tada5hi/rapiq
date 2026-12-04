@@ -99,6 +99,7 @@ export default defineConfig({
                         { text: 'Overview', link: '/guide/recipes/' },
                         { text: 'Type-Safe Frontend Queries', link: '/guide/recipes/frontend' },
                         { text: 'REST API with Express & TypeORM', link: '/guide/recipes/express-typeorm' },
+                        { text: 'REST API with NestJS', link: '/guide/recipes/nest' },
                         { text: 'Swapping the Backend: Prisma & Drizzle', link: '/guide/recipes/prisma-drizzle' },
                         { text: 'MongoDB-Style Search Endpoint', link: '/guide/recipes/mongo-search' },
                         { text: 'Testing with the Memory Adapter', link: '/guide/recipes/testing-memory' },
