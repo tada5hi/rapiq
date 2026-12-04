@@ -9,7 +9,7 @@ import type { IQuery } from '@rapiq/core';
 import type { IFieldsAdapter } from './fields';
 import type { IFiltersAdapter } from './filters';
 import type { IPaginationAdapter } from './pagination';
-import type { KeyValueLoad, KeyValueTable } from './key-value';
+import type { KeyValueStatement, KeyValueTable } from './key-value';
 import type { IRelationsAdapter } from './relations';
 import type { ISortsAdapter } from './sort';
 
@@ -116,7 +116,7 @@ export type SqlFragments = {
      * only when the adapter has `keyValueTables`. The caller runs each
      * `build(parentIds)` and hands the rows to its `merge`.
      */
-    loads?: KeyValueLoad[],
+    keyValueStatements?: KeyValueStatement[],
 };
 
 /**
@@ -146,7 +146,7 @@ export type AdapterOptions = DialectOptions & {
     /**
      * Tables serving undotted root keys from (name, value) rows: a
      * filter on a served key renders as a correlated `exists`, a
-     * selected one is read through `SqlFragments.loads`, a sort on one
+     * selected one is read through `SqlFragments.keyValueStatements`, a sort on one
      * is refused.
      */
     keyValueTables?: KeyValueTable<any>[],

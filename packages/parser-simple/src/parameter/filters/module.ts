@@ -384,6 +384,8 @@ export class SimpleFiltersParser extends BaseParser<
     /**
      * Flatten the nested object below a key-value relation back into dotted
      * keys: every key is one free-form name, dots included.
+     *
+     * @internal
      */
     protected flattenKeyValue(data: TempType, prefix?: string) : Record<string, unknown> {
         const output : Record<string, unknown> = Object.create(null);
@@ -403,6 +405,8 @@ export class SimpleFiltersParser extends BaseParser<
      * The filters of a key-value relation: each flattened key resolves against
      * the key-value scope (recording the relation obligation) into one filter
      * named `<relation>.<key>`, validated later by the PARENT schema.
+     *
+     * @internal
      */
     protected runForKeyValue<RECORD extends ObjectLiteral = ObjectLiteral>(
         data: Record<string, unknown>,

@@ -9,8 +9,8 @@ import { AdapterError, FieldOperator } from '@rapiq/core';
 import { parseField } from '../../helpers';
 import type {
     IKeyValueTableRegistry,
-    KeyValueLoadPlan,
     KeyValueSelectField,
+    KeyValueSelectionPlan,
     KeyValueTableBase,
 } from '../key-value';
 import type { RelationsBaseAdapter } from '../relations';
@@ -93,7 +93,7 @@ export abstract class FieldsBaseAdapter<
      *
      * @experimental
      */
-    planKeyValueLoads<T extends KeyValueTableBase = KeyValueTableBase>(columns: string[]) : KeyValueLoadPlan<T> {
+    planKeyValueSelections<T extends KeyValueTableBase = KeyValueTableBase>(columns: string[]) : KeyValueSelectionPlan<T> {
         const registry = this.keyValueTableRegistry as IKeyValueTableRegistry<T> | undefined;
 
         if (!registry) {
@@ -119,12 +119,12 @@ export abstract class FieldsBaseAdapter<
                     includes)
                 .map((selection) => {
                     const { relation } = selection.table.mount;
-                    const validateKeys = typeof relation !== 'undefined' && !selection.names ?
-                        this.relations.getKeyValueGate(relation) :
+                    const keyGate = typeof relation !== 'undefined' && !selection.names ?
+                        this.relations.getKeyGate(relation) :
                         undefined;
 
-                    if (validateKeys) {
-                        selection = { ...selection, validateKeys };
+                    if (keyGate) {
+                        selection = { ...selection, keyGate };
                     }
 
                     const parentKey = selection.table.parentKey || 'id';

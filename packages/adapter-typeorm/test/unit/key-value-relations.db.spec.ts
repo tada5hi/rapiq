@@ -34,7 +34,7 @@ import type {
     Logger,
     QueryRunner,
 } from 'typeorm';
-import type { KeyValueTable } from '../../src';
+import type { TypeormKeyValueTable } from '../../src';
 import { TypeormAdapter } from '../../src';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
@@ -63,7 +63,7 @@ class RecordingLogger implements Logger {
     log() {}
 }
 
-const internal : KeyValueTable<UserAttribute> = {
+const internal : TypeormKeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'internal'),
@@ -72,7 +72,7 @@ const internal : KeyValueTable<UserAttribute> = {
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
-const custom : KeyValueTable<UserAttribute> = {
+const custom : TypeormKeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'custom'),
@@ -212,7 +212,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
     const load = async (
         query: IQuery,
         options: {
-            tables?: KeyValueTable[],
+            tables?: TypeormKeyValueTable[],
         } = {},
     ) => {
         const queryBuilder = build();
@@ -284,7 +284,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
     it('should combine a key-value filter with a filter across a to-many relation', async () => {
         // the key-value relation under another name, so the entity relation
         // `attributes` stays a real to-many join (rendered as EXISTS).
-        const extras : KeyValueTable<UserAttribute> = { ...custom, mount: nestedKeyValueMount('extras') };
+        const extras : TypeormKeyValueTable<UserAttribute> = { ...custom, mount: nestedKeyValueMount('extras') };
 
         const queryBuilder = build();
         const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [extras] });
@@ -463,7 +463,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
     it('should mount the whole map without a schema hook', async () => {
         const query = parse({ relations: ['attributes'] });
 
-        expect(query.relations.value[0]!.validateKeys).toBeUndefined();
+        expect(query.relations.value[0]!.keyGate).toBeUndefined();
 
         const entities = byName(await load(query));
 

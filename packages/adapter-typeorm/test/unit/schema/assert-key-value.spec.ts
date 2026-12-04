@@ -9,7 +9,7 @@ import { and, defineSchema, eq } from '@rapiq/core';
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
 import { flatKeyValueMount } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
-import type { KeyValueTable } from '../../../src';
+import type { TypeormKeyValueTable } from '../../../src';
 import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
 import {
@@ -22,8 +22,8 @@ import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
 
 function createTable(
-    overrides: Partial<KeyValueTable<UserAttribute>> = {},
-) : KeyValueTable<UserAttribute> {
+    overrides: Partial<TypeormKeyValueTable<UserAttribute>> = {},
+) : TypeormKeyValueTable<UserAttribute> {
     return {
         target: UserAttribute,
         foreignKey: 'userId',
@@ -56,7 +56,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
 
     const run = (
         options: SchemaOptions,
-        keyValueTables?: KeyValueTable<any>[],
+        keyValueTables?: TypeormKeyValueTable<any>[],
     ) => () => assertSchemaMatchesEntity(
         defineSchema({ name: 'user', ...options }),
         dataSource.getMetadata(User),

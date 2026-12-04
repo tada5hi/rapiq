@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { RelationKeysValidator } from '@rapiq/core';
+import type { KeyGate } from '@rapiq/core';
 import type { RelationAliasFn } from '../../helpers';
 import type { ISubAdapter } from '../types';
 
@@ -30,10 +30,10 @@ export type RelationAddOptions = {
 
     /**
      * The deferred key gate of an included key-value relation
-     * (`Relation.validateKeys`). Kept for a relation a key-value mount
+     * (`Relation.keyGate`). Kept for a relation a key-value mount
      * serves: its whole-map load runs the loaded keys through it.
      */
-    validateKeys?: RelationKeysValidator,
+    keyGate?: KeyGate,
 };
 
 export interface IRelationsAdapter extends ISubAdapter {

@@ -22,7 +22,7 @@ import { FiltersAdapter } from './filters';
 import { buildGroupedClauses } from './grouped';
 import type {
     IKeyValueTableRegistry,
-    KeyValueLoad,
+    KeyValueStatement,
     KeyValueTable,
 } from './key-value';
 import { KeyValueTableRegistry, createKeyValueLoaders } from './key-value';
@@ -145,7 +145,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         };
 
         if (this.keyValueTableRegistry) {
-            output.loads = this.buildKeyValueLoads(this.keyValueTableRegistry, columns);
+            output.keyValueStatements = this.buildKeyValueStatements(this.keyValueTableRegistry, columns);
         }
 
         return output;
@@ -153,11 +153,11 @@ export class Adapter implements IRootAdapter<SqlFragments> {
 
     /**
      * One load per key-value table with names to read (see
-     * `FieldsBaseAdapter.planKeyValueLoads`), its rows restricted on
+     * `FieldsBaseAdapter.planKeyValueSelections`), its rows restricted on
      * the table's bare columns.
      */
-    protected buildKeyValueLoads(registry: IKeyValueTableRegistry<KeyValueTable>, columns: string[]) : KeyValueLoad[] {
-        const { items } = this.fields.planKeyValueLoads<KeyValueTable>(columns);
+    protected buildKeyValueStatements(registry: IKeyValueTableRegistry<KeyValueTable>, columns: string[]) : KeyValueStatement[] {
+        const { items } = this.fields.planKeyValueSelections<KeyValueTable>(columns);
         const loaders = createKeyValueLoaders(
             registry,
             items.map((item) => item.selection),
@@ -170,7 +170,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
                 ...this.options,
                 rootAlias: undefined,
                 keyValueTables: undefined,
-            }).createKeyValueScope(table),
+            }).createKeyValueTableAdapter(table),
         }));
     }
 

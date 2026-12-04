@@ -12,7 +12,13 @@ export * from './groups';
 export * from './pagination';
 export * from './relations';
 export * from './sort';
-export * from './validate';
+// bindKeyGate stays internal: only the query parser binds a key gate.
+export {
+    applyCallSchemaValidation,
+    applyCallSchemaValidationAsync,
+    applyKeySchemaValidation,
+    applyKeySchemaValidationAsync,
+} from './validate';
 export type {
     KeyValidatableSchema,
     PendingKeyValidation,

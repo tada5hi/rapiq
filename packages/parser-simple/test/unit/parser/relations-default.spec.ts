@@ -129,8 +129,8 @@ describe('relations.default', () => {
         const query = parser.parse({}, { schema: 'user' });
         const relation = query.relations.value.find((item) => item.name === 'attributes');
 
-        expect(relation?.validateKeys).toBeDefined();
-        expect(relation!.validateKeys!(['attributes.salary', 'attributes.department']))
+        expect(relation?.keyGate).toBeDefined();
+        expect(relation!.keyGate!(['attributes.salary', 'attributes.department']))
             .toEqual(['attributes.department']);
     });
 

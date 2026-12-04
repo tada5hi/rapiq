@@ -82,7 +82,7 @@ export interface IFiltersAdapter extends ISubAdapter {
      *
      * @experimental
      */
-    buildKeyValueScope?(resolved: KeyValueResolved) : KeyValueScope;
+    buildKeyValueSubquery?(resolved: KeyValueResolved) : KeyValueSubquery;
 
     merge<
         T extends IFiltersAdapter,
@@ -111,7 +111,7 @@ export type FiltersContainerOptions = {
  *
  * @experimental
  */
-export type KeyValueConditionScope = {
+export type KeyValueTableRef = {
     table: KeyValueTableBase,
     alias?: string,
 };
@@ -119,7 +119,7 @@ export type KeyValueConditionScope = {
 /**
  * @experimental
  */
-export type KeyValueScope = {
+export type KeyValueSubquery = {
     adapter: IFiltersAdapter,
     /**
      * `<table> <alias>`, escaped.

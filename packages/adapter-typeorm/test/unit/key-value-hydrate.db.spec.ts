@@ -28,7 +28,7 @@ import type {
     Logger,
     QueryRunner,
 } from 'typeorm';
-import type { KeyValueTable } from '../../src';
+import type { TypeormKeyValueTable } from '../../src';
 import { TypeormAdapter } from '../../src';
 import {
     Account,
@@ -80,7 +80,7 @@ class RecordingLogger implements Logger {
     log() {}
 }
 
-const internal : KeyValueTable<UserAttribute> = {
+const internal : TypeormKeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'internal'),
@@ -89,7 +89,7 @@ const internal : KeyValueTable<UserAttribute> = {
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
-const custom : KeyValueTable<UserAttribute> = {
+const custom : TypeormKeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'custom'),
@@ -98,7 +98,7 @@ const custom : KeyValueTable<UserAttribute> = {
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
-const setting : KeyValueTable<AccountSetting> = {
+const setting : TypeormKeyValueTable<AccountSetting> = {
     target: AccountSetting,
     foreignKey: 'accountCode',
     parentKey: 'code',
@@ -276,7 +276,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
     const load = async (
         query: Parameters<TypeormAdapter['execute']>[0],
-        tables: KeyValueTable[] = [internal],
+        tables: TypeormKeyValueTable[] = [internal],
     ) => {
         const queryBuilder = build();
         const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: tables });
@@ -359,7 +359,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
     });
 
     it('should not load a served secret a fields default leaves out', async () => {
-        const secrets : KeyValueTable<UserAttribute> = {
+        const secrets : TypeormKeyValueTable<UserAttribute> = {
             ...internal,
             mount: flatKeyValueMount(['clientId', 'tokenUrl', 'clientSecret']),
         };
@@ -572,7 +572,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
     });
 
     describe('hidden value column and null-scoped rows', () => {
-        const secret : KeyValueTable<AccountSecret> = {
+        const secret : TypeormKeyValueTable<AccountSecret> = {
             target: AccountSecret,
             foreignKey: 'accountCode',
             parentKey: 'code',
@@ -616,7 +616,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             expect(await labels(null)).toEqual(['Zeta']);
         });
 
-        const readAndFilter = async (table: KeyValueTable<AccountSecret>, value: string) => {
+        const readAndFilter = async (table: TypeormKeyValueTable<AccountSecret>, value: string) => {
             const queryBuilder = buildAccounts();
             const output = new TypeormAdapter({ queryBuilder, keyValueTables: [table] })
                 .execute(defineQuery<ObjectLiteral>({ fields: ['label', 'apiKey'] }));
@@ -663,7 +663,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
     });
 
     describe('single-table-inheritance targets', () => {
-        const entry : KeyValueTable<AccountPublicEntry> = {
+        const entry : TypeormKeyValueTable<AccountPublicEntry> = {
             target: AccountPublicEntry,
             foreignKey: 'accountCode',
             parentKey: 'code',
@@ -886,7 +886,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             // eslint-disable-next-line no-new
             new TypeormAdapter({
                 queryBuilder: unconnected.getRepository(Shipment).createQueryBuilder('shipment'),
-                keyValueTables: [{ ...internal, target: Parcel } as KeyValueTable],
+                keyValueTables: [{ ...internal, target: Parcel } as TypeormKeyValueTable],
             });
         } catch (e) {
             error = e;
@@ -904,7 +904,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             entities: [Account, AccountFlag, User, UserAttribute, Realm, Role, RoleDetail],
         });
 
-        const attempt = (queryBuilder: () => unknown, table: KeyValueTable) => {
+        const attempt = (queryBuilder: () => unknown, table: TypeormKeyValueTable) => {
             try {
                 // eslint-disable-next-line no-new
                 new TypeormAdapter({ queryBuilder: queryBuilder() as any, keyValueTables: [table] });
@@ -924,12 +924,12 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                     target: AccountFlag,
                     foreignKey: 'account',
                     parentKey: undefined,
-                } as KeyValueTable,
+                } as TypeormKeyValueTable,
             ),
             // a relation next to its own column: the column is `userId`.
             attempt(
                 () => unconnected.getRepository(User).createQueryBuilder('user'),
-                { ...internal, foreignKey: 'user' } as KeyValueTable,
+                { ...internal, foreignKey: 'user' } as TypeormKeyValueTable,
             ),
         ];
 
@@ -978,7 +978,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
     });
 
     it('should never read an excluded name of a mount without names', async () => {
-        const open : KeyValueTable<UserAttribute> = {
+        const open : TypeormKeyValueTable<UserAttribute> = {
             ...internal,
             mount: {
                 resolve: (key) => (['clientId', 'tokenUrl'].includes(key) ? key : undefined),

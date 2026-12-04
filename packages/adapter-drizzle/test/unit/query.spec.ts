@@ -160,7 +160,7 @@ describe('src/adapter/module.ts', () => {
         } catch (e) {
             expect(isBaseError(e)).toBeTruthy();
             expect((e as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
-            expect((e as { feature?: string }).feature).toEqual('relations:key-gate');
+            expect((e as { feature?: string }).feature).toEqual('relations:key-value-gate');
         }
     });
 });

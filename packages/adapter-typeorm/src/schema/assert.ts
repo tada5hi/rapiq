@@ -15,7 +15,7 @@ import {
 import { collectKeyValueConditionFields } from '@rapiq/adapter-sql';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
-import type { KeyValueTable } from '../adapter';
+import type { TypeormKeyValueTable } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
 import type { AssertSchemaMatchesEntityOptions } from './types';
@@ -102,7 +102,7 @@ export function assertSchemaMatchesEntity<
 
     const invalid = new Set<string>();
 
-    const tables : KeyValueTable<any>[] = options?.keyValueTables || [];
+    const tables : TypeormKeyValueTable<any>[] = options?.keyValueTables || [];
     // a nested mount serves its relation as a whole (`<relation>.<key>`
     // keys); every other mount serves undotted root names only.
     const isServedRelation = (name: string) => tables.some(
@@ -218,7 +218,7 @@ export function assertSchemaMatchesEntity<
 
     // a key-value relation is read from the table of a nested mount: one
     // without such a mount would be joined and return raw rows.
-    const keyValue = schema.relations.keyValue || [];
+    const keyValue : string[] = schema.relations.keyValue || [];
 
     for (const name of keyValue) {
         if (!isServedRelation(name)) {

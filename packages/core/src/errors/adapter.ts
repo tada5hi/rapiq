@@ -52,16 +52,6 @@ export class AdapterError extends BaseError {
         });
     }
 
-    /**
-     * A key the adapter refuses for a parameter it cannot serve the
-     * key in, for example a sort on a key not stored as a column.
-     */
-    static keyNotAllowed(key: string) {
-        return new this({
-            message: ErrorMessage.keyNotPermitted(key),
-            code: ErrorCode.KEY_NOT_ALLOWED,
-        });
-    }
 
     /**
      * A condition the built-in consumer cannot lower: either a live custom

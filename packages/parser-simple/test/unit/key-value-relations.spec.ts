@@ -277,7 +277,7 @@ describe('simple key-value relations', () => {
 
             expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'name']);
 
-            const gate = query.relations.value[0]!.validateKeys as (keys: string[]) => string[];
+            const gate = query.relations.value[0]!.keyGate as (keys: string[]) => string[];
 
             expect(gate(['attributes.salary', 'attributes.department', 'attributes.location']))
                 .toEqual(['attributes.location']);
@@ -661,8 +661,8 @@ describe('simple key-value relations', () => {
     });
 
     describe('deferred key gate', () => {
-        const gateOf = (query: { relations: { value: { name: string, validateKeys?: unknown }[] } }, name: string) => query
-            .relations.value.find((relation) => relation.name === name)?.validateKeys as
+        const gateOf = (query: { relations: { value: { name: string, keyGate?: unknown }[] } }, name: string) => query
+            .relations.value.find((relation) => relation.name === name)?.keyGate as
             ((keys: string[]) => unknown) | undefined;
 
         it('binds the parent fields hook onto an included key-value relation, with the parse context', () => {

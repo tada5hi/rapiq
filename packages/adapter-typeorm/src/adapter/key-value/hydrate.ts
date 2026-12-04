@@ -12,7 +12,7 @@ import { collectKeyValueConditionFields, createKeyValueLoaders } from '@rapiq/ad
 import type { SelectQueryBuilder } from 'typeorm';
 import { FiltersAdapter } from '../filters';
 import { RelationsAdapter } from '../relations';
-import type { KeyValueTable } from './types';
+import type { TypeormKeyValueTable } from './types';
 
 /**
  * The adapter's wiring of the key-value loads of one execute().
@@ -25,8 +25,8 @@ type KeyValueHydrateContext = {
      * runner, so they join the caller's transaction.
      */
     queryBuilder: SelectQueryBuilder<any>,
-    registry: IKeyValueTableRegistry<KeyValueTable>,
-    selections: KeyValueSelection<KeyValueTable>[],
+    registry: IKeyValueTableRegistry<TypeormKeyValueTable>,
+    selections: KeyValueSelection<TypeormKeyValueTable>[],
     /**
      * Root properties added to the select only for the loads; they are
      * removed from each entity after the last merge.
@@ -71,7 +71,7 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
 
 async function loadRows(
     root: SelectQueryBuilder<any>,
-    loader: KeyValueLoader<KeyValueTable>,
+    loader: KeyValueLoader<TypeormKeyValueTable>,
     ids: unknown[],
     withDeleted: boolean,
 ) : Promise<ObjectLiteral[]> {
@@ -116,7 +116,7 @@ async function loadRows(
 
     // fields are properties of the target, rendered as its columns.
     const scope = new FiltersAdapter(queryBuilder, new RelationsAdapter(queryBuilder))
-        .createKeyValueScope(table, alias);
+        .createKeyValueTableAdapter(table, alias);
 
     // an array parameter stays bound on every driver; sqlite inlines a
     // single numeric one.

@@ -255,6 +255,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * the input-less one: re-deriving it would ignore the client's excludes
      * and hand back a name it excluded. Returns `undefined` when no fallback
      * applies; `refuseEmptied` then decides about an emptied projection.
+     *
+     * @internal
      */
     protected fallback<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -306,6 +308,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * one widens nothing unchecked. Without an include none is implied;
      * with one the whole map is read through the deferred key gate, which
      * runs the same hooks and keeps every denied key out.
+     *
+     * @internal
      */
     protected refuseEmptied(
         before: IFields[],
@@ -388,6 +392,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * relation the probe cannot resolve to a registered schema, and a key-value
      * relation (its keys belong to the parent record), leave the name with
      * the hook of `scope`.
+     *
+     * @internal
      */
     protected implicitObligationTarget<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -669,6 +675,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * belong to the parent record. An alias landing inside the relation
      * passes its `prefix` (`custom` mapped to `attributes.app` continues
      * `salary` as `app.salary`).
+     *
+     * @internal
      */
     protected parseKeyValue<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -734,6 +742,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     /**
      * Split a leading include (`+`) or exclude (`-`) operator off a raw
      * field value.
+     *
+     * @internal
      */
     protected splitOperator(input: string) : { operator?: FieldOperator, value: string } {
         const character = input.substring(0, 1);

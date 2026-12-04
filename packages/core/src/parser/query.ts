@@ -55,7 +55,7 @@ import { RelationsParseError } from './parameter/relations/error';
 import {
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
-    bindRelationKeysValidator,
+    bindKeyGate,
 } from './parameter/validate';
 import {
     pruneFieldsByRelations,
@@ -517,6 +517,8 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
      * append the relation when a parsed field names one of its keys and the
      * includes lack it. The relation stays subject to the pooled relation
      * obligations its keys recorded, so a rejection prunes both.
+     *
+     * @internal
      */
     protected implyKeyValueRelations<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -560,11 +562,13 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     /**
      * Bind the parent schema's fields hook onto each included key-value
      * relation of the root schema as its deferred key gate
-     * (`Relation.validateKeys`), with this parse's context: a whole-map
+     * (`Relation.keyGate`), with this parse's context: a whole-map
      * read loads keys nobody named, which the parse-time hook never saw.
      * Runs on the final relations, after pruning. No hook, no gate. A
      * synchronous parse binds a gate refusing an async hook, like the
      * parse-time hooks do.
+     *
+     * @internal
      */
     protected bindKeyValueRelations<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -578,9 +582,9 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         }
 
         const schema = this.registry.getOrFail(options.schema);
-        const validateKeys = bindRelationKeysValidator(schema.fields, options.context, { sync });
+        const keyGate = bindKeyGate(schema.fields, options.context, { sync });
 
-        if (!validateKeys) {
+        if (!keyGate) {
             return;
         }
 
@@ -592,7 +596,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
 
         output.relations = new Relations(output.relations.value.map((relation) => (
             schema.relations.isKeyValue(relation.name) ?
-                new Relation(relation.name, validateKeys) :
+                new Relation(relation.name, keyGate) :
                 relation
         )));
     }
