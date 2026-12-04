@@ -152,7 +152,7 @@ export class PrismaAdapter<
     /**
      * The key resolvers, shared with the where renderer.
      */
-    protected keys : KeyResolverSet<PrismaKeyContext, PrismaKeyResolver> | undefined;
+    protected keyResolvers : KeyResolverSet<PrismaKeyContext, PrismaKeyResolver> | undefined;
 
     /**
      * With `keyResolvers`, the metadata must name the model of a relation
@@ -192,17 +192,17 @@ export class PrismaAdapter<
                 );
             }
 
-            this.keys = new KeyResolverSet<PrismaKeyContext, PrismaKeyResolver>(options.keyResolvers, {
+            this.keyResolvers = new KeyResolverSet<PrismaKeyContext, PrismaKeyResolver>(options.keyResolvers, {
                 context: () => this.renderer.keyContext(),
                 isRelationPath: (path) => metadata.isRelation(path) === true,
             });
         }
 
-        this.renderer = new WhereRenderer(metadata, provider, this.keys);
+        this.renderer = new WhereRenderer(metadata, provider, this.keyResolvers);
 
         // a resolver checks its declaration against the others once: two
         // key relation resolvers of one model sharing a relation, say.
-        this.keys?.validate();
+        this.keyResolvers?.validate();
     }
 
     // -----------------------------------------------------------
@@ -218,10 +218,10 @@ export class PrismaAdapter<
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keys } = this;
+        const { keyResolvers } = this;
 
-        if (keys) {
-            assertKeyUsage(query, (name) => keys.resolve(name));
+        if (keyResolvers) {
+            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
         }
 
         const base = options.base as Args | undefined;
@@ -239,17 +239,17 @@ export class PrismaAdapter<
 
         const relationPaths = collectRelationPaths(
             query.relations,
-            keys ? (path) => !!keys.resolve(path).resolver : undefined,
+            keyResolvers ? (path) => !!keyResolvers.resolve(path).resolver : undefined,
         );
-        const loads = keys ?
-            planKeyRelationLoads(keys, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
+        const loads = keyResolvers ?
+            planKeyRelationLoads(keyResolvers, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];
 
         Object.assign(
             produced,
-            buildSelection(query.fields, relationPaths, keys ? {
+            buildSelection(query.fields, relationPaths, keyResolvers ? {
                 claimed: (name) => {
-                    const resolved = keys.resolve(name);
+                    const resolved = keyResolvers.resolve(name);
 
                     return resolved.resolver ? resolved.key : undefined;
                 },

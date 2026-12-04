@@ -26,7 +26,7 @@ import type { FiltersVisitorOptions } from './types';
 export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisitor<Predicate> {
     protected options : FiltersVisitorOptions;
 
-    protected keys : MemoryKeySet | undefined;
+    protected keyResolvers : MemoryKeySet | undefined;
 
     /**
      * @param options
@@ -37,17 +37,17 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
         this.options = options;
 
         if (keys) {
-            this.keys = keys;
+            this.keyResolvers = keys;
         } else {
             // a resolver compiles its server-authored row restrictions
             // case-sensitively.
-            this.keys = createKeyResolverSet(
+            this.keyResolvers = createKeyResolverSet(
                 options.keyResolvers,
                 (condition) => new FiltersVisitor({ caseSensitive: true }).compile(condition),
             );
 
-            if (this.keys) {
-                this.keys.validate();
+            if (this.keyResolvers) {
+                this.keyResolvers.validate();
             }
         }
     }
@@ -82,6 +82,6 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
     }
 
     protected createCompiler() : FiltersCompiler {
-        return new FiltersCompiler(this.keys);
+        return new FiltersCompiler(this.keyResolvers);
     }
 }

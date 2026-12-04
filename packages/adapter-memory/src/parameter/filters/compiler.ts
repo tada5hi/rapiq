@@ -73,7 +73,7 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
      */
     protected fieldPrefix : string;
 
-    protected keys : KeyResolverSet<MemoryKeyContext, MemoryKeyResolver> | undefined;
+    protected keyResolvers : KeyResolverSet<MemoryKeyContext, MemoryKeyResolver> | undefined;
 
     /**
      * @param keys the key resolvers: a leaf on a key one of them claims
@@ -84,7 +84,7 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
         this.bindingPrefix = '';
         this.fieldPrefix = '';
         this.scopeSequence = 0;
-        this.keys = keys;
+        this.keyResolvers = keys;
     }
 
     // -----------------------------------------------------------
@@ -272,11 +272,11 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     protected keyLeaf(
         plan: NullCheckPlan | ComparePlan | OneOfPlan | MatchPlan | ModPlan | SizePlan | ElemMatchPlan,
     ) : ConditionEval | undefined {
-        if (!this.keys || plan.field === ITSELF) {
+        if (!this.keyResolvers || plan.field === ITSELF) {
             return undefined;
         }
 
-        const { key, resolver } = this.keys.resolve(this.fieldPrefix + plan.field);
+        const { key, resolver } = this.keyResolvers.resolve(this.fieldPrefix + plan.field);
 
         if (!resolver) {
             return undefined;
@@ -286,7 +286,7 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
             throw AdapterError.featureUnsupported('filters:key-resolver-elem-match');
         }
 
-        const fragment = resolver.filter(key, plan, this.keys.context());
+        const fragment = resolver.filter(key, plan, this.keyResolvers.context());
 
         if (key.scope.length === 0) {
             return (_ctx, root) => fragment(root);

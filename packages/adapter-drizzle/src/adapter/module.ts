@@ -57,7 +57,7 @@ export class DrizzleAdapter<
     /**
      * The key resolvers, shared with the where renderer.
      */
-    protected keys : KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
+    protected keyResolvers : KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
 
     /**
      * With `keyResolvers`, the metadata must name the table of a relation
@@ -80,7 +80,7 @@ export class DrizzleAdapter<
                 );
             }
 
-            this.keys = new KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers, {
+            this.keyResolvers = new KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers, {
                 context: () => this.renderer.keyContext(),
                 isRelationPath: (path) => metadata.isRelation(path) === true,
             });
@@ -89,12 +89,12 @@ export class DrizzleAdapter<
         this.renderer = new WhereRenderer(
             metadata,
             resolveProviderOptions(options.provider),
-            this.keys,
+            this.keyResolvers,
         );
 
         // a resolver checks its declaration against the others once: two
         // key relation resolvers of one table sharing a relation, say.
-        this.keys?.validate();
+        this.keyResolvers?.validate();
     }
 
     // -----------------------------------------------------------
@@ -109,10 +109,10 @@ export class DrizzleAdapter<
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keys } = this;
+        const { keyResolvers } = this;
 
-        if (keys) {
-            assertKeyUsage(query, (name) => keys.resolve(name));
+        if (keyResolvers) {
+            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
         }
 
         const base = options.base as FindManyConfig | undefined;
@@ -130,10 +130,10 @@ export class DrizzleAdapter<
 
         const relationPaths = collectRelationPaths(
             query.relations,
-            keys ? (path) => !!keys.resolve(path).resolver : undefined,
+            keyResolvers ? (path) => !!keyResolvers.resolve(path).resolver : undefined,
         );
-        const loads = keys ?
-            planKeyRelationLoads(keys, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
+        const loads = keyResolvers ?
+            planKeyRelationLoads(keyResolvers, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];
 
         Object.assign(
@@ -142,9 +142,9 @@ export class DrizzleAdapter<
                 query.fields,
                 relationPaths,
                 this.options.metadata,
-                keys ? {
+                keyResolvers ? {
                     claimed: (name) => {
-                        const resolved = keys.resolve(name);
+                        const resolved = keyResolvers.resolve(name);
 
                         return resolved.resolver ? resolved.key : undefined;
                     },

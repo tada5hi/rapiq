@@ -183,7 +183,7 @@ export class WhereRenderer {
 
     protected provider : ProviderOptions;
 
-    protected keys : KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
+    protected keyResolvers : KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
 
     /**
      * @param metadata
@@ -198,7 +198,7 @@ export class WhereRenderer {
     ) {
         this.metadata = metadata;
         this.provider = provider;
-        this.keys = keys;
+        this.keyResolvers = keys;
     }
 
     /**
@@ -667,11 +667,11 @@ export class WhereRenderer {
      * leaf cannot express.
      */
     protected resolveKey(absolute: string, ctx: Context) : ResolvedKey<DrizzleKeyResolver> | undefined {
-        if (!this.keys || ctx.raw) {
+        if (!this.keyResolvers || ctx.raw) {
             return undefined;
         }
 
-        const resolved = this.keys.resolve(absolute, this.keyContext());
+        const resolved = this.keyResolvers.resolve(absolute, this.keyContext());
 
         if (!resolved.resolver) {
             return undefined;
