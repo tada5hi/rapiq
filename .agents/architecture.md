@@ -36,7 +36,7 @@ Built-in adapters consume `planCondition()`. Per-operator extension belongs in t
 
 Schema policies can drop disallowed input or throw. Use strict schemas when an undefined allow-list must deny access; the resolver's default strict policy is false. Keep alias mapping, relation pruning and index policy checks in their shared pipeline so parsers agree about the query that will execute.
 
-Filter validation runs on resolved/coerced leaves and can return a replacement condition. Synchronous methods remain synchronous and reject thenables with `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER`; async methods await validators sequentially in tree order. Defaults apply when validation removes every leaf. Query parsers are constructed with their schema registry, for example `new SimpleParser(registry)`.
+Filter validation runs on resolved/coerced leaves and can return a replacement condition. Each leaf is judged by the filters hook of the schema owning its field (relative name) and, when the root does not own it, by the root schema's hook under its full path; both must accept, and a residual outside an `elemMatch` interior is hoisted next to that leaf. `ResolutionScope` refuses a reserved key segment (`__proto__`, `constructor`, `prototype`) as `keyInvalid` on the raw client key, before alias mapping, in every dialect. Synchronous methods remain synchronous and reject thenables with `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER`; async methods await validators sequentially in tree order. Defaults apply when validation removes every leaf. Query parsers are constructed with their schema registry, for example `new SimpleParser(registry)`.
 
 See [schemas and parser contracts](topics/schemas-and-parsers.md) for scope usage and dialect examples.
 
