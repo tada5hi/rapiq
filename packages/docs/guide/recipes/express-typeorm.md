@@ -64,22 +64,21 @@ The codec is stateless between calls; share one instance across all routes.
 
 ## 3. Client errors
 
-Three rapiq errors are the client's fault: a `ParseError` (the request breaks the contract), an adapter's `KEY_VALUE_INVALID` (an operand the column cannot hold, such as `filter[realm.id]=abc` when realm ids are uuids) and an unknown `codec=` stamp. [`formatClientErrors`](/packages/codec-url#reporting-what-a-decode-rejected) formats exactly those and returns `undefined` for anything else. One error middleware answers them for every route:
+Three rapiq errors are the client's fault: a `ParseError` (the request breaks the contract), an adapter's `KEY_VALUE_INVALID` (an operand the column cannot hold, such as `filter[realm.id]=abc` when realm ids are uuids) and an unknown `codec=` stamp. Exactly these carry an [issue trace](/guide/errors#issue-traces), so one error middleware answers an error with issues with a `400` for every route:
 
 ```typescript
 // src/errors.ts
 import type { ErrorRequestHandler } from 'express';
-import { formatClientErrors } from '@rapiq/codec-url';
+import { isBaseError } from '@rapiq/core';
+import { formatIssues } from '@rapiq/codec-url';
 
 export const rapiqErrorHandler : ErrorRequestHandler = (err, req, res, next) => {
-    // every violation of the request, not just the first one
-    const errors = formatClientErrors(err, { status: '400' });
-
-    if (!errors) {
+    if (!isBaseError(err) || err.issues.length === 0) {
         return next(err); // a server fault stays a 500
     }
 
-    return res.status(400).json({ errors });
+    // every violation of the request, not just the first one
+    return res.status(400).json({ errors: formatIssues(err.issues, { status: '400' }) });
 };
 ```
 
