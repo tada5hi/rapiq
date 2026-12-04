@@ -158,6 +158,32 @@ describe('src/key-resolver', () => {
             expect(() => assertKeyUsage(new Query({ sorts: new Sorts([new Sort('user.name', 'ASC')]) }), resolve)).not.toThrow();
         });
 
+        it('accepts a grouped sort by an output key that happens to name a claimed key', () => {
+            const counting = [claim(['count'])];
+            const resolveCount = (name: string) => resolveKey(counting, name, { context: { calls: [] }, isRelationPath });
+
+            expect(() => assertKeyUsage(new Query({
+                groups: new Groups([new Group({
+                    name: 'scope',
+                    lowering: {
+                        fn: undefined,
+                        field: 'scope',
+                        args: [],
+                    },
+                })]),
+                aggregates: new Aggregates([new Aggregate({
+                    name: 'count',
+                    params: [],
+                    lowering: {
+                        fn: 'count',
+                        field: undefined,
+                        args: [],
+                    },
+                })]),
+                sorts: new Sorts([new Sort('count', 'DESC')]),
+            }), resolveCount)).not.toThrow();
+        });
+
         it('refuses a group or a measure over a claimed key', () => {
             const lowering = (field: string) => ({
                 fn: undefined, 

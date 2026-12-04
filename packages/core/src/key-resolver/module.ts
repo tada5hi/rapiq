@@ -7,7 +7,7 @@
 
 import { AdapterError } from '../errors';
 import type { IField, IQuery } from '../parameter';
-import { ITSELF, collectConditionFields } from '../parameter';
+import { ITSELF, collectConditionFields, isGroupedQuery } from '../parameter';
 import { FieldOperator } from '../schema';
 import type {
     IKeyResolver,
@@ -109,9 +109,14 @@ export function assertKeyUsage(
 ) : void {
     const claims = (name: string) => typeof resolve(name).resolver !== 'undefined';
 
-    for (const sort of query.sorts.value) {
-        if (claims(sort.name)) {
-            throw AdapterError.featureUnsupported('sorts:key-resolver');
+    // a grouped read sorts by its output keys (group and aggregate names),
+    // never by a record key, so only an ungrouped sort can read a claimed key;
+    // the group and aggregate lowerings below still are.
+    if (!isGroupedQuery(query)) {
+        for (const sort of query.sorts.value) {
+            if (claims(sort.name)) {
+                throw AdapterError.featureUnsupported('sorts:key-resolver');
+            }
         }
     }
 
