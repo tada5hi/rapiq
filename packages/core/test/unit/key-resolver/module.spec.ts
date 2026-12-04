@@ -216,6 +216,24 @@ describe('src/key-resolver', () => {
             expect(() => assertKeyUsage(new Query({ fields: new Fields([new Field('user.email', undefined, eq('name', 'de'))]) }), resolve)).not.toThrow();
         });
 
+        it('reads a field condition\'s operand only in the field\'s scope and below', () => {
+            const query = (name: string, operand: string) => new Query({ fields: new Fields([new Field(name, undefined, eq(operand, 'de'))]) });
+            const resolveWith = (claims: IKeyResolver<Context>[]) => (name: string) => resolveKey(claims, name, {
+                context: { calls: [] },
+                isRelationPath,
+            });
+
+            // the root key `user.locale` is no key of the `user` records,
+            // which the operand `locale` of `user.email` reads.
+            expect(() => assertKeyUsage(query('user.email', 'locale'), resolveWith([claim(['user.locale'])]))).not.toThrow();
+
+            // a relation of the field's records is reached from them.
+            expectFeature(
+                () => assertKeyUsage(query('user.email', 'realm.name'), resolveWith([claim(['name'], ['user.realm'])])),
+                'fields:condition-key-resolver',
+            );
+        });
+
         it('ignores the condition of an excluded field', () => {
             // an excluded field is never projected, so its condition
             // never runs.

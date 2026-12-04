@@ -91,6 +91,15 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
 }
 
 /**
+ * Whether the relation path `path` is `scope` or a relation below it.
+ */
+function isScopeWithin(path: string, scope: string) : boolean {
+    return scope.length === 0 ||
+        path === scope ||
+        path.startsWith(`${scope}.`);
+}
+
+/**
  * Refuse what every adapter refuses on a claimed key, which is only
  * mounted onto the record after the record was read: a sort by one
  * (`featureUnsupported('sorts:key-resolver')`), a group or a measure
@@ -99,9 +108,11 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
  * value on some rows) reading one as an operand
  * (`fields:condition-key-resolver`). The operands of a condition are
  * keys of the records its field is read from: `resolve` places the field
- * in its scope. `ITSELF` addresses the record (or the field) itself, no
- * key, and an excluded field is never projected, so its condition never
- * runs.
+ * in its scope, and an operand counts as claimed only in that scope or a
+ * relation below it, never by a reading of an outer scope (the root key
+ * `user.locale` is no operand `locale` of a field of `user`). `ITSELF`
+ * addresses the record (or the field) itself, no key, and an excluded
+ * field is never projected, so its condition never runs.
  */
 export function assertKeyUsage(
     query: Pick<IQuery, 'fields' | 'sorts' | 'groups' | 'aggregates'>,
@@ -148,7 +159,12 @@ export function assertKeyUsage(
                 continue;
             }
 
-            if (claims(scope.length > 0 ? `${scope}.${operand}` : operand)) {
+            const resolved = resolve(scope.length > 0 ? `${scope}.${operand}` : operand);
+
+            if (
+                typeof resolved.resolver !== 'undefined' &&
+                isScopeWithin(resolved.key.scope, scope)
+            ) {
                 throw AdapterError.featureUnsupported('fields:condition-key-resolver');
             }
         }
