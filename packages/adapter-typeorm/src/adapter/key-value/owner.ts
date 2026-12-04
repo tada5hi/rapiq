@@ -12,8 +12,9 @@ import type { TypeormKeyTableResolverOptions } from './types';
  * The entity whose rows a key-value table hangs off: `parent` when
  * set, else the target of the many-to-one relation of the table's
  * target whose join column is `foreignKey` (by property or database
- * name). Undefined when neither resolves: the table is then owned by
- * the root of whatever query it is used on.
+ * name). Undefined when neither resolves: the resolver then refuses
+ * itself (`featureUnsupported('key-value:owner')`), as it would claim
+ * its keys on every root.
  *
  * @internal
  */
