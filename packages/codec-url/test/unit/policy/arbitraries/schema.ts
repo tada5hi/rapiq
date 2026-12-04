@@ -114,7 +114,8 @@ function mapping(targets: string[]) : fc.Arbitrary<Record<string, string>> {
             return fc.constant(undefined);
         }
 
-        return fc.option(fc.constantFrom(...candidates), { nil: undefined, freq: 1 });
+        // fast-check draws nil once in `freq`: half the aliases are declared.
+        return fc.option(fc.constantFrom(...candidates), { nil: undefined, freq: 2 });
     })).map((picks) => {
         const output : Record<string, string> = {};
 
@@ -132,6 +133,44 @@ function mapping(targets: string[]) : fc.Arbitrary<Record<string, string>> {
         });
 
         return output;
+    });
+}
+
+/**
+ * The filters mapping: the aliases may also expand to a bare relation (an
+ * array operator target), and a relation name may itself be an alias of
+ * another relation, so an alias chain runs through a relation name and a
+ * target mapped twice binds the wrong schema.
+ */
+function filtersMapping(
+    skeleton: Skeleton,
+    byName: Record<string, Skeleton>,
+) : fc.Arbitrary<Record<string, string>> {
+    const relations = Object.keys(skeleton.relations);
+    const base = mapping([...mappingTargets(skeleton, 'filters', byName), ...relations]);
+
+    if (relations.length < 2) {
+        return base;
+    }
+
+    // [shadowed relation, its target, whether the first alias leads into it]
+    const shadow = fc.option(
+        fc.tuple(fc.constantFrom(...relations), fc.constantFrom(...relations), fc.boolean()),
+        { nil: undefined, freq: 2 },
+    );
+
+    return fc.tuple(base, shadow).map(([output, pair]) => {
+        if (!pair || pair[0] === pair[1]) {
+            return output;
+        }
+
+        const [relation, target, chained] = pair;
+
+        return {
+            ...output,
+            ...(chained ? { [ALIAS_POOL[0] as string]: relation } : {}),
+            [relation]: target,
+        };
     });
 }
 
@@ -161,7 +200,7 @@ function schemaModel(
         arrays: optional(fc.subarray(skeleton.columns)),
         mapping: fc.record({
             fields: mapping(mappingTargets(skeleton, 'fields', byName)),
-            filters: mapping(mappingTargets(skeleton, 'filters', byName)),
+            filters: filtersMapping(skeleton, byName),
             sorts: mapping(mappingTargets(skeleton, 'sorts', byName)),
             relations: mapping(mappingTargets(skeleton, 'relations', byName)),
         }),

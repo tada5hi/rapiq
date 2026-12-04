@@ -43,11 +43,27 @@ function aliases(schema: SchemaModel | undefined) : string[] {
 }
 
 /**
+ * A target as the parser reads it: mapped through the filters mapping of
+ * the scope it sits in, once.
+ */
+function canonicalTarget(context: Context, target: string) : string {
+    if (context.scope.kind === 'element') {
+        return target;
+    }
+
+    const { mapping } = context.scope.schema;
+
+    return Object.hasOwn(mapping.filters, target) ? mapping.filters[target] as string : target;
+}
+
+/**
  * The scope an array operator target opens, ignoring every gate: a
- * relation binds its schema, anything else is an element.
+ * relation binds its schema, anything else is an element. The targets
+ * are recorded canonical, as the oracle judges them.
  */
 function descend(model: GraphModel, context: Context, target: string) : Context {
-    const targets = [...context.targets, target];
+    const mapped = canonicalTarget(context, target);
+    const targets = [...context.targets, mapped];
 
     if (target === ITSELF) {
         return { targets, scope: context.scope };
@@ -57,10 +73,9 @@ function descend(model: GraphModel, context: Context, target: string) : Context 
         return { targets, scope: context.scope };
     }
 
-    const { schema: start } = context.scope;
-    let schema : SchemaModel | undefined = start;
+    let { schema } : { schema: SchemaModel | undefined } = context.scope;
 
-    for (const segment of target.split('.')) {
+    for (const segment of mapped.split('.')) {
         const next : string | undefined = schema && Object.hasOwn(schema.relations, segment) ?
             schema.relations[segment] :
             undefined;
@@ -200,7 +215,10 @@ function fieldArbitrary(model: GraphModel, context: Context) : fc.Arbitrary<stri
 
 function targetArbitrary(model: GraphModel, context: Context) : fc.Arbitrary<string> {
     const all = targetCandidates(context);
-    const permitted = all.filter((target) => checkArrayTarget(model, [...context.targets, target]).permitted);
+    const permitted = all.filter((target) => checkArrayTarget(
+        model,
+        [...context.targets, canonicalTarget(context, target)],
+    ).permitted);
 
     return biased(all, permitted);
 }
