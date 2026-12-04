@@ -69,8 +69,8 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
         const hasPicks = expr.fields.value.some(
             (field) => field.operator !== FieldOperator.EXCLUDE,
         );
-        // a gated field needs the projector even without a pick,
-        // to redact it out of the otherwise untouched record.
+        // a field with a condition needs the projector even without a
+        // pick, to redact it out of the otherwise untouched record.
         const hasConditions = expr.fields.value.some(
             (field) => !!field.condition,
         );
@@ -165,10 +165,10 @@ export function compilePagination(input: IPagination) : Slicer {
 }
 
 /**
- * Compile the visibility gates carried by a fields parameter
+ * Compile the field conditions carried by a fields parameter
  * (`Field.condition`) into a redactor for a single record.
  *
- * A gated field is only visible on records satisfying its condition; on a
+ * A field with a condition is only visible on records satisfying it; on a
  * record that fails it, the key is omitted from the output. The condition
  * never removes the record itself. Records with nothing to hide are
  * returned by reference; otherwise a shallow redacted copy is built along
@@ -177,7 +177,7 @@ export function compilePagination(input: IPagination) : Slicer {
  * `@rapiq/adapter-memory`'s own projector applies this automatically. It is
  * exported for `@rapiq/adapter-sql` / `@rapiq/adapter-typeorm` consumers, which project
  * the column unconditionally (a selection must stay a bare column for
- * entity hydration) and therefore have to enforce the gates after the
+ * entity hydration) and therefore have to apply the conditions after the
  * fetch. See {@link applyFieldConditions} for the array form.
  */
 export function compileFieldConditions<T = Record<string, any>>(
@@ -190,7 +190,7 @@ export function compileFieldConditions<T = Record<string, any>>(
 }
 
 /**
- * Apply the visibility gates carried by a fields parameter
+ * Apply the field conditions carried by a fields parameter
  * (`Field.condition`) to already-fetched records.
  *
  * Returns a new array; each record is either passed through by reference

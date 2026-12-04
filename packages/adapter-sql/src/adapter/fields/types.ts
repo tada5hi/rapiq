@@ -10,7 +10,7 @@ import type { ISubAdapter } from '../types';
 
 export type FieldAddOptions = {
     /**
-     * The column is force-projected as a visibility-gate operand
+     * The column is force-projected as a field condition operand
      * (rapiq#830), not picked by the client. Operands never narrow an
      * `include`d relation to a sparse selection (#847): behind a
      * fully-selected relation the join already covers them.

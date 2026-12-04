@@ -127,16 +127,16 @@ describe('src/parameter/fields/*.ts', () => {
     });
 
     describe('hasFieldConditions', () => {
-        it('should detect a gated field on a fields node and a query', () => {
-            const gated = new Fields([
+        it('should detect a field with a condition on a fields node and a query', () => {
+            const conditioned = new Fields([
                 new Field('id'),
                 new Field('secret', undefined, eq('visible', true)),
             ]);
             const plain = new Fields([new Field('id')]);
 
-            expect(hasFieldConditions(gated)).toBe(true);
+            expect(hasFieldConditions(conditioned)).toBe(true);
             expect(hasFieldConditions(plain)).toBe(false);
-            expect(hasFieldConditions(new Query({ fields: gated }))).toBe(true);
+            expect(hasFieldConditions(new Query({ fields: conditioned }))).toBe(true);
             expect(hasFieldConditions(new Query({ fields: plain }))).toBe(false);
             expect(hasFieldConditions(new Query({}))).toBe(false);
         });
@@ -148,12 +148,12 @@ describe('src/parameter/fields/*.ts', () => {
         });
 
         it('should survive the projection resolver and relation pruning helpers', () => {
-            const gated = new Fields([
+            const conditioned = new Fields([
                 new Field('secret', undefined, eq('visible', true)),
             ]);
 
             expect(hasFieldConditions(
-                gated.execute({ default: [], allowed: ['secret'] }),
+                conditioned.execute({ default: [], allowed: ['secret'] }),
             )).toBe(true);
         });
     });
@@ -197,12 +197,12 @@ describe('src/parameter/fields/*.ts', () => {
     });
 
     describe('merge', () => {
-        it('should refuse to discard a visibility gate on name collision', () => {
-            const gated = new Fields([new Field('secret', undefined, eq('realm_id', 'a'))]);
-            const ungated = new Fields([new Field('secret')]);
+        it('should refuse to discard a field condition on name collision', () => {
+            const conditioned = new Fields([new Field('secret', undefined, eq('realm_id', 'a'))]);
+            const unconditioned = new Fields([new Field('secret')]);
 
             try {
-                ungated.merge(gated);
+                unconditioned.merge(conditioned);
                 expect.fail('should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(MergeError);
@@ -210,25 +210,25 @@ describe('src/parameter/fields/*.ts', () => {
             }
         });
 
-        it('should refuse when both sides carry different gates on the same field', () => {
+        it('should refuse when both sides carry different conditions on the same field', () => {
             const left = new Fields([new Field('secret', undefined, eq('realm_id', 'a'))]);
             const right = new Fields([new Field('secret', undefined, eq('realm_id', 'b'))]);
 
             expect(() => left.merge(right)).toThrowError(MergeError);
         });
 
-        it('should keep a receiver-side gate when the other side is ungated', () => {
+        it('should keep a receiver-side condition when the other side has none', () => {
             const condition = eq('realm_id', 'a');
-            const gated = new Fields([new Field('secret', undefined, condition)]);
-            const ungated = new Fields([new Field('secret'), new Field('id')]);
+            const conditioned = new Fields([new Field('secret', undefined, condition)]);
+            const unconditioned = new Fields([new Field('secret'), new Field('id')]);
 
-            const output = gated.merge(ungated);
+            const output = conditioned.merge(unconditioned);
 
             expect(names(output)).toEqual(['secret', 'id']);
             expect(output.value[0].condition).toBe(condition);
         });
 
-        it('should tolerate the identical gate instance on both sides', () => {
+        it('should tolerate the identical condition instance on both sides', () => {
             const condition = eq('realm_id', 'a');
             const left = new Fields([new Field('secret', undefined, condition)]);
             const right = new Fields([new Field('secret', undefined, condition)]);

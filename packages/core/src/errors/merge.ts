@@ -24,7 +24,7 @@ export class MergeError extends BaseError {
     static fieldsConditionDiscarded(name: string) {
         return new this({
             message: `Merging fields would discard the visibility condition on "${name}". ` +
-                'A gated field cannot be displaced; keep the gated query as the receiver or remove the colliding field first.',
+                'A field carrying a condition cannot be displaced; keep the query carrying it as the receiver or remove the colliding field first.',
             code: ErrorCode.FIELDS_CONDITION_DISCARDED,
         });
     }
@@ -32,7 +32,7 @@ export class MergeError extends BaseError {
     /**
      * Two queries declaring different groups (or aggregates): a union
      * or a left win would fabricate or discard a grain, so the merge
-     * refuses, following the fields visibility-gate rule (#839).
+     * refuses, following the rule for a field carrying a condition (#839).
      */
     static callsConflict(parameter: `${Parameter.GROUPS}` | `${Parameter.AGGREGATES}`) {
         return new this({

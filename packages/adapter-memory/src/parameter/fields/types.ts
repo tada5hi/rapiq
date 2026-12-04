@@ -27,8 +27,8 @@ export type FieldsVisitorOptions = {
     claimed?: (name: string) => ScopedKey | undefined,
 
     /**
-     * Options for compiling the visibility gate conditions carried
-     * by the fields (`Field.condition`). The same knobs the query's
+     * Options for compiling the field conditions carried by the
+     * fields (`Field.condition`). The same knobs the query's
      * filters are compiled with.
      */
     filters?: FiltersVisitorOptions

@@ -28,7 +28,7 @@ import { Field, Fields, Query } from '@rapiq/core';
  * @param input
  */
 export function stripFieldConditions(input: IFields) : IFields {
-    let gated = false;
+    let conditioned = false;
 
     const value = input.value.map((field) => {
         if (
@@ -38,12 +38,12 @@ export function stripFieldConditions(input: IFields) : IFields {
             return field;
         }
 
-        gated = true;
+        conditioned = true;
 
         return new Field(field.name, field.operator);
     });
 
-    if (!gated) {
+    if (!conditioned) {
         return input;
     }
 

@@ -308,7 +308,7 @@ export abstract class FieldsBaseAdapter<
         const name = this.buildField(input, {
             // Only a genuine client pick narrows an included relation to a
             // sparse selection (#847): excluded fields select nothing, and
-            // gate operands (#830) are fetch plumbing, not a projection.
+            // condition operands (#830) are fetch plumbing, not a projection.
             projected: operator !== FieldOperator.EXCLUDE && !options.operand,
         });
 

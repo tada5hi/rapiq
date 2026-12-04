@@ -143,7 +143,7 @@ export type SelectionNode = {
     children : Map<string, SelectionNode>,
 
     /**
-     * Gate-operand columns (`Field.condition` reads, rapiq#830) forced
+     * Condition-operand columns (`Field.condition` reads, rapiq#830) forced
      * into the selection at this level. Selected like picks, but never
      * counted for the include-narrowing veto (#847): behind a whole
      * relation the hydration covers them anyway.

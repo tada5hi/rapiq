@@ -54,24 +54,25 @@ IFieldVisitor<IFieldsAdapter> {
     }
 
     /**
-     * Force-project the leaf columns a field visibility gate reads
-     * (`Field.condition`, rapiq#830). The gate is enforced after the fetch
-     * (e.g. by `@rapiq/adapter-memory`'s `applyFieldConditions`) against the rows
-     * this selection produces; under a sparse fieldset a missing operand
-     * would over-redact an eq-style gate and let a negated gate disclose,
-     * because negations match missing operands. Operands take the same
-     * code path as ordinary columns, so escaping, relation aliasing and
-     * auto-joins apply.
+     * Force-project the leaf columns a field condition reads
+     * (`Field.condition`, rapiq#830). The condition is applied after the
+     * fetch (e.g. by `@rapiq/adapter-memory`'s `applyFieldConditions`)
+     * against the rows this selection produces; under a sparse fieldset a
+     * missing operand would over-redact an eq-style condition and let a
+     * negated condition disclose, because negations match missing
+     * operands. Operands take the same code path as ordinary columns, so
+     * escaping, relation aliasing and auto-joins apply.
      */
     protected projectConditionOperands(expr: IFields) : void {
-        // An excluded gated field is never projected, so its gate never
-        // fires post-fetch. Without any included gated field there is
-        // nothing to do: an empty node selects everything anyway.
-        const gated = expr.value.filter(
+        // An excluded field is never projected, so its condition never
+        // applies post-fetch. Without any included field carrying a
+        // condition there is nothing to do: an empty node selects
+        // everything anyway.
+        const conditioned = expr.value.filter(
             (item) => !!item.condition && item.operator !== FieldOperator.EXCLUDE,
         );
 
-        if (gated.length === 0) {
+        if (conditioned.length === 0) {
             return;
         }
 
@@ -83,10 +84,11 @@ IFieldVisitor<IFieldsAdapter> {
             }
         }
 
-        for (const item of gated) {
-            // A gate is evaluated against the record its field is read
-            // from: a gate on `items.secret` has operands relative to the
-            // item record, so operand `kind` becomes column `items.kind`.
+        for (const item of conditioned) {
+            // A condition is evaluated against the record its field is
+            // read from: a condition on `items.secret` has operands
+            // relative to the item record, so operand `kind` becomes column
+            // `items.kind`.
             const scope = this.scopeOf(item.name);
 
             for (const operand of collectConditionFields(item.condition)) {

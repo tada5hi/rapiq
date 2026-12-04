@@ -18,23 +18,23 @@ import { FiltersVisitor } from '../filters';
 import type { FiltersVisitorOptions } from '../filters';
 
 /**
- * The visibility gates of one relation level: a predicate per gated
- * property name, a predicate over the keys of a map property (the name
- * suffix condition of a whole-prefix read, hiding the keys below the
- * prefix that fail it), a predicate per entry of a key-value map
- * property (a named key below the prefix), plus the deeper levels
+ * The field conditions of one relation level: a predicate per
+ * conditioned property name, a predicate over the keys of a map property
+ * (the name suffix condition of a whole-prefix read, hiding the keys
+ * below the prefix that fail it), a predicate per entry of a key-value
+ * map property (a named key below the prefix), plus the deeper levels
  * reached by a dotted field name.
  */
-type GateNode = {
-    gates: Map<string, Predicate>,
+type ConditionNode = {
+    conditions: Map<string, Predicate>,
     nameSuffixConditions: Map<string, (key: string) => boolean>,
     entries: Map<string, Map<string, Predicate>>,
-    children: Map<string, GateNode>
+    children: Map<string, ConditionNode>
 };
 
-function createGateNode() : GateNode {
+function createConditionNode() : ConditionNode {
     return {
-        gates: new Map(),
+        conditions: new Map(),
         nameSuffixConditions: new Map(),
         entries: new Map(),
         children: new Map(),
@@ -77,7 +77,7 @@ function redactKeys(map: Record<string, any>, keep: (key: string) => boolean) : 
  * The conditions of the field nodes of one name, before they are
  * compiled: every node's condition must hold.
  */
-type GateDraft = {
+type ConditionDraft = {
     conditions: Map<string, ICondition[]>,
     nameSuffixConditions: Map<string, ICondition[]>,
     entries: Map<string, Map<string, ICondition[]>>,
@@ -97,7 +97,7 @@ function conjoin(conditions: ICondition[]) : ICondition {
     return conditions.length === 1 ? conditions[0] as ICondition : and(...conditions);
 }
 
-function descend(node: GateNode, segments: string[]) : GateNode {
+function descend(node: ConditionNode, segments: string[]) : ConditionNode {
     let current = node;
 
     for (const segment_ of segments) {
@@ -106,7 +106,7 @@ function descend(node: GateNode, segments: string[]) : GateNode {
         let child = current.children.get(segment);
 
         if (!child) {
-            child = createGateNode();
+            child = createConditionNode();
             current.children.set(segment, child);
         }
 
@@ -117,11 +117,11 @@ function descend(node: GateNode, segments: string[]) : GateNode {
 }
 
 /**
- * Redact one level: a gated property is dropped from the output when
- * the record it is read from fails the gate condition. Copy-on-write:
+ * Redact one level: a conditioned property is dropped from the output
+ * when the record it is read from fails its condition. Copy-on-write:
  * a record with nothing to hide is passed through by reference.
  */
-function redact(node: GateNode, input: unknown) : unknown {
+function redact(node: ConditionNode, input: unknown) : unknown {
     if (Array.isArray(input)) {
         let changed = false;
 
@@ -158,9 +158,9 @@ function redact(node: GateNode, input: unknown) : unknown {
         return output;
     };
 
-    // the gates read from the untouched input, so a redacted
-    // sibling can never influence another gate's verdict.
-    node.gates.forEach((predicate, name) => {
+    // the conditions read from the untouched input, so a redacted
+    // sibling can never influence another condition's verdict.
+    node.conditions.forEach((predicate, name) => {
         if (isPropertySet(input, name) && !predicate(input)) {
             delete detach()[name];
         }
@@ -190,10 +190,10 @@ function redact(node: GateNode, input: unknown) : unknown {
     });
 
     node.children.forEach((child, segment) => {
-        // presence is checked on OUTPUT: a property this level's own gate
-        // just deleted must stay deleted; descending via the input would
-        // resurrect it in child-redacted form. A key-value map holds
-        // literal entries, judged above.
+        // presence is checked on OUTPUT: a property this level's own
+        // condition just deleted must stay deleted; descending via the
+        // input would resurrect it in child-redacted form. A key-value map
+        // holds literal entries, judged above.
         if (!isPropertySet(output, segment) || isKeyValueMap(input[segment])) {
             return;
         }
@@ -233,22 +233,23 @@ function redact(node: GateNode, input: unknown) : unknown {
  * Two field nodes of one name (a merge may leave both) hide what either
  * hides: their conditions are conjoined, never replaced.
  *
- * A gate condition is evaluated against the record the gated property is
- * read from. For a dotted name (`client.secret`) that is the related
- * record, so the condition's own field names stay relative to it, matching
- * how the projector resolves the same path. Every element of a to-many
- * relation is gated on its own. A named key below the wildcard prefix of
- * a map a key resolver mounted (`attributes.app.theme`) is the literal
- * entry `app.theme` of that map: its condition is evaluated against the
- * record carrying the map, and a failing one removes that entry alone.
+ * A field condition is evaluated against the record the conditioned
+ * property is read from. For a dotted name (`client.secret`) that is the
+ * related record, so the condition's own field names stay relative to it,
+ * matching how the projector resolves the same path. Every element of a
+ * to-many relation is judged on its own. A named key below the wildcard
+ * prefix of a map a key resolver mounted (`attributes.app.theme`) is the
+ * literal entry `app.theme` of that map: its condition is evaluated
+ * against the record carrying the map, and a failing one removes that
+ * entry alone.
  */
 export function createFieldConditionRedactor<T = Record<string, any>>(
     fields: IField[],
     options: FiltersVisitorOptions = {},
 ) : Projector<T> | undefined {
-    const root = createGateNode();
-    const drafts = new Map<GateNode, GateDraft>();
-    const draftOf = (node: GateNode) : GateDraft => {
+    const root = createConditionNode();
+    const drafts = new Map<ConditionNode, ConditionDraft>();
+    const draftOf = (node: ConditionNode) : ConditionDraft => {
         let draft = drafts.get(node);
 
         if (!draft) {
@@ -313,7 +314,7 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
     // compiled once, never per record.
     drafts.forEach((draft, node) => {
         draft.conditions.forEach((conditions, name) => {
-            node.gates.set(name, visitor.compile(conjoin(conditions)));
+            node.conditions.set(name, visitor.compile(conjoin(conditions)));
         });
 
         draft.nameSuffixConditions.forEach((conditions, name) => {

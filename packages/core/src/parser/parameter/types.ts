@@ -86,10 +86,11 @@ export type KeyValidationOptions = {
      */
     issueCollector?: IIssueCollector,
     /**
-     * Sink for the conditions of condition-gated keys, keyed by output
-     * path. Supplied by callers that can carry a condition onward (the
-     * fields parsers, onto the `Field` node). Absent means a condition
-     * verdict has nowhere to go and counts as a rejection.
+     * Sink for the conditions a validate hook accepted keys with,
+     * keyed by output path. Supplied by callers that can carry a
+     * condition onward (the fields parsers, onto the `Field` node).
+     * Absent means a condition verdict has nowhere to go and counts as
+     * a rejection.
      */
     conditions?: Map<string, ICondition>,
 };

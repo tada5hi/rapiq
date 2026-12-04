@@ -39,14 +39,15 @@ IFieldVisitor<RecordArraySerializer> {
     }
 
     visitField(expr: Field): RecordArraySerializer {
-        // subset law: a field visibility condition is a server-side
-        // authorization artifact with no wire form in any dialect. It
-        // must never round-trip onto a URL. Emitting the bare name would
-        // hand the next hop an ungated projection of a gated column, a
-        // silent widening of what the query discloses, so the encoder
-        // refuses instead. A client can never author a condition, so this
-        // is unreachable from the client-side encode path; it fires only
-        // when a server-parsed, gated query is re-encoded (a gateway
+        // subset law: a field condition is a server-side authorization
+        // artifact with no wire form in any dialect. It must never
+        // round-trip onto a URL. Emitting the bare name would hand the
+        // next hop an unconditioned projection of a column whose value
+        // the condition hides, a silent widening of what the query
+        // discloses, so the encoder refuses instead. A client can never
+        // author a condition, so this is unreachable from the client-side
+        // encode path; it fires only when a server-parsed query carrying a
+        // field condition is re-encoded (a gateway
         // forwarding a request), which is exactly the case that must not
         // pass unnoticed. The schema-aware pass strips the conditions its
         // own validation round trip derives (see stripFieldConditions):
