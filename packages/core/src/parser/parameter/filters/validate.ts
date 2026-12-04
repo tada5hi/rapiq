@@ -153,11 +153,14 @@ type View = {
 /**
  * A conjunct of a replacement addressing only fields outside the leaf's
  * position, rewritten for the enclosing position `target` and attached
- * there next to the `elemMatch` leaf whose interior it left.
+ * there next to the `elemMatch` leaf whose interior it left. `schema` is
+ * the schema whose hook returned it: its failure policy governs the
+ * rejection of a leaf the conjunct cannot leave (see {@link leave}).
  */
 type Hoisted = {
     target: Position,
     condition: ICondition,
+    schema: FiltersSchema,
 };
 
 type Result = {
@@ -503,7 +506,11 @@ function placeOutput(
         if (level === position) {
             here.push(condition);
         } else {
-            hoisted.push({ target: level, condition });
+            hoisted.push({
+                target: level,
+                condition,
+                schema: view.schema,
+            });
         }
     }
 
@@ -595,7 +602,7 @@ function settle(
     return {
         condition: preserve(condition),
         hoisted: hoisted.map((item) => ({
-            target: item.target,
+            ...item,
             condition: item.condition.preserved ? item.condition : preserve(item.condition),
         })),
     };
@@ -620,6 +627,30 @@ function attach(condition: ICondition, hoisted: Hoisted[], position: Position) :
         ]),
         hoisted: hoisted.filter((item) => item.target !== position),
     };
+}
+
+/**
+ * Let what a leaf hoists leave its position. A residual hoisted out of an
+ * `elemMatch` interior is ANDed next to that `elemMatch`, which is the
+ * same condition only when every compound it leaves on the way (from the
+ * leaf up to the interior's root: `conjunctive`) is an `and`. Out of an
+ * `or` branch it would bind every other branch too, out of a `not` it
+ * would escape the negation. Such a replacement cannot be placed, so it
+ * rejects the leaf, under the failure policy of the hook that returned it.
+ */
+function leave(
+    leaf: IFilter,
+    result: Result,
+    options: FiltersValidationOptions,
+    conjunctive: boolean,
+) : Result {
+    if (conjunctive || result.hoisted.length === 0) {
+        return result;
+    }
+
+    rejectLeaf(leaf, result.hoisted[0]!.schema, options);
+
+    return NOTHING;
 }
 
 function rebuild(input: IFilters, conditions: ICondition[]) : ICondition | undefined {
@@ -687,6 +718,7 @@ function validateSync(
     position: Position,
     context: unknown,
     options: FiltersValidationOptions,
+    conjunctive: boolean,
 ) : Result {
     if (isFilter(input)) {
         let leaf = input;
@@ -700,6 +732,7 @@ function validateSync(
                 interiorOf(input.field, position),
                 context,
                 nested(options, input.field),
+                true,
             );
 
             if (!interior.condition) {
@@ -739,7 +772,7 @@ function validateSync(
             return NOTHING;
         }
 
-        return attach(settled.condition!, [...hoisted, ...settled.hoisted], position);
+        return leave(leaf, attach(settled.condition!, [...hoisted, ...settled.hoisted], position), options, conjunctive);
     }
 
     if (!isFilters(input)) {
@@ -748,9 +781,10 @@ function validateSync(
 
     const conditions : ICondition[] = [];
     const hoisted : Hoisted[] = [];
+    const inner = conjunctive && input.operator === FilterCompoundOperator.AND;
 
     for (const child of input.value) {
-        const validated = validateSync(child, position, context, options);
+        const validated = validateSync(child, position, context, options, inner);
 
         if (validated.condition) {
             conditions.push(validated.condition);
@@ -766,6 +800,7 @@ async function validateAsync(
     position: Position,
     context: unknown,
     options: FiltersValidationOptions,
+    conjunctive: boolean,
 ) : Promise<Result> {
     if (isFilter(input)) {
         let leaf = input;
@@ -779,6 +814,7 @@ async function validateAsync(
                 interiorOf(input.field, position),
                 context,
                 nested(options, input.field),
+                true,
             );
 
             if (!interior.condition) {
@@ -812,7 +848,7 @@ async function validateAsync(
             return NOTHING;
         }
 
-        return attach(settled.condition!, [...hoisted, ...settled.hoisted], position);
+        return leave(leaf, attach(settled.condition!, [...hoisted, ...settled.hoisted], position), options, conjunctive);
     }
 
     if (!isFilters(input)) {
@@ -821,9 +857,10 @@ async function validateAsync(
 
     const conditions : ICondition[] = [];
     const hoisted : Hoisted[] = [];
+    const inner = conjunctive && input.operator === FilterCompoundOperator.AND;
 
     for (const child of input.value) {
-        const validated = await validateAsync(child, position, context, options);
+        const validated = await validateAsync(child, position, context, options, inner);
 
         if (validated.condition) {
             conditions.push(validated.condition);
@@ -861,8 +898,10 @@ async function validateAsync(
  * takes its place. A replacement is placed back at the leaf's position,
  * its fields re-prefixed (or, inside an element, re-relativized); a
  * top-level conjunct addressing only fields outside an `elemMatch`
- * interior is hoisted next to that `elemMatch` leaf. A replacement that
- * cannot be placed rejects the leaf like a hook returning `undefined`.
+ * interior is hoisted next to that `elemMatch` leaf, provided every
+ * compound it leaves is an `and`. A replacement that cannot be placed
+ * (one to hoist out of an `or` or a `not` included) rejects the leaf like
+ * a hook returning `undefined`.
  * The judging schema's failure policy governs a rejection.
  */
 export function applyFiltersSchemaValidation(
@@ -887,7 +926,7 @@ export function applyFiltersSchemaValidation(
         return input;
     }
 
-    return validateSync(input, rootPosition(schema, options), context, options).condition;
+    return validateSync(input, rootPosition(schema, options), context, options, true).condition;
 }
 
 /**
@@ -917,5 +956,5 @@ export async function applyFiltersSchemaValidationAsync(
         return input;
     }
 
-    return (await validateAsync(input, rootPosition(schema, options), context, options)).condition;
+    return (await validateAsync(input, rootPosition(schema, options), context, options, true)).condition;
 }

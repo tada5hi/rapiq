@@ -21,6 +21,7 @@ import {
     elemMatch,
     eq,
     isParseError,
+    not,
     or,
     preserve,
     pruneFiltersByRelations,
@@ -178,6 +179,47 @@ describe('src/parser/parameter/filters/validate.ts (owner and root hooks)', () =
                 elemMatch('realm', and(elemMatch('tags', eq('label', 'x')), eq('active', true))),
                 eq('tenant_id', 't1'),
             )));
+        });
+
+        // hoisting ANDs the residual next to the whole elemMatch: only an `and` path keeps that meaning.
+        describe.each<[string, string, IFilters, IFilters]>([
+            [
+                'an or branch',
+                'tags.label',
+                and(elemMatch('tags', or(eq('label', 'a'), eq('kind', 'b')))),
+                and(elemMatch('tags', or(eq('kind', 'b')))),
+            ],
+            [
+                'a not',
+                'tags.label',
+                and(elemMatch('tags', and(eq('kind', 'b'), not(eq('label', 'a'))))),
+                and(elemMatch('tags', and(eq('kind', 'b')))),
+            ],
+            [
+                'an or branch of an enclosing interior',
+                'realm.tags.label',
+                and(elemMatch('realm', or(elemMatch('tags', eq('label', 'a')), eq('name', 'n')))),
+                and(elemMatch('realm', or(eq('name', 'n')))),
+            ],
+        ])('a residual hoisted out of %s', (_, field, input, expected) => {
+            it('should reject the leaf instead of binding the residual outside', async () => {
+                const hook = when(field, append(eq('tenant_id', 't1')));
+                const scope = buildScope(hook);
+
+                expect(validate(scope, input)).toEqual(expected);
+                expect(await applyFiltersSchemaValidationAsync(input, scope.schema, undefined, { scope })).toEqual(expected);
+                expect(() => validate(buildScope(hook, undefined, { user: true }), input))
+                    .toThrowError(expect.objectContaining({ code: ErrorCode.KEY_VALIDATE_REJECTED }));
+            });
+        });
+
+        it('should hoist a residual out of an and branch', async () => {
+            const scope = buildScope(when('tags.label', append(eq('tenant_id', 't1'))));
+            const input = and(elemMatch('tags', and(eq('label', 'a'), eq('kind', 'b'))));
+            const expected = and(and(elemMatch('tags', and(eq('label', 'a'), eq('kind', 'b'))), eq('tenant_id', 't1')));
+
+            expect(validate(scope, input)).toEqual(expected);
+            expect(await applyFiltersSchemaValidationAsync(input, scope.schema, undefined, { scope })).toEqual(expected);
         });
 
         it('should keep a residual on the element inside the element', () => {
