@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.6.0](https://github.com/tada5hi/rapiq/compare/core-v2.5.1...core-v2.6.0) (2026-12-04)
+
+
+### Features
+
+* **adapter-drizzle:** add assertSchemaMatchesTable and correct the fields hook docs ([#1021](https://github.com/tada5hi/rapiq/issues/1021)) ([91a8948](https://github.com/tada5hi/rapiq/commit/91a8948134c4eeaceb90705ab9753f769e8203c2))
+* allow dashes, colons and a leading digit in key-value keys ([82dc620](https://github.com/tada5hi/rapiq/commit/82dc620fefb7f2b59c10f3d1ab0297d515db0141)), closes [#1036](https://github.com/tada5hi/rapiq/issues/1036)
+* keyed relations over key-value side tables ([#1016](https://github.com/tada5hi/rapiq/issues/1016)) ([580b469](https://github.com/tada5hi/rapiq/commit/580b469d17661a3410a18bd64f9af4c365cc0435))
+* serve fields from key-value side tables ([#1013](https://github.com/tada5hi/rapiq/issues/1013)) ([370f7e0](https://github.com/tada5hi/rapiq/commit/370f7e043872f4ee6ffb09d605899f330b5770aa))
+
+
+### Bug Fixes
+
+* close config footguns and small gate bugs from the audit ([#1024](https://github.com/tada5hi/rapiq/issues/1024)) ([7f8d839](https://github.com/tada5hi/rapiq/commit/7f8d839179f96dd09bec35583b52ed3fe558c425)), closes [#1019](https://github.com/tada5hi/rapiq/issues/1019)
+* close schema gate gaps in array interiors, keyed names, implicit fields and kv nulls ([#1020](https://github.com/tada5hi/rapiq/issues/1020)) ([25d4592](https://github.com/tada5hi/rapiq/commit/25d45922dbae0fa2de5f6a6e113a88d7e0d30aca))
+* close the remaining audit follow-ups from [#1019](https://github.com/tada5hi/rapiq/issues/1019) ([#1026](https://github.com/tada5hi/rapiq/issues/1026)) ([bc0a459](https://github.com/tada5hi/rapiq/commit/bc0a459cea908509427eddd60baf5023d0f81a32))
+
 ## [2.5.1](https://github.com/tada5hi/rapiq/compare/core-v2.5.0...core-v2.5.1) (2026-11-23)
 
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.2.2](https://github.com/tada5hi/rapiq/compare/cache-v0.2.1...cache-v0.2.2) (2026-12-04)
+
+
+### Features
+
+* keyed relations over key-value side tables ([#1016](https://github.com/tada5hi/rapiq/issues/1016)) ([580b469](https://github.com/tada5hi/rapiq/commit/580b469d17661a3410a18bd64f9af4c365cc0435))
+* serve fields from key-value side tables ([#1013](https://github.com/tada5hi/rapiq/issues/1013)) ([370f7e0](https://github.com/tada5hi/rapiq/commit/370f7e043872f4ee6ffb09d605899f330b5770aa))
+
+
+### Bug Fixes
+
+* close config footguns and small gate bugs from the audit ([#1024](https://github.com/tada5hi/rapiq/issues/1024)) ([7f8d839](https://github.com/tada5hi/rapiq/commit/7f8d839179f96dd09bec35583b52ed3fe558c425)), closes [#1019](https://github.com/tada5hi/rapiq/issues/1019)
+* close the remaining audit follow-ups from [#1019](https://github.com/tada5hi/rapiq/issues/1019) ([#1026](https://github.com/tada5hi/rapiq/issues/1026)) ([bc0a459](https://github.com/tada5hi/rapiq/commit/bc0a459cea908509427eddd60baf5023d0f81a32))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.5.1 to ^2.6.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.5.1 to ^2.6.0
+
 ## [0.2.1](https://github.com/tada5hi/rapiq/compare/cache-v0.2.0...cache-v0.2.1) (2026-11-23)
 
 

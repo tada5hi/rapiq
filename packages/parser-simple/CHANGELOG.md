@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.6.0](https://github.com/tada5hi/rapiq/compare/parser-simple-v2.5.1...parser-simple-v2.6.0) (2026-12-04)
+
+
+### Features
+
+* allow dashes, colons and a leading digit in key-value keys ([82dc620](https://github.com/tada5hi/rapiq/commit/82dc620fefb7f2b59c10f3d1ab0297d515db0141)), closes [#1036](https://github.com/tada5hi/rapiq/issues/1036)
+* keyed relations over key-value side tables ([#1016](https://github.com/tada5hi/rapiq/issues/1016)) ([580b469](https://github.com/tada5hi/rapiq/commit/580b469d17661a3410a18bd64f9af4c365cc0435))
+
+
+### Bug Fixes
+
+* close schema gate gaps in array interiors, keyed names, implicit fields and kv nulls ([#1020](https://github.com/tada5hi/rapiq/issues/1020)) ([25d4592](https://github.com/tada5hi/rapiq/commit/25d45922dbae0fa2de5f6a6e113a88d7e0d30aca))
+* **parser-simple:** run fields validate hooks on the implicit projection ([#1018](https://github.com/tada5hi/rapiq/issues/1018)) ([725207f](https://github.com/tada5hi/rapiq/commit/725207f85b9d50e4772606a31b2ecee7b8d878b2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.5.1 to ^2.6.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.5.1 to ^2.6.0
+
 ## [2.5.1](https://github.com/tada5hi/rapiq/compare/parser-simple-v2.5.0...parser-simple-v2.5.1) (2026-11-23)
 
 
