@@ -24,6 +24,10 @@ Vitest sets `NODE_ENV=test` automatically. Nx caches `test` targets — pass `--
 
 Default tests need no external servers. TypeORM tests include live in-memory SQLite queries as well as unconnected query-builder tests.
 
+### Policy Property Suite
+
+The private workspace package `@rapiq/conformance` (`packages/conformance`, test sources only, never published) generates schema graphs and requests with fast-check and checks every parsed filters and fields key against a plain-data oracle of the documented schema rules, in all three dialects through `parse` and `parseAsync`; a third property checks that the dialects agree with each other. Sorts and relations have no property; regression specs in the parser packages cover them. `packages/conformance/README.md` owns its `test/` layout. Run it with `npm run test --workspace=packages/conformance` or `npx nx run @rapiq/conformance:test`; its `build` only type-checks the test sources. `RAPIQ_PROPERTY_RUNS` sets the runs per property (default 200, well under a second; every property also asserts that at least one run parsed a non-empty output, so it cannot turn vacuous), and a failure prints its shrunk counterexample with the `seed` and `path` to replay through `RAPIQ_PROPERTY_SEED` and `RAPIQ_PROPERTY_PATH`. Long runs (e.g. `RAPIQ_PROPERTY_RUNS=20000`) exceed the default 5 s test timeout: pass `--testTimeout=0`. The nightly `.github/workflows/conformance.yml` (cron and `workflow_dispatch`) runs it with `RAPIQ_PROPERTY_RUNS=5000`.
+
 ### Engine Tests
 
 `npm run test:db --workspace=packages/adapter-typeorm` runs `.db.spec.ts` on SQLite by default, or MySQL/PostgreSQL with `DB_TYPE=mysql|postgres` and `DB_DATABASE` plus connection settings. The suite recreates its schema: use a dedicated disposable database.

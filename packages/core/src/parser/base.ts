@@ -269,6 +269,22 @@ export abstract class BaseParser<
     }
 
     /**
+     * Whether a (dotted, optionally group-prefixed) key has a reserved
+     * segment (`__proto__`, `constructor`, `prototype`). Such a key is
+     * passed to the resolver, which refuses it as `keyInvalid`, rather
+     * than being written into an accumulator.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations (not marked internal: the build strips those) because
+     * parser-simple calls it across the package boundary.
+     *
+     * @experimental
+     */
+    protected hasReservedSegment(key: string) : boolean {
+        return isUnsafeKey(key);
+    }
+
+    /**
      * Reject an input object carrying a key whose path addresses an
      * inherited prototype member. A parameter parser that never expands
      * or groups its keys (pagination) does not run the hardened helpers
@@ -367,6 +383,12 @@ export abstract class BaseParser<
     /**
      * Group keys by everything before their last path segment
      * (e.g. "items.realm.id" -> { 'items.realm': ['id'] }).
+     *
+     * This helper and the base-path grouping above accumulate into
+     * null-prototype maps, so a reserved segment (`__proto__`, ...) is an
+     * ordinary map key here. It is a key, not hostile structure: it travels
+     * on to the resolver, which refuses it as `keyInvalid` under the
+     * parameter's failure policy, like every other invalid key.
      */
     protected groupArrayByKeyPath(
         input: string[],
@@ -376,10 +398,6 @@ export abstract class BaseParser<
         for (const element of input) {
             let key : string;
             let name : string;
-
-            if (isUnsafeKey(element)) {
-                throw ParseError.inputInvalid();
-            }
 
             const lastIndex = element.lastIndexOf('.');
 
@@ -409,10 +427,6 @@ export abstract class BaseParser<
         ) => void,
     ) : void {
         for (const [i, item] of items.entries()) {
-            if (isUnsafeKey(item)) {
-                throw ParseError.inputInvalid();
-            }
-
             const key = parseKey(item);
 
             let prefix : string;

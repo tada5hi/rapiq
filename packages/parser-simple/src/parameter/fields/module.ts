@@ -5,6 +5,7 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
+import { arrayToPath } from 'pathtrace';
 import {
     BaseParser,
     DEFAULT_ID,
@@ -27,6 +28,7 @@ import type {
     ICondition,
     IFields,
     IIssueCollector,
+    IRelations,
     ObjectLiteral,
     PendingKeyValidation,
     RelationLedger,
@@ -49,6 +51,23 @@ type FieldObligation = PendingKeyValidation & { implicit?: boolean, keyValue?: b
  */
 function levelOf(name: string) : string {
     return JSON.stringify(toIssuePath(name).slice(0, -1));
+}
+
+/**
+ * Whether a projection level, given as relation path segments (none for
+ * the root), is emitted: the root always, a relation level only when the
+ * query includes that relation.
+ *
+ * @internal
+ */
+function isEmittedLevel(segments: string[], relations?: IRelations) : boolean {
+    if (segments.length === 0) {
+        return true;
+    }
+
+    const level = JSON.stringify(segments);
+
+    return !!relations?.value.some((relation) => JSON.stringify(toIssuePath(relation.name)) === level);
 }
 
 export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFields> {
@@ -173,6 +192,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             rejected,
             scope.throwOnFailure,
             issueCollector,
+            options.relations,
         );
 
         return { output: result, scope };
@@ -227,6 +247,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             rejected,
             scope.throwOnFailure,
             issueCollector,
+            options.relations,
         );
 
         return { output: result, scope };
@@ -309,6 +330,11 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * with one the whole map is read through the deferred key gate, which
      * runs the same hooks and keeps every denied key out.
      *
+     * Only an emitted level is refused: the root, or a relation the query
+     * includes. A relation level the query does not include hydrates
+     * nothing once its fields are gone, so emptying it widens nothing
+     * (the same rule `refillSelfEmptied` follows).
+     *
      * @internal
      */
     protected refuseEmptied(
@@ -318,6 +344,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         rejected: string[],
         throwOnFailure: boolean,
         issueCollector: IIssueCollector,
+        relations?: IRelations,
     ) : void {
         const remaining = new Set(after.value.map((field) => levelOf(field.name)));
         const emptied = new Set<string>();
@@ -326,7 +353,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             for (const field of fields.value) {
                 const level = levelOf(field.name);
 
-                if (!remaining.has(level)) {
+                if (!remaining.has(level) && isEmittedLevel(toIssuePath(field.name).slice(0, -1), relations)) {
                     emptied.add(level);
                 }
             }
@@ -459,6 +486,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         scope: ResolutionScope<`${Parameter.FIELDS}`, RECORD>,
         pending: FieldObligation[],
         excluded: string[] = [],
+        emitted = true,
     ) : IFields {
         const { schema } = scope;
 
@@ -478,6 +506,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         delete normalized[DEFAULT_ID];
 
         const fields = new Fields();
+        const levelExcluded : string[] = [];
 
         if (data.length > 0) {
             for (const datum of data) {
@@ -506,6 +535,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
                 if (operator === FieldOperator.EXCLUDE) {
                     excluded.push(resolved.name);
+                    levelExcluded.push(resolved.name);
                 }
 
                 // an excluded field never reaches the output — validating its
@@ -531,6 +561,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             allowed: schema.allowed,
         });
 
+        if (emitted) {
+            this.refillSelfEmptied(output, schema.default, schema.allowed, levelExcluded, scope);
+        }
+
         // the schema expands `default` (or `allowed`) into the projection when
         // the client names nothing or only `+`/`-` modifiers. Those names reach
         // the response too, so the hooks judge them as well (#1017). The client
@@ -552,6 +586,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         const keys = Object.keys(normalized);
+        // the relation groups the client named, as opposed to the includes
+        // appended below: only a client group is a traversal of its own.
+        const named = new Set(keys.map((key) => key.split('.')[0] as string));
 
         if (scope.relations) {
             for (const relation of scope.relations.value) {
@@ -622,9 +659,24 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 continue;
             }
 
+            // the group projects the related schema's implicit names even
+            // when none of its own names resolves, and they auto-join the
+            // relation: a client group is a traversal the relations hook
+            // judges. An include the group meets (a default one too) is
+            // judged with it, as a filter traversing it would be.
+            if (named.has(key)) {
+                child.recordTraversal();
+            }
+
             const childPending : FieldObligation[] = [];
             const childExcluded : string[] = [];
-            const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded);
+            // only an included relation hydrates its level: a level of a
+            // relation the query does not include projects nothing once
+            // the client excluded every name of it.
+            // a multi-hop alias (`recent` mapped to `items.details`) enters
+            // through a dotted segment: compare it segment by segment.
+            const included = isEmittedLevel(toIssuePath(child.segment as string), scope.relations);
+            const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded, included);
 
             excluded.push(...childExcluded.map((name) => `${child.segment}.${name}`));
 
@@ -664,6 +716,71 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         });
 
         return new Fields(unique);
+    }
+
+    /**
+     * Every backend reads a level without a column of its own as "project
+     * everything", so a client input that leaves an emitted level (the root,
+     * or an included relation) without a direct name on its own (`id,-id`,
+     * or a `-` on every direct name the level would project, a descendant
+     * name such as `details.name` left over or not) would widen it to every
+     * column, the names a hook denies included. Refill the level with its
+     * input-less projection (the `default`, or the `allowed` expansion) minus
+     * the names the client excluded; the caller judges them by the hooks like
+     * any implicit name. When the excludes leave no direct name, the parse
+     * fails closed with `KEY_VALIDATE_REJECTED` for the excluded names,
+     * whatever the failure policy, as for a level the hooks empty. A level
+     * whose schema projects no direct name without input keeps its
+     * projection: there is nothing to fall back to.
+     *
+     * @internal
+     */
+    protected refillSelfEmptied<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        output: IFields,
+        defaults: string[],
+        allowed: string[],
+        excluded: string[],
+        scope: FieldsScope<RECORD>,
+    ) : void {
+        const isDirect = (name: string) => toIssuePath(name).length === 1;
+
+        const projectsDirect = output.value.some((field) => isDirect(field.name));
+
+        if (excluded.length === 0 || projectsDirect) {
+            return;
+        }
+
+        const projection = defaults.length > 0 ? defaults : allowed;
+        const direct = projection.filter(isDirect);
+
+        if (direct.length === 0) {
+            return;
+        }
+
+        const present = new Set(output.value.map((field) => field.name));
+        const names = projection.filter((name) => !excluded.includes(name) && !present.has(name));
+
+        const refillsDirect = names.some(isDirect);
+
+        if (refillsDirect) {
+            output.value.push(...names.map((name) => new Field(name)));
+
+            return;
+        }
+
+        for (const name of direct) {
+            const path = arrayToPath([...scope.path, name]);
+
+            scope.refuse({
+                code: ErrorCode.KEY_VALIDATE_REJECTED,
+                message: ErrorMessage.keyExcludedLevelEmpty(path),
+                path: toIssuePath(path),
+                key: name,
+                throwOnFailure: true,
+            });
+        }
     }
 
     /**

@@ -13,7 +13,10 @@ import {
     Filter,
     FilterCompoundOperator,
     Filters,
+    FiltersResiduals,
+    MAX_TRAVERSAL_DEPTH,
     Parameter,
+    ParseError,
     RelationsParseError,
     ResolutionScope,
     applyFiltersIndexPolicy,
@@ -57,16 +60,17 @@ export class SimpleFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD> = {},
     ) : IFilters {
         const ledger : RelationLedger = [];
+        const residuals = new FiltersResiduals();
 
         return this.withTrace({ parameter: Parameter.FILTERS }, (issueCollector) => {
-            const { output, scope } = this.build(input, options, ledger, issueCollector);
+            const { output, scope } = this.build(input, { ...options, residuals }, ledger, issueCollector);
 
             return applyFiltersIndexPolicy(
                 pruneFiltersByRelations(output, applyKeySchemaValidation(ledger, options.context, {
                     throwOnFailure: scope.relationsThrowOnFailure,
                     errors: RelationsParseError,
                     issueCollector,
-                }), scope.schema as FiltersSchema<RECORD>, issueCollector),
+                }), scope.schema as FiltersSchema<RECORD>, issueCollector, residuals),
                 this.registry,
                 options.schema,
                 { throwOnFailure: options.throwOnFailure, issueCollector },
@@ -79,16 +83,17 @@ export class SimpleFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD> = {},
     ) : Promise<IFilters> {
         const ledger : RelationLedger = [];
+        const residuals = new FiltersResiduals();
 
         return this.withTraceAsync({ parameter: Parameter.FILTERS }, async (issueCollector) => {
-            const { output, scope } = await this.buildAsync(input, options, ledger, issueCollector);
+            const { output, scope } = await this.buildAsync(input, { ...options, residuals }, ledger, issueCollector);
 
             return applyFiltersIndexPolicy(
                 pruneFiltersByRelations(output, await applyKeySchemaValidationAsync(ledger, options.context, {
                     throwOnFailure: scope.relationsThrowOnFailure,
                     errors: RelationsParseError,
                     issueCollector,
-                }), scope.schema as FiltersSchema<RECORD>, issueCollector),
+                }), scope.schema as FiltersSchema<RECORD>, issueCollector, residuals),
                 this.registry,
                 options.schema,
                 { throwOnFailure: options.throwOnFailure, issueCollector },
@@ -140,6 +145,8 @@ export class SimpleFiltersParser extends BaseParser<
                 .map((item) => applyFiltersSchemaValidation(item, scope.schema, options.context, {
                     issueCollector,
                     throwOnFailure: options.throwOnFailure,
+                    scope,
+                    residuals: options.residuals,
                 }))
                 .filter((item): item is ICondition => typeof item !== 'undefined');
         }
@@ -173,6 +180,8 @@ export class SimpleFiltersParser extends BaseParser<
             const validated = await applyFiltersSchemaValidationAsync(item, scope.schema, options.context, {
                 issueCollector,
                 throwOnFailure: options.throwOnFailure,
+                scope,
+                residuals: options.residuals,
             });
 
             if (validated) {
@@ -246,7 +255,7 @@ export class SimpleFiltersParser extends BaseParser<
             return [];
         }
 
-        const normalized = this.groupObject(this.expandObject(input));
+        const normalized = this.groupInput(input, scope);
 
         const named = schema.name ? normalized.relations[schema.name] : undefined;
 
@@ -268,6 +277,153 @@ export class SimpleFiltersParser extends BaseParser<
             normalized,
             scope,
         );
+    }
+
+    /**
+     * Group the input into attributes and relations one leaf at a time.
+     * A key can be a field and the prefix of another key at once
+     * (`name` next to `name.x`): one expanded object holds only one of the
+     * two, so the later key would swallow the earlier one, whereas the
+     * grouped tree keeps the field among the attributes and the prefix
+     * among the relations.
+     *
+     * @internal
+     */
+    protected groupInput<RECORD extends ObjectLiteral = ObjectLiteral>(
+        input: Record<string, any>,
+        scope: FiltersScope<RECORD>,
+    ) : TempType {
+        const output : TempType = {
+            attributes: Object.create(null),
+            relations: Object.create(null),
+        };
+
+        for (const [path, value] of this.flattenInput(input)) {
+            if (this.hasReservedSegment(path)) {
+                // a key, not hostile structure: the resolver judges it (and
+                // refuses it as `keyInvalid` under the failure policy, like in
+                // every dialect). A refused key is dropped here; one the
+                // resolver accepted is never dropped, but kept out of the
+                // prototype-unsafe expansion below.
+                if (scope.resolveKey(path).success) {
+                    this.insertLeaf(output, toIssuePath(path), value);
+                }
+
+                continue;
+            }
+
+            // an array value is an assignment of the whole array, which
+            // replaces an earlier one; only arrays the index segments of a
+            // path generate (`name.0` next to `name.1`) merge.
+            this.mergeGrouped(output, this.groupObject(this.expandObject({ [path]: value })), Array.isArray(value));
+        }
+
+        return output;
+    }
+
+    /**
+     * Place one leaf into the grouped tree, whose maps are null-prototype,
+     * so any segment is an own key.
+     *
+     * @internal
+     */
+    protected insertLeaf(target: TempType, segments: string[], value: unknown) {
+        let node = target;
+
+        for (const segment of segments.slice(0, -1)) {
+            let next = node.relations[segment];
+
+            if (!next) {
+                next = {
+                    attributes: Object.create(null),
+                    relations: Object.create(null),
+                };
+
+                node.relations[segment] = next;
+            }
+
+            node = next;
+        }
+
+        node.attributes[segments[segments.length - 1] as string] = value;
+    }
+
+    /**
+     * The leaves of the input, each under the dotted path `expandObject`
+     * writes it to. Nesting is bounded by the shared traversal depth, so a
+     * crafted deep (or cyclic) input fails typed. An object nested below a
+     * reserved name (`{ __proto__: { ... } }`) is hostile structure rather
+     * than a key, and is refused as `inputInvalid`.
+     *
+     * @internal
+     */
+    protected flattenInput(
+        input: Record<string, any>,
+        prefix?: string,
+        depth = 0,
+    ) : [string, unknown][] {
+        const output : [string, unknown][] = [];
+
+        for (const [key, value] of Object.entries(input)) {
+            const next = depth + key.split('.').length;
+
+            if (next > MAX_TRAVERSAL_DEPTH) {
+                throw ParseError.inputInvalid();
+            }
+
+            const path = prefix ? `${prefix}.${key}` : key;
+
+            if (isObject(value)) {
+                if (this.hasReservedSegment(key)) {
+                    throw ParseError.inputInvalid();
+                }
+
+                output.push(...this.flattenInput(value, path, next));
+            } else {
+                output.push([path, value]);
+            }
+        }
+
+        return output;
+    }
+
+    /**
+     * Merge a grouped leaf into the grouped tree. A later value of the same
+     * field wins, as it does in one expanded object; an array the index
+     * segments of a path generate (`tags.1` after `tags.0`) merges into
+     * the existing one by index, as it does there. An `explicit` leaf
+     * assigns a whole array (`tags: ['a']`), which replaces the existing
+     * one.
+     *
+     * @internal
+     */
+    protected mergeGrouped(target: TempType, source: TempType, explicit = false) {
+        for (const [key, value] of Object.entries(source.attributes)) {
+            const existing = target.attributes[key];
+
+            if (!explicit && Array.isArray(existing) && Array.isArray(value)) {
+                // slice keeps the holes and leaves the input unmutated.
+                const merged = existing.slice();
+
+                value.forEach((element, index) => {
+                    merged[index] = element;
+                });
+
+                target.attributes[key] = merged;
+            } else {
+                target.attributes[key] = value;
+            }
+        }
+
+        for (const [key, relation] of Object.entries(source.relations)) {
+            const existing = target.relations[key];
+
+            if (existing) {
+                this.mergeGrouped(existing, relation, explicit);
+            } else {
+                target.relations[key] = relation;
+            }
+        }
     }
 
     protected runFor<RECORD extends ObjectLiteral = ObjectLiteral>(

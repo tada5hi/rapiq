@@ -9,7 +9,6 @@
 import type { FiltersParseError } from '@rapiq/core';
 import {
     ErrorCode,
-    ITSELF,
     Parameter,
     SchemaRegistry,
     defineSchema,
@@ -42,7 +41,8 @@ describe('src/parameter/filters: issue traces', () => {
             filters: {
                 allowed: ['items'],
                 throwOnFailure: true,
-                validate: (leaf) => (leaf.field === 'id' ? undefined : leaf),
+                // the element of a column is judged under the column-prefixed path
+                validate: (leaf) => (leaf.field === 'items.id' ? undefined : leaf),
             },
         }));
 
@@ -72,7 +72,8 @@ describe('src/parameter/filters: issue traces', () => {
             filters: {
                 allowed: ['items'],
                 throwOnFailure: true,
-                validate: (leaf) => (leaf.field === ITSELF ? undefined : leaf),
+                // the element ITSELF is judged under the column path
+                validate: (leaf) => (leaf.field === 'items' && leaf.operator !== 'elemMatch' ? undefined : leaf),
             },
         }));
 

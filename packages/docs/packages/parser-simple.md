@@ -124,4 +124,4 @@ The filter value grammar itself is public: the single source for scalar coercion
 
 ## Errors
 
-Schema violations follow the [drop-vs-throw policy](/guide/schemas#failure-behavior-drop-vs-throw); with `throwOnFailure`, the per-parameter `ParseError` subclasses are thrown. See [Error Handling](/guide/errors).
+Schema violations follow the [drop-vs-throw policy](/guide/schemas#failure-behavior-drop-vs-throw); with `throwOnFailure`, the per-parameter `ParseError` subclasses are thrown. See [Error Handling](/guide/errors). Filter keys below a rejected relation are reported as one issue for the relation prefix, not one per key; see [issue granularity](/guide/errors#issue-granularity).

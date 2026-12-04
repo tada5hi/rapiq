@@ -24,7 +24,7 @@ npm run test --workspace=packages/core
 - **Build orchestration**: Nx (`build` depends on `^build`; `build`, `lint`, `test` are cached)
 - **Per-package build**: `tsc --noEmit` (type-check, `build:types`) + tsdown (bundle + dts, `build:js`); ESM-only output (`dist/index.mjs` + `dist/index.d.mts`)
 
-All publishable packages live in `packages/`; `packages/docs` is the VitePress documentation site.
+All publishable packages live in `packages/`; `packages/docs` is the VitePress documentation site, and `packages/conformance` is the private property-based policy suite.
 
 ## Documentation
 

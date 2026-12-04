@@ -5,12 +5,18 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { SchemaError } from '../errors';
+import {
+    ErrorCode,
+    ErrorMessage,
+    SchemaError,
+    buildIssue,
+} from '../errors';
 import {
     Field,
     Fields,
     Filter,
     Filters,
+    ITSELF,
     Relation,
     Relations,
     Sort,
@@ -28,8 +34,11 @@ import type {
 } from '../parameter';
 import { FilterCompoundOperator, FilterFieldOperator } from '../schema';
 import type { FiltersSchema, SortsSchema } from '../schema';
-import { parseKey } from '../utils';
+import { parseKey, toIssuePath } from '../utils';
+import { Parameter } from '../constants';
 import type { IIssueCollector } from './issue';
+import { FiltersParseError } from './parameter/filters/error';
+import type { FiltersResiduals } from './parameter/filters/residual';
 import { buildFiltersDefaults } from './parameter/filters/validate';
 
 /**
@@ -66,6 +75,13 @@ export function isRelationRejected(path: string, rejected: string[]) : boolean {
 }
 
 function joinPath(prefix: string, segment: string) : string {
+    // the element ITSELF (a nested elemMatch on `$this`) addresses the
+    // element the prefix already names: it adds no segment, so a leaf
+    // below it keeps its absolute path through the relation.
+    if (segment === ITSELF) {
+        return prefix;
+    }
+
     return prefix ? `${prefix}.${segment}` : segment;
 }
 
@@ -149,12 +165,23 @@ export function pruneRelationsByRelations(
  * decision is per node, not per operator: preservation says the condition
  * survives composition intact, and pruning is not asked to reason about which shapes
  * happen to fail open.
+ *
+ * Only a residual the server authored for the query root is such a
+ * contradiction. A residual the filters hook of an owner schema (one reached
+ * through a relation) attached to a client leaf sits under that relation, so
+ * the client chose to traverse it: the leaf that brought it is refused as
+ * client input with `KEY_PATH_NOT_ALLOWED` (unless the trace already failed,
+ * e.g. on the relation rejection itself under a throwing policy), and
+ * nothing is dropped silently. Which residuals an owner hook attached is
+ * the record `residuals` the filters validation of the same parse kept
+ * ({@link FiltersResiduals}); without it every residual is a root one.
  */
 export function pruneFiltersByRelations(
     filters: IFilters,
     rejected: string[],
     schema?: FiltersSchema,
     issueCollector?: IIssueCollector,
+    residuals?: FiltersResiduals,
 ) : IFilters {
     if (rejected.length === 0) {
         return filters;
@@ -164,7 +191,12 @@ export function pruneFiltersByRelations(
     // the top of this module.
     const refuse = !issueCollector?.failed;
 
-    const pruned = pruneCondition(filters, rejected, '', false, refuse);
+    const pruned = pruneCondition(filters, {
+        rejected,
+        refuse,
+        issueCollector,
+        residuals,
+    }, '', undefined);
 
     if (pruned && isFilters(pruned)) {
         return pruned;
@@ -199,22 +231,79 @@ export function pruneFiltersByRelations(
  * than pruned. The pruned copy is discarded: only the throw matters here.
  */
 function assertPreservedSurvivesPruning(condition: ICondition, rejected: string[]) : void {
-    pruneCondition(condition, rejected, '', false, true);
+    pruneCondition(condition, { rejected, refuse: true }, '', undefined);
 }
 
 /**
- * Drop the condition at `field`, unless it is protected: a drop inside a preserved
- * subtree is the one case pruning must refuse rather than resolve. `refuse`
- * false drops it anyway, for a parse that is going to raise regardless.
+ * Who preserved a condition: the server for the query root, or the
+ * filters hook of an owner schema reached through a relation.
+ */
+type PreservedOrigin = 'root' | 'owner';
+
+type PruneContext = {
+    rejected: string[],
+    refuse: boolean,
+    issueCollector?: IIssueCollector,
+    residuals?: FiltersResiduals,
+};
+
+function mergeOrigin(
+    a: PreservedOrigin | undefined,
+    b: PreservedOrigin | undefined,
+) : PreservedOrigin | undefined {
+    if (a === 'root' || b === 'root') {
+        return 'root';
+    }
+
+    return a ?? b;
+}
+
+function originAtRoot(node: ICondition, context: PruneContext) : PreservedOrigin | undefined {
+    if (!isConditionPreservedAtRoot(node)) {
+        return undefined;
+    }
+
+    return context.residuals?.has(node) ? 'owner' : 'root';
+}
+
+function carry<T extends ICondition>(from: ICondition, to: T, context: PruneContext) : T {
+    return context.residuals ? context.residuals.carry(from, to) : to;
+}
+
+/**
+ * Drop the condition at `field`, unless it is protected: a drop inside a
+ * subtree a root residual preserved is the one case pruning must refuse
+ * rather than resolve. `refuse` false drops it anyway, for a parse that is
+ * going to raise regardless. A subtree only an owner residual preserved
+ * refuses the client leaf instead (a parse error, under either policy),
+ * unless the parse is going to raise regardless.
  */
 function dropUnlessPreserved(
     relation: string,
     field: string,
-    preserved: boolean,
-    refuse: boolean,
+    origin: PreservedOrigin | undefined,
+    context: PruneContext,
 ) : undefined {
-    if (preserved && refuse) {
+    if (origin === 'root' && context.refuse) {
         throw SchemaError.preservedConditionPruned(relation, field);
+    }
+
+    // a parse whose trace already failed (the relation rejection itself,
+    // under a throwing policy) raises that rejection: refusing the leaf
+    // again would report the same path twice.
+    if (origin === 'owner' && context.refuse) {
+        const issue = {
+            code: ErrorCode.KEY_PATH_NOT_ALLOWED,
+            parameter: Parameter.FILTERS,
+            path: toIssuePath(relation),
+            message: ErrorMessage.keyPathNotPermitted(relation),
+        };
+
+        if (!context.issueCollector) {
+            throw FiltersParseError.keyPathNotPermitted(relation, [buildIssue(issue)]);
+        }
+
+        context.issueCollector.add(issue);
     }
 
     return undefined;
@@ -222,19 +311,18 @@ function dropUnlessPreserved(
 
 function pruneCondition(
     node: ICondition,
-    rejected: string[],
+    context: PruneContext,
     prefix: string,
-    preserved: boolean,
-    refuse: boolean,
+    preserved: PreservedOrigin | undefined,
 ) : ICondition | undefined {
     // The marker protects the whole subtree it heads. `preserve()` sets it on
     // the built-in nodes and wraps anything else, but the marker itself is
     // part of ICondition, so a custom condition setting it is honoured too.
-    const preserved2 = preserved || isConditionPreservedAtRoot(node);
+    const preserved2 = mergeOrigin(preserved, originAtRoot(node, context));
 
     if (isFilter(node)) {
         const field = joinPath(prefix, node.field);
-        const rejectedBy = matchRelationRejected(field, rejected);
+        const rejectedBy = matchRelationRejected(field, context.rejected);
 
         // Dropping a leaf drops everything addressed below it, so the refusal
         // is decided over the whole subtree rather than this node alone: an
@@ -244,8 +332,8 @@ function pruneCondition(
             return dropUnlessPreserved(
                 rejectedBy,
                 field,
-                preserved2 || isConditionPreserved(node),
-                refuse,
+                mergeOrigin(preserved2, preservedOrigin(node, context)),
+                context,
             );
         }
 
@@ -256,14 +344,18 @@ function pruneCondition(
             node.operator === FilterFieldOperator.ELEM_MATCH &&
             isCondition(node.value)
         ) {
-            const interior = pruneCondition(node.value, rejected, field, preserved2, refuse);
+            const interior = pruneCondition(node.value, context, field, preserved2);
 
             if (!interior) {
                 return undefined;
             }
 
             if (interior !== node.value) {
-                return new Filter(node.operator, node.field, interior, { preserved: node.preserved });
+                return carry(
+                    node,
+                    new Filter(node.operator, node.field, interior, { preserved: node.preserved }),
+                    context,
+                );
             }
         }
 
@@ -277,7 +369,7 @@ function pruneCondition(
     const conditions : ICondition[] = [];
 
     for (const child of node.value) {
-        const child2 = pruneCondition(child, rejected, prefix, preserved2, refuse);
+        const child2 = pruneCondition(child, context, prefix, preserved2);
 
         if (child2) {
             conditions.push(child2);
@@ -288,30 +380,43 @@ function pruneCondition(
         return undefined;
     }
 
-    return new Filters(node.operator, conditions, { preserved: node.preserved });
+    return carry(node, new Filters(node.operator, conditions, { preserved: node.preserved }), context);
 }
 
 function isConditionPreservedAtRoot(node: ICondition) : boolean {
     return node.preserved === true;
 }
 
-function isConditionPreserved(node: ICondition) : boolean {
-    if (isConditionPreservedAtRoot(node)) {
-        return true;
+/**
+ * The origin of every preserved node in the subtree (a root one wins).
+ */
+function preservedOrigin(node: ICondition, context: PruneContext) : PreservedOrigin | undefined {
+    let output = originAtRoot(node, context);
+
+    if (output === 'root') {
+        return output;
     }
 
     if (isFilters(node)) {
-        return node.value.some((child) => isConditionPreserved(child));
+        for (const child of node.value) {
+            output = mergeOrigin(output, preservedOrigin(child, context));
+
+            if (output === 'root') {
+                return output;
+            }
+        }
+
+        return output;
     }
 
     // A leaf value can be a condition in its own right, and it goes away with
     // the leaf. The addressing convention does not matter here: the question
     // is only whether anything below is marked.
     if (isFilter(node) && isCondition(node.value)) {
-        return isConditionPreserved(node.value);
+        return mergeOrigin(output, preservedOrigin(node.value, context));
     }
 
-    return false;
+    return output;
 }
 
 export function buildSortsDefaults(schema: SortsSchema) : Sorts {

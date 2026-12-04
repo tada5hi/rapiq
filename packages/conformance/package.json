@@ -1,0 +1,25 @@
+{
+    "name": "@rapiq/conformance",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Random schemas and requests, parsed in every rapiq dialect, checked against an independent policy oracle.",
+    "type": "module",
+    "devDependencies": {
+        "@rapiq/core": "*",
+        "@rapiq/parser-expression": "*",
+        "@rapiq/parser-mongo": "*",
+        "@rapiq/parser-simple": "*"
+    },
+    "scripts": {
+        "build:types": "tsc --noEmit -p tsconfig.json",
+        "build": "npm run build:types",
+        "test": "vitest --config test/vitest.config.ts --run",
+        "test:coverage": "vitest --config test/vitest.config.ts --run --coverage"
+    },
+    "author": {
+        "name": "Peter Placzek",
+        "email": "contact@tada5hi.net",
+        "url": "https://tada5hi.net"
+    },
+    "license": "MIT"
+}

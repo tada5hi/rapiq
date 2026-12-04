@@ -1,0 +1,137 @@
+<svg width="960" height="472" viewBox="0 0 960 472" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="cf-title cf-desc">
+    <title id="cf-title">How the rapiq conformance suite checks the parsers</title>
+    <desc id="cf-desc">Each run draws a random schema graph and a random filters or fields request over it, renders the request in the simple, expression and mongo dialects and parses it through parse and parseAsync. An independent oracle judges every key that survives in the parsed query. A refused key fails the property: fast-check shrinks the case to a minimal counterexample and prints the seed and path to replay it.</desc>
+
+    <style>
+        :root {
+            --fg: #1e1b2e;
+            --muted: #5b5675;
+            --panel: #f7f6fc;
+            --panel-edge: #dcd8ee;
+            --card: #ffffff;
+            --rail: #9a94b8;
+            --generate: #4338ca;
+            --parse: #a21caf;
+            --judge: #db2777;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --fg: #eeecf8;
+                --muted: #a7a2c2;
+                --panel: #17142a;
+                --panel-edge: #3a3556;
+                --card: #0f0d1c;
+                --rail: #6e6890;
+                --generate: #818cf8;
+                --parse: #e879f9;
+                --judge: #f472b6;
+            }
+        }
+        text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: var(--fg); }
+        .muted { fill: var(--muted); font-size: 12px; }
+        .code { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; font-size: 11.5px; }
+        .label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+        .title { font-size: 15px; font-weight: 600; }
+        .panel { fill: var(--panel); stroke: var(--panel-edge); }
+        .card { fill: var(--card); stroke-width: 1.5; }
+        .chip { fill: var(--card); stroke: var(--panel-edge); }
+        .rail { stroke: var(--rail); stroke-width: 2; fill: none; }
+        .head { fill: var(--rail); }
+        .num { font-size: 12px; font-weight: 700; fill: var(--card); }
+        .generate { stroke: var(--generate); }
+        .parse { stroke: var(--parse); }
+        .judge { stroke: var(--judge); }
+        .dot-generate { fill: var(--generate); }
+        .dot-parse { fill: var(--parse); }
+        .dot-judge { fill: var(--judge); }
+        .accent-parse { fill: var(--parse); }
+        .accent-judge { fill: var(--judge); }
+    </style>
+
+    <defs>
+        <marker id="cf-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="head" d="M0 0 L10 5 L0 10 Z"/>
+        </marker>
+    </defs>
+
+    <!-- generate and parse -->
+    <rect class="panel" x="16" y="16" width="928" height="200" rx="18"/>
+    <text class="label" x="36" y="42">generate and parse</text>
+
+    <rect class="card generate" x="36" y="58" width="276" height="140" rx="12"/>
+    <circle class="dot-generate" cx="58" cy="84" r="11"/>
+    <text class="num" x="58" y="88" text-anchor="middle">1</text>
+    <text class="title" x="78" y="89">Random schema graph</text>
+    <text class="code" x="56" y="118">s0 (root): realm → s1</text>
+    <text class="code" x="56" y="138">filters hook denies realm.secret</text>
+    <text class="muted" x="56" y="164">2 to 4 schemas: allow-lists, aliases,</text>
+    <text class="muted" x="56" y="182">defaults, strict, key-value relations</text>
+
+    <path class="rail" d="M312 128 H338" marker-end="url(#cf-head)"/>
+
+    <rect class="card generate" x="342" y="58" width="276" height="140" rx="12"/>
+    <circle class="dot-generate" cx="364" cy="84" r="11"/>
+    <text class="num" x="364" y="88" text-anchor="middle">2</text>
+    <text class="title" x="384" y="89">Random request</text>
+    <text class="code" x="362" y="118">elemMatch(realm, eq(secret,'x'))</text>
+    <text class="muted" x="362" y="146">a filters tree or a fields input, its</text>
+    <text class="muted" x="362" y="164">names permitted and refused alike:</text>
+    <text class="muted" x="362" y="182">aliases, $this, reserved, unknown</text>
+
+    <path class="rail" d="M618 128 H644" marker-end="url(#cf-head)"/>
+
+    <rect class="card parse" x="648" y="58" width="276" height="140" rx="12"/>
+    <circle class="dot-parse" cx="670" cy="84" r="11"/>
+    <text class="num" x="670" y="88" text-anchor="middle">3</text>
+    <text class="title" x="690" y="89">Every dialect, both ways</text>
+    <rect class="chip" x="668" y="102" width="62" height="22" rx="11"/>
+    <text class="code" x="699" y="117" text-anchor="middle">simple</text>
+    <rect class="chip" x="738" y="102" width="92" height="22" rx="11"/>
+    <text class="code" x="784" y="117" text-anchor="middle">expression</text>
+    <rect class="chip" x="838" y="102" width="62" height="22" rx="11"/>
+    <text class="code" x="869" y="117" text-anchor="middle">mongo</text>
+    <text class="code" x="668" y="146">parse() and parseAsync()</text>
+    <text class="code accent-parse" x="668" y="166">refused: KEY_VALIDATE_REJECTED</text>
+    <text class="muted" x="668" y="186">any other throw is a defect</text>
+
+    <!-- judge and report -->
+    <rect class="panel" x="16" y="256" width="928" height="150" rx="18"/>
+    <text class="label" x="36" y="282">judge and report</text>
+
+    <!-- the parsed query travels down to the oracle -->
+    <path class="rail" d="M786 198 V236 H236 V292" marker-end="url(#cf-head)"/>
+    <rect class="chip" x="400" y="224" width="220" height="24" rx="12"/>
+    <text class="code" x="510" y="240" text-anchor="middle">every surviving key</text>
+
+    <rect class="card judge" x="36" y="296" width="276" height="96" rx="12"/>
+    <circle class="dot-judge" cx="58" cy="320" r="11"/>
+    <text class="num" x="58" y="324" text-anchor="middle">4</text>
+    <text class="title" x="78" y="325">Independent oracle</text>
+    <text class="code accent-judge" x="56" y="348">realm.secret: denied by s0</text>
+    <text class="muted" x="56" y="368">restates the documented rules over</text>
+    <text class="muted" x="56" y="384">the plain graph, never the resolver</text>
+
+    <path class="rail" d="M312 344 H338" marker-end="url(#cf-head)"/>
+
+    <rect class="card judge" x="342" y="296" width="276" height="96" rx="12"/>
+    <circle class="dot-judge" cx="364" cy="320" r="11"/>
+    <text class="num" x="364" y="324" text-anchor="middle">5</text>
+    <text class="title" x="384" y="325">Refused key: shrink</text>
+    <text class="code" x="362" y="348">elemMatch(realm, eq(secret,'x'))</text>
+    <text class="muted" x="362" y="368">fast-check reduces graph and request</text>
+    <text class="muted" x="362" y="384">to the smallest case that still fails</text>
+
+    <path class="rail" d="M618 344 H644" marker-end="url(#cf-head)"/>
+
+    <rect class="card judge" x="648" y="296" width="276" height="96" rx="12"/>
+    <circle class="dot-judge" cx="670" cy="320" r="11"/>
+    <text class="num" x="670" y="324" text-anchor="middle">6</text>
+    <text class="title" x="690" y="325">Replay the counterexample</text>
+    <text class="code" x="668" y="348">RAPIQ_PROPERTY_SEED=…</text>
+    <text class="code" x="668" y="366">RAPIQ_PROPERTY_PATH=…</text>
+    <text class="muted" x="668" y="384">then pin it as a regression spec</text>
+
+    <!-- the passing path -->
+    <rect class="panel" x="16" y="420" width="928" height="38" rx="14" stroke-dasharray="5 5"/>
+    <text class="muted" x="36" y="444" font-size="13">Every key permitted: next run. 200 runs per property by default, 5000 in the nightly workflow.</text>
+</svg>

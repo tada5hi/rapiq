@@ -161,7 +161,17 @@ describe('relations.validate for traversed relation paths (#815)', () => {
             // excluding items.id selects no column, but the SQL adapters still
             // join the relation for the dotted path — it must clear the gate too.
             const validate = vi.fn((name: string) => name !== 'items');
-            const parser = new SimpleParser(buildRegistry(validate));
+            const registry = buildRegistry(validate);
+
+            // a second item column, so the exclude does not empty the level
+            registry.add(defineSchema({
+                name: 'item',
+                fields: { allowed: ['id', 'name'] },
+                relations: { allowed: ['realm'] },
+                schemaMapping: { realm: 'realm' },
+            }));
+
+            const parser = new SimpleParser(registry);
 
             const query = parser.parse(
                 { fields: { items: ['-id'] } },
@@ -170,6 +180,25 @@ describe('relations.validate for traversed relation paths (#815)', () => {
 
             expect(validate).toHaveBeenCalledWith('items', actor, USER_ROOT_SCOPE);
             expect(fieldNames(query)).not.toContain('items.id');
+        });
+
+        it.each([
+            [{ items: ['unknown'] }],
+            [{ items: { nope: ['id'] } }],
+            [{ items: { realm: ['unknown'] } }],
+        ])('gates a field group that resolves no name of its own (%j)', (fields) => {
+            // the group still projects the related schema's allowed fields: they auto-join.
+            const parser = new SimpleParser(buildRegistry((name: string) => name !== 'items'));
+            const query = parser.parse({ fields }, { schema: 'user', context: actor });
+
+            expect(fieldNames(query).filter((name) => name.startsWith('items.'))).toEqual([]);
+        });
+
+        it('keeps the projection of such a group when the hook accepts the relation', () => {
+            const parser = new SimpleParser(buildRegistry(() => true));
+            const query = parser.parse({ fields: { items: ['unknown'] } }, { schema: 'user', context: actor });
+
+            expect(fieldNames(query)).toContain('items.id');
         });
 
         it('keeps the dependent keys when the hook accepts the relation', () => {
@@ -465,12 +494,51 @@ describe('relations.validate for traversed relation paths (#815)', () => {
             it('drops the client leaf and keeps the residual, no error', () => {
                 const parser = new SimpleParser(buildLocalRegistry(localResidual));
 
+                // the root hook judges the dotted leaf under its full path too:
+                // its residual stays, the client leaf through the rejected
+                // relation is pruned.
                 const query = parser.parse(
                     { filters: { 'realm.name': 'master' } },
                     { schema: 'user', context: actor },
                 );
 
                 expect(filterFields(query.filters)).toEqual(['realm_id']);
+            });
+
+            it('refuses the client leaf whose owner residual needs the rejected relation', () => {
+                // the original scenario: a residual returned for the dotted
+                // realm.name leaf. The realm schema owns that leaf, so its hook
+                // returns the residual, which sits under the rejected relation:
+                // the leaf is refused as client input (a throwing policy raises
+                // the relation rejection itself instead).
+                const registry = new SchemaRegistry();
+
+                registry.add(defineSchema<Record<string, any>, Actor>({
+                    name: 'user',
+                    filters: { allowed: ['id', 'name'] },
+                    relations: { allowed: ['realm'], validate: (name) => name !== 'realm' },
+                    schemaMapping: { realm: 'realm' },
+                }));
+                registry.add(defineSchema({
+                    name: 'realm',
+                    filters: { allowed: ['id', 'name'], validate: localResidual },
+                }));
+
+                const parser = new SimpleParser(registry);
+
+                // a throwing policy raises the relation rejection once, no second issue.
+                for (const throwOnFailure of [false, true]) {
+                    const issues = expectRejected(() => parser.parse(
+                        { filters: { 'realm.name': 'master' } },
+                        {
+                            schema: 'user',
+                            context: actor,
+                            throwOnFailure,
+                        },
+                    ), { code: throwOnFailure ? ErrorCode.KEY_VALIDATE_REJECTED : ErrorCode.KEY_PATH_NOT_ALLOWED });
+
+                    expect(issues).toHaveLength(1);
+                }
             });
 
             it('keeps the residual preserved through normalization', () => {

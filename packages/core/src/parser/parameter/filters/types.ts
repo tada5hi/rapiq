@@ -6,10 +6,11 @@
  */
 
 import type { Relations } from '../../../parameter';
-import type { FiltersSchema, Schema } from '../../../schema';
+import type { FiltersSchema, ResolutionScope, Schema } from '../../../schema';
 import type { ObjectLiteral } from '../../../types';
 
 import type { IIssueCollector } from '../../issue';
+import type { FiltersResiduals } from './residual';
 
 export type FiltersParseOptions<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -26,6 +27,13 @@ export type FiltersParseOptions<
     throwOnFailure?: boolean,
     strict?: boolean,
     context?: unknown,
+    /**
+     * The owner residuals of the parse this call belongs to. The query
+     * parser hands one to its filters parser so its own relation pruning
+     * tells them apart; a standalone parse records into its own. Not
+     * meant to be set by an application.
+     */
+    residuals?: FiltersResiduals,
 };
 
 export type FiltersValidationOptions = {
@@ -50,4 +58,23 @@ export type FiltersValidationOptions = {
      * Absolute path prefix carried through nested filter values.
      */
     path?: string[],
+    /**
+     * The resolution scope the tree was parsed in. With it, the `schema`
+     * argument of the validation call is ignored (the scope's schema is the
+     * root), and every leaf is judged by the filters `validate` hook of the
+     * schema that owns its field, under the field relative to that schema
+     * (key-value keys stay with the record under the full name, an array
+     * element under the column-prefixed path), and, for a leaf the root
+     * does not own, by the root schema's hook under its full path. A
+     * replacement is placed back at the leaf's position. Without it, the
+     * `schema` argument's hook judges every leaf as written.
+     */
+    scope?: ResolutionScope<'filters', any>,
+    /**
+     * Where the preserved residuals an owner schema's hook attached are
+     * recorded, for the relation pruning of the same parse
+     * ({@link FiltersResiduals}). Without it they are not told apart from
+     * a root hook's residual.
+     */
+    residuals?: FiltersResiduals,
 };

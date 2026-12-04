@@ -24,6 +24,7 @@ import {
     FilterFieldOperator,
     Filters,
     FiltersParseError,
+    FiltersResiduals,
     ITSELF,
     MAX_TRAVERSAL_DEPTH,
     Parameter,
@@ -96,9 +97,10 @@ export class ExpressionFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD> = {},
     ) : IFilters {
         const ledger : RelationLedger = [];
+        const residuals = new FiltersResiduals();
 
         return this.withTrace({ parameter: Parameter.FILTERS }, (issueCollector) => {
-            const { output, scope } = this.build(input, options, ledger, issueCollector);
+            const { output, scope } = this.build(input, { ...options, residuals }, ledger, issueCollector);
 
             if (!scope) {
                 return output;
@@ -109,7 +111,7 @@ export class ExpressionFiltersParser extends BaseParser<
                     throwOnFailure: scope.relationsThrowOnFailure,
                     errors: RelationsParseError,
                     issueCollector,
-                }), scope.schema as FiltersSchema<RECORD>, issueCollector),
+                }), scope.schema as FiltersSchema<RECORD>, issueCollector, residuals),
                 this.registry,
                 options.schema,
                 { throwOnFailure: options.throwOnFailure, issueCollector },
@@ -122,9 +124,10 @@ export class ExpressionFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD> = {},
     ) : Promise<IFilters> {
         const ledger : RelationLedger = [];
+        const residuals = new FiltersResiduals();
 
         return this.withTraceAsync({ parameter: Parameter.FILTERS }, async (issueCollector) => {
-            const { output, scope } = await this.buildAsync(input, options, ledger, issueCollector);
+            const { output, scope } = await this.buildAsync(input, { ...options, residuals }, ledger, issueCollector);
 
             if (!scope) {
                 return output;
@@ -135,7 +138,7 @@ export class ExpressionFiltersParser extends BaseParser<
                     throwOnFailure: scope.relationsThrowOnFailure,
                     errors: RelationsParseError,
                     issueCollector,
-                }), scope.schema as FiltersSchema<RECORD>, issueCollector),
+                }), scope.schema as FiltersSchema<RECORD>, issueCollector, residuals),
                 this.registry,
                 options.schema,
                 { throwOnFailure: options.throwOnFailure, issueCollector },
@@ -244,6 +247,8 @@ export class ExpressionFiltersParser extends BaseParser<
         const validated = applyFiltersSchemaValidation(expr, scope.schema, options.context, {
             issueCollector,
             throwOnFailure: options.throwOnFailure,
+            scope,
+            residuals: options.residuals,
         });
 
         return {
@@ -271,7 +276,12 @@ export class ExpressionFiltersParser extends BaseParser<
             expr,
             scope.schema,
             options.context,
-            { issueCollector, throwOnFailure: options.throwOnFailure },
+            {
+                issueCollector,
+                throwOnFailure: options.throwOnFailure,
+                scope,
+                residuals: options.residuals,
+            },
         );
 
         return {

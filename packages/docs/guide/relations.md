@@ -23,7 +23,7 @@ Parser input shapes:
 { relations: ['items.realm'] }      // nested paths
 ```
 
-Nested paths automatically include their parents: requesting `items.realm` also includes `items`.
+Nested paths automatically include their parents: requesting `items.realm` includes `items` too, even when a `mapping` alias expands to the path.
 
 ## Building in code
 
@@ -190,7 +190,7 @@ Two rules make the gate hard to bypass:
 - **Traversal counts.** The hook also gates relations reached through dotted [filter](/guide/filters), [field](/guide/fields) and [sort](/guide/sort) keys (`filter[items.id]`, `fields[items]`, `sort=items.name`), which the backends would otherwise auto-join. It runs **once per distinct relation** across the whole query, so a join has a single authorization point regardless of which parameter forced it.
 - **Rejection prunes deep.** Rejecting a relation drops every deeper relation reached through it and every dependent key in every parameter, at parse time; the pruned branch never enters the AST. Under [`throwOnFailure`](/guide/schemas#failure-behavior-drop-vs-throw) the rejection fails the parse instead, recorded as a `KEY_VALIDATE_REJECTED` issue for the `relations` parameter on the [trace](/guide/errors#issue-traces) of the raised `inputRejected` error.
 
-One thing pruning never drops: a [`preserve()`](/guide/merging-queries#preservation-is-for-relation-pruning) filter condition. If a filters [`validate` hook](/guide/filters#schema-options) preserves a condition that names a relation this hook rejects, the two hooks contradict each other: pruning the condition returns a result set the policy did not describe (a *wider* one for the usual `and(<leaf>, <scope>)` residual), keeping it joins a relation the gate refused. Parsing therefore throws a `SchemaError` with `ErrorCode.SCHEMA_PRESERVED_CONDITION_PRUNED` rather than picking one. That is a server misconfiguration, not client input: see [Authorization](/guide/recipes/authorization#scoping-server-conditions).
+One thing pruning never drops: a [`preserve()`](/guide/merging-queries#preservation-is-for-relation-pruning) filter condition. If a filters [`validate` hook](/guide/filters#schema-options) preserves a condition that names a relation this hook rejects, the two hooks contradict each other: pruning the condition returns a result set the policy did not describe (a *wider* one for the usual `and(<leaf>, <scope>)` residual), keeping it joins a relation the gate refused. Parsing therefore throws a `SchemaError` with `ErrorCode.SCHEMA_PRESERVED_CONDITION_PRUNED` rather than picking one. That is a server misconfiguration, not client input: see [Authorization](/guide/recipes/authorization#scoping-server-conditions). The exception is a residual the filters hook of a *related* schema attached to a client leaf through this relation (`filter[realm.name]`, judged by the realm schema's hook): the client chose that traversal, so the request fails as client input instead: the leaf is refused with `KEY_PATH_NOT_ALLOWED`, or, under a throwing policy, the relation rejection itself is raised.
 
 A schema `default` filter is exempt from pruning: it is the server-authored baseline and is re-applied after the gate has run, even when it names a rejected relation. Preserving a default opts it back into the contradiction check, since it asserts the same must-survive contract as a residual and raises the same error.
 

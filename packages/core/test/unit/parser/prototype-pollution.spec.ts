@@ -56,29 +56,32 @@ describe('src/parser/base.ts (prototype pollution)', () => {
         delete (Object.prototype as any).isAdmin;
     });
 
-    it('should not pollute Object.prototype via groupObjectByBasePath', () => {
+    // the grouping helpers accumulate into null-prototype maps: a reserved
+    // segment is an ordinary (own) map key there, passed on for the
+    // resolver to refuse as `keyInvalid`.
+    it('should keep a reserved prefix as an own key of groupObjectByBasePath', () => {
         for (const prefix of POLLUTING_PREFIXES) {
-            expect(() => parser.groupObjectPaths({ [`${prefix}.polluted`]: 'ASC' }))
-                .toThrow(BaseError);
+            const output = parser.groupObjectPaths({ [`${prefix}.polluted`]: 'ASC' });
 
+            expect(Object.hasOwn(output, prefix)).toBeTruthy();
             expect(({} as any).polluted).toBeUndefined();
         }
     });
 
-    it('should not pollute Object.prototype via groupArrayByBasePath', () => {
+    it('should keep a reserved prefix as an own key of groupArrayByBasePath', () => {
         for (const prefix of POLLUTING_PREFIXES) {
-            expect(() => parser.groupArrayPaths([`${prefix}.polluted`]))
-                .toThrow(BaseError);
+            const output = parser.groupArrayPaths([`${prefix}.polluted`]);
 
+            expect(Object.hasOwn(output, prefix)).toBeTruthy();
             expect(({} as any).polluted).toBeUndefined();
         }
     });
 
-    it('should not pollute Object.prototype via groupArrayByKeyPath', () => {
+    it('should keep a reserved prefix as an own key of groupArrayByKeyPath', () => {
         for (const prefix of POLLUTING_PREFIXES) {
-            expect(() => parser.groupArrayKeys([`${prefix}.polluted`]))
-                .toThrow(BaseError);
+            const output = parser.groupArrayKeys([`${prefix}.polluted`]);
 
+            expect(output[prefix]).toEqual(['polluted']);
             expect(({} as any).polluted).toBeUndefined();
         }
     });
@@ -127,13 +130,10 @@ describe('src/parser/base.ts (prototype pollution)', () => {
         expect(isUnsafeKey('constructorName')).toBe(false);
     });
 
-    it('should reject a group-prefixed reserved segment while grouping', () => {
+    it('should not pollute through a group-prefixed reserved segment while grouping', () => {
         for (const prefix of POLLUTING_PREFIXES) {
-            expect(() => parser.groupArrayPaths([`0:${prefix}.polluted`]))
-                .toThrow(BaseError);
-
-            expect(() => parser.groupArrayKeys([`0:${prefix}.polluted`]))
-                .toThrow(BaseError);
+            parser.groupArrayPaths([`0:${prefix}.polluted`]);
+            parser.groupArrayKeys([`0:${prefix}.polluted`]);
 
             expect(({} as any).polluted).toBeUndefined();
         }

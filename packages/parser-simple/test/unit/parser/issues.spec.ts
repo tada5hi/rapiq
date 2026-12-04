@@ -22,7 +22,12 @@ import {
 } from '@rapiq/core';
 import { flattenIssueItems } from '@ebec/core';
 import type { Issue } from '@ebec/core';
-import { SimpleFieldsParser, SimplePaginationParser, SimpleParser } from '../../../src';
+import {
+    SimpleFieldsParser,
+    SimpleFiltersParser,
+    SimplePaginationParser,
+    SimpleParser,
+} from '../../../src';
 import { expectRejected } from '../../data';
 import type { User } from '../../data';
 
@@ -498,12 +503,16 @@ describe('src/parser: issue traces', () => {
         });
 
         it('should carry the trace on an abort it was driven through', () => {
-            const parser = new SimpleFieldsParser(buildRegistry());
+            const parser = new SimpleFiltersParser(buildRegistry());
 
             // the driver method has the same obligation as the entry point:
             // a structural abort ends the parameter by throwing, so it has to
             // be recorded on the way out or the trace comes back empty
-            const { error, issues } = trace(() => parser.parseParameter(['__proto__'], { schema: 'user' }, []));
+            const { error, issues } = trace(() => parser.parseParameter(
+                JSON.parse('{"__proto__":{"x":1}}'),
+                { schema: 'user' },
+                [],
+            ));
 
             expect(error?.code).toBe(ErrorCode.INPUT_REJECTED);
             expect(issues).toHaveLength(1);
@@ -526,7 +535,7 @@ describe('src/parser: issue traces', () => {
             // a structural abort ends its parameter by throwing rather than
             // by dropping a key, so it has to be recorded on the way out
             const cases : (() => unknown)[] = [
-                () => new SimpleFieldsParser(registry).parse(['__proto__'], { schema: 'user' }),
+                () => new SimpleFiltersParser(registry).parse(JSON.parse('{"constructor":{"x":1}}'), { schema: 'user' }),
                 () => new SimpleParser(registry).parseFilters(JSON.parse('{"__proto__":{"x":1}}'), { schema: 'user' }),
                 () => new SimpleParser(registry)
                     .parsePagination('nope', { schema: 'user', throwOnFailure: true }),

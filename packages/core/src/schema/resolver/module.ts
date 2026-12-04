@@ -19,10 +19,12 @@ import type { PendingKeyValidation } from '../../parser/parameter/types';
 import type { ObjectLiteral } from '../../types';
 import {
     applyMapping,
+    hasOwnProperty,
     isPathAllowed,
     isPropertyNameValid,
     isRelationNameValid,
     isReservedPropertyName,
+    isUnsafeKey,
     toIssuePath,
 } from '../../utils';
 import { Schema } from '../module';
@@ -421,6 +423,12 @@ export class ResolutionScope<
             return this.resolveKeyValueKey(key, raw, options);
         }
 
+        const reserved = this.checkReservedKey(key, raw);
+
+        if (reserved) {
+            return reserved;
+        }
+
         const mapped = this.mapKey(key);
 
         const separatorIndex = mapped.indexOf('.');
@@ -581,6 +589,12 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, key, key);
         }
 
+        const reserved = this.checkReservedKey(key, key);
+
+        if (reserved) {
+            return reserved;
+        }
+
         const mapped = this.mapKey(key);
         const gated = options.gated ?? true;
 
@@ -610,6 +624,27 @@ export class ResolutionScope<
     }
 
     /**
+     * Record the relation-authorization obligations of entering this scope
+     * (every relation on its absolute path), for a caller that projects
+     * names of this scope without resolving a key in it: the fields parser
+     * expands the related schema's `default` / `allowed` names below a
+     * relation group the client named, even when no name of the group
+     * resolves. Those names auto-join the relation like a resolved key
+     * would, so the relation clears the same gate.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
+     */
+    recordTraversal() : void {
+        if (this.obligationSink) {
+            this.obligationSink.push(...this.relationObligations([]));
+        }
+    }
+
+    /**
      * A group key whose alias lands inside a key-value relation of this scope
      * (`custom` mapped to `attributes.app`): the key-value scope, entered like
      * through {@link descend}, and the key prefix (`app`) the keys of the
@@ -626,7 +661,8 @@ export class ResolutionScope<
         scope: ResolutionScope<P, RECORD> | KeyResolutionFailure,
         prefix: string,
     } | undefined {
-        if (this.element || this.keyValue) {
+        // a reserved client key is no prefix: `descend` refuses it.
+        if (this.element || this.keyValue || isUnsafeKey(key)) {
             return undefined;
         }
 
@@ -646,6 +682,92 @@ export class ResolutionScope<
         return {
             scope: this.descendSegment(head, key, key),
             prefix: mapped.substring(separatorIndex + 1),
+        };
+    }
+
+    /**
+     * The bound scope of the relation `name`, a canonical (resolved,
+     * alias-free) leaf of this scope, or `undefined` when it binds no
+     * registered schema (a key-value relation, an array column, a column
+     * or a relation whose schema is not registered).
+     *
+     * A lookup over a tree the parse already accepted, for dispatching a
+     * per-schema hook: no relation policy is consulted and nothing is
+     * recorded or thrown.
+     *
+     * Called by the filters validation driver (core's
+     * `applyFiltersSchemaValidation`) to find the schema owning a leaf.
+     *
+     * @internal
+     */
+    lookupRelation(name: string) : ResolutionScope<P, RECORD> | undefined {
+        if (
+            this.element ||
+            this.keyValue ||
+            this.depth >= MAX_DEPTH ||
+            this.isKeyValueRelation(name) ||
+            this.isNestedKeyValueRelation(name) ||
+            this.isArrayColumn(name) ||
+            this.checkSegment(name)
+        ) {
+            return undefined;
+        }
+
+        // optional and ungated: every remaining failure comes back as a
+        // bare verdict, never recorded or thrown.
+        const child = this.descendSegment(name, name, name, true, false);
+
+        if (child instanceof ResolutionScope && child.bound) {
+            return child;
+        }
+
+        return undefined;
+    }
+
+    /**
+     * The scope owning the canonical (resolved, alias-free) key `key` of
+     * this scope: its relation segments are walked through
+     * {@link lookupRelation} (no policy check, nothing recorded or
+     * thrown) for as long as each binds a registered schema. The walk
+     * stops at a key-value relation, whose keys belong to this record
+     * under the full name, and at any segment binding no schema, so the
+     * owner is the deepest schema the key provably reaches. `name` is the
+     * key relative to the owner, `path` the relation segments walked.
+     *
+     * Called by the filters validation driver only.
+     *
+     * @internal
+     */
+    lookupOwner(key: string) : {
+        scope: ResolutionScope<P, RECORD>,
+        name: string,
+        path: string[]
+    } {
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        let scope : ResolutionScope<P, RECORD> = this;
+        let name = key;
+        const path : string[] = [];
+
+        let separatorIndex = name.indexOf('.');
+
+        while (separatorIndex !== -1) {
+            const segment = name.substring(0, separatorIndex);
+            const child = scope.lookupRelation(segment);
+
+            if (!child) {
+                break;
+            }
+
+            scope = child;
+            path.push(segment);
+            name = name.substring(separatorIndex + 1);
+            separatorIndex = name.indexOf('.');
+        }
+
+        return {
+            scope,
+            name,
+            path,
         };
     }
 
@@ -899,7 +1021,33 @@ export class ResolutionScope<
             }
         }
 
-        return applyMapping(key, this.mapping);
+        return this.mapHead(key);
+    }
+
+    /**
+     * Replace the longest leading segment run of `key` that is a mapping
+     * alias of this scope. The rest of the key sits below the alias target,
+     * in the scope of the relation it names, so this scope's aliases never
+     * rewrite it: that scope applies its own.
+     */
+    protected mapHead(key: string) : string {
+        const { mapping } = this;
+
+        if (!mapping) {
+            return key;
+        }
+
+        const segments = key.split('.');
+
+        for (let index = segments.length; index > 0; index--) {
+            const head = segments.slice(0, index).join('.');
+
+            if (hasOwnProperty(mapping, head)) {
+                return [mapping[head], ...segments.slice(index)].join('.');
+            }
+        }
+
+        return key;
     }
 
     /**
@@ -1016,6 +1164,12 @@ export class ResolutionScope<
     ) : ResolutionScope<P, RECORD> | KeyResolutionFailure {
         if (this.depth >= MAX_DEPTH) {
             return this.fail(KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE, input, segment, raw);
+        }
+
+        // a reserved relation segment is refused like a reserved leaf name
+        // (see checkName), before any schema or registry is consulted.
+        if (isUnsafeKey(segment)) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, input, segment, raw);
         }
 
         // a key-value scope holds named values, never related records: a mapped
@@ -1295,9 +1449,45 @@ export class ResolutionScope<
     }
 
     /**
+     * Refuse a raw client key with a reserved segment before its alias is
+     * resolved: a mapping alias named `constructor` must not turn a reserved
+     * client key into an accepted one. The alias-resolved name is checked
+     * again by {@link checkName} and {@link descendSegment}.
+     */
+    protected checkReservedKey(key: string, raw: string) : KeyResolutionFailure | undefined {
+        if (!isUnsafeKey(key)) {
+            return undefined;
+        }
+
+        // the group prefix (`0:`) is no segment of its own.
+        const [head] = toIssuePath(key.substring(key.indexOf(':') + 1));
+
+        if (typeof head !== 'undefined' && isReservedPropertyName(head)) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, key, head, raw);
+        }
+
+        // a deeper reserved segment is refused where it is resolved, by the
+        // child scope, so its issue keeps the full path; unless an alias of
+        // the whole key would make it disappear first.
+        if (!isUnsafeKey(this.mapKey(key))) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, key, key, raw);
+        }
+
+        return undefined;
+    }
+
+    /**
      * Allow-list verdict for a local (alias-resolved) name.
      */
     protected checkName(name: string) : KeyResolutionErrorCode | undefined {
+        // a reserved name (`__proto__`, `constructor`, `prototype`) is never a
+        // key, whatever the allow-list says: it reaches the prototype instead
+        // of an own property once a backend or an in-memory object uses it.
+        // isUnsafeKey also sees through a group prefix (`0:__proto__`).
+        if (isUnsafeKey(name)) {
+            return KeyResolutionErrorCode.KEY_INVALID;
+        }
+
         switch (this.parameter as `${Parameter}`) {
             case Parameter.FIELDS: {
                 const schema = this.schema as FieldsSchema<RECORD>;

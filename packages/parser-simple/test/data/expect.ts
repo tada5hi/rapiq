@@ -7,6 +7,7 @@
 
 import { ErrorCode, ParseError } from '@rapiq/core';
 import { flattenIssueItems } from '@ebec/core';
+import type { Issue } from '@ebec/core';
 
 /**
  * Assert that a parse rejected its input, and that the violation `expected`
@@ -17,12 +18,12 @@ import { flattenIssueItems } from '@ebec/core';
  * one of them would describe a subset. What used to be asserted against the
  * throw is therefore asserted against the trace; the expectation is still
  * written as the error the failing site would throw on its own, which is what
- * a `ResolutionScope` outside a parse still does.
+ * a `ResolutionScope` outside a parse still does. Returns the flattened issues.
  */
 export function expectRejected(
     fn: () => unknown,
     expected?: { code?: string, message?: string },
-) : void {
+) : Issue[] {
     let error : ParseError | undefined;
 
     try {
@@ -34,11 +35,12 @@ export function expectRejected(
     expect(error).toBeInstanceOf(ParseError);
     expect(error?.code).toBe(ErrorCode.INPUT_REJECTED);
 
+    const items = flattenIssueItems([...(error?.issues ?? [])]);
+
     if (!expected) {
-        return;
+        return items;
     }
 
-    const items = flattenIssueItems([...(error?.issues ?? [])]);
     const matcher : Record<string, unknown> = {};
 
     if (typeof expected.code !== 'undefined') {
@@ -50,4 +52,6 @@ export function expectRejected(
     }
 
     expect(items).toContainEqual(expect.objectContaining(matcher));
+
+    return items;
 }

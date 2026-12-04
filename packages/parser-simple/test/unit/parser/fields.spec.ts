@@ -187,8 +187,12 @@ describe('src/fields/index.ts', () => {
         data = parser.parse('avatar,+id', { schema });
         expect(interpreter.interpret(data)).toEqual(['id']);
 
-        data = parser.parse('-id', { schema });
-        expect(interpreter.interpret(data)).toEqual([]);
+        // excluding the whole default would empty the level, which reads as
+        // every column: the parse fails closed instead.
+        expectRejected(() => parser.parse('-id', { schema }), {
+            code: ErrorCode.KEY_VALIDATE_REJECTED,
+            message: ErrorMessage.keyExcludedLevelEmpty('id'),
+        });
 
         // fields as string and append fields
         data = parser.parse('id,+name', { schema });

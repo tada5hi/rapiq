@@ -1,0 +1,36 @@
+# Runs the policy property suite (@rapiq/conformance) with 5000 runs per
+# property. The normal CI runs it at the default 200; this nightly run gives
+# the properties real discovery power. A failure prints the shrunk
+# counterexample with the seed and path to replay it locally.
+
+name: Conformance
+
+on:
+    schedule:
+        - cron: '0 3 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+env:
+    PRIMARY_NODE_VERSION: 24
+
+jobs:
+    conformance:
+        name: Conformance (5000 runs per property)
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+            - name: Install
+              uses: ./.github/actions/install
+              with:
+                  node-version: ${{ env.PRIMARY_NODE_VERSION }}
+            - name: Build
+              uses: ./.github/actions/build
+            - name: Test
+              env:
+                  RAPIQ_PROPERTY_RUNS: 5000
+              run: |
+                  npm run test --workspace=packages/conformance -- --testTimeout=0
