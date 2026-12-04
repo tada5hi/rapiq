@@ -250,7 +250,7 @@ export class SimpleRelationsParser extends BaseParser<
             }
         }
 
-        return new Relations(output.values().toArray());
+        return new Relations(Array.from(output.values()));
     }
 
     /**
