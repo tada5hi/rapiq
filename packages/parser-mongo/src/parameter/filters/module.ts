@@ -61,9 +61,9 @@ function validation(
     scope: FiltersScope,
 ) : FiltersValidationOptions {
     return {
-        issueCollector, 
-        throwOnFailure: options.throwOnFailure, 
-        scope, 
+        issueCollector,
+        throwOnFailure: options.throwOnFailure,
+        scope,
     };
 }
 

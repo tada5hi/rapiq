@@ -37,9 +37,9 @@ function skeletons() : fc.Arbitrary<Skeleton[]> {
             targets: fc.tuple(...RELATION_POOL.map(() => optional(fc.constantFrom(...names)))),
             keyValue: index === 0 ? fc.subarray(KEY_VALUE_POOL) : fc.constant<string[]>([]),
         }).map(({
-            columns, 
-            targets, 
-            keyValue, 
+            columns,
+            targets,
+            keyValue,
         }) : Skeleton => ({
             name,
             columns: ['id', ...columns],
@@ -105,9 +105,9 @@ function mappings(skeleton: Skeleton, byName: Record<string, Skeleton>) {
             const [relation, target, chained] = pair;
 
             return {
-                ...output, 
-                ...(chained ? { [ALIAS_POOL[0] as string]: relation } : {}), 
-                [relation]: target, 
+                ...output,
+                ...(chained ? { [ALIAS_POOL[0] as string]: relation } : {}),
+                [relation]: target,
             };
         }),
     });
@@ -158,9 +158,9 @@ function schemaModel(skeleton: Skeleton, byName: Record<string, Skeleton>) : fc.
         }
 
         return {
-            ...raw, 
-            ...skeleton, 
-            relationsAllowed, 
+            ...raw,
+            ...skeleton,
+            relationsAllowed,
             relationsDefault,
         };
     });

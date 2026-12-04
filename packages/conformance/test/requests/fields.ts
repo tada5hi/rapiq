@@ -34,9 +34,9 @@ export type FieldsRequest = {
 
 /** One name of the input: the relation group it is written under, the name as spelled, its modifier. */
 type Entry = {
-    group: string[], 
-    name: string, 
-    operator: '' | '+' | '-' 
+    group: string[],
+    name: string,
+    operator: '' | '+' | '-'
 };
 
 /**
@@ -86,10 +86,10 @@ function name(model: GraphModel, group: string[]) : fc.Arbitrary<string> {
     const schema = schemaAt(model, group);
     const root = group.length === 0;
     const all = [
-        ...COLUMN_POOL, 
-        UNKNOWN, 
-        RESERVED_NAMES[0] as string, 
-        ...ALIAS_POOL, 
+        ...COLUMN_POOL,
+        UNKNOWN,
+        RESERVED_NAMES[0] as string,
+        ...ALIAS_POOL,
         ...Object.keys(schema?.mapping.fields ?? {}),
         ...RELATION_POOL.flatMap((relation) => ['id', 'secret', UNKNOWN].map((leaf) => `${relation}.${leaf}`)),
         ...(root ? KEY_VALUE_POOL.flatMap((relation) => [relation, `${relation}.${RESERVED_NAMES[0]}`, ...KEY_VALUE_KEY_POOL.map((key) => `${relation}.${key}`)]) : []),
@@ -108,9 +108,9 @@ function name(model: GraphModel, group: string[]) : fc.Arbitrary<string> {
 /** Groups: the root (weighted thrice), an unknown relation, relation paths, key-value names, root aliases. */
 function groups(model: GraphModel) : string[][] {
     return [
-        [], 
-        [], 
-        [], 
+        [],
+        [],
+        [],
         [UNKNOWN],
         ...RELATION_POOL.flatMap((relation) => [[relation], ...RELATION_POOL.map((nested) => [relation, nested])]),
         ...KEY_VALUE_POOL.map((relation) => [relation]),
@@ -192,9 +192,9 @@ export function fieldsRequest(model: GraphModel) : fc.Arbitrary<FieldsRequest> {
         form: fc.constantFrom<Form>('string', 'array', 'record', 'named', 'tuple', 'nested'),
         relations: fc.option(fc.tuple(fc.boolean(), fc.subarray(includes, { maxLength: 3 })), { nil: undefined }),
     }).map(({
-        entries, 
-        form, 
-        relations, 
+        entries,
+        form,
+        relations,
     }) : FieldsRequest => {
         const output : FieldsRequest = { named: [] };
 

@@ -33,9 +33,9 @@ async function parseEverywhere(model: GraphModel, request: FieldsRequest, throwO
     const registry = buildRegistry(model);
     const unhooked = buildRegistry(withoutHooks(model, ['fields']));
     const options : ParseQueryOptions = {
-        schema: model.root, 
-        throwOnFailure, 
-        parameters: ['relations', 'fields'], 
+        schema: model.root,
+        throwOnFailure,
+        parameters: ['relations', 'fields'],
     };
     const data = Object.fromEntries(Object.entries({ fields: request.fields, relations: request.relations })
         .filter(([, value]) => typeof value !== 'undefined'));
@@ -57,9 +57,9 @@ describe('policy/fields', () => {
         const model = defineGraph({ s2: { allowed: { fields: ['secret'] }, deny: { fields: ['secret'] } } });
 
         for (const { label, outcome } of await parseEverywhere(model, {
-            fields: { items: ['secret'] }, 
-            relations: ['items'], 
-            named: [], 
+            fields: { items: ['secret'] },
+            relations: ['items'],
+            named: [],
         }, false)) {
             expect(outcome, label).toEqual({ codes: expect.arrayContaining([ErrorCode.KEY_VALIDATE_REJECTED]) });
         }
@@ -71,9 +71,9 @@ describe('policy/fields', () => {
 
     test.prop([scenario], PROPERTY_PARAMETERS)('should never project a field the oracle refuses', async ([model, request, throwOnFailure]) => {
         for (const {
-            label, 
-            outcome, 
-            unhooked, 
+            label,
+            outcome,
+            unhooked,
         } of await parseEverywhere(model, request, throwOnFailure)) {
             const query = queryOf(outcome);
 

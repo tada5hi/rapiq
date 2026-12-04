@@ -10,10 +10,10 @@ import type { Leaf } from '../../requests/filters';
 import type { Dialect } from './index';
 
 const PREFIX : Record<Leaf['op'], string> = {
-    eq: '', 
-    ne: '!', 
-    in: '', 
-    gt: '>', 
+    eq: '',
+    ne: '!',
+    in: '',
+    gt: '>',
     null: '',
 };
 

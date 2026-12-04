@@ -23,9 +23,9 @@ import { parseBothWays } from '../../support/outcome';
 // Invariant: every dialect that can spell a condition parses it like the others, and parse like parseAsync.
 
 type Result = {
-    dialect: Dialect, 
-    label: string, 
-    outcome: { filters: IFilters } | { codes: string[] } 
+    dialect: Dialect,
+    label: string,
+    outcome: { filters: IFilters } | { codes: string[] }
 };
 
 /**
@@ -36,9 +36,9 @@ type Result = {
 async function parseComparable(model: GraphModel, input: AbstractCondition) : Promise<Result[]> {
     const registry = buildRegistry(model);
     const options : ParseQueryOptions = {
-        schema: model.root, 
-        throwOnFailure: true, 
-        parameters: ['relations', 'filters'], 
+        schema: model.root,
+        throwOnFailure: true,
+        parameters: ['relations', 'filters'],
     };
     const results : Result[] = [];
 
@@ -51,9 +51,9 @@ async function parseComparable(model: GraphModel, input: AbstractCondition) : Pr
 
         const [sync, async] = (await parseBothWays(dialect.name, dialect.createParser(registry), { filters }, options))
             .map(({ label, outcome }) => ({
-                dialect, 
-                label, 
-                outcome: 'query' in outcome ? { filters: outcome.query.filters } : outcome, 
+                dialect,
+                label,
+                outcome: 'query' in outcome ? { filters: outcome.query.filters } : outcome,
             })) as [Result, Result];
 
         expect(async.outcome, `${async.label} differs from ${sync.label}`).toEqual(sync.outcome);
@@ -102,9 +102,9 @@ describe('policy/agreement', () => {
     it('should refuse eq(secret) alike in every dialect when the filters allow-list holds only name', async () => {
         const model = defineGraph({ s0: { allowed: { filters: ['name'] } } });
         const results = await parseComparable(model, {
-            kind: 'leaf', 
-            op: 'eq', 
-            field: 'secret', 
+            kind: 'leaf',
+            op: 'eq',
+            field: 'secret',
             value: ['x'],
         });
 

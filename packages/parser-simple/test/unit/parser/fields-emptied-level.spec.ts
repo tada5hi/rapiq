@@ -37,9 +37,9 @@ function buildParser(throwOnFailure = false) : SimpleFieldsParser {
         schemaMapping: { items: 'item' },
     }));
     registry.add(defineSchema({
-        name: 'item', 
-        throwOnFailure, 
-        fields, 
+        name: 'item',
+        throwOnFailure,
+        fields,
     }));
 
     return new SimpleFieldsParser(registry);

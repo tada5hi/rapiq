@@ -37,9 +37,9 @@ const INPUTS : ['filters' | 'fields' | 'sorts', Record<string, unknown>][] = [
 describe('src/parameter (reserved names behind a mapping alias)', () => {
     it.each(INPUTS)('should refuse the aliased reserved %s key under throwOnFailure', (parameter, input) => {
         const issues = expectRejected(() => parser.parse(input, {
-            schema: 'user', 
-            throwOnFailure: true, 
-            parameters: [parameter], 
+            schema: 'user',
+            throwOnFailure: true,
+            parameters: [parameter],
         }));
 
         expect(issues.map((issue) => issue.code)).toEqual([ErrorCode.KEY_INVALID]);

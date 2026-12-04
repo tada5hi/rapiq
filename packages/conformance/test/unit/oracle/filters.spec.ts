@@ -27,10 +27,10 @@ const ITEMS = { s0: { filtersRelations: ['items'] }, s2: { allowed: { filters: [
 const TAGS = { s0: { arrays: ['tags'] } };
 const GATED = {
     s0: {
-        arrays: ['tags', 'meta'], 
-        allowed: { filters: ['tags'] }, 
-        deny: { filters: ['tags'] }, 
-    }, 
+        arrays: ['tags', 'meta'],
+        allowed: { filters: ['tags'] },
+        deny: { filters: ['tags'] },
+    },
 };
 
 const CASES : [string, GraphOverrides, Check, boolean][] = [

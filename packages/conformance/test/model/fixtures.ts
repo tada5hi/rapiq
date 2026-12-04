@@ -32,14 +32,14 @@ export function defineSchemaModel(name: string, overrides: SchemaOverrides = {})
         mapping: { fields: {}, filters: {} },
         ...overrides,
         allowed: {
-            fields: undefined, 
-            filters: undefined, 
-            ...overrides.allowed, 
+            fields: undefined,
+            filters: undefined,
+            ...overrides.allowed,
         },
         deny: {
-            fields: [], 
-            filters: [], 
-            relations: [], 
+            fields: [],
+            filters: [],
+            relations: [],
             ...overrides.deny,
         },
     };
@@ -56,9 +56,9 @@ export function defineGraph(overrides: GraphOverrides = {}) : GraphModel {
         schemas: {
             s0: defineSchemaModel('s0', {
                 relations: {
-                    owner: 's1', 
-                    items: 's2', 
-                    parent: 's0', 
+                    owner: 's1',
+                    items: 's2',
+                    parent: 's0',
                 },
                 keyValue: ['attributes'],
                 ...overrides.s0,

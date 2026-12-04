@@ -739,9 +739,9 @@ export class ResolutionScope<
      * @internal
      */
     lookupOwner(key: string) : {
-        scope: ResolutionScope<P, RECORD>, 
-        name: string, 
-        path: string[] 
+        scope: ResolutionScope<P, RECORD>,
+        name: string,
+        path: string[]
     } {
         // eslint-disable-next-line @typescript-eslint/no-this-alias
         let scope : ResolutionScope<P, RECORD> = this;
@@ -765,9 +765,9 @@ export class ResolutionScope<
         }
 
         return {
-            scope, 
-            name, 
-            path, 
+            scope,
+            name,
+            path,
         };
     }
 

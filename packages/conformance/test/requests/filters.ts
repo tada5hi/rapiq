@@ -21,10 +21,10 @@ import { checkArrayTarget, checkFilterKey, checkInteriorPath } from '../oracle/f
 export type LeafOperator = 'eq' | 'ne' | 'in' | 'gt' | 'null';
 
 export type Leaf = {
-    kind: 'leaf', 
-    op: LeafOperator, 
-    field: string, 
-    value: string[] 
+    kind: 'leaf',
+    op: LeafOperator,
+    field: string,
+    value: string[]
 };
 
 /**
@@ -36,14 +36,14 @@ export type AbstractCondition = Leaf |
     { kind: 'and' | 'or', children: AbstractCondition[] } |
     { kind: 'not', child: AbstractCondition } |
     {
-        kind: 'elemMatch', 
-        field: string, 
-        child: AbstractCondition 
+        kind: 'elemMatch',
+        field: string,
+        child: AbstractCondition
     } |
     {
-        kind: 'size', 
-        field: string, 
-        value: number 
+        kind: 'size',
+        field: string,
+        value: number
     };
 
 /**
@@ -53,9 +53,9 @@ export type AbstractCondition = Leaf |
  * steers which names are proposed; the verdict is the oracle's.
  */
 type Context = {
-    targets: string[], 
-    schema: SchemaModel | undefined, 
-    root: boolean 
+    targets: string[],
+    schema: SchemaModel | undefined,
+    root: boolean
 };
 
 function aliases(schema: SchemaModel | undefined) : string[] {
@@ -70,9 +70,9 @@ function descend(model: GraphModel, context: Context, target: string) : Context 
 
     if (target === ITSELF || !schema) {
         return {
-            ...context, 
-            targets, 
-            root: false, 
+            ...context,
+            targets,
+            root: false,
         };
     }
 
@@ -83,9 +83,9 @@ function descend(model: GraphModel, context: Context, target: string) : Context 
     }
 
     return {
-        targets, 
-        schema: next, 
-        root: false, 
+        targets,
+        schema: next,
+        root: false,
     };
 }
 
@@ -95,9 +95,9 @@ function descend(model: GraphModel, context: Context, target: string) : Context 
  * key-value keys at the root and ITSELF inside an interior.
  */
 function fieldCandidates(model: GraphModel, {
-    targets, 
-    schema, 
-    root, 
+    targets,
+    schema,
+    root,
 } : Context) : string[] {
     const output = targets.length > 0 ? [ITSELF] : [];
 
@@ -128,9 +128,9 @@ function fieldCandidates(model: GraphModel, {
 
 /** Array operator targets proposed at `context`. */
 function targetCandidates({
-    targets, 
-    schema, 
-    root, 
+    targets,
+    schema,
+    root,
 } : Context) : string[] {
     const output = targets.length > 0 ? [ITSELF] : [];
 
@@ -196,9 +196,9 @@ function node(model: GraphModel, context: Context, depth: number) : fc.Arbitrary
         { arbitrary: leaf(model, context), weight: 4 },
         {
             arbitrary: fc.record({
-                kind: fc.constant('size' as const), 
-                field: target(model, context), 
-                value: fc.integer({ min: 0, max: 3 }), 
+                kind: fc.constant('size' as const),
+                field: target(model, context),
+                value: fc.integer({ min: 0, max: 3 }),
             }),
             weight: 1,
         },
@@ -220,9 +220,9 @@ function node(model: GraphModel, context: Context, depth: number) : fc.Arbitrary
         {
             arbitrary: target(model, context).chain((name) => node(model, descend(model, context, name), depth - 1)
                 .map((value) : AbstractCondition => ({
-                    kind: 'elemMatch', 
-                    field: name, 
-                    child: value, 
+                    kind: 'elemMatch',
+                    field: name,
+                    child: value,
                 }))),
             weight: 2,
         },
@@ -232,8 +232,8 @@ function node(model: GraphModel, context: Context, depth: number) : fc.Arbitrary
 /** A filter tree over `model` (nesting depth <= 3), its names drawn from permitted and refused paths alike. */
 export function condition(model: GraphModel) : fc.Arbitrary<AbstractCondition> {
     return node(model, {
-        targets: [], 
-        schema: rootOf(model), 
-        root: true, 
+        targets: [],
+        schema: rootOf(model),
+        root: true,
     }, 3);
 }

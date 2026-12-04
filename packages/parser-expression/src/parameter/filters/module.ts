@@ -273,9 +273,9 @@ export class ExpressionFiltersParser extends BaseParser<
             scope.schema,
             options.context,
             {
-                issueCollector, 
-                throwOnFailure: options.throwOnFailure, 
-                scope, 
+                issueCollector,
+                throwOnFailure: options.throwOnFailure,
+                scope,
             },
         );
 

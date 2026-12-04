@@ -29,9 +29,9 @@ export function collectFilterPaths(input: ICondition, targets: string[] = []) : 
 
     const array = input.operator === FilterFieldOperator.ELEM_MATCH || input.operator === FilterFieldOperator.SIZE;
     const output = [{
-        path: input.field, 
-        targets, 
-        array, 
+        path: input.field,
+        targets,
+        array,
     }];
 
     if (input.operator === FilterFieldOperator.ELEM_MATCH) {

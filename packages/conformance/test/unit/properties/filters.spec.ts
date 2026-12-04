@@ -26,9 +26,9 @@ import { parseBothWays, queryOf } from '../../support/outcome';
 async function parseEverywhere(model: GraphModel, input: AbstractCondition, throwOnFailure: boolean) : Promise<Run[]> {
     const registry = buildRegistry(model);
     const options : ParseQueryOptions = {
-        schema: model.root, 
-        throwOnFailure, 
-        parameters: ['relations', 'filters'], 
+        schema: model.root,
+        throwOnFailure,
+        parameters: ['relations', 'filters'],
     };
     const runs : Run[] = [];
 
@@ -50,9 +50,9 @@ describe('policy/filters', () => {
             kind: 'elemMatch',
             field: 'realm',
             child: {
-                kind: 'leaf', 
-                op: 'eq', 
-                field: 'secret', 
+                kind: 'leaf',
+                op: 'eq',
+                field: 'secret',
                 value: ['x'],
             },
         };

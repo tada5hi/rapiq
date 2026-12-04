@@ -27,9 +27,9 @@ import {
  * an opaque element, any other column a single-segment row.
  */
 type Scope = {
-    kind: 'schema', 
-    schema: SchemaModel, 
-    root: boolean 
+    kind: 'schema',
+    schema: SchemaModel,
+    root: boolean
 } | { kind: 'element' } | { kind: 'row' };
 
 type Resolution = { permitted: true, scope: Scope } | { permitted: false, reason: string };
@@ -102,10 +102,10 @@ function resolveTarget(model: GraphModel, scope: Scope, target: string) : Resolu
             {
                 permitted: true,
                 scope: {
-                    kind: 'schema', 
-                    schema: next.schema, 
-                    root: false, 
-                }, 
+                    kind: 'schema',
+                    schema: next.schema,
+                    root: false,
+                },
             };
     }
 
@@ -131,9 +131,9 @@ function resolveTargets(model: GraphModel, chain: string[]) : Resolution {
     }
 
     let scope : Scope = {
-        kind: 'schema', 
-        schema: rootOf(model), 
-        root: true, 
+        kind: 'schema',
+        schema: rootOf(model),
+        root: true,
     };
     const path : string[] = [];
 
@@ -211,9 +211,9 @@ export function refusedFilterKeys(model: GraphModel, filters: ICondition) : stri
     const failures : string[] = [];
 
     for (const {
-        path, 
-        targets, 
-        array, 
+        path,
+        targets,
+        array,
     } of collectFilterPaths(filters)) {
         let verdict = targets.length > 0 ? checkInteriorPath(model, targets, path) : checkFilterKey(model, path);
 

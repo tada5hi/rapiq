@@ -531,9 +531,9 @@ describe('relations.validate for traversed relation paths (#815)', () => {
                     const issues = expectRejected(() => parser.parse(
                         { filters: { 'realm.name': 'master' } },
                         {
-                            schema: 'user', 
-                            context: actor, 
-                            throwOnFailure, 
+                            schema: 'user',
+                            context: actor,
+                            throwOnFailure,
                         },
                     ), { code: throwOnFailure ? ErrorCode.KEY_VALIDATE_REJECTED : ErrorCode.KEY_PATH_NOT_ALLOWED });
 
