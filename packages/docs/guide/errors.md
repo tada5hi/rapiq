@@ -234,9 +234,9 @@ Four consequences worth knowing when you enable `throwOnFailure`:
 `@rapiq/codec-url` normalizes a trace into its response format, mapping the canonical parameter onto the wire vocabulary; only the transport knows that `filters` reaches the client as `filter`. The members follow the JSON:API error object rapiq's query vocabulary is modelled on, so the output drops straight into an `errors` array:
 
 ```typescript
-import { formatErrors } from '@rapiq/codec-url';
+import { formatIssues } from '@rapiq/codec-url';
 
-formatErrors(error.issues, { status: '400' });
+formatIssues(error.issues, { status: '400' });
 // [{
 //     status: '400',
 //     code: 'keyNotAllowed',
@@ -290,37 +290,38 @@ aggregates is a rejection, which is data.
 
 ## Mapping to HTTP responses
 
-A pragmatic mapping for a typical endpoint:
+A rapiq error carries an issue trace exactly when the client caused it, so a typical endpoint answers an error with issues with a **400** and rethrows everything else:
 
 ```typescript
-import { isParseError } from '@rapiq/core';
-import { formatErrors } from '@rapiq/codec-url';
+import { isBaseError } from '@rapiq/core';
+import { formatIssues } from '@rapiq/codec-url';
 
 app.get('/users', async (req, res) => {
-    let query;
     try {
-        query = codec.decode(req.query, { schema: 'user' });
-    } catch (e) {
-        if (isParseError(e)) {
-            // client sent something outside the contract: every violation
-            // of the request, not just the first one
-            return res.status(400).json({
-                errors: formatErrors(e.issues, { status: '400' }),
-            });
-        }
-        throw e; // everything else is a server bug
-    }
+        const query = codec.decode(req.query, { schema: 'user' });
 
-    if (!query) {
-        return res.status(400).end(); // non-object input
+        if (!query) {
+            return res.status(400).end(); // non-object input
+        }
+
+        adapter.execute(query);
+        // ...
+    } catch (e) {
+        if (!isBaseError(e) || e.issues.length === 0) {
+            throw e; // everything else is a server bug
+        }
+
+        // client input outside the contract: every violation of the
+        // request, not just the first one
+        return res.status(400).json({ errors: formatIssues(e.issues, { status: '400' }) });
     }
-    // ...
 });
 ```
 
 - `ParseError` (with `throwOnFailure`) → **400**: the client broke the contract; inspect `e.issues` for each offending key. The aggregate envelope's `e.message` does not name a specific key.
-- `BuildError` / `MergeError` / `AdapterError` / `SchemaError` on the server → **500**: these mean *your* code produced or forwarded something invalid. The exception is an `AdapterError` carrying `KEY_VALUE_INVALID`: an operand the column's type cannot hold, which is a **400** when it came from the client. The adapter cannot tell who wrote the operand, so a condition your own code injects (a validate-hook replacement, a policy conjunct) must hold valid values for its column, or it raises the same code.
-- `CodecError` with `CODEC_UNRESOLVABLE` on decode → **400**: the client stamped a `codec=` name the server does not know.
+- `BuildError` / `MergeError` / `AdapterError` / `SchemaError` on the server → **500**: these mean *your* code produced or forwarded something invalid. The exception is an `AdapterError` carrying `KEY_VALUE_INVALID`: an operand the column's type cannot hold, which carries a trace and is a **400**. The adapter cannot tell who wrote the operand, so a condition your own code injects (a validate-hook replacement, a policy conjunct) must hold valid values for its column, or it raises the same code.
+- `CodecError` with `CODEC_UNRESOLVABLE` → **400**: the client stamped a `codec=` name the server does not know. It carries a trace however it was raised, so keep a server-side `codec.encode()` with a configurable codec name out of the scope that answers traces with a 400.
+- An `AdapterError` refusing an operator the backend cannot render (`FEATURE_UNSUPPORTED`, `OPERATOR_UNSUPPORTED`), such as `$regex` on SQLite, is still a **500**, even when a client's request caused it: the schema has no per-operator allow-list yet. Refuse such operators in a filters `validate` hook to answer them with a 400 (tracked in [#1044](https://github.com/tada5hi/rapiq/issues/1044)).
 - `AdapterError` on the caller (encode) → fix the query or switch wire dialect; it never leaves the caller.
 
 ## Adding failure modes of your own

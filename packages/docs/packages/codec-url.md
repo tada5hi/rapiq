@@ -120,25 +120,32 @@ Schema-aware encoding validates by piping the output through the schema-bound de
 
 ## Reporting what a decode rejected
 
-`formatErrors` normalizes the [trace](/guide/errors#issue-traces) a raised error carries into this codec's response format, with the wire parameter names this package owns (canonical `filters` becomes `filter`, `relations` becomes `include`). The members follow the JSON:API error object, so the output drops straight into an `errors` array:
+`formatIssues` renders the [trace](/guide/errors#issue-traces) a raised error carries in this codec's response format, with the wire parameter names this package owns (canonical `filters` becomes `filter`, `relations` becomes `include`). The members follow the JSON:API error object, so the output drops straight into an `errors` array.
+
+A rapiq error carries a trace exactly when the client caused it: a `ParseError`, an adapter's `KEY_VALUE_INVALID` (an operand the column cannot hold) and an unknown `codec=` stamp. Answer an error with issues with a `400` and rethrow the rest, so a server fault stays a `500`:
 
 ```typescript
-import { isParseError } from '@rapiq/core';
-import { formatErrors } from '@rapiq/codec-url';
+import { isBaseError } from '@rapiq/core';
+import { formatIssues } from '@rapiq/codec-url';
 
 try {
     const query = codec.decode(req.query, { schema: 'user' });
+    if (query) {
+        adapter.execute(query);
+    }
     // ...
 } catch (e) {
-    if (!isParseError(e)) {
+    if (!isBaseError(e) || e.issues.length === 0) {
         throw e; // not client input: a server bug, and not ours to swallow
     }
 
-    res.status(400).json({ errors: formatErrors(e.issues, { status: '400' }) });
+    res.status(400).json({ errors: formatIssues(e.issues, { status: '400' }) });
 }
 ```
 
-A trace is a tree of [blemish](https://github.com/tada5hi/blemish) issues, and `formatErrors` renders its **leaves**: what a group stands for is already said by the issues below it, each at the absolute position merging gave it. A decode that raises nothing has no trace: under the default drop policy the query comes back narrowed and silent.
+`formatErrors`, `FormatErrorsOptions` and `FormattedError` are the deprecated 2.x names of `formatIssues`, `FormatIssuesOptions` and `FormattedIssue`, removed in 3.0 ([#1046](https://github.com/tada5hi/rapiq/issues/1046)).
+
+A trace is a tree of [blemish](https://github.com/tada5hi/blemish) issues, and `formatIssues` renders its **leaves**: what a group stands for is already said by the issues below it, each at the absolute position merging gave it. A decode that raises nothing has no trace: under the default drop policy the query comes back narrowed and silent.
 
 ## Custom codecs
 

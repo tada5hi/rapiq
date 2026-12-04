@@ -17,7 +17,7 @@ import {
     Groups,
 } from '@rapiq/core';
 import type { ParseError } from '@rapiq/core';
-import { URLParameter, createURLCodec, formatErrors } from '../../src';
+import { URLParameter, createURLCodec, formatIssues } from '../../src';
 import { groupedRegistry } from '../data/schema';
 
 const ISSUE_URL = 'filter[realmId]=r1,null&group=bucket(createdAt,day),scope,name&aggregate=count';
@@ -124,7 +124,7 @@ describe('src/decoder/module.ts', () => {
             }));
 
             expect(error.code).toBe(ErrorCode.INPUT_REJECTED);
-            expect(formatErrors(error.issues)).toEqual([{
+            expect(formatIssues(error.issues)).toEqual([{
                 code: ErrorCode.KEY_NOT_ALLOWED,
                 detail: ErrorMessage.keyNotPermitted('secret'),
                 source: { parameter: URLParameter.GROUPS },
@@ -138,7 +138,7 @@ describe('src/decoder/module.ts', () => {
                 aggregates: true,
             }));
 
-            expect(formatErrors(error.issues)).toEqual([{
+            expect(formatIssues(error.issues)).toEqual([{
                 code: ErrorCode.KEY_NOT_ALLOWED,
                 detail: ErrorMessage.keyNotPermitted('sum'),
                 source: { parameter: URLParameter.AGGREGATES },

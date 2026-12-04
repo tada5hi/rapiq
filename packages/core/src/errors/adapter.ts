@@ -6,9 +6,10 @@ import type { AdapterErrorOptions } from './types';
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { isObject } from '../utils';
+import { isObject, toIssuePath } from '../utils';
 import { BaseError } from './base';
 import { ErrorCode } from './code';
+import { buildIssue } from './issue';
 import { ErrorMessage } from './messages';
 
 
@@ -46,9 +47,18 @@ export class AdapterError extends BaseError {
      * a malformed client value with a server error.
      */
     static keyValueInvalid(key: string) {
+        const message = ErrorMessage.keyValueInvalid(key);
+
+        // traced: the operand came from the client, so the error is
+        // answered like a parse failure (the build layer's twin is not)
         return new this({
-            message: ErrorMessage.keyValueInvalid(key),
+            message,
             code: ErrorCode.KEY_VALUE_INVALID,
+            issues: [buildIssue({
+                code: ErrorCode.KEY_VALUE_INVALID,
+                path: toIssuePath(key),
+                message,
+            })],
         });
     }
 

@@ -10,6 +10,7 @@ The complete, production-shaped list endpoint: schemas in one module, a decoder 
 src/
 ├── schema.ts        # schemas + registry (one place for the whole contract)
 ├── codec.ts         # shared URL codec
+├── errors.ts        # client errors become 400s
 └── routes/users.ts  # the endpoint
 ```
 
@@ -61,13 +62,33 @@ export const codec = createURLCodec(registry);
 
 The codec is stateless between calls; share one instance across all routes.
 
-## 3. The endpoint
+## 3. Client errors
+
+Three rapiq errors are the client's fault: a `ParseError` (the request breaks the contract), an adapter's `KEY_VALUE_INVALID` (an operand the column cannot hold, such as `filter[realm.id]=abc` when realm ids are uuids) and an unknown `codec=` stamp. Exactly these carry an [issue trace](/guide/errors#issue-traces), so one error middleware answers an error with issues with a `400` for every route:
+
+```typescript
+// src/errors.ts
+import type { ErrorRequestHandler } from 'express';
+import { isBaseError } from '@rapiq/core';
+import { formatIssues } from '@rapiq/codec-url';
+
+export const rapiqErrorHandler : ErrorRequestHandler = (err, req, res, next) => {
+    if (!isBaseError(err) || err.issues.length === 0) {
+        return next(err); // a server fault stays a 500
+    }
+
+    // every violation of the request, not just the first one
+    return res.status(400).json({ errors: formatIssues(err.issues, { status: '400' }) });
+};
+```
+
+Register it after the routes: `app.get('/users', getUsers); app.use(rapiqErrorHandler);`. Express 5 hands an error thrown by an async route to the error middleware; on Express 4, catch it in the route and call `next(e)`.
+
+## 4. The endpoint
 
 ```typescript
 // src/routes/users.ts
 import type { Request, Response } from 'express';
-import { isParseError } from '@rapiq/core';
-import { formatErrors } from '@rapiq/codec-url';
 import { TypeormAdapter } from '@rapiq/adapter-typeorm';
 import { dataSource } from '../data-source';
 import { codec } from '../codec';
@@ -76,16 +97,9 @@ import { User } from '../entities';
 const adapterConfig = { relations: { joinAndSelect: true } };
 
 export async function getUsers(req: Request, res: Response) {
-    let query;
-    try {
-        query = codec.decode(req.query, { schema: 'user' });
-    } catch (e) {
-        if (isParseError(e)) {
-            // every violation of the request, not just the first one
-            return res.status(400).json({ errors: formatErrors(e.issues, { status: '400' }) });
-        }
-        throw e;
-    }
+    // a client error thrown here or by adapter.execute() reaches the
+    // error middleware and becomes a 400
+    const query = codec.decode(req.query, { schema: 'user' });
     if (!query) {
         return res.status(400).json({ error: 'Invalid query input.' });
     }

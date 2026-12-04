@@ -10,31 +10,37 @@ import { flattenIssueItems } from '@ebec/core';
 import type { Issue } from '@ebec/core';
 import { extractIssueParameter } from '@rapiq/core';
 import { PARAMETER_WIRE_NAMES } from './constants';
-import type { FormatErrorsOptions, FormattedError } from './types';
+import type { FormatIssuesOptions, FormattedIssue } from './types';
 
 /**
- * Normalize the trace an error carries into this codec's response format.
+ * Render the issue trace a rapiq error carries as this codec's response
+ * errors.
  *
  * A trace is a tree: what a group stands for is already said by the leaves
  * below it, so only those are rendered: one error per rejected key, each at
  * the absolute position merging gave it.
  *
+ * A rapiq error carries a trace exactly when the client caused it (a parse
+ * failure, an operand the column cannot hold, an unknown codec stamp), so an
+ * error with issues is answered with a 400 and every other error rethrown:
+ *
  * ```ts
  * try {
  *     codec.decode(request.query, { schema: 'user' });
  * } catch (e) {
- *     response.status(400).json({ errors: formatErrors(e.issues, { status: '400' }) });
+ *     if (!isBaseError(e) || e.issues.length === 0) throw e;
+ *     response.status(400).json({ errors: formatIssues(e.issues, { status: '400' }) });
  * }
  * ```
  */
-export function formatErrors(
+export function formatIssues(
     input: readonly Issue[],
-    options: FormatErrorsOptions = {},
-) : FormattedError[] {
-    const output : FormattedError[] = [];
+    options: FormatIssuesOptions = {},
+) : FormattedIssue[] {
+    const output : FormattedIssue[] = [];
 
     for (const issue of flattenIssueItems([...input])) {
-        const error : FormattedError = {
+        const error : FormattedIssue = {
             code: issue.code,
             detail: issue.message,
         };
@@ -58,3 +64,9 @@ export function formatErrors(
 
     return output;
 }
+
+/**
+ * @deprecated use {@link formatIssues}: it formats an issue trace, not errors.
+ * Removed in 3.0.
+ */
+export const formatErrors = formatIssues;
