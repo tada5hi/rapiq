@@ -11,6 +11,7 @@ import {
     Fields,
     Filter,
     Filters,
+    ITSELF,
     Relation,
     Relations,
     Sort,
@@ -66,6 +67,13 @@ export function isRelationRejected(path: string, rejected: string[]) : boolean {
 }
 
 function joinPath(prefix: string, segment: string) : string {
+    // the element ITSELF (a nested elemMatch on `$this`) addresses the
+    // element the prefix already names: it adds no segment, so a leaf
+    // below it keeps its absolute path through the relation.
+    if (segment === ITSELF) {
+        return prefix;
+    }
+
     return prefix ? `${prefix}.${segment}` : segment;
 }
 

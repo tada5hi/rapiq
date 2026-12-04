@@ -14,6 +14,7 @@ import {
     FilterCompoundOperator,
     FilterFieldOperator,
     Filters,
+    ITSELF,
     IssueCollector,
     Relation,
     Relations,
@@ -212,6 +213,21 @@ describe('src/parser/relation-prune.ts', () => {
                     FilterFieldOperator.ELEM_MATCH,
                     'items',
                     new Filters(FilterCompoundOperator.AND, [eq('owner.name')]),
+                ),
+            ]);
+
+            expect(pruneFiltersByRelations(filters, ['items.owner']).value).toEqual([]);
+        });
+
+        it('prunes below a nested elemMatch on the element ITSELF', () => {
+            // elemMatch(items, elemMatch($this, eq(owner.name))): the element
+            // ITSELF adds no segment, so the leaf's absolute path is
+            // items.owner.name and a rejected items.owner must drop it.
+            const filters = new Filters(FilterCompoundOperator.AND, [
+                new Filter(
+                    FilterFieldOperator.ELEM_MATCH,
+                    'items',
+                    new Filter(FilterFieldOperator.ELEM_MATCH, ITSELF, eq('owner.name')),
                 ),
             ]);
 
