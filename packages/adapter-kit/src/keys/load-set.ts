@@ -34,9 +34,9 @@ import type {
  * `items` are the plan's own items: `merge` takes one of them (from
  * `items` or from the plan) and refuses any other with
  * `featureUnsupported('key-load:item')`. The merges of one set run one
- * at a time: while an asynchronous mount of the set is unfinished, a
- * merge (and `hydrate()`) is refused with
- * `featureUnsupported('key-load:overlap')`.
+ * at a time: while an asynchronous mount of the set is unfinished, or
+ * a `hydrate()` of it is running, a merge (and `hydrate()`) is refused
+ * with `featureUnsupported('key-load:overlap')`.
  */
 export class KeyLoadSet<
     LOAD extends KeyLoad = KeyLoad,
@@ -58,6 +58,8 @@ export class KeyLoadSet<
 
     protected mounting: boolean;
 
+    protected hydrating: boolean;
+
     constructor(plan: KeyLoadPlan<LOAD, RESOLVER>) {
         this.items = [...plan.items];
         this.appended = plan.appended.map((item) => ({ ...item }));
@@ -69,6 +71,7 @@ export class KeyLoadSet<
         this.merged = new Set();
         this.round = new WeakSet();
         this.mounting = false;
+        this.hydrating = false;
     }
 
     /**
@@ -96,6 +99,13 @@ export class KeyLoadSet<
      * answers with one.
      */
     merge(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>, rows: ObjectLiteral[]) : MaybeAsync<void> {
+        // a running hydrate() owns the set until it finished.
+        this.assertNotHydrating();
+
+        return this.mergeItem(records, item, rows);
+    }
+
+    protected mergeItem(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>, rows: ObjectLiteral[]) : MaybeAsync<void> {
         if (!this.items.includes(item)) {
             throw AdapterError.featureUnsupported(
                 'key-load:item',
@@ -160,15 +170,23 @@ export class KeyLoadSet<
             return;
         }
 
-        // before the round starts, so an unfinished mount keeps its own.
+        // before the round starts, so an unfinished mount or a running
+        // hydrate() keeps its own.
+        this.assertNotHydrating();
         this.assertIdle();
-        this.startRound();
+        this.hydrating = true;
 
-        for (const item of this.items) {
-            const ids = this.parentIds(records, item);
-            const rows = ids.length > 0 ? await fetch(item, ids) : [];
+        try {
+            this.startRound();
 
-            await this.merge(records, item, rows);
+            for (const item of this.items) {
+                const ids = this.parentIds(records, item);
+                const rows = ids.length > 0 ? await fetch(item, ids) : [];
+
+                await this.mergeItem(records, item, rows);
+            }
+        } finally {
+            this.hydrating = false;
         }
     }
 
@@ -176,6 +194,15 @@ export class KeyLoadSet<
      * Refuse a merge while an asynchronous mount of the set is
      * unfinished: it still reads the appended parent keys of its round.
      */
+    protected assertNotHydrating() : void {
+        if (this.hydrating) {
+            throw AdapterError.featureUnsupported(
+                'key-load:overlap',
+                'A load set hydrates one page at a time; a hydrate() of it is still running.',
+            );
+        }
+    }
+
     protected assertIdle() : void {
         if (this.mounting) {
             throw AdapterError.featureUnsupported(

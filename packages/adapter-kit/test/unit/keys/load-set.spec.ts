@@ -288,6 +288,30 @@ describe('src/keys', () => {
             expect(records).toEqual([{ name: 'a' }]);
         });
 
+        it('refuses a merge or a second hydrate while a hydrate of the set runs', async () => {
+            const set = new KeyLoadSet({
+                items: [{
+                    load: { scope: '', parentKey: 'id' },
+                    resolver: { mount: () => undefined },
+                }],
+                appended: [],
+            });
+            const records : ObjectLiteral[] = [{ id: 1 }];
+            const { promise: fetched, resolve: releaseFetch } = Promise.withResolvers<ObjectLiteral[]>();
+
+            const running = set.hydrate(records, () => fetched);
+
+            expectFeature(() => set.merge(records, set.items[0]!, []), 'key-load:overlap');
+            await expect(set.hydrate(records, async () => expect.unreachable()))
+                .rejects.toMatchObject({ feature: 'key-load:overlap' });
+
+            releaseFetch([]);
+            await running;
+
+            // the set is free again once the hydrate finished.
+            await expect(set.hydrate(records, async () => [])).resolves.toBeUndefined();
+        });
+
         it('merges again in the next round once the asynchronous mount finished', async () => {
             const {
                 set,
