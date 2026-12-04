@@ -2,7 +2,7 @@
     "name": "@rapiq/conformance",
     "version": "1.0.0",
     "private": true,
-    "description": "Property-based policy conformance suite: generated schemas and requests checked against an independent policy oracle in every parser dialect.",
+    "description": "Random schemas and requests, parsed in every rapiq dialect, checked against an independent policy oracle.",
     "type": "module",
     "devDependencies": {
         "@rapiq/core": "*",
