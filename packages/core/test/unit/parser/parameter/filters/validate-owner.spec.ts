@@ -12,7 +12,6 @@ import {
     IssueCollector,
     Parameter,
     ResolutionScope,
-    SchemaError,
     SchemaRegistry,
     and,
     applyFiltersSchemaValidation,
@@ -195,16 +194,16 @@ describe('src/parser/parameter/filters/validate.ts (owner and root hooks)', () =
                 undefined,
                 when('tags.label', () => eq('kind', 'k')),
             ],
-        ])('should refuse %s', (_, input, user, realm) => {
-            expect(() => validate(buildScope(user, realm), input))
-                .toThrowError(expect.objectContaining({ name: SchemaError.name, code: ErrorCode.KEY_INVALID }));
-        });
-
-        it('should name the replacement field that cannot be placed', () => {
-            const scope = buildScope(undefined, when('tags.label', () => eq('kind', 'k')));
-
-            expect(() => validate(scope, and(elemMatch('realm', elemMatch('tags', eq('label', 'x'))))))
-                .toThrowError(/addresses kind, which cannot be placed at realm\.tags/);
+            [
+                'a related conjunct mixing element and outside fields',
+                and(elemMatch('realm', elemMatch('tags', eq('label', 'x')))),
+                undefined,
+                when('tags.label', append(or(eq('tags.kind', 'k'), eq('active', true)))),
+            ],
+        ])('should reject the leaf for %s', (_, input, user, realm) => {
+            expect(validate(buildScope(user, realm), input)).toBeUndefined();
+            expect(() => validate(buildScope(user, realm, { user: true, realm: true }), input))
+                .toThrowError(expect.objectContaining({ code: ErrorCode.KEY_VALIDATE_REJECTED }));
         });
 
         // the client chooses the spelling: an elemMatch interior must not turn the root hook's result into a 500.

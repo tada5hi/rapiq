@@ -117,18 +117,4 @@ export class SchemaError extends BaseError {
             code: ErrorCode.KEY_INVALID,
         });
     }
-
-    /**
-     * A filters `validate` hook of a related schema (or of the schema
-     * owning a JSON array column) returned a replacement the driver cannot
-     * place at the judged leaf's position: a field outside the array
-     * element it was asked about, or a custom condition whose fields cannot
-     * be re-prefixed. A server misconfiguration, never client input.
-     */
-    static filterReplacementUnplaceable(field: string, position: string) {
-        return new this({
-            message: ErrorMessage.filterReplacementUnplaceable(field, position),
-            code: ErrorCode.KEY_INVALID,
-        });
-    }
 }
