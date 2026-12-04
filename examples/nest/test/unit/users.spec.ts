@@ -74,14 +74,16 @@ describe('GET /users', () => {
         }
     });
 
-    // Known adapter bug: joined take/skip paging needs the sort column
-    // selected (https://github.com/tada5hi/rapiq/issues/1038). Turn this
-    // into a plain `it` once that is fixed.
-    it.fails('should sort by a column outside the fieldset while including a relation', async () => {
+    it('should sort by a column outside the fieldset while including a relation', async () => {
         const { status, body } = await get('?include=realm&sort=-age');
 
         expect(status).toBe(200);
         expect(body.data.map((item: User) => item.name)).toEqual(['bob', 'admin', 'carol', 'alice']);
+
+        for (const item of body.data) {
+            // age orders the page but is not part of the fieldset
+            expect(item).not.toHaveProperty('age');
+        }
     });
 
     it('should decode a query encoded by the codec', async () => {
