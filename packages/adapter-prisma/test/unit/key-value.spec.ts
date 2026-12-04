@@ -295,6 +295,26 @@ describe('src/key-value (keyRelationResolver)', () => {
             });
         });
 
+        it('should keep the load of a relation the fieldset picks whole', () => {
+            const cases : [string[], string[], ObjectLiteral][] = [
+                [['user'], ['locale', 'theme'], { locale: 'de', theme: null }],
+                [['user', 'user.locale'], ['locale'], { locale: 'de' }],
+            ];
+
+            for (const [fields, names, mounted] of cases) {
+                const { args, hydrate } = createAdapter('Item').execute(buildQuery({ relations: ['user'], fields }));
+
+                // `include` keeps every scalar of the whole pick.
+                expect(args).toEqual({ select: { user: { include: { settings: { where: { AND: [kind, { name: { in: names } }] } } } } } });
+
+                const records : ObjectLiteral[] = [{ user: { id: 7, settings: [{ name: 'locale', value: 'de' }] } }];
+
+                hydrate(records);
+
+                expect(records).toEqual([{ user: { id: 7, ...mounted } }]);
+            }
+        });
+
         it('should load a requested served name of a relation without an include', () => {
             const { args } = createAdapter('Item').execute(buildQuery({ fields: ['title', 'user.theme'] }));
 

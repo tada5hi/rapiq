@@ -47,7 +47,10 @@ function buildColumns(node: SelectionNode) : Record<string, boolean> {
     const columns : Record<string, boolean> = {};
 
     node.picks.forEach((pick) => {
-        columns[pick] = true;
+        // a pick of a selected relation is no column (see materialize).
+        if (!node.children.has(pick)) {
+            columns[pick] = true;
+        }
     });
 
     node.operands.forEach((operand) => {
@@ -61,7 +64,9 @@ function materializeChildren(node: SelectionNode) : Record<string, any> {
     const output : Record<string, any> = {};
 
     node.children.forEach((child, name) => {
-        output[name] = materialize(child);
+        output[name] = node.picks.has(name) ?
+            materializeWhole(child) :
+            materialize(child);
     });
 
     return output;
@@ -70,8 +75,20 @@ function materializeChildren(node: SelectionNode) : Record<string, any> {
 /**
  * A pick of the property itself wins over a refinement of it:
  * `fields: ['realm', 'realm.name']` hydrates the whole relation,
- * matching the `@rapiq/adapter-memory` projection contract.
+ * matching the `@rapiq/adapter-memory` projection contract. The
+ * relations selected below it stay (the relation of rows a key resolver
+ * loads, say): `with` alone keeps every scalar alongside them.
  */
+function materializeWhole(node: SelectionNode) : true | Record<string, any> {
+    if (node.args) {
+        return materialize(node);
+    }
+
+    const children = materializeChildren(node);
+
+    return Object.keys(children).length > 0 ? { with: children } : true;
+}
+
 function materialize(node: SelectionNode) : true | Record<string, any> {
     if (node.args) {
         return Object.keys(node.args).length > 0 ? node.args : true;

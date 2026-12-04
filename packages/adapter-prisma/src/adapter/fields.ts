@@ -45,13 +45,17 @@ function descend(node: SelectionNode, segments: string[]) : SelectionNode {
 /**
  * A pick of the property itself wins over a refinement of it:
  * `fields: ['realm', 'realm.name']` hydrates the whole relation,
- * matching the `@rapiq/adapter-memory` projection contract.
+ * matching the `@rapiq/adapter-memory` projection contract. The
+ * relations selected below it stay (the relation of rows a key resolver
+ * loads, say): `include` keeps every scalar alongside them.
  */
 function buildSelect(node: SelectionNode, children: Record<string, any>) : Record<string, any> {
     const select : Record<string, any> = { ...children };
 
     node.picks.forEach((pick) => {
-        select[pick] = true;
+        const child = node.children.get(pick);
+
+        select[pick] = child ? materializeWhole(child) : true;
     });
 
     node.operands.forEach((operand) => {
@@ -69,6 +73,20 @@ function materializeChildren(node: SelectionNode) : Record<string, any> {
     });
 
     return output;
+}
+
+/**
+ * A relation picked whole: every scalar, and the relations selected
+ * below it.
+ */
+function materializeWhole(node: SelectionNode) : true | Record<string, any> {
+    if (node.args) {
+        return materialize(node);
+    }
+
+    const children = materializeChildren(node);
+
+    return Object.keys(children).length > 0 ? { include: children } : true;
 }
 
 function materialize(node: SelectionNode) : true | Record<string, any> {
