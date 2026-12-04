@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.6.0](https://github.com/tada5hi/rapiq/compare/adapter-drizzle-v2.5.1...adapter-drizzle-v2.6.0) (2026-12-04)
+
+
+### Features
+
+* **adapter-drizzle:** add assertSchemaMatchesTable and correct the fields hook docs ([#1021](https://github.com/tada5hi/rapiq/issues/1021)) ([91a8948](https://github.com/tada5hi/rapiq/commit/91a8948134c4eeaceb90705ab9753f769e8203c2))
+* keyed relations over key-value side tables ([#1016](https://github.com/tada5hi/rapiq/issues/1016)) ([580b469](https://github.com/tada5hi/rapiq/commit/580b469d17661a3410a18bd64f9af4c365cc0435))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.5.1 to ^2.6.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.5.1 to ^2.6.0
+
 ## [2.5.1](https://github.com/tada5hi/rapiq/compare/adapter-drizzle-v2.5.0...adapter-drizzle-v2.5.1) (2026-11-23)
 
 

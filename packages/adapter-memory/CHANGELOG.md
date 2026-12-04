@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.6.0](https://github.com/tada5hi/rapiq/compare/adapter-memory-v2.5.1...adapter-memory-v2.6.0) (2026-12-04)
+
+
+### Features
+
+* keyed relations over key-value side tables ([#1016](https://github.com/tada5hi/rapiq/issues/1016)) ([580b469](https://github.com/tada5hi/rapiq/commit/580b469d17661a3410a18bd64f9af4c365cc0435))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.5.1 to ^2.6.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.5.1 to ^2.6.0
+
 ## [2.5.1](https://github.com/tada5hi/rapiq/compare/adapter-memory-v2.5.0...adapter-memory-v2.5.1) (2026-11-23)
 
 
