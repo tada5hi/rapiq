@@ -89,7 +89,7 @@ function isListed(list: string[] | undefined, name: string, strict: boolean) : b
 
 /**
  * The effective relations allow-list: a default entry counts as allowed,
- * and a default without `allowed` becomes the allow-lis
+ * and a default without `allowed` becomes the allow-list
  * (relations.md, Default includes).
  */
 function relationsAllowList(schema: SchemaModel) : string[] | undefined {
@@ -214,7 +214,7 @@ function fieldsAllowList(schema: SchemaModel) : string[] | undefined {
  */
 function checkLeaf(schema: SchemaModel, parameter: Leaf, name: string) : Verdict {
     // the root's key-value names are routed to checkKeyValue before a leaf
-    // is reached, so a key-value name here sits below another roo
+    // is reached, so a key-value name here sits below another root
     // (relations.md, Key-value relations: refused for every parameter).
     if (schema.keyValue.includes(name)) {
         return refuse(`key-value relation '${name}' of '${schema.name}' is not at the query root`);
@@ -372,9 +372,9 @@ function checkRelationsPath(
 
 export type CheckPathOptions = {
     /**
-     * The include was added by the root schema's `relations.default`, no
+     * The include was added by the root schema's `relations.default`, not
      * requested by the client. Defaults are server-authored and bypass the
-     * relations `validate` / `validateMany` hooks (relations.md, Defaul
+     * relations `validate` / `validateMany` hooks (relations.md, Default
      * includes), so with `parameter: 'relations'` the relations hook (the
      * model's `deny.relations`) is not consulted; the allow-list and every
      * other rule still apply. Leave it unset when a client filter, field or
@@ -447,7 +447,28 @@ export function checkPath(
         return owner;
     }
 
-    return checkLeaf(owner.schema, parameter, segments[segments.length - 1] as string);
+    const leaf = checkLeaf(owner.schema, parameter, segments[segments.length - 1] as string);
+
+    if (!leaf.permitted || parameter !== 'filters') {
+        return leaf;
+    }
+
+    return checkRootFilters(root, segments);
+}
+
+/**
+ * The root schema's filters hook judges every leaf under its full path
+ * from the query root, a leaf a related schema owns too (filters.md,
+ * Schema options): `realm.secret`, wherever the client spelled it.
+ */
+function checkRootFilters(root: SchemaModel, segments: string[]) : Verdict {
+    const path = segments.filter((segment) => segment !== ITSELF).join('.');
+
+    if (path && root.deny.filters.includes(path)) {
+        return refuse(`'${path}' is denied by the filters hook of the root '${root.name}'`);
+    }
+
+    return PERMIT;
 }
 
 /**
@@ -553,12 +574,21 @@ function resolveTargets(model: GraphModel, target: string | string[]) : Resoluti
         schema: root,
         root: true,
     };
+    const path : string[] = [];
 
     for (const element of chain) {
         const next = resolveTarget(model, scope, element);
 
         if (!next.permitted) {
             return next;
+        }
+
+        path.push(...element.split('.'));
+
+        const verdict = checkRootFilters(root, path);
+
+        if (!verdict.permitted) {
+            return verdict;
         }
 
         scope = next.scope;
@@ -593,6 +623,14 @@ export function checkInteriorPath(
 
     if (!resolution.permitted) {
         return resolution;
+    }
+
+    const chain = Array.isArray(target) ? target : [target];
+    const absolute = [...chain, interior].flatMap((segment) => segment.split('.'));
+    const root = checkRootFilters(model.schemas[model.root] as SchemaModel, absolute);
+
+    if (!root.permitted) {
+        return root;
     }
 
     if (interior === ITSELF) {

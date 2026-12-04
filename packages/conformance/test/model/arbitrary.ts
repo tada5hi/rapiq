@@ -181,6 +181,14 @@ function schemaModel(
     const relationLike = [...Object.keys(skeleton.relations), ...skeleton.keyValue];
     const keyValuePaths = skeleton.keyValue
         .flatMap((relation) => KEY_VALUE_KEY_POOL.map((key) => `${relation}.${key}`));
+    // the root's filters hook judges every leaf under its full path, so it
+    // may deny a column of a related schema (`realm.secret`) the related
+    // schema's own hook accepts.
+    const relatedPaths = skeleton.name === 's0' ?
+        Object.entries(skeleton.relations).flatMap(
+            ([relation, target]) => (byName[target]?.columns ?? []).map((column) => `${relation}.${column}`),
+        ) :
+        [];
 
     return fc.record({
         strict: fc.boolean(),
@@ -206,7 +214,7 @@ function schemaModel(
         }),
         deny: fc.record({
             fields: fc.subarray([...skeleton.columns, ...keyValuePaths]),
-            filters: fc.subarray([...skeleton.columns, ...keyValuePaths]),
+            filters: fc.subarray([...skeleton.columns, ...keyValuePaths, ...relatedPaths]),
             sorts: fc.subarray(skeleton.columns),
             relations: fc.subarray(relationLike),
         }),
