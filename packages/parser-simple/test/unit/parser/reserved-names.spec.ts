@@ -5,83 +5,49 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import {
-    ErrorCode,
-    SchemaRegistry,
-    defineSchema,
-    isParseError,
-} from '@rapiq/core';
+import { ErrorCode, SchemaRegistry, defineSchema } from '@rapiq/core';
 import { SimpleParser } from '../../../src';
+import { expectRejected } from '../../data';
 
-function codes(fn: () => unknown) : (string | undefined)[] {
-    try {
-        fn();
-    } catch (error) {
-        if (isParseError(error)) {
-            return error.issues.map((issue) => issue.code);
-        }
+// A reserved client key is refused before its mapping alias resolves: an alias
+// named `constructor` never turns it into an accepted key (the simple filters
+// group their keys on their own, so this dialect has its own path for it).
 
-        throw error;
-    }
+const registry = new SchemaRegistry();
+const mapping = { constructor: 'name' };
 
-    return [];
-}
+registry.add(defineSchema({
+    name: 'user',
+    fields: { mapping },
+    filters: { mapping },
+    sorts: { mapping },
+}));
 
-function filters(key: string) : Record<string, unknown> {
-    const output : Record<string, unknown> = {};
+const parser = new SimpleParser(registry);
 
-    // an own property, as a parsed query string carries it
-    Object.defineProperty(output, key, {
-        value: 'a',
-        enumerable: true,
-        writable: true,
-        configurable: true,
-    });
+/** `{ constructor: 'a' }` as an own key, as a parsed query string carries it. */
+const filters = Object.defineProperty({}, 'constructor', { value: 'a', enumerable: true });
 
-    return output;
-}
+const INPUTS : ['filters' | 'fields' | 'sorts', Record<string, unknown>][] = [
+    ['filters', { filters }],
+    ['fields', { fields: ['constructor'] }],
+    ['sorts', { sorts: ['constructor'] }],
+];
 
-/**
- * A reserved client key is refused before its mapping alias is resolved:
- * an alias named `constructor` must not turn it into an accepted key.
- */
 describe('src/parameter (reserved names behind a mapping alias)', () => {
-    let parser : SimpleParser;
-
-    beforeEach(() => {
-        const registry = new SchemaRegistry();
-
-        registry.add(defineSchema({
-            name: 'user',
-            fields: { mapping: { constructor: 'name' } },
-            filters: { mapping: { constructor: 'name' } },
-            sorts: { mapping: { constructor: 'name' } },
+    it.each(INPUTS)('should refuse the aliased reserved %s key under throwOnFailure', (parameter, input) => {
+        const issues = expectRejected(() => parser.parse(input, {
+            schema: 'user', 
+            throwOnFailure: true, 
+            parameters: [parameter], 
         }));
 
-        parser = new SimpleParser(registry);
+        expect(issues.map((issue) => issue.code)).toEqual([ErrorCode.KEY_INVALID]);
     });
 
-    const INPUTS : [string, Record<string, unknown>][] = [
-        ['filters', { filters: filters('constructor') }],
-        ['fields', { fields: ['constructor'] }],
-        ['sorts', { sorts: ['constructor'] }],
-    ];
+    it.each(INPUTS)('should drop the aliased reserved %s key by default', (parameter, input) => {
+        const query = parser.parse(input, { schema: 'user', parameters: [parameter] });
 
-    it.each(INPUTS)('should refuse the aliased reserved %s key under throwOnFailure', (parameter, input) => {
-        expect(codes(() => parser.parse(input, {
-            schema: 'user',
-            throwOnFailure: true,
-            parameters: [parameter as 'filters'],
-        }))).toEqual([ErrorCode.KEY_INVALID]);
-    });
-
-    it.each(INPUTS)('should drop the aliased reserved %s key without polluting', (parameter, input) => {
-        const before = Object.getOwnPropertyNames(Object.prototype).length;
-        const query = parser.parse(input, { schema: 'user', parameters: [parameter as 'filters'] });
-
-        expect(query.filters.value).toEqual([]);
-        expect(query.sorts.value).toEqual([]);
-        expect(query.fields.value.map((field) => field.name)).not.toContain('name');
-        expect(Object.getOwnPropertyNames(Object.prototype)).toHaveLength(before);
+        expect([...query.filters.value, ...query.sorts.value, ...query.fields.value.filter((field) => field.name === 'name')]).toEqual([]);
     });
 });

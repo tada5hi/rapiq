@@ -5,27 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import {
-    ErrorCode,
-    SchemaRegistry,
-    defineSchema,
-    isParseError,
-} from '@rapiq/core';
+import { ErrorCode, SchemaRegistry, defineSchema } from '@rapiq/core';
 import { SimpleParser } from '../../../src';
-
-function codes(fn: () => unknown) : (string | undefined)[] {
-    try {
-        fn();
-    } catch (error) {
-        if (isParseError(error)) {
-            return error.issues.map((issue) => issue.code);
-        }
-
-        throw error;
-    }
-
-    return [];
-}
+import { expectRejected } from '../../data';
 
 /**
  * A key may be a field and the prefix of another key at once
@@ -63,10 +45,12 @@ describe('src/parameter/filters (leaf next to a dotted key)', () => {
         [{ name: 'a', 'name.x': 'b' }],
         [{ 'name.x': 'b', name: 'a' }],
     ])('should refuse the dotted key of %j under throwOnFailure', (filters) => {
-        expect(codes(() => parser.parse({ filters }, {
+        const issues = expectRejected(() => parser.parse({ filters }, {
             schema: 'user',
             throwOnFailure: true,
             parameters: ['filters'],
-        }))).toEqual([ErrorCode.KEY_PATH_INVALID]);
+        }));
+
+        expect(issues.map((issue) => issue.code)).toEqual([ErrorCode.KEY_PATH_INVALID]);
     });
 });
