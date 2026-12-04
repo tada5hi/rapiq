@@ -110,11 +110,13 @@ export class SortsSchema<
             return;
         }
 
-        this.default = this.options.default;
-        this.defaultKeys = Object.keys(this.default);
-        this.defaultIsUndefined = false;
+        const keys = Object.keys(this.options.default);
 
-        assertWildcardEntries(this.defaultKeys, { forbidden: 'sorts.default names the keys sorted by' });
+        assertWildcardEntries(keys, { forbidden: 'sorts.default names the keys sorted by' });
+
+        this.default = this.options.default;
+        this.defaultKeys = keys;
+        this.defaultIsUndefined = false;
     }
 
     protected buildAllowed() {
@@ -137,9 +139,9 @@ export class SortsSchema<
             return;
         }
 
+        assertWildcardEntries(this.options.allowed);
+
         this.allowed = this.options.allowed;
         this.allowedIsUndefined = false;
-
-        assertWildcardEntries(this.allowed);
     }
 }

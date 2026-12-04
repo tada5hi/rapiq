@@ -45,9 +45,6 @@ export class FieldsSchema<
         this.setDefault(this.options.default);
         this.setAllowed(this.options.allowed);
 
-        assertWildcardEntries(this.allowed);
-        assertWildcardEntries(this.default, { forbidden: 'fields.default names what is read; list the prefix itself' });
-
         this.initReverseMapping();
     }
 
@@ -77,6 +74,8 @@ export class FieldsSchema<
             return;
         }
 
+        assertWildcardEntries(input, { forbidden: 'fields.default names what is read; list the prefix itself' });
+
         this.default = input;
         this.defaultIsUndefined = false;
     }
@@ -88,6 +87,8 @@ export class FieldsSchema<
 
             return;
         }
+
+        assertWildcardEntries(input);
 
         this.allowed = input;
         this.allowedIsUndefined = false;

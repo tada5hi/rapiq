@@ -82,6 +82,26 @@ describe('wildcard allow-list entries', () => {
                 .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_WILDCARD_INVALID }));
         });
 
+        it('refuses a malformed wildcard or a wildcard default set after construction', () => {
+            const schema = defineSchema({
+                name: 'x',
+                fields: { allowed: ['id', 'attributes.*'] },
+                filters: { allowed: ['id', 'attributes.*'] },
+            });
+
+            expect(() => schema.fields.setDefault(['attributes.*'] as any))
+                .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_WILDCARD_INVALID }));
+            expect(() => schema.fields.setAllowed(['a.**'] as any))
+                .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_WILDCARD_INVALID }));
+            expect(() => schema.filters.setAllowed(['a.b.*'] as any))
+                .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_WILDCARD_INVALID }));
+
+            // a refused list is never assigned
+            expect(schema.fields.default).toEqual([]);
+            expect(schema.fields.allowed).toEqual(['id', 'attributes.*']);
+            expect(schema.filters.allowed).toEqual(['id', 'attributes.*']);
+        });
+
         it('refuses a wildcard prefix the schema also declares a relation', () => {
             expect(() => defineSchema({
                 name: 'x',

@@ -69,7 +69,6 @@ export class FiltersSchema<
         this.setCaseSensitive(this.options.caseSensitive);
 
         this.assertArrays();
-        assertWildcardEntries(this.allowed);
     }
 
     /**
@@ -164,6 +163,8 @@ export class FiltersSchema<
 
             return;
         }
+
+        assertWildcardEntries(input);
 
         this.allowed = input;
         this.allowedIsUndefined = false;
