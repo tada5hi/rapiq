@@ -188,11 +188,20 @@ export class Fields implements IFields {
      * deliberately consumed (execute() resolves it), but a value gate
      * is orthogonal metadata and must survive, so a gated field cannot
      * lose its gate by being run through the projection resolver.
+     *
+     * A name listed more than once keeps the key gate of every occurrence:
+     * they compose with `and()`, as on merge.
      */
     protected rebuild(name: string) : IField {
-        const source = this.value.find((item) => item.name === name);
+        const sources = this.value.filter((item) => item.name === name);
+        const source = sources[0];
 
-        return new Field(name, undefined, source?.valueGate ?? source?.condition, source?.keyGate);
+        const keyGate = sources.reduce<ICondition | undefined>(
+            (output, item) => composeKeyGates(output, item.keyGate),
+            undefined,
+        );
+
+        return new Field(name, undefined, source?.valueGate ?? source?.condition, keyGate);
     }
 
     protected toUnique(input: string[]) : string[] {

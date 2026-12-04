@@ -261,6 +261,20 @@ describe('wildcard allow-list entries', () => {
 
             expect(output.value[0]!.keyGate).toBe(gate);
         });
+
+        it('composes the key gates of every occurrence of a name', () => {
+            const left = not(eq(ITSELF, 'a'));
+            const right = not(eq(ITSELF, 'b'));
+            const fields = new Fields([
+                new Field('attributes', undefined, undefined, left),
+                new Field('attributes', FieldOperator.INCLUDE, undefined, right),
+            ]);
+
+            for (const output of [fields.execute(options), fields.execute({ default: [], allowed: [] })]) {
+                expect(output.value.map((field) => field.name)).toEqual(['attributes']);
+                expect(output.value[0]!.keyGate).toEqual(and(left, right));
+            }
+        });
     });
 
     describe('key gate', () => {
