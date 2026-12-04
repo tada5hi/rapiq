@@ -49,18 +49,18 @@ function buildScope(user?: Hook, realm?: Hook, throwOnFailure?: { user?: boolean
         schemaMapping: { realm: 'realm' },
         relations: { allowed: ['realm', 'attributes'], keyValue: ['attributes'] },
         filters: {
-            arrays: ['tags'], 
-            validate: user, 
-            throwOnFailure: throwOnFailure?.user, 
+            arrays: ['tags'],
+            validate: user,
+            throwOnFailure: throwOnFailure?.user,
         },
     }));
     registry.add(defineSchema({
         name: 'realm',
         schemaMapping: { owner: 'user' },
         filters: {
-            arrays: ['tags'], 
-            validate: realm, 
-            throwOnFailure: throwOnFailure?.realm, 
+            arrays: ['tags'],
+            validate: realm,
+            throwOnFailure: throwOnFailure?.realm,
         },
     }));
 
@@ -190,15 +190,44 @@ describe('src/parser/parameter/filters/validate.ts (owner and root hooks)', () =
             ['ITSELF returned for a dotted leaf', and(eq('realm.name', 'x')), undefined, append(eq(ITSELF, 'x'))],
             ['a residual on the column path itself', and(elemMatch('tags', eq('label', 'x'))), when('tags.label', append(eq('tags', 'x'))), undefined],
             [
-                'a conjunct mixing element and outside fields',
-                and(elemMatch('tags', eq('label', 'x'))),
-                when('tags.label', append(or(eq('tags.kind', 'k'), eq('tenant_id', 't1')))),
+                'a related replacement leaving nothing inside the element',
+                and(elemMatch('realm', elemMatch('tags', eq('label', 'x')))),
                 undefined,
+                when('tags.label', () => eq('kind', 'k')),
             ],
-            ['a replacement leaving nothing inside the element', and(elemMatch('tags', eq('label', 'x'))), when('tags.label', () => eq('tenant_id', 't1')), undefined],
         ])('should refuse %s', (_, input, user, realm) => {
             expect(() => validate(buildScope(user, realm), input))
                 .toThrowError(expect.objectContaining({ name: SchemaError.name, code: ErrorCode.KEY_INVALID }));
+        });
+
+        it('should name the replacement field that cannot be placed', () => {
+            const scope = buildScope(undefined, when('tags.label', () => eq('kind', 'k')));
+
+            expect(() => validate(scope, and(elemMatch('realm', elemMatch('tags', eq('label', 'x'))))))
+                .toThrowError(/addresses kind, which cannot be placed at realm\.tags/);
+        });
+
+        // the client chooses the spelling: an elemMatch interior must not turn the root hook's result into a 500.
+        describe.each<[string, string, IFilters, IFilters]>([
+            ['a relation interior', 'realm.name', and(elemMatch('realm', eq('name', 'x'))), and(eq('realm.name', 'x'))],
+            ['an array element', 'tags.label', and(elemMatch('tags', eq('label', 'x'))), and(eq('tags.label', 'x'))],
+            ['a related array element', 'realm.tags.label', and(elemMatch('realm', elemMatch('tags', eq('label', 'x')))), and(eq('realm.tags.label', 'x'))],
+        ])('a root replacement that cannot be placed in %s', (_, field, interior, dotted) => {
+            it.each<[string, Hook, ICondition]>([
+                ['nothing left at the leaf', when(field, () => eq('realm_id', 'r1')), and(eq('realm_id', 'r1'))],
+                ['a conjunct mixing inside and outside fields', when(field, (leaf) => or(leaf, eq('public', true))), and(or(dotted.value[0]!, eq('public', true)))],
+            ])('should reject the leaf for %s, but place it for the dotted spelling', async (__, hook, placed) => {
+                const scope = buildScope(hook);
+                const strict = buildScope(hook, undefined, { user: true });
+                const collector = new IssueCollector();
+
+                expect(validate(scope, interior)).toBeUndefined();
+                expect(await applyFiltersSchemaValidationAsync(interior, scope.schema, undefined, { scope })).toBeUndefined();
+                expect(() => validate(strict, interior)).toThrowError(expect.objectContaining({ code: ErrorCode.KEY_VALIDATE_REJECTED }));
+                expect(validate(strict, interior, { issueCollector: collector })).toBeUndefined();
+                expect(collector.failed).toBe(true);
+                expect(validate(scope, dotted)).toEqual(placed);
+            });
         });
     });
 

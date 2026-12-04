@@ -167,6 +167,22 @@ type Result = {
 
 const NOTHING : Result = { condition: undefined, hoisted: [] };
 
+/**
+ * A replacement the walk cannot split across the interior and its
+ * enclosing positions, with the field that does not fit.
+ */
+type Unplaced = {
+    unplaced: string,
+};
+
+/**
+ * What the hooks of a leaf settle to: the placed replacement, or the
+ * root hook whose replacement could not be placed in an interior.
+ */
+type Settled = Result | {
+    rejected: View,
+};
+
 function joinPath(base: string, field: string) : string {
     if (!base || !field) {
         return base || field;
@@ -378,7 +394,7 @@ function levelOf(field: string | null, view: View, position: Position) : Positio
  * addresses must belong to the same one, and a conjunct carrying the
  * hook's own leaf stays at the leaf's position.
  */
-function levelOfConjunct(input: ICondition, view: View, position: Position) : Position {
+function levelOfConjunct(input: ICondition, view: View, position: Position) : Position | Unplaced {
     const fields : (string | null)[] = [];
 
     collectFields(input, view.leaf, fields);
@@ -389,7 +405,7 @@ function levelOfConjunct(input: ICondition, view: View, position: Position) : Po
         const next = levelOf(field, view, position);
 
         if (level && next !== level) {
-            throw SchemaError.filterReplacementUnplaceable(field ?? 'a custom condition', describePosition(position));
+            return { unplaced: field ?? 'a custom condition' };
         }
 
         level = next;
@@ -447,14 +463,16 @@ function relativize(
  * addressing only fields outside that position (a tenant residual on a
  * root field, returned for a leaf inside an `elemMatch`) is hoisted to
  * the deepest enclosing position it belongs to; what stays at the leaf's
- * position must not be empty.
+ * position must not be empty. A replacement that cannot be split that way
+ * (a conjunct mixing fields inside and outside the interior, or nothing
+ * left at the leaf's position) comes back as {@link Unplaced}.
  */
 function placeOutput(
     output: ICondition,
     view: View,
     position: Position,
     original: IFilter,
-) : Result {
+) : Result | Unplaced {
     if (output === view.leaf) {
         return { condition: original, hoisted: [] };
     }
@@ -462,7 +480,17 @@ function placeOutput(
     const conjuncts = isFilters(output) && output.operator === FilterCompoundOperator.AND ?
         output.value :
         [output];
-    const levels = conjuncts.map((conjunct) => levelOfConjunct(conjunct, view, position));
+    const levels : Position[] = [];
+
+    for (const conjunct of conjuncts) {
+        const level = levelOfConjunct(conjunct, view, position);
+
+        if ('unplaced' in level) {
+            return level;
+        }
+
+        levels.push(level);
+    }
 
     const unsplit = levels.every((level) => level === position);
 
@@ -490,7 +518,11 @@ function placeOutput(
     }
 
     if (here.length === 0) {
-        throw SchemaError.filterReplacementUnplaceable(view.leaf.field, describePosition(position));
+        const fields : (string | null)[] = [];
+
+        collectFields(conjuncts[0]!, view.leaf, fields);
+
+        return { unplaced: fields[0] ?? 'a custom condition' };
     }
 
     return {
@@ -529,18 +561,34 @@ function substitute(input: ICondition, from: ICondition, to: ICondition) : ICond
  * Compose the replacements of the hooks that accepted a leaf (see
  * {@link viewsOf}), outside in: the root hook's replacement around the
  * owner hook's.
+ *
+ * A replacement that cannot be placed in an interior is a rejection of
+ * the leaf when the root hook returned it: the root hook speaks full
+ * paths, and the client chooses between the dotted and the `elemMatch`
+ * spelling of the same leaf, so that choice must not turn a request into
+ * a server error. From the hook of a related schema it stays a
+ * `SchemaError`.
  */
 function settle(
     leaf: IFilter,
     position: Position,
     views: View[],
     outputs: ICondition[],
-) : Result {
+) : Settled {
     let condition : ICondition = leaf;
     const hoisted : Hoisted[] = [];
 
     for (const [index, view] of views.entries()) {
         const placed = placeOutput(outputs[index]!, view, position, leaf);
+
+        if ('unplaced' in placed) {
+            if (view.origin === '') {
+                return { rejected: view };
+            }
+
+            throw SchemaError.filterReplacementUnplaceable(placed.unplaced, describePosition(position));
+        }
+
         const replacement = placed.condition!;
 
         // only nodes the hook introduced are its residual: neither the leaf
@@ -619,9 +667,9 @@ function rootPosition(schema: FiltersSchema, options: FiltersValidationOptions) 
     }
 
     return {
-        kind: 'schema', 
-        schema, 
-        base: '', 
+        kind: 'schema',
+        schema,
+        base: '',
     };
 }
 
@@ -704,6 +752,12 @@ function validateSync(
 
         const settled = settle(leaf, position, views, outputs);
 
+        if ('rejected' in settled) {
+            rejectLeaf(leaf, settled.rejected.schema, options);
+
+            return NOTHING;
+        }
+
         return attach(settled.condition!, [...hoisted, ...settled.hoisted], position);
     }
 
@@ -771,6 +825,12 @@ async function validateAsync(
 
         const settled = settle(leaf, position, views, outputs);
 
+        if ('rejected' in settled) {
+            rejectLeaf(leaf, settled.rejected.schema, options);
+
+            return NOTHING;
+        }
+
         return attach(settled.condition!, [...hoisted, ...settled.hoisted], position);
     }
 
@@ -820,9 +880,10 @@ async function validateAsync(
  * takes its place. A replacement is placed back at the leaf's position,
  * its fields re-prefixed (or, inside an element, re-relativized); a
  * top-level conjunct addressing only fields outside an `elemMatch`
- * interior is hoisted next to that `elemMatch` leaf. One that cannot be
- * placed throws a `SchemaError`. The judging schema's failure policy
- * governs a rejection.
+ * interior is hoisted next to that `elemMatch` leaf. A root hook's
+ * replacement that cannot be split that way rejects the leaf; any other
+ * replacement that cannot be placed throws a `SchemaError`. The judging
+ * schema's failure policy governs a rejection.
  */
 export function applyFiltersSchemaValidation(
     input: IFilters,
