@@ -5,7 +5,9 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
+import type { Scalar } from '@rapiq/core';
 import { ITSELF } from '@rapiq/core';
+import { parseFilterScalar } from '@rapiq/parser-simple';
 
 export type LeafOperator = 'eq' | 'ne' | 'in' | 'gt' | 'null';
 
@@ -81,18 +83,28 @@ export function toExpression(input: AbstractCondition) : string {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * A document value carries the type the wire dialects coerce the same
+ * string to: the wire is untyped and coerces quoted numerals
+ * (packages/parser-expression.md, The language; filters.md, Legacy simple
+ * input), a document is typed and coerces nothing (packages/parser-mongo.md, The dialect).
+ */
+function typed(value: string | string[]) : Scalar {
+    return parseFilterScalar(first(value));
+}
+
 function toMongoOperator(input: Extract<AbstractCondition, { kind: 'leaf' }>) : Record<string, unknown> {
     switch (input.op) {
         case 'null':
             return { $eq: null };
         case 'ne':
-            return { $ne: first(input.value) };
+            return { $ne: typed(input.value) };
         case 'in':
-            return { $in: many(input.value) };
+            return { $in: many(input.value).map(typed) };
         case 'gt':
-            return { $gt: first(input.value) };
+            return { $gt: typed(input.value) };
         default:
-            return { $eq: first(input.value) };
+            return { $eq: typed(input.value) };
     }
 }
 
@@ -179,7 +191,8 @@ function toSimpleValue(input: Extract<AbstractCondition, { kind: 'leaf' }>) : st
 /**
  * The legacy simple dialect (filters.md, Legacy simple input): one key
  * per field, an AND of leaves only. Anything else (a compound, an array
- * operator, a field named twice) is not expressible: `undefined`.
+ * operator, a field named twice, a one-value `in`, which the comma list
+ * cannot tell from `eq`) is not expressible: `undefined`.
  */
 export function toSimple(input: AbstractCondition) : Record<string, unknown> | undefined {
     const leaves = input.kind === 'and' ? input.children : [input];
@@ -187,6 +200,10 @@ export function toSimple(input: AbstractCondition) : Record<string, unknown> | u
 
     for (const leaf of leaves) {
         if (leaf.kind !== 'leaf' || Object.hasOwn(output, leaf.field)) {
+            return undefined;
+        }
+
+        if (leaf.op === 'in' && many(leaf.value).length < 2) {
             return undefined;
         }
 
