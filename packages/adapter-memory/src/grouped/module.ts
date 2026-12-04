@@ -18,13 +18,16 @@ import {
     GroupFunction,
     Sorts,
     assertGroupedQuery,
+    assertKeyUsage,
     isBucketUnit,
     resolveGroupedSorts,
     toDate,
 } from '@rapiq/core';
 import { resolvePath } from '../helpers';
+import { createKeyResolverSet } from '../keys';
 import type { ApplyOutput, QueryVisitorOptions  } from '../types';
 import { FiltersVisitor, PaginationVisitor, SortsVisitor } from '../parameter';
+import { compileStrict } from '../parameter/filters/strict';
 
 type GroupReader = (record: unknown) => unknown;
 
@@ -164,6 +167,21 @@ export function compileGroupedQuery(
 ) : (data: unknown[]) => ApplyOutput<ObjectLiteral> {
     assertGroupedQuery(query);
 
+    const keys = createKeyResolverSet(options.keyResolvers, compileStrict);
+
+    if (keys) {
+        keys.validate();
+
+        // a claimed key is no property of the records: refused as a
+        // group or a measure. The sorts of a grouped read name its output.
+        assertKeyUsage({
+            fields: query.fields,
+            sorts: new Sorts([]),
+            groups: query.groups,
+            aggregates: query.aggregates,
+        }, (name) => keys.resolve(name));
+    }
+
     const groups = (query.groups?.value ?? []).map((group) => ({
         key: group.key,
         read: compileGroup(group),
@@ -173,7 +191,7 @@ export function compileGroupedQuery(
         reduce: compileAggregate(aggregate),
     }));
 
-    const predicate = query.filters.accept(new FiltersVisitor({ caseSensitive: options.caseSensitive }));
+    const predicate = query.filters.accept(new FiltersVisitor({ caseSensitive: options.caseSensitive }, keys));
     const comparator = new Sorts(resolveGroupedSorts(query)).accept(new SortsVisitor<ObjectLiteral>());
     const slicer = query.pagination.accept(new PaginationVisitor());
     const { limit, offset } = query.pagination;
@@ -186,11 +204,11 @@ export function compileGroupedQuery(
             buckets.set(JSON.stringify([]), { values: [], records: [] });
         }
 
-        for (const record of data) {
-            if (!predicate(record)) {
-                continue;
-            }
+        const matched = keys ?
+            keys.evaluate(() => data.filter((record) => predicate(record))) :
+            data.filter((record) => predicate(record));
 
+        for (const record of matched) {
             const values = groups.map((group) => group.read(record));
             // JSON keeps 1 and '1' apart and reads a Date as its ISO instant;
             // a bigint, which JSON refuses, is tagged to stay apart too.

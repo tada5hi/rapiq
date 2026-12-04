@@ -6,6 +6,9 @@
  */
 
 export * from './grouped';
+export { keyRowsResolver } from './key-value';
+export type { KeyRowsResolverOptions } from './key-value';
+export type { MemoryKeyResolver } from './keys';
 export * from './module';
 export type { QueryVisitorOptions } from './types';
 export * from './parameter';

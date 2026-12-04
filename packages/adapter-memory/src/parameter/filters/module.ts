@@ -16,6 +16,8 @@ import {
     interpretPlan,
     planCondition,
 } from '@rapiq/core';
+import type { MemoryKeySet } from '../../keys';
+import { createKeyResolverSet } from '../../keys';
 import type { Predicate } from '../../types';
 import { createBoundPredicate } from './binding';
 import { FiltersCompiler } from './compiler';
@@ -24,8 +26,30 @@ import type { FiltersVisitorOptions } from './types';
 export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisitor<Predicate> {
     protected options : FiltersVisitorOptions;
 
-    constructor(options: FiltersVisitorOptions = {}) {
+    protected keys : MemoryKeySet | undefined;
+
+    /**
+     * @param options
+     * @param keys the key resolvers of `options.keyResolvers`, already
+     * checked (shared by a compiled query; experimental).
+     */
+    constructor(options: FiltersVisitorOptions = {}, keys?: MemoryKeySet) {
         this.options = options;
+
+        if (keys) {
+            this.keys = keys;
+        } else {
+            // a resolver compiles its server-authored row restrictions
+            // case-sensitively.
+            this.keys = createKeyResolverSet(
+                options.keyResolvers,
+                (condition) => new FiltersVisitor({ caseSensitive: true }).compile(condition),
+            );
+
+            if (this.keys) {
+                this.keys.validate();
+            }
+        }
     }
 
     visitFilters(expr: IFilters) : Predicate {
@@ -58,6 +82,6 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
     }
 
     protected createCompiler() : FiltersCompiler {
-        return new FiltersCompiler();
+        return new FiltersCompiler(this.keys);
     }
 }

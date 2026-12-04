@@ -1,0 +1,59 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import type { KeyLoad, KeyLoaded, KeyResolverSet } from '@rapiq/adapter-kit';
+import type { ICondition, IKeyResolver, ObjectLiteral } from '@rapiq/core';
+import type { Predicate } from '../types';
+
+/**
+ * What a key resolver of `@rapiq/adapter-memory` evaluates in.
+ */
+export type MemoryKeyContext = {
+    /**
+     * Compile a server-authored condition (a restriction of the rows a
+     * resolver reads, say) into a predicate, by the plan rules of a
+     * filter and case-sensitively.
+     */
+    compile(condition: ICondition): Predicate,
+    /**
+     * The value `build` answers for `token`, built once per evaluation
+     * of the query (an `apply()` of a page of records) and anew outside
+     * one: a resolver indexes the rows it reads when the query runs this
+     * way, never when it is compiled.
+     */
+    memo<T>(token: object, build: () => T): T,
+};
+
+/**
+ * The fragment a filter leaf on a claimed key becomes: a predicate over
+ * a record of the key's scope (the root record, or the element bound to
+ * the relation path, `null` for an absent one).
+ */
+export type MemoryKeyFragment = Predicate;
+
+/**
+ * One batched load of a key resolver of `@rapiq/adapter-memory`: the
+ * generic load shape (`scope`, `parentKey`) and the rows it reads for
+ * the parent ids of its scope.
+ */
+export type MemoryKeyLoad = KeyLoad & {
+    read(parentIds: unknown[]): ObjectLiteral[],
+};
+
+/**
+ * A key resolver of `@rapiq/adapter-memory`.
+ */
+export type MemoryKeyResolver = IKeyResolver<MemoryKeyContext, MemoryKeyFragment, MemoryKeyLoad[], KeyLoaded<MemoryKeyLoad>>;
+
+/**
+ * The key resolvers of a compiled query or filter, and how one
+ * evaluation of it runs (see `MemoryKeyContext.memo`). Not part of the
+ * package's exports.
+ */
+export type MemoryKeySet = KeyResolverSet<MemoryKeyContext, MemoryKeyResolver> & {
+    evaluate<R>(fn: () => R): R,
+};
