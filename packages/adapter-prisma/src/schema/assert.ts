@@ -5,16 +5,19 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { createServedKeys, isKeyRelationResolver } from '@rapiq/adapter-kit';
 import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
     isFilter,
     isFilters,
+    isWildcardKey,
 } from '@rapiq/core';
 import { SchemaModelMismatchError } from '../errors';
 import type { DatamodelInput, ModelInput } from '../metadata';
 import { normalizeDatamodel, resolveModelName } from '../metadata';
+import type { AssertSchemaMatchesModelOptions } from './types';
 
 const RELATION_KIND = 'object';
 
@@ -28,6 +31,13 @@ const RELATION_KIND = 'object';
  * a renamed field) into a boot-time failure instead of a dead
  * allow-list entry or a runtime validation error.
  *
+ * Pass `keyResolvers` to accept the keys the key relation resolvers of
+ * the model serve: undotted names of `keys`, `<prefix>.<key>` of a
+ * prefix. A wildcard entry (`'attributes.*'`) must name a scalar field
+ * (a JSON map) or the prefix of one of them. A served key backs no
+ * sort. A key-value relation (`relations.keyValue`) must be the prefix
+ * of one of them.
+ *
  * @throws SchemaModelMismatchError carrying every offending key.
  */
 export function assertSchemaMatchesModel<
@@ -36,6 +46,7 @@ export function assertSchemaMatchesModel<
     schema: Schema<RECORD>,
     input: DatamodelInput,
     modelInput: ModelInput,
+    options: AssertSchemaMatchesModelOptions = {},
 ) : void {
     const model = resolveModelName(modelInput);
 
@@ -61,6 +72,14 @@ export function assertSchemaMatchesModel<
 
     const invalid = new Set<string>();
 
+    // a resolver of another model serves that model, not this one.
+    const served = createServedKeys((options.keyResolvers || [])
+        .filter(isKeyRelationResolver)
+        .filter((resolver) => resolver.owner === model)
+        .map((resolver) => resolver.source.mount));
+    const isServed = (key: string) => served.has(key);
+    const isServedPrefix = (name: string) => served.hasPrefix(name);
+
     const headOf = (key: string) => {
         const index = key.indexOf('.');
 
@@ -68,7 +87,19 @@ export function assertSchemaMatchesModel<
     };
 
     const checkColumnKey = (key: unknown) => {
-        if (typeof key !== 'string' || columns.has(key)) {
+        if (typeof key !== 'string' || columns.has(key) || isServed(key)) {
+            return;
+        }
+
+        // a wildcard entry admits the keys of a map field or of a
+        // served prefix.
+        if (isWildcardKey(key)) {
+            const prefix = key.substring(0, key.length - 2);
+
+            if (!columns.has(prefix) && !isServedPrefix(prefix)) {
+                invalid.add(key);
+            }
+
             return;
         }
 
@@ -132,22 +163,36 @@ export function assertSchemaMatchesModel<
         }
     }
 
-    checkColumnKeys(schema.sorts.allowed);
-    checkColumnKeys(schema.sorts.defaultKeys);
+    // a served key backs no sort: the adapter refuses it.
+    for (const key of [...schema.sorts.allowed || [], ...schema.sorts.defaultKeys].flat()) {
+        if (typeof key === 'string' && !columns.has(key) && isServed(key)) {
+            invalid.add(key);
+        } else {
+            checkColumnKey(key);
+        }
+    }
 
     // relation keys resolve against relations only (the allow-list
     // getter folds in every `relations.default` entry): the first
-    // (or sole) segment must be a relation field name.
+    // (or sole) segment must be a relation field name. A served prefix
+    // is read whole by an include and has no relation below it.
     for (const key of schema.relations.allowed || []) {
-        if (!relations.has(headOf(key))) {
+        const head = headOf(key);
+
+        if (
+            (!relations.has(head) && !isServedPrefix(key)) ||
+            (head !== key && isServedPrefix(head))
+        ) {
             invalid.add(key);
         }
     }
 
-    // prisma has no key-value relation support: a keyValue declaration can
-    // never be served, whatever the model names it.
+    // a key-value relation is read from the rows of a prefix resolver:
+    // one without such a resolver can never be served.
     for (const key of schema.relations.keyValue || []) {
-        invalid.add(key);
+        if (!isServedPrefix(key)) {
+            invalid.add(key);
+        }
     }
 
     if (invalid.size > 0) {
