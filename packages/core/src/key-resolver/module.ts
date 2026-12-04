@@ -114,7 +114,11 @@ function isScopeWithin(path: string, scope: string) : boolean {
  * relation below it, never by a reading of an outer scope (the root key
  * `user.locale` is no operand `locale` of a field of `user`). `ITSELF`
  * addresses the record (or the field) itself, no key, and an excluded
- * field is never projected, so its condition never runs.
+ * field is never projected, so its condition never runs. Each refusal of
+ * a key the request named carries an issue trace at that key, so it is
+ * answered with a 400. The condition of a field is the server's own (a
+ * fields hook attaches it), so its refusal is a server configuration
+ * fault and carries none.
  */
 export function assertKeyUsage(
     query: Pick<IQuery, 'fields' | 'sorts' | 'groups' | 'aggregates' | 'relations'>,
@@ -124,7 +128,7 @@ export function assertKeyUsage(
 
     for (const relation of query.relations.value) {
         if (claims(relation.name)) {
-            throw AdapterError.featureUnsupported('relations:key-resolver');
+            throw AdapterError.keyResolverUnsupported('relations', relation.name);
         }
     }
 
@@ -134,14 +138,16 @@ export function assertKeyUsage(
     if (!isGroupedQuery(query)) {
         for (const sort of query.sorts.value) {
             if (claims(sort.name)) {
-                throw AdapterError.featureUnsupported('sorts:key-resolver');
+                throw AdapterError.keyResolverUnsupported('sorts', sort.name);
             }
         }
     }
 
     for (const group of query.groups?.value || []) {
-        if (claims(group.lowering?.field ?? group.name)) {
-            throw AdapterError.featureUnsupported('groups:key-resolver');
+        const field = group.lowering?.field ?? group.name;
+
+        if (claims(field)) {
+            throw AdapterError.keyResolverUnsupported('groups', field);
         }
     }
 
@@ -149,7 +155,7 @@ export function assertKeyUsage(
         const field = aggregate.lowering?.field;
 
         if (typeof field !== 'undefined' && claims(field)) {
-            throw AdapterError.featureUnsupported('aggregates:key-resolver');
+            throw AdapterError.keyResolverUnsupported('aggregates', field);
         }
     }
 

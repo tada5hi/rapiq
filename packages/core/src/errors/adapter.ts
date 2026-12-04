@@ -12,6 +12,29 @@ import { ErrorCode } from './code';
 import { buildIssue } from './issue';
 import { ErrorMessage } from './messages';
 
+/**
+ * The options of a refusal of `key`, a key the request named in
+ * `parameter`: one issue at the key, so the error is answered with a
+ * 400 like a parse failure.
+ */
+function buildKeyRefusal(
+    feature: string,
+    parameter: 'filters' | 'sorts' | 'groups' | 'aggregates' | 'relations',
+    key: string,
+    message: string,
+) : AdapterErrorOptions {
+    return {
+        message,
+        code: ErrorCode.FEATURE_UNSUPPORTED,
+        feature,
+        issues: [buildIssue({
+            code: ErrorCode.FEATURE_UNSUPPORTED,
+            parameter,
+            path: toIssuePath(key),
+            message,
+        })],
+    };
+}
 
 export class AdapterError extends BaseError {
     public readonly feature : string | undefined;
@@ -110,6 +133,54 @@ export class AdapterError extends BaseError {
             message: ErrorMessage.outputValueUnreadable(key),
             code: ErrorCode.NONE,
         });
+    }
+
+    /**
+     * A key a key resolver claims, named by the request where only a
+     * column works (a sort, a group, a measure) or as an include, a key
+     * being no relation: `featureUnsupported('<parameter>:key-resolver')`.
+     * A claimed key is only mounted onto the record after the record was
+     * read. The key came from the request, so the error carries an issue
+     * trace and is answered with a 400, like a `*:map-key` refusal.
+     */
+    static keyResolverUnsupported(parameter: 'sorts' | 'groups' | 'aggregates' | 'relations', key: string) {
+        return new this(buildKeyRefusal(
+            `${parameter}:key-resolver`,
+            parameter,
+            key,
+            ErrorMessage.keyResolverUnsupported(key, parameter),
+        ));
+    }
+
+    /**
+     * A filter leaf inside an `elemMatch` interior on `key`, a key a key
+     * resolver claims (`featureUnsupported('filters:key-resolver-elem-match')`):
+     * the interior binds every leaf to one element, which a fragment per
+     * leaf cannot express. Traced at the key, like
+     * {@link keyResolverUnsupported}.
+     */
+    static keyResolverElemMatchUnsupported(key: string) {
+        return new this(buildKeyRefusal(
+            'filters:key-resolver-elem-match',
+            'filters',
+            key,
+            ErrorMessage.keyResolverElemMatchUnsupported(key),
+        ));
+    }
+
+    /**
+     * A filter on `key`, itself the wildcard prefix of the keys a key
+     * resolver serves (`featureUnsupported('filters:key-resolver-prefix')`):
+     * the prefix names the whole map, no single row. Traced at the key, like
+     * {@link keyResolverUnsupported}.
+     */
+    static keyResolverPrefixUnsupported(key: string) {
+        return new this(buildKeyRefusal(
+            'filters:key-resolver-prefix',
+            'filters',
+            key,
+            ErrorMessage.keyResolverPrefixUnsupported(key),
+        ));
     }
 
     /**

@@ -48,6 +48,15 @@ export const ErrorMessage = {
 
     featureUnsupported: (feature: string) => `The feature ${feature} is not supported.`,
 
+    keyResolverUnsupported: (key: string, parameter: string) => `The key ${key} is served by a key resolver, ` +
+        `which the ${parameter} parameter cannot use.`,
+
+    keyResolverElemMatchUnsupported: (key: string) => `The key ${key} is served by a key resolver, ` +
+        'which an elemMatch interior cannot use.',
+
+    keyResolverPrefixUnsupported: (key: string) => `The key ${key} is the prefix of the keys a key resolver serves: ` +
+        'filter on a key below it.',
+
 
     mergeConflict: (parameter: string) => `Merging would combine two different ${parameter} definitions.`,
 

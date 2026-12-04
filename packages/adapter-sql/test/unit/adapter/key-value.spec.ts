@@ -41,7 +41,7 @@ function createAdapter() {
     });
 }
 
-function expectAdapterError(fn: () => unknown, code: string, feature?: string) {
+function expectAdapterError(fn: () => unknown, code: string, feature?: string, path?: string[]) : { issues?: unknown[] } {
     let error : unknown;
 
     try {
@@ -56,6 +56,15 @@ function expectAdapterError(fn: () => unknown, code: string, feature?: string) {
     if (feature) {
         expect((error as { feature?: string }).feature).toEqual(feature);
     }
+
+    // a key the request named: traced, so it is answered with a 400.
+    if (path) {
+        expect((error as { issues?: unknown[] }).issues).toEqual([
+            expect.objectContaining({ code, path }),
+        ]);
+    }
+
+    return error as { issues?: unknown[] };
 }
 
 const rows = [
@@ -212,21 +221,35 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         expect(output.columns).toEqual(['"user"."id"', '"user"."clientId"']);
     });
 
-    it('refuses a sort on a served key', () => {
+    it('refuses a sort on a served key, traced at the key', () => {
         expectAdapterError(
             () => createAdapter().execute(defineQuery({ sorts: ['clientId'] })),
             ErrorCode.FEATURE_UNSUPPORTED,
+            'sorts:key-resolver',
+            ['clientId'],
+        );
+
+        // the sub-adapter refuses it on its own too.
+        expectAdapterError(
+            () => createAdapter().sorts.add('clientId', 'ASC'),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'sorts:key-resolver',
+            ['clientId'],
         );
     });
 
-    it('refuses a field condition reading a served key', () => {
+    it('refuses a field condition reading a served key, untraced', () => {
         const query = new Query({ fields: new Fields([new Field('name', undefined, eq('clientId', 'x'))]) });
 
-        expectAdapterError(
+        // the condition comes from the server's fields hook: a server
+        // configuration fault (500), not a client error.
+        const error = expectAdapterError(
             () => createAdapter().execute(query),
             ErrorCode.FEATURE_UNSUPPORTED,
             'fields:condition-key-resolver',
         );
+
+        expect(error.issues).toEqual([]);
     });
 
     it('refuses a field condition reading a served key that is also selected', () => {
@@ -259,6 +282,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
             () => createAdapter().executeGrouped(query),
             ErrorCode.FEATURE_UNSUPPORTED,
             'groups:key-resolver',
+            ['clientId'],
         );
     });
 
@@ -272,6 +296,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
             () => createAdapter().executeGrouped(query),
             ErrorCode.FEATURE_UNSUPPORTED,
             'aggregates:key-resolver',
+            ['clientId'],
         );
     });
 

@@ -265,9 +265,9 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
      * record, or the element bound to the relation path), is the
      * condition (`IKeyResolver.filter`). Undefined for a property path.
      * A claimed key inside an `elemMatch` interior is refused
-     * (`featureUnsupported('filters:key-resolver-elem-match')`): the
-     * interior binds every leaf to one element, which a fragment per
-     * leaf cannot express.
+     * (`featureUnsupported('filters:key-resolver-elem-match')`, traced at
+     * the key): the interior binds every leaf to one element, which a
+     * fragment per leaf cannot express.
      */
     protected keyLeaf(
         plan: NullCheckPlan | ComparePlan | OneOfPlan | MatchPlan | ModPlan | SizePlan | ElemMatchPlan,
@@ -276,14 +276,15 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
             return undefined;
         }
 
-        const { key, resolver } = this.keyResolvers.resolve(this.fieldPrefix + plan.field);
+        const name = this.fieldPrefix + plan.field;
+        const { key, resolver } = this.keyResolvers.resolve(name);
 
         if (!resolver) {
             return undefined;
         }
 
         if (this.fieldPrefix) {
-            throw AdapterError.featureUnsupported('filters:key-resolver-elem-match');
+            throw AdapterError.keyResolverElemMatchUnsupported(name);
         }
 
         const fragment = resolver.filter(key, plan, this.keyResolvers.context());

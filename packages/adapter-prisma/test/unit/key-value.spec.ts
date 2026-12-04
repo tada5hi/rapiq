@@ -257,7 +257,7 @@ describe('src/key-value (keyRelationResolver)', () => {
         it('should refuse a filter on the prefix itself', () => {
             expectFeature(
                 () => createAdapter('User').execute(buildQuery({ filters: eq('attributes', 'x') })),
-                'filters:key-value-prefix',
+                'filters:key-resolver-prefix',
             );
         });
 

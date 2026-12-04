@@ -51,7 +51,7 @@ function createAdapter(tables: KeyTableResolverOptions[] = [settings]) {
     });
 }
 
-function expectAdapterError(fn: () => unknown, code: string, feature?: string) {
+function expectAdapterError(fn: () => unknown, code: string, feature?: string, path?: string[], parameter = 'filters') {
     let error : unknown;
 
     try {
@@ -65,6 +65,17 @@ function expectAdapterError(fn: () => unknown, code: string, feature?: string) {
 
     if (feature) {
         expect((error as { feature?: string }).feature).toEqual(feature);
+    }
+
+    // a key the request named: traced, so it is answered with a 400.
+    if (path) {
+        expect((error as { issues?: unknown[] }).issues).toEqual([
+            expect.objectContaining({
+                code,
+                path,
+                meta: { parameter },
+            }),
+        ]);
     }
 }
 
@@ -244,12 +255,13 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
         );
     });
 
-    it('refuses a served name inside an elemMatch interior', () => {
+    it('refuses a served name inside an elemMatch interior, traced at the key', () => {
         expectAdapterError(
             () => createAdapter([{ ...settings, paths: ['users'] }])
                 .execute(defineQuery({ filters: elemMatch('users', eq('locale', 'de')) })),
             ErrorCode.FEATURE_UNSUPPORTED,
             'filters:key-resolver-elem-match',
+            ['users', 'locale'],
         );
     });
 
@@ -482,13 +494,14 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(output.loads).toEqual([]);
     });
 
-    it('refuses an include of a served name below a relation in a hand-built query', () => {
-        // the relation would never be joined for its parent key, so the
-        // load would answer with nothing.
+    it('refuses an include of a served name below a relation, traced at the key', () => {
+        // a key is no relation, below a relation as at the root.
         expectAdapterError(
             () => createAdapter().execute(fieldsQuery(['user.locale'])),
             ErrorCode.FEATURE_UNSUPPORTED,
             'relations:key-resolver',
+            ['user', 'locale'],
+            'relations',
         );
 
         const attributes : KeyTableResolverOptions = {
@@ -501,6 +514,8 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
             () => createAdapter([attributes]).execute(fieldsQuery(['user.attributes'])),
             ErrorCode.FEATURE_UNSUPPORTED,
             'relations:key-resolver',
+            ['user', 'attributes'],
+            'relations',
         );
     });
 

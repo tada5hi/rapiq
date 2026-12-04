@@ -9,6 +9,7 @@ import {
     AdapterError,
     Aggregate,
     Aggregates,
+    ErrorCode,
     Field,
     FieldOperator,
     Fields,
@@ -45,7 +46,7 @@ function claim(names: string[], paths: string[] = ['']) : IKeyResolver<Context> 
     };
 }
 
-function expectFeature(fn: () => unknown, feature: string) {
+function expectFeature(fn: () => unknown, feature: string) : AdapterError {
     let error : unknown;
 
     try {
@@ -56,6 +57,24 @@ function expectFeature(fn: () => unknown, feature: string) {
 
     expect(error).toBeInstanceOf(AdapterError);
     expect((error as AdapterError).feature).toEqual(feature);
+
+    return error as AdapterError;
+}
+
+/**
+ * A refusal of a key the request named: it carries an issue trace, so
+ * it is answered like a parse failure (400) rather than a server error.
+ */
+function expectTraced(fn: () => unknown, feature: string, path: string[]) {
+    const error = expectFeature(fn, feature);
+
+    expect(error.code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
+    expect(error.issues).toEqual([expect.objectContaining({
+        code: ErrorCode.FEATURE_UNSUPPORTED,
+        path,
+        meta: { parameter: feature.substring(0, feature.indexOf(':')) },
+        message: error.message,
+    })]);
 }
 
 const relations = ['user', 'user.realm'];
@@ -155,7 +174,7 @@ describe('src/key-resolver', () => {
         });
 
         it('refuses a sort by a claimed key', () => {
-            expectFeature(() => assertKeyUsage(new Query({ sorts: new Sorts([new Sort('user.locale', 'ASC')]) }), resolve), 'sorts:key-resolver');
+            expectTraced(() => assertKeyUsage(new Query({ sorts: new Sorts([new Sort('user.locale', 'ASC')]) }), resolve), 'sorts:key-resolver', ['user', 'locale']);
 
             expect(() => assertKeyUsage(new Query({ sorts: new Sorts([new Sort('user.name', 'ASC')]) }), resolve)).not.toThrow();
         });
@@ -187,8 +206,8 @@ describe('src/key-resolver', () => {
         });
 
         it('refuses an include naming a claimed key: a key is no relation', () => {
-            expectFeature(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('attributes.app.theme')]) }), resolve), 'relations:key-resolver');
-            expectFeature(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('user.locale')]) }), resolve), 'relations:key-resolver');
+            expectTraced(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('attributes.app.theme')]) }), resolve), 'relations:key-resolver', ['attributes', 'app', 'theme']);
+            expectTraced(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('user.locale')]) }), resolve), 'relations:key-resolver', ['user', 'locale']);
 
             expect(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('user'), new Relation('user.realm')]) }), resolve)).not.toThrow();
         });
@@ -200,9 +219,9 @@ describe('src/key-resolver', () => {
                 args: [], 
             });
 
-            expectFeature(() => assertKeyUsage(new Query({ groups: new Groups([new Group({ name: 'locale', lowering: lowering('locale') })]) }), resolve), 'groups:key-resolver');
+            expectTraced(() => assertKeyUsage(new Query({ groups: new Groups([new Group({ name: 'locale', lowering: lowering('locale') })]) }), resolve), 'groups:key-resolver', ['locale']);
 
-            expectFeature(() => assertKeyUsage(new Query({
+            expectTraced(() => assertKeyUsage(new Query({
                 aggregates: new Aggregates([new Aggregate({
                     name: 'count',
                     params: ['locale'],
@@ -212,11 +231,15 @@ describe('src/key-resolver', () => {
                         args: [], 
                     },
                 })]),
-            }), resolve), 'aggregates:key-resolver');
+            }), resolve), 'aggregates:key-resolver', ['locale']);
         });
 
-        it('refuses a field condition reading a claimed key of the field\'s records', () => {
-            expectFeature(() => assertKeyUsage(new Query({ fields: new Fields([new Field('user.email', undefined, eq('locale', 'de'))]) }), resolve), 'fields:condition-key-resolver');
+        it('refuses a field condition reading a claimed key of the field\'s records, untraced', () => {
+            // the condition comes from the server's own fields hook: a
+            // configuration fault (500), no client error to trace.
+            const error = expectFeature(() => assertKeyUsage(new Query({ fields: new Fields([new Field('user.email', undefined, eq('locale', 'de'))]) }), resolve), 'fields:condition-key-resolver');
+
+            expect(error.issues).toEqual([]);
 
             // the operand of a dotted root key reads at the root, not
             // below the key's last dot.

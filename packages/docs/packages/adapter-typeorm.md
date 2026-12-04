@@ -220,12 +220,13 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, c
 
 | Request | Result |
 |---|---|
-| Sort on a served key | `featureUnsupported('sorts:key-resolver')` |
+| Sort on a served key | `featureUnsupported('sorts:key-resolver')`, with an issue trace (a 400) |
 | A key below a column, such as a JSON map column (`fields=prefs.theme`, also in a filter or a sort) | `featureUnsupported('fields:map-key')` / `filters:map-key` / `sorts:map-key`, with an issue trace (a 400): read the column whole (`fields=prefs`) or serve its keys through a resolver |
-| A served key in `groups` or `aggregates` | `featureUnsupported('groups:key-resolver')` / `featureUnsupported('aggregates:key-resolver')` |
-| A [field condition](#field-visibility-gates) reading a served key as an operand, whether or not that key is selected too | `featureUnsupported('fields:condition-key-resolver')` |
-| An include naming a served key, of the root or below a relation (`include=attributes`, `user.attributes`; a prefix being no relation; read it with `fields=attributes`) | `featureUnsupported('relations:key-resolver')` |
-| A served key inside an `elemMatch` interior | `featureUnsupported('filters:key-resolver-elem-match')` |
+| A served key in `groups` or `aggregates` | `featureUnsupported('groups:key-resolver')` / `featureUnsupported('aggregates:key-resolver')`, with an issue trace (a 400) |
+| A [field condition](#field-visibility-gates) reading a served key as an operand, whether or not that key is selected too | `featureUnsupported('fields:condition-key-resolver')`, without an issue trace (a 500: the condition is the server's own) |
+| An include naming a served key, of the root or below a relation (`include=attributes`, `user.attributes`; a prefix being no relation; read it with `fields=attributes`) | `featureUnsupported('relations:key-resolver')`, with an issue trace (a 400) |
+| A served key inside an `elemMatch` interior | `featureUnsupported('filters:key-resolver-elem-match')`, with an issue trace (a 400) |
+| A filter on a served prefix itself (`filter[attributes]=x`, the whole map being no single row) | `featureUnsupported('filters:key-resolver-prefix')`, with an issue trace (a 400) |
 | A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
 | An operator outside the table above, or an array operator on a prefix | `operatorUnsupported` |
 

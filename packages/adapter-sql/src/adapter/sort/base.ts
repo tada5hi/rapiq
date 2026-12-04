@@ -72,12 +72,12 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     /**
      * A key a key resolver claims has no column to order by and is
-     * refused (`featureUnsupported('sorts:key-resolver')`), as
-     * `execute()` refuses it before the walk.
+     * refused (`featureUnsupported('sorts:key-resolver')`, traced at the
+     * key), as `execute()` refuses it before the walk.
      */
     add(input: string, value: `${SortDirection}`) {
         if (this.keyResolvers && this.keyResolvers.resolve(input).resolver) {
-            throw AdapterError.featureUnsupported('sorts:key-resolver');
+            throw AdapterError.keyResolverUnsupported('sorts', input);
         }
 
         const name = this.normalizeField(input);

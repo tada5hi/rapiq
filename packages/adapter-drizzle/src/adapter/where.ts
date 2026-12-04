@@ -663,9 +663,9 @@ export class WhereRenderer {
      * The resolver claiming the absolute key `absolute` and the scoped
      * key it reads, or undefined for a column. A claimed key inside an
      * `elemMatch` interior is refused
-     * (`featureUnsupported('filters:key-resolver-elem-match')`): the
-     * interior binds every leaf to one element, which a fragment per
-     * leaf cannot express.
+     * (`featureUnsupported('filters:key-resolver-elem-match')`, traced at
+     * the key): the interior binds every leaf to one element, which a
+     * fragment per leaf cannot express.
      */
     protected resolveKey(absolute: string, ctx: Context) : ResolvedKey<DrizzleKeyResolver> | undefined {
         if (!this.keyResolvers || ctx.raw) {
@@ -679,7 +679,7 @@ export class WhereRenderer {
         }
 
         if (ctx.interior) {
-            throw AdapterError.featureUnsupported('filters:key-resolver-elem-match');
+            throw AdapterError.keyResolverElemMatchUnsupported(absolute);
         }
 
         return resolved;

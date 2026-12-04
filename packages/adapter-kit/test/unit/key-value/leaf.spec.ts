@@ -87,7 +87,7 @@ describe('src/key-value/leaf', () => {
 
         refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(gt('locale', 'a'))), ErrorCode.OPERATOR_UNSUPPORTED);
         refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(startsWith('locale', 'a'))), ErrorCode.OPERATOR_UNSUPPORTED);
-        expectFeature(() => planKeyValueLeaf(attributes, { scope: '', name: 'attributes' }, plan(eq('attributes', 'a'))), 'filters:key-value-prefix');
+        expectFeature(() => planKeyValueLeaf(attributes, { scope: '', name: 'attributes' }, plan(eq('attributes', 'a'))), 'filters:key-resolver-prefix');
         refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(eq('locale', new Date()))), ErrorCode.KEY_VALUE_INVALID);
     });
 });
