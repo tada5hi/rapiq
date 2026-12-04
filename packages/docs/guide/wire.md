@@ -102,7 +102,7 @@ Every wire dialect expresses a subset of the query AST. Inside that subset, `dec
 | Commas / simple operator markers in values | ✗ throws | ✓ (quoted) |
 | `elemMatch` (incl. the `ITSELF` element marker, wire spelling `$this`) | ✗ throws | ✓ |
 | `regex` / `mod` / `exists` | ✗ throws | ✗ throws |
-| [`Field.condition`](/guide/schemas#condition-verdicts) (row-scoped fields) | ✗ throws | ✗ throws |
+| [`Field.valueGate`](/guide/schemas#condition-verdicts) (row-scoped fields) | ✗ throws | ✗ throws |
 | [Groups and aggregates](/guide/grouping#on-the-wire) (`group=bucket(createdAt,day)&aggregate=count`) | ✓ | ✓ |
 
 ## Schema-aware transport

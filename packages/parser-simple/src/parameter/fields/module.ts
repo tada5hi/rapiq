@@ -318,7 +318,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
             changed = true;
 
-            return new Field(field.name, field.operator, field.condition, gate);
+            return new Field(field.name, field.operator, field.valueGate, gate);
         });
 
         return changed ? new Fields(value) : fields;

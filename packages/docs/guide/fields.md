@@ -95,7 +95,7 @@ An empty fieldset reads as *every column* to every backend, and an include witho
 
 ## Row-scoped fields
 
-A `validate` / `validateMany` hook may answer with a condition instead of a boolean. The field stays selected, but the condition lands on the `Field` node as `Field.condition` and marks the column **visible only on rows satisfying it**:
+A `validate` / `validateMany` hook may answer with a condition instead of a boolean. The field stays selected, but the condition lands on the `Field` node as its value gate (`Field.valueGate`) and marks the column **visible only on rows satisfying it**:
 
 ```typescript
 import { eq } from '@rapiq/core';

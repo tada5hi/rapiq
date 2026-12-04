@@ -39,7 +39,7 @@ IFieldVisitor<RecordArraySerializer> {
     }
 
     visitField(expr: Field): RecordArraySerializer {
-        // subset law: a field visibility condition is a server-side
+        // subset law: a field's value gate is a server-side
         // authorization artifact with no wire form in any dialect. It
         // must never round-trip onto a URL. Emitting the bare name would
         // hand the next hop an ungated projection of a gated column, a
@@ -51,7 +51,7 @@ IFieldVisitor<RecordArraySerializer> {
         // pass unnoticed. The schema-aware pass strips the conditions its
         // own validation round trip derives (see stripFieldConditions):
         // those are acceptances, not caller input.
-        if (typeof expr.condition !== 'undefined') {
+        if (typeof (expr.valueGate ?? expr.condition) !== 'undefined') {
             throw AdapterError.featureUnsupported('fields:condition');
         }
 

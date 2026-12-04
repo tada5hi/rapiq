@@ -9,7 +9,7 @@ import type { IFields, IQuery } from '@rapiq/core';
 import { Field, Fields, Query } from '@rapiq/core';
 
 /**
- * Drop the visibility conditions of a decoded field set.
+ * Drop the value gates of a decoded field set.
  *
  * The schema-aware encode pass runs its own output through the
  * schema-bound decoder, which re-invokes the schema's `fields.validate`
@@ -29,7 +29,7 @@ export function stripFieldConditions(input: IFields) : IFields {
     let gated = false;
 
     const value = input.value.map((field) => {
-        if (typeof field.condition === 'undefined') {
+        if (typeof (field.valueGate ?? field.condition) === 'undefined') {
             return field;
         }
 

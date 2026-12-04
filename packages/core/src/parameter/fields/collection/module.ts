@@ -36,8 +36,8 @@ export class Fields implements IFields {
      * Keyed by name, left/receiver priority; order = first occurrence.
      * Immutable — returns a new collection.
      *
-     * A name collision that would discard a visibility condition (see
-     * `IField.condition`) throws a typed MergeError instead: a gate is a
+     * A name collision that would discard a value gate (see
+     * `IField.valueGate`) throws a typed MergeError instead: a gate is a
      * server-authored authorization decision, and dropping it silently
      * would widen disclosure. The surviving node keeping the identical
      * condition instance is fine; anything else refuses. Filters express
@@ -58,10 +58,11 @@ export class Fields implements IFields {
 
             if (typeof position !== 'undefined') {
                 const survivor = output[position] as IField;
+                const valueGate = item.valueGate ?? item.condition;
 
                 if (
-                    typeof item.condition !== 'undefined' &&
-                    item.condition !== survivor.condition
+                    typeof valueGate !== 'undefined' &&
+                    valueGate !== (survivor.valueGate ?? survivor.condition)
                 ) {
                     throw MergeError.fieldsConditionDiscarded(item.name);
                 }
@@ -70,7 +71,7 @@ export class Fields implements IFields {
                     output[position] = new Field(
                         survivor.name,
                         survivor.operator,
-                        survivor.condition,
+                        survivor.valueGate ?? survivor.condition,
                         composeKeyGates(survivor.keyGate, item.keyGate),
                     );
                 }
@@ -166,14 +167,14 @@ export class Fields implements IFields {
 
     /**
      * Rebuild the resolved field `name`. The include/exclude operator is
-     * deliberately consumed (execute() resolves it), but a visibility
-     * condition is orthogonal metadata and must survive, so a gated field
-     * cannot lose its gate by being run through the projection resolver.
+     * deliberately consumed (execute() resolves it), but a value gate
+     * is orthogonal metadata and must survive, so a gated field cannot
+     * lose its gate by being run through the projection resolver.
      */
     protected rebuild(name: string) : IField {
         const source = this.value.find((item) => item.name === name);
 
-        return new Field(name, undefined, source?.condition, source?.keyGate);
+        return new Field(name, undefined, source?.valueGate ?? source?.condition, source?.keyGate);
     }
 
     protected toUnique(input: string[]) : string[] {

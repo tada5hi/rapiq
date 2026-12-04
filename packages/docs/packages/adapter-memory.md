@@ -146,7 +146,7 @@ compileFilters(and(
 | Multiple `elemMatch` on one field | independent element bindings | SQL adapter: one join alias, same row |
 | `exists` | is-not-null | Mongo: property presence |
 | `contains` family | case-insensitive | Mongo/ucast: case-sensitive |
-| `Field.condition` gates | applied while projecting | SQL adapters: column projected unconditionally, gate runs [post-fetch](#field-visibility-gates) |
+| `Field.valueGate` gates | applied while projecting | SQL adapters: column projected unconditionally, gate runs [post-fetch](#field-visibility-gates) |
 
 ## Fields & relations projection
 
@@ -159,7 +159,7 @@ The data is already in memory, so `relations` never *adds* anything, and it neve
 
 ### Field visibility gates
 
-A schema's `fields` [validate hook](/guide/schemas#condition-verdicts) may answer with a condition instead of a boolean, which lands on the `Field` node as `Field.condition`: *this column is visible only on records satisfying the condition*. The projector applies those gates automatically: on a record that fails one, the key is omitted from the projected output. **No record is ever removed**: a gate constrains a value, never the row set.
+A schema's `fields` [validate hook](/guide/schemas#condition-verdicts) may answer with a condition instead of a boolean, which lands on the `Field` node as its value gate (`Field.valueGate`): *this column is visible only on records satisfying the condition*. The projector applies those gates automatically: on a record that fails one, the key is omitted from the projected output. **No record is ever removed**: a gate constrains a value, never the row set.
 
 The SQL backends cannot express that in a statement (a selection has to stay a bare column for entity hydration), so they project the column for every row and enforce the gates afterwards. Two helpers are exported for that post-fetch pass:
 

@@ -14,20 +14,29 @@ export class Field implements IField {
 
     readonly operator: string | undefined;
 
-    readonly condition: ICondition | undefined;
+    readonly valueGate: ICondition | undefined;
 
     readonly keyGate: KeyGate | undefined;
 
     constructor(
         name: string,
         operator?: string,
-        condition?: ICondition,
+        valueGate?: ICondition,
         keyGate?: KeyGate,
     ) {
         this.name = name;
         this.operator = operator;
-        this.condition = condition;
+        this.valueGate = valueGate;
         this.keyGate = keyGate;
+    }
+
+    /**
+     * The value gate under its former name.
+     *
+     * @deprecated use {@link valueGate}; removed in v3 (#1052).
+     */
+    get condition() : ICondition | undefined {
+        return this.valueGate;
     }
 
     accept<R>(visitor: IFieldVisitor<R>): R {

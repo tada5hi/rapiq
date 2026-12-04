@@ -291,7 +291,7 @@ const userSchema = defineSchema<User, Actor>({
 
 ### Condition verdicts
 
-A `fields` hook may answer with an `ICondition` instead of a boolean. The field is accepted and stays projected, but the condition rides along on the resulting `Field` node (`Field.condition`) and means: *this column is visible only on rows satisfying the condition*.
+A `fields` hook may answer with an `ICondition` instead of a boolean. The field is accepted and stays projected, but the condition rides along on the resulting `Field` node as its value gate (`Field.valueGate`) and means: *this column is visible only on rows satisfying the condition*. `Field.condition` is a deprecated alias of `Field.valueGate`, removed in v3 ([#1052](https://github.com/tada5hi/rapiq/issues/1052)); an `IField` of your own may still carry the value gate as `condition`, which core reads when `valueGate` is absent.
 
 ```typescript
 import { eq } from '@rapiq/core';
@@ -315,7 +315,7 @@ Where the gate is actually applied depends on the backend:
 
 | Backend | Behavior |
 |---|---|
-| [`@rapiq/adapter-memory`](/packages/adapter-memory) | Honours `Field.condition` **while projecting**: the property is dropped from records that don't satisfy it. |
+| [`@rapiq/adapter-memory`](/packages/adapter-memory) | Honours `Field.valueGate` **while projecting**: the property is dropped from records that don't satisfy it. |
 | [`@rapiq/adapter-sql`](/packages/adapter-sql), [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm) | Project the column **unconditionally**. A selection has to stay a bare `alias.property` for entity hydration, so the gate cannot be pushed into the statement; it is applied **after the fetch**. |
 | [`@rapiq/adapter-prisma`](/packages/adapter-prisma), [`@rapiq/adapter-drizzle`](/packages/adapter-drizzle) | Serialize plain argument objects, which cannot gate a value either; the gate is applied **after the fetch**. `PrismaAdapter.findMany()` refuses a gated query with a typed error instead of returning unredacted rows. |
 

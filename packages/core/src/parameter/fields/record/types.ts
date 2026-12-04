@@ -36,8 +36,8 @@ export interface IField {
     readonly operator: string | undefined;
 
     /**
-     * Server-side visibility gate: the field is projected, but its value
-     * is only visible on rows satisfying this condition. Set by a schema
+     * The field's value gate: the field is projected, but its value is
+     * only visible on rows satisfying this condition. Set by a schema
      * `validate` / `validateMany` hook answering with an `ICondition`;
      * never client-supplied, and never encoded onto the wire.
      *
@@ -45,10 +45,21 @@ export interface IField {
      * row set: a gated field never removes a row at any level. The SQL
      * backends cannot express that (a selection must stay a bare column
      * for entity hydration), so they project the column unconditionally
-     * and the gate is applied after the fetch; `@rapiq/adapter-memory` honours
-     * it while projecting.
+     * and the value gate is applied after the fetch;
+     * `@rapiq/adapter-memory` honours it while projecting.
+     *
+     * Optional for an `IField` implemented before it existed, which
+     * carries the value gate as {@link condition}: read
+     * `valueGate ?? condition` from an arbitrary `IField`.
      */
-    readonly condition: ICondition | undefined;
+    readonly valueGate?: ICondition | undefined;
+
+    /**
+     * The value gate under its former name.
+     *
+     * @deprecated use {@link valueGate}; removed in v3 (#1052).
+     */
+    readonly condition?: ICondition | undefined;
 
     /**
      * Key gate of a whole-prefix read (see {@link KeyGate}).
