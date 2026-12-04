@@ -33,8 +33,8 @@ type Dialect = {
 
 /**
  * The model with every fields hook removed: what the client input alone
- * projects, so a level the hooks emptied can be told from one the client
- * emptied itself (an all-excluded level is the documented #1030 behavior).
+ * projects. A level it projects that the hooks empty must fail the parse
+ * closed, also for a schema without `default` and `allowed`.
  */
 function withoutFieldsHooks(model: GraphModel) : GraphModel {
     const schemas : Record<string, SchemaModel> = {};
@@ -76,6 +76,51 @@ function levelOf(path: string) : string {
     const index = path.lastIndexOf('.');
 
     return index === -1 ? '' : path.substring(0, index);
+}
+
+/**
+ * The schema a relation path binds, ignoring every gate.
+ */
+function schemaAt(model: GraphModel, level: string) : SchemaModel | undefined {
+    let schema = model.schemas[model.root];
+
+    if (level === '') {
+        return schema;
+    }
+
+    for (const segment of level.split('.')) {
+        if (!schema || !Object.hasOwn(schema.relations, segment)) {
+            return undefined;
+        }
+
+        schema = model.schemas[schema.relations[segment] as string];
+    }
+
+    return schema;
+}
+
+/**
+ * Is a schema on the way to `level` all-denied (`allowed: []` and
+ * `default: []`)? Such a schema contributes no field below it, so its
+ * own level and every included level below it are emitted empty and
+ * hydrate whole: the all-denied case #1030 tracks for v3.
+ */
+function belowAllDenied(model: GraphModel, level: string) : boolean {
+    const segments = level === '' ? [] : level.split('.');
+
+    for (let index = 0; index <= segments.length; index++) {
+        const schema = schemaAt(model, segments.slice(0, index).join('.'));
+
+        if (
+            schema &&
+            schema.allowed.fields?.length === 0 &&
+            schema.fieldsDefault?.length === 0
+        ) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /**
@@ -145,17 +190,27 @@ function judge(
         }
     }
 
-    // a level the hooks emptied would read as "every column" (fields.md):
-    // the parse must fail closed instead. A level the client input empties
-    // without any hook is the documented #1030 behavior.
-    if (unhooked) {
-        const projected = new Set(unhooked.fields.value.map((field) => levelOf(field.name)));
-        const emitted = new Set(query.fields.value.map((field) => levelOf(field.name)));
+    // an emitted empty level reads as "every column" (fields.md): a level
+    // the hooks or the client input empty falls back to the input-less
+    // projection or fails closed. Only a level with nothing to fall back to
+    // (no default, no allow-list) that no hook emptied stays empty.
+    const projected = new Set((unhooked?.fields.value ?? []).map((field) => levelOf(field.name)));
+    const emitted = new Set(query.fields.value.map((field) => levelOf(field.name)));
 
-        for (const level of levelsOf(model, query)) {
-            if (projected.has(level) && !emitted.has(level)) {
-                failures.push(`level '${level || '<root>'}' is emitted empty: the hooks emptied it`);
-            }
+    for (const level of levelsOf(model, query)) {
+        if (emitted.has(level) || belowAllDenied(model, level)) {
+            continue;
+        }
+
+        const schema = schemaAt(model, level);
+        const implicit = (schema?.fieldsDefault?.length ?? 0) > 0 ?
+            schema?.fieldsDefault :
+            schema?.allowed.fields;
+
+        if ((implicit?.length ?? 0) > 0) {
+            failures.push(`level '${level || '<root>'}' is emitted empty, its input-less projection is not`);
+        } else if (projected.has(level)) {
+            failures.push(`level '${level || '<root>'}' is emitted empty: the hooks emptied it`);
         }
     }
 
