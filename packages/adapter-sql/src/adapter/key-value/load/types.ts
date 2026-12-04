@@ -32,7 +32,7 @@ export type KeyValueStatement = {
      *
      * A whole-map read of a key-value relation (`names` undefined) first runs
      * the loaded names through the relation's key gate
-     * (`Relation.keyGate`) and mounts only the kept ones. The merge
+     * (`Relation.keyValueGate`) and mounts only the kept ones. The merge
      * then answers with a Promise when the gate does, and must be awaited
      * before the records are read; otherwise it completes synchronously.
      */

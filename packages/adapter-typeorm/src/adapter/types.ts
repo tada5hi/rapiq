@@ -88,7 +88,7 @@ export type TypeormAdapterOutput = {
      * (a key-value relation) sets a map per entity: `{}` without rows, a requested key without a
      * row absent. A whole-map read (an include, or a fieldset of
      * exclusions only) runs the loaded names through the relation's key
-     * gate (`Relation.keyGate`, bound by the parser from the parent
+     * gate (`Relation.keyValueGate`, bound by the parser from the parent
      * schema's fields hook) and mounts only the kept ones. A throwing
      * gate propagates; the tables mounted before it stay mounted on the
      * entities.

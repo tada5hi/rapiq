@@ -55,7 +55,7 @@ import { RelationsParseError } from './parameter/relations/error';
 import {
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
-    bindKeyGate,
+    bindKeyValueGate,
 } from './parameter/validate';
 import {
     pruneFieldsByRelations,
@@ -562,7 +562,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     /**
      * Bind the parent schema's fields hook onto each included key-value
      * relation of the root schema as its deferred key gate
-     * (`Relation.keyGate`), with this parse's context: a whole-map
+     * (`Relation.keyValueGate`), with this parse's context: a whole-map
      * read loads keys nobody named, which the parse-time hook never saw.
      * Runs on the final relations, after pruning. No hook, no gate. A
      * synchronous parse binds a gate refusing an async hook, like the
@@ -582,9 +582,9 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         }
 
         const schema = this.registry.getOrFail(options.schema);
-        const keyGate = bindKeyGate(schema.fields, options.context, { sync });
+        const keyValueGate = bindKeyValueGate(schema.fields, options.context, { sync });
 
-        if (!keyGate) {
+        if (!keyValueGate) {
             return;
         }
 
@@ -596,7 +596,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
 
         output.relations = new Relations(output.relations.value.map((relation) => (
             schema.relations.isKeyValue(relation.name) ?
-                new Relation(relation.name, keyGate) :
+                new Relation(relation.name, keyValueGate) :
                 relation
         )));
     }

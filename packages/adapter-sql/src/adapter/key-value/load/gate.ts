@@ -11,7 +11,7 @@ import type { KeyValueTableBase } from '../table';
 
 /**
  * Run the names a whole-map read loaded through the selection's deferred
- * key gate (`KeyValueSelection.keyGate`), as query keys
+ * key gate (`KeyValueSelection.keyValueGate`), as query keys
  * (`<relation>.<name>`), and answer with the selection narrowed to the
  * kept names, ready for the mount. A selection without a gate comes
  * back unchanged. The answer is synchronous unless the gate answers
@@ -24,10 +24,10 @@ export function gateKeyValueSelection<T extends KeyValueTableBase = KeyValueTabl
     rows: ObjectLiteral[],
     nameOfRow: (row: ObjectLiteral) => unknown,
 ) : MaybeAsync<KeyValueSelection<T>> {
-    const { keyGate } = selection;
+    const { keyValueGate } = selection;
     const { relation } = selection.table.mount;
 
-    if (!keyGate || selection.names || typeof relation === 'undefined') {
+    if (!keyValueGate || selection.names || typeof relation === 'undefined') {
         return selection;
     }
 
@@ -59,7 +59,7 @@ export function gateKeyValueSelection<T extends KeyValueTableBase = KeyValueTabl
         return narrow([]);
     }
 
-    const kept = keyGate([...keys]);
+    const kept = keyValueGate([...keys]);
 
     if (isPromiseLike(kept)) {
         return Promise.resolve(kept).then(narrow);

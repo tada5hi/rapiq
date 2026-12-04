@@ -119,12 +119,12 @@ export abstract class FieldsBaseAdapter<
                     includes)
                 .map((selection) => {
                     const { relation } = selection.table.mount;
-                    const keyGate = typeof relation !== 'undefined' && !selection.names ?
-                        this.relations.getKeyGate(relation) :
+                    const keyValueGate = typeof relation !== 'undefined' && !selection.names ?
+                        this.relations.getKeyValueGate(relation) :
                         undefined;
 
-                    if (keyGate) {
-                        selection = { ...selection, keyGate };
+                    if (keyValueGate) {
+                        selection = { ...selection, keyValueGate };
                     }
 
                     const parentKey = selection.table.parentKey || 'id';

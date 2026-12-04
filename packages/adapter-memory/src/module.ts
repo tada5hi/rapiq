@@ -31,7 +31,7 @@ import {
     SortsVisitor,
     createFieldConditionRedactor,
 } from './parameter';
-import { createKeyGateApplier } from './parameter/relations/gate';
+import { createKeyValueGateApplier } from './parameter/relations/gate';
 import { CompiledQuery } from './query';
 
 export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<CompiledQuery<T>> {
@@ -63,13 +63,13 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
 
         // a whole map under a gated key-value relation keeps only the keys
         // its gate lets through, before any projection.
-        const keyGateApplier = createKeyGateApplier<T>(expr.relations.value, expr.fields.value);
+        const keyValueGateApplier = createKeyValueGateApplier<T>(expr.relations.value, expr.fields.value);
         const fieldsProjector = projector;
 
-        if (keyGateApplier) {
+        if (keyValueGateApplier) {
             projector = fieldsProjector ?
-                (input) => fieldsProjector(keyGateApplier.apply([input])[0] as T) :
-                (input) => keyGateApplier.apply([input])[0] as T;
+                (input) => fieldsProjector(keyValueGateApplier.apply([input])[0] as T) :
+                (input) => keyValueGateApplier.apply([input])[0] as T;
         }
 
         let comparator : Comparator<T> | undefined;
@@ -82,7 +82,7 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive })),
             comparator,
             projector,
-            keyGateApplier,
+            keyValueGateApplier,
             fieldsProjector,
             slicer: expr.pagination.accept(new PaginationVisitor()),
             pagination: {

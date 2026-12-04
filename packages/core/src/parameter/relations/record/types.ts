@@ -21,7 +21,7 @@ import type { MaybeAsync } from '../../../types';
  * actor, typically), so a parsed `Query` carrying one belongs to that
  * request: never reuse it, or cache it, across requests.
  */
-export type KeyGate = (keys: string[]) => MaybeAsync<string[]>;
+export type KeyValueGate = (keys: string[]) => MaybeAsync<string[]>;
 
 export interface IRelationVisitor<R> {
     visitRelation(expr: IRelation): R;
@@ -32,14 +32,14 @@ export interface IRelation {
 
     /**
      * Deferred key gate of a key-value relation, see
-     * {@link KeyGate}. Set by the parser for a root key-value
+     * {@link KeyValueGate}. Set by the parser for a root key-value
      * relation whose parent schema declares a fields `validate` /
      * `validateMany` hook; undefined otherwise. Backends call it on the
      * keys a whole-map read loaded (an include, or a fieldset of
      * exclusions only) before exposing them; keys the request named were
      * already gated at parse time.
      */
-    readonly keyGate?: KeyGate | undefined;
+    readonly keyValueGate?: KeyValueGate | undefined;
 
     accept<R>(visitor: IRelationVisitor<R>) : R;
 }

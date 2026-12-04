@@ -463,7 +463,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
     it('should mount the whole map without a schema hook', async () => {
         const query = parse({ relations: ['attributes'] });
 
-        expect(query.relations.value[0]!.keyGate).toBeUndefined();
+        expect(query.relations.value[0]!.keyValueGate).toBeUndefined();
 
         const entities = byName(await load(query));
 

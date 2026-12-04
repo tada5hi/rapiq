@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyGateApplier } from '../parameter';
+import type { KeyValueGateApplier } from '../parameter';
 import type {
     Comparator,
     Predicate,
@@ -25,7 +25,7 @@ export type CompiledQueryContext<T> = {
      * page at once by `apply()`; `fieldsProjector` then projects each
      * record without them.
      */
-    keyGateApplier?: KeyGateApplier<T>,
+    keyValueGateApplier?: KeyValueGateApplier<T>,
     fieldsProjector?: Projector<T>,
     slicer: Slicer,
     pagination: {

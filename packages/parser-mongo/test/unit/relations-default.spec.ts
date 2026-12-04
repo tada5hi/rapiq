@@ -40,7 +40,7 @@ describe('relations.default', () => {
 
         const keyValue = query.relations.value.find((relation) => relation.name === 'attributes');
 
-        expect(keyValue!.keyGate!(['attributes.salary', 'attributes.a'])).toEqual(['attributes.a']);
+        expect(keyValue!.keyValueGate!(['attributes.salary', 'attributes.a'])).toEqual(['attributes.a']);
     });
 
     it('is replaced by an explicit include', () => {

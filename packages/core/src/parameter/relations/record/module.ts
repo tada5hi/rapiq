@@ -5,16 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IRelation, IRelationVisitor, KeyGate } from './types';
+import type { IRelation, IRelationVisitor, KeyValueGate } from './types';
 
 export class Relation implements IRelation {
     readonly name: string;
 
-    readonly keyGate: KeyGate | undefined;
+    readonly keyValueGate: KeyValueGate | undefined;
 
-    constructor(name: string, keyGate?: KeyGate) {
+    constructor(name: string, keyValueGate?: KeyValueGate) {
         this.name = name;
-        this.keyGate = keyGate;
+        this.keyValueGate = keyValueGate;
     }
 
     accept<R>(visitor: IRelationVisitor<R>) : R {
@@ -33,10 +33,10 @@ function isPromiseLike(input: unknown) : input is PromiseLike<string[]> {
  * keep it. The result is synchronous when both answers are, and a
  * Promise otherwise. Either side absent yields the other unchanged.
  */
-export function composeKeyGates(
-    left: KeyGate | undefined,
-    right: KeyGate | undefined,
-) : KeyGate | undefined {
+export function composeKeyValueGates(
+    left: KeyValueGate | undefined,
+    right: KeyValueGate | undefined,
+) : KeyValueGate | undefined {
     if (!left || !right) {
         return left || right;
     }
@@ -44,7 +44,7 @@ export function composeKeyGates(
     return (keys) => {
         const a = left(keys);
 
-        let b : ReturnType<KeyGate>;
+        let b : ReturnType<KeyValueGate>;
 
         try {
             b = right(keys);

@@ -40,7 +40,7 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
  *
  * A `Field` carrying a `condition` is a per-actor visibility verdict: the
  * projection depends on who asked, which the cache key cannot carry. A
- * `Relation` carrying a key gate (`keyGate`, bound by the parser for
+ * `Relation` carrying a key gate (`keyValueGate`, bound by the parser for
  * a key-value relation) decides per request which keys a whole-map read
  * exposes, so the same holds for it, unless the fieldset names keys of
  * the relation: only those load, judged at parse time, and the gate never
@@ -55,7 +55,7 @@ export function isCacheable(query: IQuery) : boolean {
 
     for (const relation of query.relations.value) {
         if (
-            typeof relation.keyGate !== 'undefined' &&
+            typeof relation.keyValueGate !== 'undefined' &&
             !namesRelationKeys(query, relation.name)
         ) {
             return false;

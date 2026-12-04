@@ -9,7 +9,7 @@
  * The deferred key gates of a query's included relations, compiled for
  * a batch of records.
  */
-export type KeyGateApplier<T = Record<string, any>> = {
+export type KeyValueGateApplier<T = Record<string, any>> = {
     /**
      * Gate the maps of `records`: one gate call per gated relation over
      * the keys of every record's map, then each map rebuilt with the

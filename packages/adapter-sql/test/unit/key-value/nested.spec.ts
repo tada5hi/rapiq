@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyGate } from '@rapiq/core';
+import type { KeyValueGate } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -85,10 +85,10 @@ function query(input: {
     relations?: string[], 
     fields?: [string, string?][], 
     filters?: Query['filters'],
-    keyGate?: KeyGate,
+    keyValueGate?: KeyValueGate,
 }) : Query {
     return new Query({
-        relations: new Relations((input.relations || []).map((name) => new Relation(name, input.keyGate))),
+        relations: new Relations((input.relations || []).map((name) => new Relation(name, input.keyValueGate))),
         fields: new Fields((input.fields || []).map(([name, operator]) => new Field(name, operator))),
         filters: input.filters,
     });
@@ -357,15 +357,15 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('applies a sync key gate to the loaded names before mounting, synchronously', () => {
-            const keyGate = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
-            const output = createAdapter().execute(query({ relations: ['attributes'], keyGate }));
+            const keyValueGate = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
+            const output = createAdapter().execute(query({ relations: ['attributes'], keyValueGate }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
             const result = output.keyValueStatements![0]!.merge(records, rows);
 
             expect(result).toBeUndefined();
-            expect(keyGate).toHaveBeenCalledTimes(1);
-            expect([...keyGate.mock.calls[0]![0]].sort()).toEqual(['attributes.app.theme', 'attributes.department']);
+            expect(keyValueGate).toHaveBeenCalledTimes(1);
+            expect([...keyValueGate.mock.calls[0]![0]].sort()).toEqual(['attributes.app.theme', 'attributes.department']);
             expect(records).toEqual([
                 { id: 1, attributes: { 'app.theme': 'dark' } },
                 { id: 2, attributes: {} },
@@ -377,12 +377,12 @@ describe('src/adapter/key-value (nested mount)', () => {
 
             adapter.execute(query({
                 relations: ['attributes'],
-                keyGate: (keys) => keys.filter((key) => key !== 'attributes.department'),
+                keyValueGate: (keys) => keys.filter((key) => key !== 'attributes.department'),
             }));
 
             const output = adapter.execute(query({
                 relations: ['attributes'],
-                keyGate: (keys) => keys.filter((key) => key !== 'attributes.app.theme'),
+                keyValueGate: (keys) => keys.filter((key) => key !== 'attributes.app.theme'),
             }), { clear: false });
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
@@ -393,11 +393,11 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('applies an async key gate through the returned promise', async () => {
-            const keyGate = async (keys: string[]) => keys.filter((key) => key === 'attributes.department');
+            const keyValueGate = async (keys: string[]) => keys.filter((key) => key === 'attributes.department');
             const output = createAdapter().execute(query({
                 relations: ['attributes'],
                 fields: [['name']],
-                keyGate,
+                keyValueGate,
             }));
 
             const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
@@ -413,34 +413,34 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('applies the key gate to an exclusion-only fieldset', () => {
-            const keyGate = vi.fn((keys: string[]) => keys);
+            const keyValueGate = vi.fn((keys: string[]) => keys);
             const output = createAdapter().execute(query({
                 relations: ['attributes'],
                 fields: [['attributes.department', '-']],
-                keyGate,
+                keyValueGate,
             }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
             output.keyValueStatements![0]!.merge(records, rows);
 
-            expect(keyGate).toHaveBeenCalledWith(['attributes.app.theme']);
+            expect(keyValueGate).toHaveBeenCalledWith(['attributes.app.theme']);
             expect(records).toEqual([{ id: 1, attributes: { 'app.theme': 'dark' } }]);
         });
 
         it('does not call the key gate for named keys', () => {
-            const keyGate = vi.fn((keys: string[]) => keys);
+            const keyValueGate = vi.fn((keys: string[]) => keys);
             const output = createAdapter().execute(query({
                 relations: ['attributes'],
                 fields: [['attributes.department']],
-                keyGate,
+                keyValueGate,
             }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
             output.keyValueStatements![0]!.merge(records, rows);
 
-            expect(keyGate).not.toHaveBeenCalled();
+            expect(keyValueGate).not.toHaveBeenCalled();
             expect(records).toEqual([{ id: 1, attributes: { department: 'sales' } }]);
         });
 

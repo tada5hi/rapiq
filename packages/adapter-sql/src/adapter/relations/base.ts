@@ -6,8 +6,8 @@
  */
 
 import type { RelationAliasFn } from '../../helpers';
-import type { KeyGate } from '@rapiq/core';
-import { AdapterError, composeKeyGates } from '@rapiq/core';
+import type { KeyValueGate } from '@rapiq/core';
+import { AdapterError, composeKeyValueGates } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
 import type { IKeyValueTableRegistry } from '../key-value';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
@@ -54,14 +54,14 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
      * The deferred key gates of the included relations a key-value
      * mount serves, by relation.
      */
-    protected keyGates : Map<string, KeyGate>;
+    protected keyValueGates : Map<string, KeyValueGate>;
 
     // -----------------------------------------------------------
 
     protected constructor(options: RelationsAdapterBaseOptions = {}) {
         this.value = [];
         this.keyValueRelations = [];
-        this.keyGates = new Map();
+        this.keyValueGates = new Map();
         this.relationAlias = options.relationAlias ?? buildRelationAlias;
     }
 
@@ -86,12 +86,12 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     /**
      * The deferred key gate an included relation a key-value mount
-     * serves was added with (`Relation.keyGate`), if any.
+     * serves was added with (`Relation.keyValueGate`), if any.
      *
      * @experimental
      */
-    getKeyGate(relation: string) : KeyGate | undefined {
-        return this.keyGates.get(relation);
+    getKeyValueGate(relation: string) : KeyValueGate | undefined {
+        return this.keyValueGates.get(relation);
     }
 
     // -----------------------------------------------------------
@@ -123,7 +123,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
     clear() {
         this.value = [];
         this.keyValueRelations = [];
-        this.keyGates.clear();
+        this.keyValueGates.clear();
     }
 
     // -----------------------------------------------------------
@@ -157,10 +157,10 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
             // an include accumulated over several queries (`clear: false`)
             // keeps only the keys every gate lets through, as
             // `Relations.merge` does for the gates of one collection.
-            if (options.keyGate) {
-                this.keyGates.set(
+            if (options.keyValueGate) {
+                this.keyValueGates.set(
                     relation,
-                    composeKeyGates(this.keyGates.get(relation), options.keyGate)!,
+                    composeKeyValueGates(this.keyValueGates.get(relation), options.keyValueGate)!,
                 );
             }
 
