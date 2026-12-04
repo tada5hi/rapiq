@@ -16,7 +16,7 @@ import type { EntityTarget } from 'typeorm';
  * are property names of `target`; `parentKey` is a property of the
  * root entity and defaults to its single primary column.
  */
-export type KeyValueTable<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueTableBase<ROW> & {
+export type TypeormKeyValueTable<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueTableBase<ROW> & {
     target: EntityTarget<ROW>,
     /**
      * Turns a loaded row into the value mounted on the entity. The row

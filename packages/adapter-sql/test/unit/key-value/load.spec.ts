@@ -26,7 +26,7 @@ const table : KeyValueTable = {
 };
 
 function createScope(alias?: string) {
-    return new FiltersAdapter(new RelationsAdapter({ join: () => true }), { ...pg }).createKeyValueScope(table, alias);
+    return new FiltersAdapter(new RelationsAdapter({ join: () => true }), { ...pg }).createKeyValueTableAdapter(table, alias);
 }
 
 describe('src/adapter/key-value/load/module.ts', () => {

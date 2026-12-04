@@ -15,7 +15,7 @@ import type {
     KeyValueTableBase,
 } from '../key-value';
 import type { IRelationsAdapter } from '../relations';
-import type { IFiltersAdapter, KeyValueConditionScope, KeyValueScope } from './types';
+import type { IFiltersAdapter, KeyValueSubquery, KeyValueTableRef } from './types';
 
 export abstract class FiltersBaseAdapter<
     RelationsAdapter extends IRelationsAdapter = IRelationsAdapter,
@@ -45,9 +45,9 @@ export abstract class FiltersBaseAdapter<
 
     /**
      * Set on an adapter rendering conditions on a key-value table
-     * (`createKeyValueScope`): fields are columns of that table.
+     * (`createKeyValueTableAdapter`): fields are columns of that table.
      */
-    protected keyValueScope : KeyValueConditionScope | undefined;
+    protected keyValueTableRef : KeyValueTableRef | undefined;
 
     // -----------------------------------------------------------
 
@@ -256,10 +256,10 @@ export abstract class FiltersBaseAdapter<
             throw AdapterError.featureUnsupported('filters:itself');
         }
 
-        if (this.keyValueScope) {
+        if (this.keyValueTableRef) {
             // a column of the key-value table: no relation path, no
             // root alias.
-            const { table, alias } = this.keyValueScope;
+            const { table, alias } = this.keyValueTableRef;
             const column = this.escapeField(this.keyValueColumn(table, inputNormalized));
 
             return alias ? `${this.escapeField(alias)}.${column}` : column;
@@ -303,7 +303,7 @@ export abstract class FiltersBaseAdapter<
      * @experimental
      */
     resolveKeyValue(field: string) : KeyValueResolved | undefined {
-        if (!this.keyValueTableRegistry || this.fieldPrefix || this.keyValueScope) {
+        if (!this.keyValueTableRegistry || this.fieldPrefix || this.keyValueTableRef) {
             return undefined;
         }
 
@@ -321,12 +321,12 @@ export abstract class FiltersBaseAdapter<
      *
      * @experimental
      */
-    createKeyValueScope(table: KeyValueTableBase, alias?: string) : this {
+    createKeyValueTableAdapter(table: KeyValueTableBase, alias?: string) : this {
         const child = this.child();
 
         child.setKeyValueTableRegistry(undefined);
         child.setFieldPrefix('');
-        child.setKeyValueScope({ table, alias });
+        child.setKeyValueTableRef({ table, alias });
 
         return child;
     }
@@ -343,7 +343,7 @@ export abstract class FiltersBaseAdapter<
      *
      * @experimental
      */
-    buildKeyValueScope(resolved: KeyValueResolved) : KeyValueScope {
+    buildKeyValueSubquery(resolved: KeyValueResolved) : KeyValueSubquery {
         const rootAlias = this.rootAlias();
 
         if (!rootAlias) {
@@ -354,7 +354,7 @@ export abstract class FiltersBaseAdapter<
 
         const { table } = resolved;
         const alias = `${rootAlias}_kv${this.keyValueAliasIndexer.next()}`;
-        const adapter = this.createKeyValueScope(table, alias);
+        const adapter = this.createKeyValueTableAdapter(table, alias);
 
         const parent = `${this.escapeField(rootAlias)}.${this.escapeField(this.resolveFieldName(table.parentKey || 'id'))}`;
 
@@ -446,7 +446,7 @@ export abstract class FiltersBaseAdapter<
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
         child.setKeyValueTableRegistry(this.keyValueTableRegistry);
         child.setKeyValueAliasIndexer(this.keyValueAliasIndexer);
-        child.setKeyValueScope(this.keyValueScope);
+        child.setKeyValueTableRef(this.keyValueTableRef);
 
         return child;
     }
@@ -463,15 +463,15 @@ export abstract class FiltersBaseAdapter<
     /**
      * @experimental
      */
-    getKeyValueScope() : KeyValueConditionScope | undefined {
-        return this.keyValueScope;
+    getKeyValueTableRef() : KeyValueTableRef | undefined {
+        return this.keyValueTableRef;
     }
 
     /**
      * @experimental
      */
-    setKeyValueScope(scope: KeyValueConditionScope | undefined) {
-        this.keyValueScope = scope;
+    setKeyValueTableRef(scope: KeyValueTableRef | undefined) {
+        this.keyValueTableRef = scope;
     }
 
     // -----------------------------------------------------------

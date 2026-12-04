@@ -9,13 +9,13 @@ import { defineSchema, eq } from '@rapiq/core';
 import type { SchemaOptions } from '@rapiq/core';
 import { flatKeyValueMount, nestedKeyValueMount } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
-import type { KeyValueTable } from '../../../src';
+import type { TypeormKeyValueTable } from '../../../src';
 import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
 import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
 
-function createTable(relation: string) : KeyValueTable<UserAttribute> {
+function createTable(relation: string) : TypeormKeyValueTable<UserAttribute> {
     return {
         target: UserAttribute,
         foreignKey: 'userId',
@@ -47,7 +47,7 @@ describe('src/schema/assert.ts (key-value relations)', () => {
 
     const run = (
         options: SchemaOptions,
-        keyValueTables?: KeyValueTable<any>[],
+        keyValueTables?: TypeormKeyValueTable<any>[],
     ) => () => assertSchemaMatchesEntity(
         defineSchema({ name: 'user', ...options }),
         dataSource.getMetadata(User),
@@ -70,7 +70,7 @@ describe('src/schema/assert.ts (key-value relations)', () => {
         expect(grabKeys(run({ relations: { allowed: ['attributes'], keyValue: ['attributes'] } }))).toEqual(['user.relations.keyValue:attributes']);
 
         // a flat mount over the same entity does not serve it.
-        const internal : KeyValueTable<UserAttribute> = {
+        const internal : TypeormKeyValueTable<UserAttribute> = {
             ...createTable('attributes'),
             condition: eq('kind', 'internal'),
             mount: flatKeyValueMount(['clientId']),

@@ -8,7 +8,7 @@
 import type { KeyValueSelection } from '@rapiq/adapter-sql';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
-import type { KeyValueTable } from './key-value';
+import type { TypeormKeyValueTable } from './key-value';
 import type { RelationsAdapter } from './relations';
 
 export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
@@ -16,12 +16,16 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
     /**
      * The key-value table loads of the last execute().
+     *
+     * @internal
      */
-    protected keyValueSelections : KeyValueSelection<KeyValueTable>[];
+    protected keyValueSelections : KeyValueSelection<TypeormKeyValueTable>[];
 
     /**
      * Root properties execute() added to the select only for the
      * key-value loads.
+     *
+     * @internal
      */
     protected keyValueParentKeys : string[];
 
@@ -29,6 +33,8 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * Parent key columns this adapter added to the caller's select with
      * `addSelect`, kept across executions on the same builder: a later
      * execute finds them selected and still owns (and strips) them.
+     *
+     * @internal
      */
     protected keyValueAddedSelects : Set<string>;
 
@@ -48,7 +54,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         this.keyValueParentKeys = [];
     }
 
-    getKeyValueSelections() : KeyValueSelection<KeyValueTable>[] {
+    getKeyValueSelections() : KeyValueSelection<TypeormKeyValueTable>[] {
         return [...this.keyValueSelections];
     }
 
@@ -121,6 +127,8 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * names are requested and the select lacks the parent key, or would
      * be empty and so select every column, `<alias>.<parentKey>` is
      * appended (mutating `columns`) and recorded for `hydrate`.
+     *
+     * @internal
      */
     protected prepareKeyValueLoads(columns: string[]) {
         this.keyValueSelections = [];
@@ -130,7 +138,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         // parent key the plan appends to them must be recorded too.
         const picked = columns.length > 0;
 
-        const plan = this.planKeyValueLoads<KeyValueTable>(columns);
+        const plan = this.planKeyValueSelections<TypeormKeyValueTable>(columns);
 
         this.keyValueSelections = plan.items.map((item) => item.selection);
 
@@ -154,6 +162,8 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * an alias-wide select when the parent column is `select: false`,
      * which alias-wide selection skips. A parent column an earlier
      * execute added stays recorded.
+     *
+     * @internal
      */
     protected keepCallerSelectParentKeys() {
         const { alias } = this.queryBuilder;
@@ -197,6 +207,8 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     /**
      * Whether a root property is a `select: false` column, which an
      * alias-wide selection leaves out.
+     *
+     * @internal
      */
     protected isHiddenRootColumn(property: string) : boolean {
         const { mainAlias } = this.queryBuilder.expressionMap;

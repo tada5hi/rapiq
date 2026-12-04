@@ -20,7 +20,7 @@ import { resolveQueryDialect } from '../dialect';
 import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
-import type { KeyValueTable } from './key-value';
+import type { TypeormKeyValueTable } from './key-value';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from './key-value/column';
 import { createKeyValueHydrate } from './key-value/hydrate';
 import { SortsAdapter } from './sort';
@@ -56,7 +56,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * One registry per adapter, shared by every sub-adapter and by the
      * filters of the to-many `EXISTS` subquery.
      */
-    protected readonly keyValueTableRegistry : IKeyValueTableRegistry<KeyValueTable> | undefined;
+    protected readonly keyValueTableRegistry : IKeyValueTableRegistry<TypeormKeyValueTable> | undefined;
 
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
@@ -83,7 +83,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * a served key the root stores itself (a column or a relation) is
      * refused.
      */
-    protected buildKeyValueTableRegistry(tables: KeyValueTable<any>[] | undefined) : IKeyValueTableRegistry<KeyValueTable> | undefined {
+    protected buildKeyValueTableRegistry(tables: TypeormKeyValueTable<any>[] | undefined) : IKeyValueTableRegistry<TypeormKeyValueTable> | undefined {
         if (!tables) {
             return undefined;
         }

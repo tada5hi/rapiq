@@ -11,8 +11,8 @@ import { AdapterError } from '@rapiq/core';
 /**
  * Canonical relation paths a query hydrates, parents included and
  * deduplicated, e.g. `['items', 'items.realm']`. A relation carrying a
- * key gate (`validateKeys`) is refused with
- * `featureUnsupported('relations:key-gate')`.
+ * key gate (`keyValueGate`) is refused with
+ * `featureUnsupported('relations:key-value-gate')`.
  *
  * Unlike the SQL backends there are no join aliases to derive:
  * prisma addresses relations positionally through nested
@@ -25,8 +25,8 @@ export function collectRelationPaths(relations: IRelations) : string[] {
         // a key gate decides per request which keys of a key-value relation
         // a whole-map read keeps; this adapter has no load to apply it
         // to, and dropping it would expose every key.
-        if (relation.validateKeys) {
-            throw AdapterError.featureUnsupported('relations:key-gate');
+        if (relation.keyValueGate) {
+            throw AdapterError.featureUnsupported('relations:key-value-gate');
         }
 
         const segments = relation.name.split('.');

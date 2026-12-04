@@ -44,7 +44,7 @@ export type RelationsOptions<
      * schema is mapped to it. A key-value relation can neither be sorted by
      * nor entered further (`include=attributes.x`).
      */
-    keyValue?: string[],
+    keyValue?: SimpleResourceKeys<T>[],
     /**
      * Dynamic per-relation gate, e.g. an actor permission check.
      * Runs on the canonical relation name relative to this schema —

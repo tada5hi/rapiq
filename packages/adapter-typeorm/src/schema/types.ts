@@ -16,7 +16,7 @@ import type {
     SortsOptions,
 } from '@rapiq/core';
 import type { EntityTarget } from 'typeorm';
-import type { KeyValueTable } from '../adapter';
+import type { TypeormKeyValueTable } from '../adapter';
 
 /**
  * Marks an `allowed` list to be inherited from the entity's column
@@ -70,5 +70,5 @@ export type AssertSchemaMatchesEntityOptions = {
      * parent key). Only undotted root keys are served: a `mount.names`
      * entry containing a dot is reported as `<TargetName>.mount:<name>`.
      */
-    keyValueTables?: KeyValueTable<any>[],
+    keyValueTables?: TypeormKeyValueTable<any>[],
 };

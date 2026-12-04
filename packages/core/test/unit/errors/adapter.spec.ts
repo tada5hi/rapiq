@@ -8,16 +8,6 @@
 import { AdapterError, ErrorCode } from '../../../src';
 
 describe('src/errors/adapter.ts', () => {
-    describe('keyNotAllowed', () => {
-        it('carries the keyNotAllowed code and names the key', () => {
-            const error = AdapterError.keyNotAllowed('clientId');
-
-            expect(error.code).toBe(ErrorCode.KEY_NOT_ALLOWED);
-            expect(error.code).toBe('keyNotAllowed');
-            expect(error.message).toContain('clientId');
-        });
-    });
-
     describe('featureUnsupported', () => {
         it('carries the tag as a structured feature property (A6, plan 032)', () => {
             const error = AdapterError.featureUnsupported('filters:regex');

@@ -716,6 +716,8 @@ export class ResolutionScope<
      * dotted interior key from it, so a bound scope admits no dotted key
      * there (`relation`). Only an unbound scope, which gates no key at any
      * depth, keeps the opaque `array` interior.
+     *
+     * @internal
      */
     protected undeclaredElementMode() : ElementScopeMode {
         return this.isUnbound() ? 'array' : 'relation';
@@ -838,6 +840,8 @@ export class ResolutionScope<
      * and is refused (`pathNotPermitted`); an array operator target is
      * refused (`keyNotPermitted`), since a key-value entry is no array. A
      * resolved key records the obligation of the key-value relation itself.
+     *
+     * @internal
      */
     protected resolveKeyValueKey(
         key: string,
@@ -880,6 +884,8 @@ export class ResolutionScope<
      * (after aliasing) names a key-value relation of this scope, only that
      * segment is aliased: the rest is a literal key of the key-value relation,
      * so an alias of a root field never rewrites a segment of it.
+     *
+     * @internal
      */
     protected mapKey(key: string) : string {
         const separatorIndex = key.indexOf('.');
@@ -923,6 +929,8 @@ export class ResolutionScope<
      * ordinary relation here: it is refused for every parameter, even when
      * a registered schema is mapped to it, so it never bypasses the gate a
      * key-value relation is served under.
+     *
+     * @internal
      */
     protected isNestedKeyValueRelation(name: string) : boolean {
         if (
@@ -948,6 +956,8 @@ export class ResolutionScope<
      * gate (a column read the backend cannot serve), and a map of named
      * values has no order to sort by. Its entries are addressed as
      * `attributes.<key>`, the map itself through the relations parameter.
+     *
+     * @internal
      */
     protected checkKeyValueLeaf(name: string) : KeyResolutionErrorCode | undefined {
         if (this.isNestedKeyValueRelation(name)) {
@@ -969,6 +979,8 @@ export class ResolutionScope<
      * key-value relation directly: its entries are a map of named values, not
      * related records, so there is nothing to count or match. Returns
      * `undefined` for any other name.
+     *
+     * @internal
      */
     protected checkKeyValueTarget(name: string, input: string) : KeyResolutionFailure | undefined {
         if (!this.isKeyValueRelation(name)) {
@@ -1128,6 +1140,8 @@ export class ResolutionScope<
      * the effective failure policy of this scope, since the keys belong to
      * this record, not to a related schema; the strict context passes on
      * like on any other descent (a key-value scope consults no allow-list).
+     *
+     * @internal
      */
     protected descendKeyValue(
         segment: string,

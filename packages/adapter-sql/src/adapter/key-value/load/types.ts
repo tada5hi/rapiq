@@ -12,10 +12,10 @@ import type { KeyValueTableBase } from '../table';
 
 /**
  * One follow-up read of a key-value table for a page of records
- * (`SqlFragments.loads`). The caller runs `build(ids)` with the parent
+ * (`SqlFragments.keyValueStatements`). The caller runs `build(ids)` with the parent
  * ids of the fetched records and hands the rows to `merge`.
  */
-export type KeyValueLoad = {
+export type KeyValueStatement = {
     /**
      * The stored names to load; undefined loads every row under the
      * table's `condition`.
@@ -32,7 +32,7 @@ export type KeyValueLoad = {
      *
      * A whole-map read of a key-value relation (`names` undefined) first runs
      * the loaded names through the relation's key gate
-     * (`Relation.validateKeys`) and mounts only the kept ones. The merge
+     * (`Relation.keyValueGate`) and mounts only the kept ones. The merge
      * then answers with a Promise when the gate does, and must be awaited
      * before the records are read; otherwise it completes synchronously.
      */
@@ -45,9 +45,9 @@ export type KeyValueLoad = {
  * mount. A backend owns only the statement around it: it restricts the
  * foreign key to `parentIds`, renders `where` into a filters adapter
  * whose fields are the table's columns
- * (`FiltersBaseAdapter.createKeyValueScope`), runs the statement and
+ * (`FiltersBaseAdapter.createKeyValueTableAdapter`), runs the statement and
  * hands the rows to `merge`. `@rapiq/adapter-sql` wraps it as a
- * `KeyValueLoad` (`SqlFragments.loads`), `@rapiq/adapter-typeorm`
+ * `KeyValueStatement` (`SqlFragments.keyValueStatements`), `@rapiq/adapter-typeorm`
  * runs it in `hydrate()`.
  *
  * @experimental
@@ -73,7 +73,7 @@ export type KeyValueLoader<T extends KeyValueTableBase = KeyValueTableBase> = {
     /**
      * Gate, decode and mount the rows onto `records`, then drop the
      * appended parent keys once every loader of the set has merged
-     * (see `KeyValueLoad.merge`).
+     * (see `KeyValueStatement.merge`).
      */
     merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void | Promise<void>,
 };
@@ -83,7 +83,7 @@ export type KeyValueLoader<T extends KeyValueTableBase = KeyValueTableBase> = {
  *
  * @experimental
  */
-export type KeyValueLoadPlan<T extends KeyValueTableBase = KeyValueTableBase> = {
+export type KeyValueSelectionPlan<T extends KeyValueTableBase = KeyValueTableBase> = {
     /**
      * A name served as a root property (a flat mount) was explicitly
      * included. Without one, flat loads read the declared names minus

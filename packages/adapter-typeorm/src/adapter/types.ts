@@ -8,7 +8,7 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
-import type { KeyValueTable } from './key-value';
+import type { TypeormKeyValueTable } from './key-value';
 
 
 
@@ -66,7 +66,7 @@ export type TypeormAdapterOptions = {
      * on one is refused. A served key the root entity also stores as a
      * column or relation is refused at construction.
      */
-    keyValueTables?: KeyValueTable<any>[],
+    keyValueTables?: TypeormKeyValueTable<any>[],
 };
 
 export type TypeormAdapterOutput = {
@@ -88,7 +88,7 @@ export type TypeormAdapterOutput = {
      * (a key-value relation) sets a map per entity: `{}` without rows, a requested key without a
      * row absent. A whole-map read (an include, or a fieldset of
      * exclusions only) runs the loaded names through the relation's key
-     * gate (`Relation.validateKeys`, bound by the parser from the parent
+     * gate (`Relation.keyValueGate`, bound by the parser from the parent
      * schema's fields hook) and mounts only the kept ones. A throwing
      * gate propagates; the tables mounted before it stay mounted on the
      * entities.

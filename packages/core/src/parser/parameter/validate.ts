@@ -22,7 +22,7 @@ import {
 import type { IssueInput } from '../../errors';
 
 import { isCondition } from '../../parameter';
-import type { RelationKeysValidator } from '../../parameter';
+import type { KeyValueGate } from '../../parameter';
 
 import type { KeyValidationVerdict, KeyValidationVerdictRecord } from '../../schema';
 import type { MaybeAsync } from '../../types';
@@ -123,7 +123,7 @@ export async function applyKeySchemaValidationAsync(
 /**
  * Bind a fields `validate` / `validateMany` hook of a parent schema into
  * the deferred key gate of one of its key-value relations
- * ({@link RelationKeysValidator}), with the context of the parse that
+ * ({@link KeyValueGate}), with the context of the parse that
  * bound it and the root scope (`''`), as at parse time. Undefined when
  * the schema declares no hook.
  *
@@ -140,11 +140,11 @@ export async function applyKeySchemaValidationAsync(
  * as for named keys; otherwise such a hook makes the gate answer with a
  * Promise, the per-key hook then awaited sequentially.
  */
-export function bindRelationKeysValidator(
+export function bindKeyValueGate(
     schema: KeyValidatableSchema,
     context: unknown,
     options: { sync?: boolean } = {},
-) : RelationKeysValidator | undefined {
+) : KeyValueGate | undefined {
     if (!schema.hasValidator()) {
         return undefined;
     }

@@ -23,13 +23,13 @@ import {
 import { flatKeyValueMount } from '@rapiq/adapter-sql';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource, SelectQueryBuilder } from 'typeorm';
-import type { KeyValueTable } from '../../src';
+import type { TypeormKeyValueTable } from '../../src';
 import { TypeormAdapter } from '../../src';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
 import { createDataSource } from '../data/factory';
 
-const table : KeyValueTable<UserAttribute> = {
+const table : TypeormKeyValueTable<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'internal'),
@@ -261,7 +261,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
     });
 
     it('should refuse a sort on a served key', () => {
-        expectAdapterError(() => apply(defineQuery<ObjectLiteral>({ sorts: ['clientId'] })), ErrorCode.KEY_NOT_ALLOWED);
+        expectAdapterError(() => apply(defineQuery<ObjectLiteral>({ sorts: ['clientId'] })), ErrorCode.FEATURE_UNSUPPORTED);
     });
 
     it('should refuse an ordering operator on a served key', () => {

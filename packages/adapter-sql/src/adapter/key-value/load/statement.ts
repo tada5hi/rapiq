@@ -8,7 +8,7 @@
 import { escapeTableName } from '../../../helpers';
 import type { IFiltersAdapter } from '../../filters';
 import type { KeyValueTable } from '../table';
-import type { KeyValueLoad, KeyValueLoader } from './types';
+import type { KeyValueLoader, KeyValueStatement } from './types';
 
 /**
  * The plain SQL statement around one loader:
@@ -24,7 +24,7 @@ export function createKeyValueLoad(
         escapeField: (input: string) => string,
         createScope: (table: KeyValueTable) => IFiltersAdapter,
     },
-) : KeyValueLoad {
+) : KeyValueStatement {
     const { table } = loader.selection;
 
     return {

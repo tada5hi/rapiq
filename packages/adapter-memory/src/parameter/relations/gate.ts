@@ -5,9 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IField, IRelation, RelationKeysValidator } from '@rapiq/core';
+import type { IField, IRelation, KeyValueGate } from '@rapiq/core';
 import { AdapterError, FieldOperator, isObject } from '@rapiq/core';
-import type { RelationKeyGate } from './types';
+import type { KeyValueGateApplier } from './types';
 
 /**
  * Assign `value` as an own property: assigning `__proto__` would run the
@@ -35,19 +35,19 @@ function isPromiseLike(input: unknown) : boolean {
 }
 
 /**
- * Ask `validateKeys` once, synchronously, about `keys`.
+ * Ask `keyValueGate` once, synchronously, about `keys`.
  */
-function settle(validateKeys: RelationKeysValidator, keys: string[]) : Set<string> {
+function settle(keyValueGate: KeyValueGate, keys: string[]) : Set<string> {
     if (keys.length === 0) {
         return new Set();
     }
 
-    const kept = validateKeys(keys);
+    const kept = keyValueGate(keys);
 
     if (isPromiseLike(kept)) {
         void Promise.resolve(kept).catch(() => undefined);
 
-        throw AdapterError.featureUnsupported('relations:async-key-gate');
+        throw AdapterError.featureUnsupported('relations:key-value-async-gate');
     }
 
     return new Set(kept as string[]);
@@ -55,24 +55,24 @@ function settle(validateKeys: RelationKeysValidator, keys: string[]) : Set<strin
 
 /**
  * Compile the deferred key gates of the included relations
- * (`Relation.validateKeys`): the map under a gated relation keeps only
+ * (`Relation.keyValueGate`): the map under a gated relation keeps only
  * the keys the gate answers with, asked as `<relation>.<key>`. A
  * relation whose keys the fieldset names was gated at parse time and is
  * left alone. A whole-map read of an included relation also drops the
  * keys the fieldset excludes (`fields[attributes]=-salary`), before the
  * gate sees the rest, as the SQL backends never load them. The gate must
  * answer synchronously; a Promise is refused with
- * `AdapterError.featureUnsupported('relations:async-key-gate')`.
+ * `AdapterError.featureUnsupported('relations:key-value-async-gate')`.
  * Undefined when no relation carries a gate or an exclusion.
  */
-export function createRelationKeyGate<T = Record<string, any>>(
+export function createKeyValueGateApplier<T = Record<string, any>>(
     relations: IRelation[],
     fields: IField[],
-) : RelationKeyGate<T> | undefined {
-    const gates : [string, RelationKeysValidator | undefined, Set<string>][] = [];
+) : KeyValueGateApplier<T> | undefined {
+    const gates : [string, KeyValueGate | undefined, Set<string>][] = [];
 
     for (const relation of relations) {
-        const { name, validateKeys } = relation;
+        const { name, keyValueGate } = relation;
         const prefix = `${name}.`;
 
         const named = fields.some((field) => field.operator !== FieldOperator.EXCLUDE &&
@@ -90,8 +90,8 @@ export function createRelationKeyGate<T = Record<string, any>>(
             }
         }
 
-        if (validateKeys || excluded.size > 0) {
-            gates.push([name, validateKeys, excluded]);
+        if (keyValueGate || excluded.size > 0) {
+            gates.push([name, keyValueGate, excluded]);
         }
     }
 
@@ -103,7 +103,7 @@ export function createRelationKeyGate<T = Record<string, any>>(
         apply(records) {
             let output = records;
 
-            for (const [name, validateKeys, excluded] of gates) {
+            for (const [name, keyValueGate, excluded] of gates) {
                 const prefix = `${name}.`;
                 const keys = new Set<string>();
 
@@ -119,7 +119,7 @@ export function createRelationKeyGate<T = Record<string, any>>(
                     }
                 }
 
-                const kept = validateKeys ? settle(validateKeys, [...keys]) : keys;
+                const kept = keyValueGate ? settle(keyValueGate, [...keys]) : keys;
 
                 output = output.map((record) => {
                     const map = isObject(record) ? (record as Record<string, unknown>)[name] : undefined;

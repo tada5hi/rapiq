@@ -228,6 +228,8 @@ export class SimpleRelationsParser extends BaseParser<
      * and sorts defaults do (#1017). They are root relation names, so
      * there are no parents to add. Only the parse root applies them: a
      * child schema's defaults never do.
+     *
+     * @internal
      */
     protected applyDefaults<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -243,6 +245,7 @@ export class SimpleRelationsParser extends BaseParser<
         return new Relations(defaults.map((name) => new Relation(name)));
     }
 
+    /** @internal */
     protected hasDefaults<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(

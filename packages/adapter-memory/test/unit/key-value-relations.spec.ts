@@ -17,7 +17,7 @@ import {
     Relation,
     Relations,
 } from '@rapiq/core';
-import type { RelationKeysValidator } from '@rapiq/core';
+import type { KeyValueGate } from '@rapiq/core';
 import {
     applyQuery,
     compileFields,
@@ -72,39 +72,39 @@ describe('key-value relation entries', () => {
     });
 
     describe('deferred key gate', () => {
-        const query = (validateKeys: RelationKeysValidator, fields: Field[] = []) => new Query({
-            relations: new Relations([new Relation('attributes', validateKeys)]),
+        const query = (keyValueGate: KeyValueGate, fields: Field[] = []) => new Query({
+            relations: new Relations([new Relation('attributes', keyValueGate)]),
             fields: new Fields(fields),
         });
 
         it('should apply a sync gate to the keys of the map', () => {
-            const validateKeys = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
+            const keyValueGate = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
 
-            const { data } = applyQuery(query(validateKeys), rows);
+            const { data } = applyQuery(query(keyValueGate), rows);
 
             expect(data).toEqual([
                 { id: 1, attributes: { 'app.theme': 'dark' } },
                 { id: 2, attributes: { 'app.theme': 'light' } },
             ]);
             // one call per applyQuery, over the keys of every record.
-            expect(validateKeys).toHaveBeenCalledTimes(1);
-            expect(validateKeys).toHaveBeenCalledWith(['attributes.department', 'attributes.app.theme']);
+            expect(keyValueGate).toHaveBeenCalledTimes(1);
+            expect(keyValueGate).toHaveBeenCalledWith(['attributes.department', 'attributes.app.theme']);
             // the input is never mutated.
             expect(rows[0]!.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
         });
 
         it('should batch the keys of every returned record into one call', () => {
-            const validateKeys = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.b'));
+            const keyValueGate = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.b'));
             const data = [
                 { id: 1, attributes: { a: 1, b: 2 } },
                 { id: 2, attributes: { c: 3 } },
                 { id: 3 },
             ];
 
-            const output = applyQuery(query(validateKeys), data);
+            const output = applyQuery(query(keyValueGate), data);
 
-            expect(validateKeys).toHaveBeenCalledTimes(1);
-            expect(validateKeys).toHaveBeenCalledWith(['attributes.a', 'attributes.b', 'attributes.c']);
+            expect(keyValueGate).toHaveBeenCalledTimes(1);
+            expect(keyValueGate).toHaveBeenCalledWith(['attributes.a', 'attributes.b', 'attributes.c']);
             expect(output.data).toEqual([
                 { id: 1, attributes: { a: 1 } },
                 { id: 2, attributes: { c: 3 } },
@@ -130,10 +130,10 @@ describe('key-value relation entries', () => {
         });
 
         it('should drop an excluded key from the whole map, before asking the gate', () => {
-            const validateKeys = vi.fn((keys: string[]) => keys);
+            const keyValueGate = vi.fn((keys: string[]) => keys);
 
             const { data } = applyQuery(
-                query(validateKeys, [new Field('attributes.department', FieldOperator.EXCLUDE)]),
+                query(keyValueGate, [new Field('attributes.department', FieldOperator.EXCLUDE)]),
                 rows,
             );
 
@@ -141,15 +141,15 @@ describe('key-value relation entries', () => {
                 { id: 1, attributes: { 'app.theme': 'dark' } },
                 { id: 2, attributes: { 'app.theme': 'light' } },
             ]);
-            expect(validateKeys).toHaveBeenCalledWith(['attributes.app.theme']);
+            expect(keyValueGate).toHaveBeenCalledWith(['attributes.app.theme']);
         });
 
         it('should not call the gate for named keys', () => {
-            const validateKeys = vi.fn((keys: string[]) => keys);
+            const keyValueGate = vi.fn((keys: string[]) => keys);
 
-            const { data } = applyQuery(query(validateKeys, [new Field('id'), new Field('attributes.department')]), rows);
+            const { data } = applyQuery(query(keyValueGate, [new Field('id'), new Field('attributes.department')]), rows);
 
-            expect(validateKeys).not.toHaveBeenCalled();
+            expect(keyValueGate).not.toHaveBeenCalled();
             expect(data[0]).toEqual({ id: 1, attributes: { department: 'sales' } });
         });
 
@@ -164,7 +164,7 @@ describe('key-value relation entries', () => {
 
             expect(error).toBeInstanceOf(AdapterError);
             expect((error as AdapterError).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
-            expect((error as { feature?: string }).feature).toEqual('relations:async-key-gate');
+            expect((error as { feature?: string }).feature).toEqual('relations:key-value-async-gate');
         });
     });
 });

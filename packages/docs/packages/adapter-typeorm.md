@@ -204,7 +204,7 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 
 | Request | Result |
 |---|---|
-| Sort on a served key | `keyNotAllowed` |
+| Sort on a served key | `featureUnsupported('sorts:key-value')` |
 | A served key in `groups` or `aggregates` | `featureUnsupported('groups:key-value')` / `featureUnsupported('aggregates:key-value')` |
 | A [field condition gate](#field-visibility-gates) whose condition uses a served key, whether or not that key is selected too | `featureUnsupported('fields:condition-key-value')` |
 | A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
@@ -233,7 +233,7 @@ await hydrate(entities);
 
 - `include=attributes` loads every row of the parent; a fieldset naming keys loads only those, and implies the include. An exclusion-only fieldset (`fields[attributes]=-salary`) loads the whole map except the excluded keys. Filters render as one `EXISTS` per key, as for flat names.
 - A relation a mount serves is **never joined**, even if it is a real `@OneToMany`, and a caller's own join of it is overwritten by the mounted map. A relation no mount serves is joined as before: an unmounted key-value relation returns whatever the backend joins.
-- A whole-map read (an include, or an exclusion-only fieldset) is gated by the relation's deferred key gate (`Relation.validateKeys`), which the parser binds from the parent schema's `fields.validate` / `validateMany` with the parse context (see [gating keys](/guide/relations#gating-keys)). `hydrate` runs the loaded names through it as `attributes.<key>`, awaiting an async hook, and mounts only the kept ones. A narrowed read is gated at parse time and skips it. Without a fields hook no gate is bound and the whole map is mounted. A throwing hook propagates, and tables mounted before it stay mounted.
+- A whole-map read (an include, or an exclusion-only fieldset) is gated by the relation's deferred key gate (`Relation.keyValueGate`), which the parser binds from the parent schema's `fields.validate` / `validateMany` with the parse context (see [gating keys](/guide/relations#gating-keys)). `hydrate` runs the loaded names through it as `attributes.<key>`, awaiting an async hook, and mounts only the kept ones. A narrowed read is gated at parse time and skips it. Without a fields hook no gate is bound and the whole map is mounted. A throwing hook propagates, and tables mounted before it stay mounted.
 - Read shape: `attributes: {}` for a parent without rows; a requested key without a row is absent from the map (flat fields mount `null`).
 - A hand-built query naming `attributes.x` as a relation is refused with `featureUnsupported('relations:key-value-child')`, and an array operator on the relation itself (`elemMatch('attributes', ...)`) with `featureUnsupported('relations:key-value-join')` instead of a driver error; a sort on a key is refused as for flat names.
 

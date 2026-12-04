@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { FieldOperator, ObjectLiteral, RelationKeysValidator } from '@rapiq/core';
+import type { FieldOperator, KeyValueGate, ObjectLiteral } from '@rapiq/core';
 import type { KeyValueTableBase } from '../table';
 
 /**
@@ -47,7 +47,7 @@ export type KeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase> =
      * run through it as `<relation>.<name>` before mounting (see
      * `KeyValueLoader.merge`). Named keys were gated at parse time.
      */
-    validateKeys?: RelationKeysValidator,
+    keyValueGate?: KeyValueGate,
 };
 
 /**

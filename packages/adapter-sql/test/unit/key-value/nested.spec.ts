@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { RelationKeysValidator } from '@rapiq/core';
+import type { KeyValueGate } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -85,10 +85,10 @@ function query(input: {
     relations?: string[], 
     fields?: [string, string?][], 
     filters?: Query['filters'],
-    validateKeys?: RelationKeysValidator,
+    keyValueGate?: KeyValueGate,
 }) : Query {
     return new Query({
-        relations: new Relations((input.relations || []).map((name) => new Relation(name, input.validateKeys))),
+        relations: new Relations((input.relations || []).map((name) => new Relation(name, input.keyValueGate))),
         fields: new Fields((input.fields || []).map(([name, operator]) => new Field(name, operator))),
         filters: input.filters,
     });
@@ -339,16 +339,16 @@ describe('src/adapter/key-value (nested mount)', () => {
             const output = createAdapter().execute(query({ relations: ['attributes'] }));
 
             expect(output.columns).toEqual([]);
-            expect(output.loads).toHaveLength(1);
-            expect(output.loads![0]!.names).toBeUndefined();
+            expect(output.keyValueStatements).toHaveLength(1);
+            expect(output.keyValueStatements![0]!.names).toBeUndefined();
 
-            const load = output.loads![0]!.build([1, 2]);
+            const load = output.keyValueStatements![0]!.build([1, 2]);
 
             expect(load.sql).toEqual('select * from "user_attributes" where "user_id" in ($1, $2)');
 
             const records : Record<string, unknown>[] = [{ id: 1 }, { id: 3 }];
 
-            output.loads![0]!.merge(records, rows);
+            output.keyValueStatements![0]!.merge(records, rows);
 
             expect(records).toEqual([
                 { id: 1, attributes: { department: 'sales', 'app.theme': 'dark' } },
@@ -357,15 +357,15 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('applies a sync key gate to the loaded names before mounting, synchronously', () => {
-            const validateKeys = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
-            const output = createAdapter().execute(query({ relations: ['attributes'], validateKeys }));
+            const keyValueGate = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
+            const output = createAdapter().execute(query({ relations: ['attributes'], keyValueGate }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
-            const result = output.loads![0]!.merge(records, rows);
+            const result = output.keyValueStatements![0]!.merge(records, rows);
 
             expect(result).toBeUndefined();
-            expect(validateKeys).toHaveBeenCalledTimes(1);
-            expect([...validateKeys.mock.calls[0]![0]].sort()).toEqual(['attributes.app.theme', 'attributes.department']);
+            expect(keyValueGate).toHaveBeenCalledTimes(1);
+            expect([...keyValueGate.mock.calls[0]![0]].sort()).toEqual(['attributes.app.theme', 'attributes.department']);
             expect(records).toEqual([
                 { id: 1, attributes: { 'app.theme': 'dark' } },
                 { id: 2, attributes: {} },
@@ -377,31 +377,31 @@ describe('src/adapter/key-value (nested mount)', () => {
 
             adapter.execute(query({
                 relations: ['attributes'],
-                validateKeys: (keys) => keys.filter((key) => key !== 'attributes.department'),
+                keyValueGate: (keys) => keys.filter((key) => key !== 'attributes.department'),
             }));
 
             const output = adapter.execute(query({
                 relations: ['attributes'],
-                validateKeys: (keys) => keys.filter((key) => key !== 'attributes.app.theme'),
+                keyValueGate: (keys) => keys.filter((key) => key !== 'attributes.app.theme'),
             }), { clear: false });
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
-            output.loads![0]!.merge(records, rows);
+            output.keyValueStatements![0]!.merge(records, rows);
 
             expect(records).toEqual([{ id: 1, attributes: {} }]);
         });
 
         it('applies an async key gate through the returned promise', async () => {
-            const validateKeys = async (keys: string[]) => keys.filter((key) => key === 'attributes.department');
+            const keyValueGate = async (keys: string[]) => keys.filter((key) => key === 'attributes.department');
             const output = createAdapter().execute(query({
                 relations: ['attributes'],
                 fields: [['name']],
-                validateKeys,
+                keyValueGate,
             }));
 
             const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
-            const result = output.loads![0]!.merge(records, rows);
+            const result = output.keyValueStatements![0]!.merge(records, rows);
 
             expect(result).toBeInstanceOf(Promise);
             // nothing is mounted before the gate answered.
@@ -413,34 +413,34 @@ describe('src/adapter/key-value (nested mount)', () => {
         });
 
         it('applies the key gate to an exclusion-only fieldset', () => {
-            const validateKeys = vi.fn((keys: string[]) => keys);
+            const keyValueGate = vi.fn((keys: string[]) => keys);
             const output = createAdapter().execute(query({
                 relations: ['attributes'],
                 fields: [['attributes.department', '-']],
-                validateKeys,
+                keyValueGate,
             }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
-            output.loads![0]!.merge(records, rows);
+            output.keyValueStatements![0]!.merge(records, rows);
 
-            expect(validateKeys).toHaveBeenCalledWith(['attributes.app.theme']);
+            expect(keyValueGate).toHaveBeenCalledWith(['attributes.app.theme']);
             expect(records).toEqual([{ id: 1, attributes: { 'app.theme': 'dark' } }]);
         });
 
         it('does not call the key gate for named keys', () => {
-            const validateKeys = vi.fn((keys: string[]) => keys);
+            const keyValueGate = vi.fn((keys: string[]) => keys);
             const output = createAdapter().execute(query({
                 relations: ['attributes'],
                 fields: [['attributes.department']],
-                validateKeys,
+                keyValueGate,
             }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
-            output.loads![0]!.merge(records, rows);
+            output.keyValueStatements![0]!.merge(records, rows);
 
-            expect(validateKeys).not.toHaveBeenCalled();
+            expect(keyValueGate).not.toHaveBeenCalled();
             expect(records).toEqual([{ id: 1, attributes: { department: 'sales' } }]);
         });
 
@@ -452,8 +452,8 @@ describe('src/adapter/key-value (nested mount)', () => {
 
             // a relation key does not narrow the root columns.
             expect(output.columns).toEqual([]);
-            expect(output.loads![0]!.names).toEqual(['a']);
-            expect(output.loads![0]!.build([1]).sql).toEqual(
+            expect(output.keyValueStatements![0]!.names).toEqual(['a']);
+            expect(output.keyValueStatements![0]!.build([1]).sql).toEqual(
                 'select * from "user_attributes" where "user_id" in ($1) and "name" in ($2)',
             );
         });
@@ -465,11 +465,11 @@ describe('src/adapter/key-value (nested mount)', () => {
             }));
 
             expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
-            expect(output.loads![0]!.names).toBeUndefined();
+            expect(output.keyValueStatements![0]!.names).toBeUndefined();
 
             const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
 
-            output.loads![0]!.merge(records, rows);
+            output.keyValueStatements![0]!.merge(records, rows);
 
             expect(records).toEqual([{ name: 'x', attributes: { department: 'sales', 'app.theme': 'dark' } }]);
         });
@@ -501,7 +501,7 @@ describe('src/adapter/key-value (nested mount)', () => {
             const output = createAdapter().execute(query({ fields: [['attributes.secret', '-']] }));
 
             expect(output.columns).toEqual([]);
-            expect(output.loads).toEqual([]);
+            expect(output.keyValueStatements).toEqual([]);
         });
 
         it('appends one parent key for a flat include next to an included nested relation', () => {
@@ -511,16 +511,16 @@ describe('src/adapter/key-value (nested mount)', () => {
             }));
 
             expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
-            expect(output.loads).toHaveLength(2);
-            expect(output.loads![0]!.names).toBeUndefined();
-            expect(output.loads![1]!.names).toEqual(['clientId']);
+            expect(output.keyValueStatements).toHaveLength(2);
+            expect(output.keyValueStatements![0]!.names).toBeUndefined();
+            expect(output.keyValueStatements![1]!.names).toEqual(['clientId']);
 
             const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
 
-            output.loads![0]!.merge(records, rows);
+            output.keyValueStatements![0]!.merge(records, rows);
             // the parent key survives until the last load merged.
             expect(records[0]!.id).toEqual(1);
-            output.loads![1]!.merge(records, [{
+            output.keyValueStatements![1]!.merge(records, [{
                 user_id: 1, 
                 name: 'clientId', 
                 value: 'c', 
@@ -536,7 +536,7 @@ describe('src/adapter/key-value (nested mount)', () => {
         it('loads nothing for a nested table neither included nor requested', () => {
             const output = createAdapter().execute(query({}));
 
-            expect(output.loads).toEqual([]);
+            expect(output.keyValueStatements).toEqual([]);
         });
 
         it('does not join a served relation in a grouped read', () => {

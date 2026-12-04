@@ -11,7 +11,7 @@ import { FiltersBaseAdapter, escapeTableName } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
-import type { KeyValueTable } from './key-value';
+import type { TypeormKeyValueTable } from './key-value';
 import { findKeyValueColumnName } from './key-value/column';
 import type { RelationsAdapter } from './relations';
 
@@ -325,8 +325,8 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * property of the key-value table's target.
      */
     protected resolveColumn(path: string) {
-        if (this.keyValueScope) {
-            return this.keyValueMetadata(this.keyValueScope.table).findColumnWithPropertyPath(path);
+        if (this.keyValueTableRef) {
+            return this.keyValueMetadata(this.keyValueTableRef.table).findColumnWithPropertyPath(path);
         }
 
         const { mainAlias } = this.queryBuilder.expressionMap;
@@ -528,7 +528,7 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
     }
 
     protected keyValueMetadata(table: KeyValueTableBase) : EntityMetadata {
-        const { target } = table as Partial<KeyValueTable>;
+        const { target } = table as Partial<TypeormKeyValueTable>;
 
         if (typeof target === 'undefined') {
             throw AdapterError.featureUnsupported('filters:key-value-target');

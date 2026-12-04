@@ -358,12 +358,12 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
         operands?: KeyValueOperand[],
         fold: boolean[] = [],
     ) : [string, unknown[]] {
-        if (!this.adapter.buildKeyValueScope) {
+        if (!this.adapter.buildKeyValueSubquery) {
             throw AdapterError.featureUnsupported('filters:key-value');
         }
 
         const { table } = resolved;
-        const { adapter: scope, from } = this.adapter.buildKeyValueScope(resolved);
+        const { adapter: scope, from } = this.adapter.buildKeyValueSubquery(resolved);
 
         if (table.condition) {
             this.renderInto(scope, table.condition);

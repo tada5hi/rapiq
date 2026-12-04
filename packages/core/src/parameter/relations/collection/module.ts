@@ -6,7 +6,7 @@
  */
 
 import type { IRelation } from '../record';
-import { Relation, composeRelationKeysValidators } from '../record';
+import { Relation, composeKeyValueGates } from '../record';
 import type { IRelations, IRelationsVisitor } from './types';
 
 export class Relations implements IRelations {
@@ -44,7 +44,7 @@ export class Relations implements IRelations {
 
     /**
      * Keyed by name, left/receiver priority; order = first occurrence.
-     * A key gate (`validateKeys`) survives from either side: when both
+     * A key gate (`keyValueGate`) survives from either side: when both
      * occurrences carry one, a key passes only if both keep it.
      * Immutable — returns a new collection.
      */
@@ -65,10 +65,10 @@ export class Relations implements IRelations {
 
             const existing = output[position] as IRelation;
 
-            if (item.validateKeys && item.validateKeys !== existing.validateKeys) {
+            if (item.keyValueGate && item.keyValueGate !== existing.keyValueGate) {
                 output[position] = new Relation(
                     existing.name,
-                    composeRelationKeysValidators(existing.validateKeys, item.validateKeys),
+                    composeKeyValueGates(existing.keyValueGate, item.keyValueGate),
                 );
             }
         }

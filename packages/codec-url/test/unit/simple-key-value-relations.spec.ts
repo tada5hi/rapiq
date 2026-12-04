@@ -106,6 +106,6 @@ describe('simple codec key-value relations', () => {
 
         expect(decoded!.relations.value.map((relation) => relation.name)).toEqual(['attributes']);
         // the decoding schema declares no fields hook: no gate is bound.
-        expect(decoded!.relations.value[0]!.validateKeys).toBeUndefined();
+        expect(decoded!.relations.value[0]!.keyValueGate).toBeUndefined();
     });
 });

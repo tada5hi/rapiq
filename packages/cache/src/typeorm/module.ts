@@ -61,6 +61,8 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
     /**
      * Whether `onError` was configured. A configuration fault without one
      * is thrown instead of dropped.
+     *
+     * @internal
      */
     protected reportsErrors : boolean;
 
@@ -70,12 +72,15 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
      */
     protected cascades : WeakMap<EntityMetadata, CascadeDependency[]>;
 
+    /** @internal */
     protected keyValueTables : CacheInvalidationKeyValueTable[];
 
     /**
      * Per entity: the parent a key-value table row belongs to, or `null`
      * for an entity that is no key-value table (or whose parent could not
      * be resolved, which was reported once).
+     *
+     * @internal
      */
     protected keyValueParents : WeakMap<EntityMetadata, KeyValueParent | null>;
 
@@ -294,6 +299,8 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
      * That row is loaded through the write's query runner, so it sees the
      * uncommitted state of the transaction (soft-deleted rows included). A
      * row naming no parent (a criteria delete) bumps the collection alone.
+     *
+     * @internal
      */
     protected async buildKeyValueParentTags(
         queryRunner: QueryRunner,
@@ -383,6 +390,8 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
      * else the declared `parent` of a plain `foreignKey` column. Resolved
      * once per entity; a table resolving neither way is reported once to
      * `onError` and bumps no parent, or, without `onError`, throws.
+     *
+     * @internal
      */
     protected resolveKeyValueParent(metadata: EntityMetadata) : KeyValueParent | undefined {
         const cached = this.keyValueParents.get(metadata);
@@ -447,6 +456,8 @@ export class CacheInvalidationSubscriber implements EntitySubscriberInterface {
      * (property or database name, no `@ManyToOne`): the entity `parent`
      * names, the column `foreignKey` holds being its `parentKey` or its
      * single primary column. Undefined when one of them is missing.
+     *
+     * @internal
      */
     protected resolveKeyValueColumnParent(
         metadata: EntityMetadata,

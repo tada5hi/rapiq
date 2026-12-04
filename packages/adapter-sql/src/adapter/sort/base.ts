@@ -70,11 +70,13 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     /**
      * A key served by a key-value table has no column to order by and
-     * is refused.
+     * is refused (`featureUnsupported('sorts:key-value')`): a schema
+     * permitting the sort is a configuration fault, which
+     * `assertSchemaMatchesEntity` reports at boot.
      */
     add(input: string, value: `${SortDirection}`) {
         if (this.keyValueTableRegistry && this.keyValueTableRegistry.resolve(input)) {
-            throw AdapterError.keyNotAllowed(input);
+            throw AdapterError.featureUnsupported('sorts:key-value');
         }
 
         const name = this.normalizeField(input);
