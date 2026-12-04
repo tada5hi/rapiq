@@ -60,7 +60,7 @@ export async function searchUsers(req: Request, res: Response) {
 }
 ```
 
-Wire it up with a JSON body parser: `app.use(express.json())` and `app.post('/users/search', searchUsers)`. Like the codec, the parser is stateless between calls; share one instance across routes. Unlike `codec.decode`, `parser.parse` never returns `null`: it returns a `Query`, and everything invalid throws.
+Wire it up with a JSON body parser: `app.use(express.json())` and `app.post('/users/search', searchUsers)`. Like the codec, the parser is stateless between calls; share one instance across routes. Unlike `codec.decode`, `parser.parse` never returns `null`: it returns a `Query`, and everything invalid throws. The route formats parse errors itself, without the URL wire names a query string would use; an operand the column cannot hold is raised later by `adapter.execute()` and reaches [chapter 3's error middleware](/guide/recipes/express-typeorm#_3-client-errors), which answers it with a `400` too.
 
 ## What clients send
 

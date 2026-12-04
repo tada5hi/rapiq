@@ -131,10 +131,30 @@ try {
     // ...
 } catch (e) {
     if (!isParseError(e)) {
-        throw e; // not client input: a server bug, and not ours to swallow
+        throw e; // not a parse failure: see formatClientErrors below
     }
 
     res.status(400).json({ errors: formatErrors(e.issues, { status: '400' }) });
+}
+```
+
+A parse failure is not the only error a client causes. `formatClientErrors` takes any thrown value and formats the three client errors: a `ParseError` (through `formatErrors`), an adapter's `KEY_VALUE_INVALID` (an operand the column cannot hold) and an unknown `codec=` stamp (`source.parameter` is `codec`). For anything else it returns `undefined`, so the caller rethrows and a server fault stays a `500`. The build layer's `KEY_VALUE_INVALID`, raised for a query the server built, is not a client error.
+
+```typescript
+import { formatClientErrors } from '@rapiq/codec-url';
+
+try {
+    const query = codec.decode(req.query, { schema: 'user' });
+    adapter.execute(query);
+    // ...
+} catch (e) {
+    const errors = formatClientErrors(e, { status: '400' });
+
+    if (!errors) {
+        throw e;
+    }
+
+    res.status(400).json({ errors });
 }
 ```
 

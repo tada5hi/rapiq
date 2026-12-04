@@ -88,39 +88,21 @@ Replace `request.user` with whatever your authentication guard attaches to the r
 
 ## 3. The exception filter
 
-Three rapiq errors are the client's fault: a `ParseError` (the request breaks the contract), an `AdapterError` with `KEY_VALUE_INVALID` (an operand the column cannot hold, such as `filter[realm.id]=abc` against a uuid key) and a `CodecError` with `CODEC_UNRESOLVABLE` (an unknown `codec=` stamp). The filter answers them with a `400` and hands everything else to Nest's default handling, so a server fault stays a `500`. See [mapping to HTTP responses](/guide/errors#mapping-to-http-responses).
+Three rapiq errors are the client's fault: a `ParseError` (the request breaks the contract), an adapter's `KEY_VALUE_INVALID` (an operand the column cannot hold, such as `filter[realm.id]=abc` against a uuid key) and an unknown `codec=` stamp. [`formatClientErrors`](/packages/codec-url#reporting-what-a-decode-rejected) formats exactly those and returns `undefined` for anything else, so the filter answers client errors with a `400` and hands the rest to Nest's default handling: a server fault stays a `500`. See [mapping to HTTP responses](/guide/errors#mapping-to-http-responses).
 
 ```typescript
 // src/rapiq/error.filter.ts
 import { type ArgumentsHost, BadRequestException, Catch } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
-import { ErrorCode, isBaseError, isParseError } from '@rapiq/core';
-import { formatErrors } from '@rapiq/codec-url';
-
-const CLIENT_ERROR_CODES : string[] = [
-    ErrorCode.KEY_VALUE_INVALID,
-    ErrorCode.CODEC_UNRESOLVABLE,
-];
+import { formatClientErrors } from '@rapiq/codec-url';
 
 @Catch()
 export class RapiqExceptionFilter extends BaseExceptionFilter {
     override catch(exception: unknown, host: ArgumentsHost) : void {
-        if (isParseError(exception)) {
-            // every violation of the request, not just the first one
-            super.catch(new BadRequestException({
-                errors: formatErrors(exception.issues, { status: '400' }),
-            }), host);
-            return;
-        }
+        // every violation of the request, not just the first one
+        const errors = formatClientErrors(exception, { status: '400' });
 
-        if (isBaseError(exception) && CLIENT_ERROR_CODES.includes(exception.code)) {
-            super.catch(new BadRequestException({
-                errors: [{ code: exception.code, detail: exception.message, status: '400' }],
-            }), host);
-            return;
-        }
-
-        super.catch(exception, host);
+        super.catch(errors ? new BadRequestException({ errors }) : exception, host);
     }
 }
 ```
@@ -273,4 +255,4 @@ GET /users?filter[secret]=x                           400: key not allowed
 
 - **Scope by the authenticated user**: the decorator already forwards `request.user` as the parse context; add server conditions as shown in [Authorization & Scoping](/guide/recipes/authorization).
 - **Testing without a database**: run the same query against fixture arrays with [`@rapiq/adapter-memory`](/guide/recipes/testing-memory); the decorator and the pipe need no change.
-- **Error shape**: the filter returns JSON:API-style `errors`; if your API has its own error envelope, change the two `BadRequestException` bodies in the filter.
+- **Error shape**: the filter returns JSON:API-style `errors`; if your API has its own error envelope, map the array `formatClientErrors` returns in the filter.

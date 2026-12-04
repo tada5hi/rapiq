@@ -260,7 +260,7 @@ if (isParseError(e)) {
 }
 ```
 
-`isBaseError` and `isParseError` read the `@instanceof` brand chain every rapiq error carries, so they survive the duplication that `instanceof` does not, and, because [`toJSON`](#crossing-a-boundary) emits the chain, they also recognize an error that arrived as JSON. The brand itself is non-enumerable, so it changes neither deep equality nor what a spread copies. rapiq's own parsers use these guards internally: a foreign `ParseError` slipping past an `instanceof` check would have been rethrown instead of recorded, and the trace would have come back empty.
+`isBaseError`, `isParseError` and `isAdapterError` (an error a backend adapter raised, which tells an adapter's `KEY_VALUE_INVALID` from the build layer's) read the `@instanceof` brand chain every rapiq error carries, so they survive the duplication that `instanceof` does not, and, because [`toJSON`](#crossing-a-boundary) emits the chain, they also recognize an error that arrived as JSON. The brand itself is non-enumerable, so it changes neither deep equality nor what a spread copies. rapiq's own parsers use these guards internally: a foreign `ParseError` slipping past an `instanceof` check would have been rethrown instead of recorded, and the trace would have come back empty.
 
 ## Crossing a boundary
 
@@ -290,31 +290,32 @@ aggregates is a rejection, which is data.
 
 ## Mapping to HTTP responses
 
-A pragmatic mapping for a typical endpoint:
+A pragmatic mapping for a typical endpoint. [`formatClientErrors`](/packages/codec-url#reporting-what-a-decode-rejected) answers the errors listed below as **400** and returns `undefined` for everything else:
 
 ```typescript
-import { isParseError } from '@rapiq/core';
-import { formatErrors } from '@rapiq/codec-url';
+import { formatClientErrors } from '@rapiq/codec-url';
 
 app.get('/users', async (req, res) => {
-    let query;
     try {
-        query = codec.decode(req.query, { schema: 'user' });
-    } catch (e) {
-        if (isParseError(e)) {
-            // client sent something outside the contract: every violation
-            // of the request, not just the first one
-            return res.status(400).json({
-                errors: formatErrors(e.issues, { status: '400' }),
-            });
-        }
-        throw e; // everything else is a server bug
-    }
+        const query = codec.decode(req.query, { schema: 'user' });
 
-    if (!query) {
-        return res.status(400).end(); // non-object input
+        if (!query) {
+            return res.status(400).end(); // non-object input
+        }
+
+        adapter.execute(query);
+        // ...
+    } catch (e) {
+        // client input outside the contract: every violation of the
+        // request, not just the first one
+        const errors = formatClientErrors(e, { status: '400' });
+
+        if (!errors) {
+            throw e; // everything else is a server bug
+        }
+
+        return res.status(400).json({ errors });
     }
-    // ...
 });
 ```
 
