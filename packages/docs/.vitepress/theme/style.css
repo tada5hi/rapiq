@@ -8,14 +8,15 @@
 
 :root {
     /*
-     * brand: indigo → pink, the sweep of the rapiq mark.
-     * brand-1 sits at the midpoint of that sweep, so link and button
-     * color reads as drawn from the logo rather than merely near it.
+     * brand: the flat violet of the rapiq ghost (#6d5cff). brand-1 is
+     * one step darker so link text clears 4.5:1 on the page and soft
+     * backgrounds; the magenta accent pairs with it in hero gradients
+     * and sits 47deg from the error red.
      */
-    --vp-c-brand-1: #a21caf;
-    --vp-c-brand-2: #c026d3;
-    --vp-c-brand-3: #c026d3;
-    --vp-c-brand-soft: rgba(192, 38, 211, 0.14);
+    --vp-c-brand-1: #5b47f5;
+    --vp-c-brand-2: #6d5cff;
+    --vp-c-brand-3: #5b47f5;
+    --vp-c-brand-soft: rgba(109, 92, 255, 0.14);
 
     --rq-color-bg: var(--vp-c-bg);
     --rq-color-bg-muted: var(--vp-c-bg-soft);
@@ -26,19 +27,20 @@
     --rq-color-border-muted: var(--vp-c-gutter);
 
     --rq-color-primary: var(--vp-c-brand-1);
-    --rq-color-primary-strong: #86198f;
-    --rq-color-accent: #db2777;
+    --rq-color-primary-strong: #4330c4;
+    --rq-color-accent: #c4189f;
     --rq-color-success: #10b981;
     --rq-color-warning: #f59e0b;
     --rq-color-error: #ef4444;
 }
 
 .dark {
-    --vp-c-brand-1: #e879f9;
-    --vp-c-brand-2: #f0abfc;
-    --vp-c-brand-3: #a21caf;
-    --vp-c-brand-soft: rgba(192, 38, 211, 0.18);
+    --vp-c-brand-1: #a49bff;
+    --vp-c-brand-2: #c2bbff;
+    --vp-c-brand-3: #5b47f5;
+    --vp-c-brand-soft: rgba(109, 92, 255, 0.18);
 
-    --rq-color-primary-strong: #e879f9;
-    --rq-color-accent: #f472b6;
+    /* button fill under white text: keep it dark enough for 4.5:1 */
+    --rq-color-primary-strong: #5b47f5;
+    --rq-color-accent: #ff6be0;
 }
