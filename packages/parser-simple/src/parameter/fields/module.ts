@@ -18,7 +18,6 @@ import {
     Parameter,
     RelationsParseError,
     ResolutionScope,
-    SchemaError,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
     isObject,
@@ -286,10 +285,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * adapter applies a key gate yet, so such a read is refused rather than
      * served with every key: one the client requested under the failure
      * policy of its scope, as `FEATURE_UNSUPPORTED` (recorded when
-     * throwing, dropped otherwise), one the schema projects itself (its
-     * `default` or `allowed` expansion) with a `SchemaError`, since the
-     * client never asked for it and the server cannot serve it. Either way
-     * its path joins `rejected` and leaves `conditions`.
+     * throwing, dropped otherwise); one the schema projects itself (its
+     * `default` or `allowed` expansion) is dropped silently, like a name of
+     * that expansion a hook rejects, since the client never asked for it.
+     * Either way its path joins `rejected` and leaves `conditions`.
      *
      * @internal
      */
@@ -310,7 +309,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             rejected.push(entry.path);
 
             if (entry.implicit) {
-                throw SchemaError.keyGateUnsupported(entry.path);
+                continue;
             }
 
             scope.refuse({

@@ -338,14 +338,41 @@ describe('wildcard allow-list entries', () => {
             expect(field.keyGate).toBeUndefined();
         });
 
-        it('serves, drops or refuses a read listed in default by its verdict', () => {
-            const parse = (verdict: unknown) => new SimpleFieldsParser(buildRegistry({ hook: gated(verdict), default: ['id', 'attributes'] }))
-                .parse(undefined, { schema: 'user', throwOnFailure: true });
+        it('serves a read listed in default, dropping it silently on a false verdict or a key gate', () => {
+            // every key for an admin, a key gate for everybody else
+            const parser = new SimpleFieldsParser(buildRegistry({
+                default: ['id', 'attributes'],
+                validate: (name, context) => {
+                    if (name !== 'attributes.*') {
+                        return true;
+                    }
 
-            expect(names(parse(true))).toEqual(['id', 'attributes']);
-            expect(names(parse(false))).toEqual(['id']);
-            expect(() => parse(keyGate)).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
-            expect(() => parse(keyGate)).toThrow(SchemaError);
+                    return (context as { admin?: boolean }).admin ? true : keyGate;
+                },
+            }));
+
+            expect(names(parser.parse(undefined, {
+                schema: 'user', 
+                throwOnFailure: true, 
+                context: { admin: true }, 
+            })))
+                .toEqual(['id', 'attributes']);
+            expect(names(parser.parse(undefined, {
+                schema: 'user', 
+                throwOnFailure: true, 
+                context: {}, 
+            })))
+                .toEqual(['id']);
+            expect(names(new SimpleFieldsParser(buildRegistry({ hook: gated(false), default: ['id', 'attributes'] }))
+                .parse(undefined, { schema: 'user', throwOnFailure: true }))).toEqual(['id']);
+        });
+
+        it('drops a key-gated default read the fallback re-derives, reporting the requested one only', () => {
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: gated(keyGate), default: ['id', 'attributes'] }));
+
+            expect(names(parser.parse('attributes', { schema: 'user' }))).toEqual(['id']);
+            expect(issueCodes(() => parser.parse('attributes', { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.FEATURE_UNSUPPORTED]);
         });
 
         it('judges a default reaching a related wildcard prefix by the related schema', () => {
@@ -379,7 +406,7 @@ describe('wildcard allow-list entries', () => {
                 seen: [['attributes.*', 'user'], ['attributes.department', 'user'], ['attributes.salary', 'user']],
             });
             expect(parse(false).names).toEqual(['id', 'user.attributes.department']);
-            expect(() => parse(keyGate)).toThrow(SchemaError);
+            expect(parse(keyGate).names).toEqual(['id', 'user.attributes.department']);
         });
 
         it('judges a read below a relation by the related schema, in its scope', () => {
