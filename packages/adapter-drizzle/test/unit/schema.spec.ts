@@ -74,17 +74,6 @@ describe('src/schema/assert.ts', () => {
         expect(keysOf(() => assertSchemaMatchesTable(invalid, datamodel, 'users'))).toEqual(['email', 'profile']);
     });
 
-    it('should report a key-value relation declaration, even one the table declares', () => {
-        // drizzle has no key-value relation support: served as an ordinary
-        // relation, its keys would read as columns of the side table.
-        const schema = defineSchema<any>({
-            name: 'user',
-            relations: { allowed: ['realm', 'items'], keyValue: ['items'] },
-        });
-
-        expect(keysOf(() => assertSchemaMatchesTable(schema, datamodel, 'users'))).toEqual(['items']);
-    });
-
     it('should accept a bare relation as a filter key (an array operator target)', () => {
         const schema = defineSchema<any>({
             name: 'user',

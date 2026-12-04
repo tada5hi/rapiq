@@ -5,7 +5,6 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueGate } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -83,10 +82,9 @@ function query(input: {
     relations?: string[],
     fields?: [string, string?][],
     filters?: Query['filters'],
-    keyValueGate?: KeyValueGate,
 }) : Query {
     return new Query({
-        relations: new Relations((input.relations || []).map((name) => new Relation(name, input.keyValueGate))),
+        relations: new Relations((input.relations || []).map((name) => new Relation(name))),
         fields: new Fields((input.fields || []).map(([name, operator]) => new Field(name, operator))),
         filters: input.filters,
     });
@@ -160,91 +158,29 @@ describe('src/adapter/key-value (prefix)', () => {
             ]);
         });
 
-        it('applies a sync relation check to the loaded names before mounting, synchronously', () => {
-            const keyValueGate = vi.fn((keys: string[]) => keys.filter((key) => key !== 'attributes.department'));
-            const output = createAdapter().execute(query({ relations: ['attributes'], keyValueGate }));
-
-            const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
-            const result = output.loads![0]!.merge(records, rows);
-
-            expect(result).toBeUndefined();
-            expect(keyValueGate).toHaveBeenCalledTimes(1);
-            expect([...keyValueGate.mock.calls[0]![0]].sort()).toEqual(['attributes.app.theme', 'attributes.department']);
-            expect(records).toEqual([
-                { id: 1, attributes: { 'app.theme': 'dark' } },
-                { id: 2, attributes: {} },
-            ]);
-        });
-
-        it('keeps only the keys every relation check allows for an include accumulated over two queries', () => {
-            const adapter = createAdapter();
-
-            adapter.execute(query({
-                relations: ['attributes'],
-                keyValueGate: (keys) => keys.filter((key) => key !== 'attributes.department'),
-            }));
-
-            const output = adapter.execute(query({
-                relations: ['attributes'],
-                keyValueGate: (keys) => keys.filter((key) => key !== 'attributes.app.theme'),
-            }), { clear: false });
-
-            const records : Record<string, unknown>[] = [{ id: 1 }];
-
-            output.loads![0]!.merge(records, rows);
-
-            expect(records).toEqual([{ id: 1, attributes: {} }]);
-        });
-
-        it('applies an async relation check through the returned promise', async () => {
-            const keyValueGate = async (keys: string[]) => keys.filter((key) => key === 'attributes.department');
-            const output = createAdapter().execute(query({
-                relations: ['attributes'],
-                fields: [['name']],
-                keyValueGate,
-            }));
-
-            const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
-            const result = output.loads![0]!.merge(records, rows);
-
-            expect(result).toBeInstanceOf(Promise);
-            // nothing is mounted before the check answered.
-            expect(records).toEqual([{ id: 1, name: 'x' }]);
-
-            await result;
-
-            expect(records).toEqual([{ name: 'x', attributes: { department: 'sales' } }]);
-        });
-
-        it('applies the relation check to an exclusion-only fieldset', () => {
-            const keyValueGate = vi.fn((keys: string[]) => keys);
+        it('subtracts an exclusion from the whole read of an include', () => {
             const output = createAdapter().execute(query({
                 relations: ['attributes'],
                 fields: [['attributes.department', '-']],
-                keyValueGate,
             }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
             output.loads![0]!.merge(records, rows);
 
-            expect(keyValueGate).toHaveBeenCalledWith(['attributes.app.theme']);
             expect(records).toEqual([{ id: 1, attributes: { 'app.theme': 'dark' } }]);
         });
 
-        it('does not call the relation check for named keys', () => {
-            const keyValueGate = vi.fn((keys: string[]) => keys);
+        it('reads the named keys of an include only', () => {
             const output = createAdapter().execute(query({
                 relations: ['attributes'],
                 fields: [['attributes.department']],
-                keyValueGate,
             }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
             output.loads![0]!.merge(records, rows);
 
-            expect(keyValueGate).not.toHaveBeenCalled();
             // the key narrows the root: the appended parent key is gone.
             expect(records).toEqual([{ attributes: { department: 'sales' } }]);
         });

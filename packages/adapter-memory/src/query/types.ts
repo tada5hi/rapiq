@@ -5,7 +5,6 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueGateApplier } from '../parameter';
 import type {
     Comparator,
     Predicate,
@@ -17,13 +16,14 @@ export type CompiledQueryContext<T> = {
     predicate: Predicate,
     comparator?: Comparator<T>,
     /**
-     * The projector of a single record, key gates included.
+     * The projector of a single record, the mount of the key resolvers
+     * included.
      */
     projector?: Projector<T>,
     /**
      * Mount the keys the key resolvers load onto copies of a page of
-     * records, applied by `apply()` before the key gates and the
-     * projection; `fieldsProjector` then projects each record.
+     * records, applied by `apply()` before the projection;
+     * `fieldsProjector` then projects each record.
      *
      * @internal
      */
@@ -35,12 +35,6 @@ export type CompiledQueryContext<T> = {
      * @internal
      */
     evaluate?: <R>(fn: () => R) => R,
-    /**
-     * The key gates of the included relations, applied to the whole
-     * page at once by `apply()`; `fieldsProjector` then projects each
-     * record without them.
-     */
-    keyValueGateApplier?: KeyValueGateApplier<T>,
     fieldsProjector?: Projector<T>,
     slicer: Slicer,
     pagination: {

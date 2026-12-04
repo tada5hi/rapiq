@@ -12,7 +12,6 @@ import type {
     Projector,
     Slicer,
 } from '../types';
-import type { KeyValueGateApplier } from '../parameter';
 import type { CompiledQueryContext } from './types';
 
 export class CompiledQuery<T = Record<string, any>> {
@@ -33,9 +32,6 @@ export class CompiledQuery<T = Record<string, any>> {
     protected evaluate : (<R>(fn: () => R) => R) | undefined;
 
     /** @internal */
-    protected keyValueGateApplier : KeyValueGateApplier<T> | undefined;
-
-    /** @internal */
     protected fieldsProjector : Projector<T> | undefined;
 
     constructor(ctx: CompiledQueryContext<T>) {
@@ -44,8 +40,7 @@ export class CompiledQuery<T = Record<string, any>> {
         this.projector = ctx.projector;
         this.mount = ctx.mount;
         this.evaluate = ctx.evaluate;
-        this.keyValueGateApplier = ctx.keyValueGateApplier;
-        this.fieldsProjector = ctx.mount || ctx.keyValueGateApplier ? ctx.fieldsProjector : ctx.projector;
+        this.fieldsProjector = ctx.mount ? ctx.fieldsProjector : ctx.projector;
         this.slicer = ctx.slicer;
         this.pagination = ctx.pagination;
     }
@@ -81,11 +76,6 @@ export class CompiledQuery<T = Record<string, any>> {
         // the key resolvers load once for the whole page.
         if (this.mount) {
             output = this.mount(output);
-        }
-
-        // the key gates ask once for the whole page.
-        if (this.keyValueGateApplier) {
-            output = this.keyValueGateApplier.apply(output);
         }
 
         if (this.fieldsProjector) {

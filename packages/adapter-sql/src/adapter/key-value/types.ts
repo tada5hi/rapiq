@@ -5,8 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueLoad, KeyValueSelection, KeyValueSourceOptions } from '@rapiq/adapter-kit';
-import type { KeyRead, KeyValueGate, ObjectLiteral } from '@rapiq/core';
+import type { KeyValueLoad, KeyValueSourceOptions } from '@rapiq/adapter-kit';
+import type { ObjectLiteral } from '@rapiq/core';
 import type { SqlKeyLoad } from '../keys';
 
 /**
@@ -43,22 +43,3 @@ export type KeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> =
  * `SqlFragments.loads` and the selection its rows mount by.
  */
 export type KeyTableLoad = SqlKeyLoad & KeyValueLoad;
-
-/**
- * A read carrying the deferred check of an included key-value relation.
- *
- * @internal
- */
-export type KeyValueRelationRead = KeyRead & {
-    keyValueGate?: KeyValueGate,
-};
-
-/**
- * A selection carrying the deferred check of the whole read of an
- * included key-value relation.
- *
- * @internal
- */
-export type KeyValueRelationSelection = KeyValueSelection & {
-    keyValueGate?: KeyValueGate,
-};

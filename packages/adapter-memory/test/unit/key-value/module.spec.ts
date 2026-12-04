@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, KeyValueGate, ObjectLiteral } from '@rapiq/core';
+import type { ICondition, ObjectLiteral } from '@rapiq/core';
 import {
     Aggregate,
     Aggregates,
@@ -861,16 +861,6 @@ describe('src/key-value (keyRowsResolver)', () => {
             }), tickets(), options());
 
             expect(data[1]).toEqual({ id: 2, attributes: { department: 'ops' } });
-        });
-
-        it('should apply the deferred check of an included prefix to the mounted map', () => {
-            const gate : KeyValueGate = (keys) => keys.filter((key) => key !== 'attributes.department');
-            const { data } = applyQuery(new Query({
-                relations: new Relations([new Relation('attributes', gate)]),
-                fields: new Fields([new Field('id')]),
-            }), tickets(), options());
-
-            expect(data.map((item) => item.attributes)).toEqual([{ 'app.theme': 'dark', 'APP.secret': 's' }, {}, {}]);
         });
 
         it('should replace an input map with the mounted one', () => {

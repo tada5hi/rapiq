@@ -41,12 +41,10 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * them serve and to verify those resolvers (see
  * {@link AssertSchemaMatchesEntityOptions}). A wildcard entry
  * (`'attributes.*'`) must name a map column of the entity (`json`,
- * `jsonb`, `simple-json` or `hstore`) or the prefix of one of them. A key-value relation (`relations.keyValue`)
- * must be served by a prefix resolver, reported as
- * `<schema>.relations.keyValue:<name>` otherwise; a prefix the schema
- * neither declares as key-value nor admits by a wildcard entry is
- * reported as `<Target>.mount:<prefix>`. A served prefix need not exist
- * as an entity column or relation.
+ * `jsonb`, `simple-json` or `hstore`) or the prefix of one of them. A
+ * prefix the schema admits by no wildcard entry is reported as
+ * `<Target>.mount:<prefix>`. A served prefix need not exist as an
+ * entity column; it is no relation (`relations.allowed`).
  *
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
@@ -233,24 +231,8 @@ export function assertSchemaMatchesEntity<
     // getter folds in every `relations.default` entry): the first
     // (or sole) segment must be a relation property name.
     for (const key of schema.relations.allowed || []) {
-        const head = headOf(key);
-
-        // a served relation has no relation below it.
-        if (
-            (!relations.has(head) && !isServedRelation(key)) ||
-            (head !== key && isServedRelation(head))
-        ) {
+        if (!relations.has(headOf(key))) {
             invalid.add(key);
-        }
-    }
-
-    // a key-value relation is read from the table of a nested mount: one
-    // without such a mount would be joined and return raw rows.
-    const keyValue : string[] = schema.relations.keyValue || [];
-
-    for (const name of keyValue) {
-        if (!isServedRelation(name)) {
-            invalid.add(`${schema.name}.relations.keyValue:${name}`);
         }
     }
 
@@ -262,13 +244,11 @@ export function assertSchemaMatchesEntity<
             const target = connection.getMetadata(table.target);
             const { mount } = table.source;
 
-            // a prefix the schema must declare: as a key-value
-            // relation, or by a wildcard entry.
+            // a prefix the schema must admit by a wildcard entry.
             const { prefix } = mount;
 
             if (
                 typeof prefix !== 'undefined' &&
-                !keyValue.includes(prefix) &&
                 !schema.fields.allowed.includes(wildcard(prefix)) &&
                 !schema.filters.allowed.includes(wildcard(prefix))
             ) {

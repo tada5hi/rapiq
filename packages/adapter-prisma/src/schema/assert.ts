@@ -36,8 +36,7 @@ const RELATION_KIND = 'object';
  * prefix, and in `fields` the prefix itself (a whole-prefix read). A
  * wildcard entry (`'attributes.*'`) must name a scalar field
  * (a JSON map) or the prefix of one of them. A served key backs no
- * sort. A key-value relation (`relations.keyValue`) must be the prefix
- * of one of them.
+ * sort, and a served prefix is no relation (`relations.allowed`).
  *
  * @throws SchemaModelMismatchError carrying every offending key.
  */
@@ -179,23 +178,9 @@ export function assertSchemaMatchesModel<
 
     // relation keys resolve against relations only (the allow-list
     // getter folds in every `relations.default` entry): the first
-    // (or sole) segment must be a relation field name. A served prefix
-    // is read whole by an include and has no relation below it.
+    // (or sole) segment must be a relation field name.
     for (const key of schema.relations.allowed || []) {
-        const head = headOf(key);
-
-        if (
-            (!relations.has(head) && !isServedPrefix(key)) ||
-            (head !== key && isServedPrefix(head))
-        ) {
-            invalid.add(key);
-        }
-    }
-
-    // a key-value relation is read from the rows of a prefix resolver:
-    // one without such a resolver can never be served.
-    for (const key of schema.relations.keyValue || []) {
-        if (!isServedPrefix(key)) {
+        if (!relations.has(headOf(key))) {
             invalid.add(key);
         }
     }

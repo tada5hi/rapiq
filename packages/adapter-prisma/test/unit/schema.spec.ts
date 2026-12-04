@@ -184,21 +184,6 @@ describe('src/schema/assert.ts', () => {
         }
     });
 
-    it('should report a key-value relation declaration', () => {
-        const schema = defineSchema<any>({
-            name: 'user',
-            relations: { allowed: ['realm', 'attributes'], keyValue: ['attributes'] },
-        });
-
-        try {
-            assertSchemaMatchesModel(schema, datamodel, 'User');
-            expect.unreachable();
-        } catch (error: any) {
-            expect(error.code).toEqual(ErrorCode.SCHEMA_ENTITY_MISMATCH);
-            expect(error.keys).toEqual(['attributes']);
-        }
-    });
-
     it('should accept a bare relation as a filter key (an array operator target)', () => {
         const schema = defineSchema<any>({
             name: 'user',

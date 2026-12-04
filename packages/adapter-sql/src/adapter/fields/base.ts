@@ -188,11 +188,9 @@ export abstract class FieldsBaseAdapter<
         const items : KeyLoadPlan<LOAD, RESOLVER>['items'] = [];
 
         for (const resolver of this.keyResolvers.resolvers as readonly RESOLVER[]) {
-            // the deferred check of an included key-value relation rides
-            // along on its read until relations.keyValue is removed.
             const keys : KeyRead[] = [...reads, ...includes]
                 .filter((item) => item.resolver === resolver)
-                .map((item) => (item.keyValueGate ? { ...item.read, keyValueGate: item.keyValueGate } : item.read))
+                .map((item) => item.read)
                 .filter((read) => loadsRelations || read.scope.length === 0);
 
             const loads = resolver.load({ keys, scopes }, context ?? this.keyResolvers.context()) as LOAD[];

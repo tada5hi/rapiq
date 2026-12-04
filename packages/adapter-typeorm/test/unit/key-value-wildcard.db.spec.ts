@@ -8,11 +8,15 @@
 import type { ICondition, IQuery, ObjectLiteral  } from '@rapiq/core';
 import {
     AdapterError,
+    ErrorCode,
     ITSELF,
     SchemaRegistry,
+    defineQuery,
     defineSchema,
+    elemMatch,
     eq,
     hasFieldConditions,
+    isBaseError,
     not,
     or,
     regex,
@@ -312,5 +316,72 @@ describe('src/adapter/key-value (wildcard keys)', () => {
 
         expect(entities.alpha).toEqual({ id: entities.alpha!.id, first_name: 'alpha' });
         expect(entities.alpha!.attributes).toBeUndefined();
+    });
+
+    it('should filter on and read keys with a dash or a colon', async () => {
+        const attributes = dataSource.getRepository(UserAttribute);
+        const beta = await dataSource.getRepository(User).findOneByOrFail({ first_name: 'beta', last_name: 'wildcard' });
+        const rows = await attributes.save([
+            { name: 'oidc:sub', value: 's1' },
+            { name: 'app-theme', value: 'light' },
+        ].map((row) => attributes.create({
+            ...row,
+            kind: 'custom',
+            valueType: 'string',
+            userId: beta.id,
+        })));
+
+        try {
+            const filtered = await load(parse({ filters: { 'attributes.oidc:sub': 's1' } }));
+
+            expect(Object.keys(filtered)).toEqual(['beta']);
+
+            const entities = await load(parse({ fields: ['first_name', 'attributes.oidc:sub', 'attributes.app-theme'] }));
+
+            expect(entities.beta!.attributes).toEqual({ 'oidc:sub': 's1', 'app-theme': 'light' });
+            expect(entities.alpha!.attributes).toEqual({});
+        } finally {
+            await attributes.remove(rows);
+        }
+    });
+
+    it('should serve a flat and a prefix resolver over one table together', async () => {
+        const entities = await load(parse({ fields: ['first_name', 'clientId', 'attributes'] }));
+
+        expect({ ...entities.alpha }).toEqual({
+            first_name: 'alpha',
+            clientId: 'a1',
+            attributes: {
+                department: 'sales',
+                location: 'berlin',
+                salary: '100',
+                'app.theme': 'dark',
+            },
+        });
+        expect({ ...entities.none }).toEqual({
+            first_name: 'none',
+            clientId: null,
+            attributes: {},
+        });
+    });
+
+    it('should refuse an array operator on a served prefix typed, not as a driver error', async () => {
+        // a hand-built query: the parsers refuse it. The prefix is never
+        // joined, so no condition may reference an alias of it.
+        let error : unknown;
+
+        try {
+            const queryBuilder = build();
+            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [keyTableResolver(custom)] });
+
+            adapter.execute(defineQuery<ObjectLiteral>({ filters: elemMatch('attributes', eq('name', 'department')) }));
+
+            await queryBuilder.getMany();
+        } catch (e) {
+            error = e;
+        }
+
+        expect(isBaseError(error)).toBe(true);
+        expect((error as { code?: string }).code).toEqual(ErrorCode.OPERATOR_UNSUPPORTED);
     });
 });

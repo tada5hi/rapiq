@@ -132,6 +132,24 @@ describe('src/schema/assert.ts (key-value tables)', () => {
         expect(grabKeys(run({ fields: { allowed: ['id', 'extras.*'] } }))).toEqual(['extras.*']);
     });
 
+    it('should report a prefix mount that shadows a column', () => {
+        expect(grabKeys(run({ fields: { allowed: ['id.*'] } }, [createTable({ keys: undefined, prefix: 'id' })])))
+            .toContain('UserAttribute.mount:id');
+    });
+
+    it('should report a key below a served prefix in sorts and indexes', () => {
+        const prefix = createTable({ keys: undefined, prefix: 'extras' });
+
+        expect(grabKeys(run({
+            fields: { allowed: ['id', 'extras.*'] },
+            sorts: { allowed: ['id', 'extras.department'] },
+        }, [prefix]))).toEqual(['extras.department']);
+        expect(grabKeys(run({
+            fields: { allowed: ['id', 'extras.*'] },
+            indexes: [['extras.department']],
+        }, [prefix]))).toEqual(['extras.department']);
+    });
+
     it('should report a served name that is also a column or relation', () => {
         expect(grabKeys(run({}, [createTable({ keys: ['email'] })])))
             .toEqual(['email']);
