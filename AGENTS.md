@@ -20,11 +20,11 @@ npm run test --workspace=packages/core
 ```
 
 - **Development Node.js**: 24.11+ on the 24.x line, or 26+ (CI runs on 24). Published runtime requirements are declared in each package manifest.
-- **Package manager**: npm (workspaces: `packages/*`)
+- **Package manager**: npm (workspaces: `packages/*`, `examples/*`)
 - **Build orchestration**: Nx (`build` depends on `^build`; `build`, `lint`, `test` are cached)
 - **Per-package build**: `tsc --noEmit` (type-check, `build:types`) + tsdown (bundle + dts, `build:js`); ESM-only output (`dist/index.mjs` + `dist/index.d.mts`)
 
-All publishable packages live in `packages/`; `packages/docs` is the VitePress documentation site, and `packages/conformance` is the private property-based policy suite.
+All publishable packages live in `packages/`; `packages/docs` is the VitePress documentation site, and `packages/conformance` is the private property-based policy suite. `examples/*` holds private, runnable example apps (workspaces, built and tested by Nx like the packages).
 
 ## Documentation
 
