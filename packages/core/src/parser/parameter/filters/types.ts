@@ -6,7 +6,7 @@
  */
 
 import type { Relations } from '../../../parameter';
-import type { FiltersSchema, Schema } from '../../../schema';
+import type { FiltersSchema, ResolutionScope, Schema } from '../../../schema';
 import type { ObjectLiteral } from '../../../types';
 
 import type { IIssueCollector } from '../../issue';
@@ -50,4 +50,14 @@ export type FiltersValidationOptions = {
      * Absolute path prefix carried through nested filter values.
      */
     path?: string[],
+    /**
+     * The resolution scope the tree was parsed in. With it, every leaf is
+     * judged by the filters `validate` hook of the schema that owns its
+     * field, under the field relative to that schema (key-value keys stay
+     * with the record under the full name, an array element under the
+     * column-prefixed path), and a replacement is placed back at the
+     * leaf's position. Without it, the `schema` argument's hook judges
+     * every leaf as written.
+     */
+    scope?: ResolutionScope<'filters', any>,
 };

@@ -58,8 +58,13 @@ type FiltersScope = ResolutionScope<`${Parameter.FILTERS}`>;
 function validation(
     options: { throwOnFailure?: boolean },
     issueCollector: IIssueCollector,
+    scope: FiltersScope,
 ) : FiltersValidationOptions {
-    return { issueCollector, throwOnFailure: options.throwOnFailure };
+    return {
+        issueCollector, 
+        throwOnFailure: options.throwOnFailure, 
+        scope, 
+    };
 }
 
 type FieldResolution = {
@@ -104,8 +109,12 @@ export class MongoFiltersParser extends BaseParser<
             } = this.prepare(input, options, ledger, issueCollector);
             const output = !parsed ?
                 this.buildDefaultOutput(scope) :
-                (applyFiltersSchemaValidation(parsed, scope.schema, options.context, validation(options, issueCollector)) as IFilters | undefined ??
-                    this.buildDefaultOutput(scope));
+                (applyFiltersSchemaValidation(
+                    parsed,
+                    scope.schema,
+                    options.context,
+                    validation(options, issueCollector, scope),
+                ) as IFilters | undefined ?? this.buildDefaultOutput(scope));
 
             return applyFiltersIndexPolicy(
                 pruneFiltersByRelations(output, applyKeySchemaValidation(ledger, options.context, {
@@ -133,7 +142,7 @@ export class MongoFiltersParser extends BaseParser<
             } = this.prepare(input, options, ledger, issueCollector);
             const output = !parsed ?
                 this.buildDefaultOutput(scope) :
-                (await applyFiltersSchemaValidationAsync(parsed, scope.schema, options.context, validation(options, issueCollector)) as
+                (await applyFiltersSchemaValidationAsync(parsed, scope.schema, options.context, validation(options, issueCollector, scope)) as
                     IFilters | undefined ?? this.buildDefaultOutput(scope));
 
             return applyFiltersIndexPolicy(
@@ -164,7 +173,7 @@ export class MongoFiltersParser extends BaseParser<
 
             return !parsed ?
                 this.buildDefaultOutput(scope) :
-                (applyFiltersSchemaValidation(parsed, scope.schema, options.context, validation(options, trace)) as
+                (applyFiltersSchemaValidation(parsed, scope.schema, options.context, validation(options, trace, scope)) as
                     IFilters | undefined ?? this.buildDefaultOutput(scope));
         });
     }
@@ -180,7 +189,7 @@ export class MongoFiltersParser extends BaseParser<
 
             return !parsed ?
                 this.buildDefaultOutput(scope) :
-                (await applyFiltersSchemaValidationAsync(parsed, scope.schema, options.context, validation(options, trace)) as
+                (await applyFiltersSchemaValidationAsync(parsed, scope.schema, options.context, validation(options, trace, scope)) as
                     IFilters | undefined ?? this.buildDefaultOutput(scope));
         });
     }

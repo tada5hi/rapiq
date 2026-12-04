@@ -17,7 +17,7 @@ import {
 } from '../../../parameter';
 import type { ICondition, IFilter, IFilters } from '../../../parameter';
 import { FilterFieldOperator } from '../../../schema';
-import type { FiltersSchema } from '../../../schema';
+import type { FiltersSchema, ResolutionScope } from '../../../schema';
 import { toIssuePath } from '../../../utils';
 import { Parameter } from '../../../constants';
 import {
@@ -97,9 +97,344 @@ function isPromiseLike(input: unknown) : input is PromiseLike<unknown> {
     );
 }
 
+type FiltersScope = ResolutionScope<'filters', any>;
+
 /**
- * Apply a filter schema's leaf validator without flattening or otherwise
- * changing the compound tree. Returning `undefined` from the validator drops
+ * Where a condition sits during validation: a schema position (the root,
+ * or the interior of an `elemMatch` bound to a related schema) whose keys
+ * resolve in `scope`, or the element of a JSON array column, owned by the
+ * schema of that column under the owner-relative column path `prefix`.
+ * Without a scope (a caller that passed none) the position's `schema`
+ * judges every leaf as written.
+ */
+type Position = {
+    kind: 'schema',
+    schema: FiltersSchema,
+    scope?: FiltersScope,
+} | {
+    kind: 'element',
+    schema: FiltersSchema,
+    prefix: string,
+};
+
+/**
+ * The hook that judges a leaf: the owner's filters schema, the leaf as
+ * that hook sees it, and the inverse placing a replacement field back at
+ * the leaf's position (`undefined` when the hook sees the leaf as is).
+ */
+type Dispatch = {
+    schema: FiltersSchema,
+    leaf: IFilter,
+    place?: (field: string) => string | undefined,
+    position: string,
+};
+
+function relocate(leaf: IFilter, field: string) : IFilter {
+    return new Filter(leaf.operator, field, leaf.value, { preserved: leaf.preserved });
+}
+
+function dispatch(leaf: IFilter, position: Position) : Dispatch {
+    if (position.kind === 'element') {
+        const { prefix } = position;
+        const field = leaf.field === ITSELF ? prefix : `${prefix}.${leaf.field}`;
+
+        return {
+            schema: position.schema,
+            leaf: relocate(leaf, field),
+            place: (next) => {
+                if (next === prefix || next === ITSELF) {
+                    return ITSELF;
+                }
+
+                if (next.startsWith(`${prefix}.`)) {
+                    return next.substring(prefix.length + 1);
+                }
+
+                return undefined;
+            },
+            position: prefix,
+        };
+    }
+
+    // the element ITSELF of a relation interior is the related record.
+    if (!position.scope || leaf.field === ITSELF) {
+        return {
+            schema: position.schema, 
+            leaf, 
+            position: '', 
+        };
+    }
+
+    const owner = position.scope.lookupOwner(leaf.field);
+
+    if (owner.path.length === 0) {
+        return {
+            schema: owner.scope.schema, 
+            leaf, 
+            position: '', 
+        };
+    }
+
+    const prefix = owner.path.join('.');
+
+    return {
+        schema: owner.scope.schema,
+        leaf: relocate(leaf, owner.name),
+        place: (next) => (next === ITSELF ? next : `${prefix}.${next}`),
+        position: prefix,
+    };
+}
+
+/**
+ * The position of the interior of an `elemMatch` on `target`: the
+ * element ITSELF stays where it is, a relation binding a registered
+ * schema opens a schema position, any other target the element of a
+ * column owned by the schema that owns the target.
+ */
+function interiorOf(target: string, position: Position) : Position {
+    if (target === ITSELF) {
+        return position;
+    }
+
+    if (position.kind === 'element') {
+        return {
+            kind: 'element',
+            schema: position.schema,
+            prefix: `${position.prefix}.${target}`,
+        };
+    }
+
+    if (!position.scope) {
+        return position;
+    }
+
+    const owner = position.scope.lookupOwner(target);
+    const child = owner.scope.lookupRelation(owner.name);
+
+    if (child) {
+        return {
+            kind: 'schema', 
+            schema: child.schema, 
+            scope: child, 
+        };
+    }
+
+    return {
+        kind: 'element',
+        schema: owner.scope.schema,
+        prefix: owner.name,
+    };
+}
+
+function place(input: ICondition, target: Dispatch) : ICondition {
+    const fn = target.place;
+
+    if (!fn) {
+        return input;
+    }
+
+    if (isFilter(input)) {
+        const field = fn(input.field);
+
+        if (typeof field === 'undefined') {
+            throw SchemaError.filterReplacementUnplaceable(input.field, target.position);
+        }
+
+        if (field === input.field) {
+            return input;
+        }
+
+        return new Filter(input.operator, field, input.value, { preserved: input.preserved });
+    }
+
+    if (isFilters(input)) {
+        const conditions = input.value.map((child) => place(child, target));
+        const unchanged = conditions.every((child, index) => child === input.value[index]);
+
+        if (unchanged) {
+            return input;
+        }
+
+        return new Filters(input.operator, conditions, { preserved: input.preserved });
+    }
+
+    // a custom condition is opaque: its fields cannot be re-prefixed.
+    throw SchemaError.filterReplacementUnplaceable(input.operator, target.position);
+}
+
+function settle(
+    leaf: IFilter,
+    target: Dispatch,
+    output: ICondition | undefined,
+    options: FiltersValidationOptions,
+) : ICondition | undefined {
+    if (!output) {
+        rejectLeaf(leaf, target.schema, options);
+
+        return undefined;
+    }
+
+    const placed = output === target.leaf ? leaf : place(output, target);
+
+    // The replacement stands in for the leaf, so it inherits
+    // relation-pruning preservation.
+    return leaf.preserved ? preserve(placed) : placed;
+}
+
+function rebuild(input: IFilters, conditions: ICondition[]) : ICondition | undefined {
+    if (conditions.length === 0) {
+        return undefined;
+    }
+
+    const unchanged = conditions.length === input.value.length &&
+        conditions.every((child, index) => child === input.value[index]);
+
+    if (unchanged) {
+        return input;
+    }
+
+    return new Filters(input.operator, conditions, { preserved: input.preserved });
+}
+
+function rootPosition(schema: FiltersSchema, options: FiltersValidationOptions) : Position {
+    if (options.scope) {
+        return {
+            kind: 'schema', 
+            schema: options.scope.schema, 
+            scope: options.scope, 
+        };
+    }
+
+    return { kind: 'schema', schema };
+}
+
+function nested(options: FiltersValidationOptions, field: string) : FiltersValidationOptions {
+    return { ...options, path: appendFilterPath(options.path ?? [], field) };
+}
+
+function validateSync(
+    input: ICondition,
+    position: Position,
+    context: unknown,
+    options: FiltersValidationOptions,
+) : ICondition | undefined {
+    if (isFilter(input)) {
+        let leaf = input;
+
+        if (
+            input.operator === FilterFieldOperator.ELEM_MATCH &&
+            isCondition(input.value)
+        ) {
+            const interior = validateSync(
+                input.value,
+                interiorOf(input.field, position),
+                context,
+                nested(options, input.field),
+            );
+
+            if (!interior) {
+                return undefined;
+            }
+
+            if (interior !== input.value) {
+                leaf = new Filter(input.operator, input.field, interior, { preserved: input.preserved });
+            }
+        }
+
+        const target = dispatch(leaf, position);
+
+        if (!target.schema.hasValidator()) {
+            return leaf;
+        }
+
+        const output = target.schema.validate(target.leaf, context);
+
+        if (isPromiseLike(output)) {
+            void Promise.resolve(output).catch(() => undefined);
+
+            throw SchemaError.validatorAsyncRequiresAsyncParser();
+        }
+
+        return settle(leaf, target, output, options);
+    }
+
+    if (!isFilters(input)) {
+        return input;
+    }
+
+    const conditions : ICondition[] = [];
+
+    for (const child of input.value) {
+        const validated = validateSync(child, position, context, options);
+
+        if (validated) {
+            conditions.push(validated);
+        }
+    }
+
+    return rebuild(input, conditions);
+}
+
+async function validateAsync(
+    input: ICondition,
+    position: Position,
+    context: unknown,
+    options: FiltersValidationOptions,
+) : Promise<ICondition | undefined> {
+    if (isFilter(input)) {
+        let leaf = input;
+
+        if (
+            input.operator === FilterFieldOperator.ELEM_MATCH &&
+            isCondition(input.value)
+        ) {
+            const interior = await validateAsync(
+                input.value,
+                interiorOf(input.field, position),
+                context,
+                nested(options, input.field),
+            );
+
+            if (!interior) {
+                return undefined;
+            }
+
+            if (interior !== input.value) {
+                leaf = new Filter(input.operator, input.field, interior, { preserved: input.preserved });
+            }
+        }
+
+        const target = dispatch(leaf, position);
+
+        if (!target.schema.hasValidator()) {
+            return leaf;
+        }
+
+        const output = await target.schema.validate(target.leaf, context);
+
+        return settle(leaf, target, output, options);
+    }
+
+    if (!isFilters(input)) {
+        return input;
+    }
+
+    const conditions : ICondition[] = [];
+
+    for (const child of input.value) {
+        const validated = await validateAsync(child, position, context, options);
+
+        if (validated) {
+            conditions.push(validated);
+        }
+    }
+
+    return rebuild(input, conditions);
+}
+
+/**
+ * Apply the filters `validate` hooks without flattening or otherwise
+ * changing the compound tree. Returning `undefined` from a hook drops
  * only that leaf; replacement conditions (a leaf or a whole compound, e.g.
  * `and(<leaf>, <policy residual>)`) are inserted in the same position.
  * A compound whose every child is rejected is dropped entirely (`undefined`),
@@ -107,6 +442,16 @@ function isPromiseLike(input: unknown) : input is PromiseLike<unknown> {
  * node. An `elemMatch` leaf is validated inside-out: the interior condition
  * tree first (dropping the whole leaf when nothing survives), then the
  * rebuilt leaf itself.
+ *
+ * With `options.scope`, each leaf goes to the hook of the schema that owns
+ * its field, under the field relative to that schema: `realm.secret` to
+ * the realm schema's hook as `secret`, a leaf of an `elemMatch(realm, ...)`
+ * interior likewise, a leaf of a JSON array column's element to the hook
+ * of the schema owning the column as `<column>.<key>`, and a key-value key
+ * to the record's hook under the full name. A replacement is placed back
+ * at the leaf's position, its fields re-prefixed (or, inside an element,
+ * re-relativized); one that cannot be placed throws a `SchemaError`. The
+ * owning filters schema's failure policy governs a rejection.
  */
 export function applyFiltersSchemaValidation(
     input: IFilters,
@@ -126,70 +471,11 @@ export function applyFiltersSchemaValidation(
     context?: unknown,
     options: FiltersValidationOptions = {},
 ) : ICondition | undefined {
-    if (!schema.hasValidator()) {
+    if (!options.scope && !schema.hasValidator()) {
         return input;
     }
 
-    if (isFilter(input)) {
-        let leaf = input;
-
-        if (
-            input.operator === FilterFieldOperator.ELEM_MATCH &&
-            isCondition(input.value)
-        ) {
-            const nestedOptions = {
-                ...options,
-                path: appendFilterPath(options.path ?? [], input.field),
-            };
-            const interior = applyFiltersSchemaValidation(input.value, schema, context, nestedOptions);
-
-            if (!interior) {
-                return undefined;
-            }
-
-            if (interior !== input.value) {
-                leaf = new Filter(input.operator, input.field, interior, { preserved: input.preserved });
-            }
-        }
-
-        const output = schema.validate(leaf, context);
-
-        if (isPromiseLike(output)) {
-            void Promise.resolve(output).catch(() => undefined);
-
-            throw SchemaError.validatorAsyncRequiresAsyncParser();
-        }
-
-        if (!output) {
-            rejectLeaf(leaf, schema, options);
-
-            return undefined;
-        }
-
-        // The replacement stands in for the leaf, so it inherits
-        // relation-pruning preservation.
-        return leaf.preserved ? preserve(output) : output;
-    }
-
-    if (!isFilters(input)) {
-        return input;
-    }
-
-    const conditions : ICondition[] = [];
-
-    for (const child of input.value) {
-        const validated = applyFiltersSchemaValidation(child, schema, context, options);
-
-        if (validated) {
-            conditions.push(validated);
-        }
-    }
-
-    if (conditions.length === 0) {
-        return undefined;
-    }
-
-    return new Filters(input.operator, conditions, { preserved: input.preserved });
+    return validateSync(input, rootPosition(schema, options), context, options);
 }
 
 /**
@@ -215,60 +501,9 @@ export async function applyFiltersSchemaValidationAsync(
     context?: unknown,
     options: FiltersValidationOptions = {},
 ) : Promise<ICondition | undefined> {
-    if (!schema.hasValidator()) {
+    if (!options.scope && !schema.hasValidator()) {
         return input;
     }
 
-    if (isFilter(input)) {
-        let leaf = input;
-
-        if (
-            input.operator === FilterFieldOperator.ELEM_MATCH &&
-            isCondition(input.value)
-        ) {
-            const nestedOptions = {
-                ...options,
-                path: appendFilterPath(options.path ?? [], input.field),
-            };
-            const interior = await applyFiltersSchemaValidationAsync(input.value, schema, context, nestedOptions);
-
-            if (!interior) {
-                return undefined;
-            }
-
-            if (interior !== input.value) {
-                leaf = new Filter(input.operator, input.field, interior, { preserved: input.preserved });
-            }
-        }
-
-        const output = await schema.validate(leaf, context);
-
-        if (!output) {
-            rejectLeaf(leaf, schema, options);
-
-            return undefined;
-        }
-
-        return leaf.preserved ? preserve(output) : output;
-    }
-
-    if (!isFilters(input)) {
-        return input;
-    }
-
-    const conditions : ICondition[] = [];
-
-    for (const child of input.value) {
-        const validated = await applyFiltersSchemaValidationAsync(child, schema, context, options);
-
-        if (validated) {
-            conditions.push(validated);
-        }
-    }
-
-    if (conditions.length === 0) {
-        return undefined;
-    }
-
-    return new Filters(input.operator, conditions, { preserved: input.preserved });
+    return validateAsync(input, rootPosition(schema, options), context, options);
 }

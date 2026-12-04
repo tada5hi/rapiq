@@ -650,6 +650,90 @@ export class ResolutionScope<
     }
 
     /**
+     * The bound scope of the relation `name`, a canonical (resolved,
+     * alias-free) leaf of this scope, or `undefined` when it binds no
+     * registered schema (a key-value relation, an array column, a column
+     * or a relation whose schema is not registered).
+     *
+     * A lookup over a tree the parse already accepted, for dispatching a
+     * per-schema hook: no relation policy is consulted and nothing is
+     * recorded or thrown.
+     *
+     * For the dialect parsers and the validation drivers only, not a
+     * stable API.
+     *
+     * @experimental
+     */
+    lookupRelation(name: string) : ResolutionScope<P, RECORD> | undefined {
+        if (
+            this.element ||
+            this.keyValue ||
+            this.depth >= MAX_DEPTH ||
+            this.isKeyValueRelation(name) ||
+            this.isNestedKeyValueRelation(name) ||
+            this.isArrayColumn(name) ||
+            this.checkSegment(name)
+        ) {
+            return undefined;
+        }
+
+        // optional and ungated: every remaining failure comes back as a
+        // bare verdict, never recorded or thrown.
+        const child = this.descendSegment(name, name, name, true, false);
+
+        if (child instanceof ResolutionScope && child.bound) {
+            return child;
+        }
+
+        return undefined;
+    }
+
+    /**
+     * The scope owning the canonical (resolved, alias-free) key `key` of
+     * this scope: its relation segments are walked through
+     * {@link lookupRelation} (no policy check, nothing recorded or
+     * thrown) for as long as each binds a registered schema. The walk
+     * stops at a key-value relation, whose keys belong to this record
+     * under the full name, and at any segment binding no schema, so the
+     * owner is the deepest schema the key provably reaches. `name` is the
+     * key relative to the owner, `path` the relation segments walked.
+     *
+     * @experimental
+     */
+    lookupOwner(key: string) : {
+        scope: ResolutionScope<P, RECORD>, 
+        name: string, 
+        path: string[] 
+    } {
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        let scope : ResolutionScope<P, RECORD> = this;
+        let name = key;
+        const path : string[] = [];
+
+        let separatorIndex = name.indexOf('.');
+
+        while (separatorIndex !== -1) {
+            const segment = name.substring(0, separatorIndex);
+            const child = scope.lookupRelation(segment);
+
+            if (!child) {
+                break;
+            }
+
+            scope = child;
+            path.push(segment);
+            name = name.substring(separatorIndex + 1);
+            separatorIndex = name.indexOf('.');
+        }
+
+        return {
+            scope, 
+            name, 
+            path, 
+        };
+    }
+
+    /**
      * The scope governing the interior of an array operator (`size`,
      * `elemMatch`, `all`) on the (alias-resolved) leaf `name` of this scope.
      *

@@ -140,6 +140,7 @@ export class SimpleFiltersParser extends BaseParser<
                 .map((item) => applyFiltersSchemaValidation(item, scope.schema, options.context, {
                     issueCollector,
                     throwOnFailure: options.throwOnFailure,
+                    scope,
                 }))
                 .filter((item): item is ICondition => typeof item !== 'undefined');
         }
@@ -173,6 +174,7 @@ export class SimpleFiltersParser extends BaseParser<
             const validated = await applyFiltersSchemaValidationAsync(item, scope.schema, options.context, {
                 issueCollector,
                 throwOnFailure: options.throwOnFailure,
+                scope,
             });
 
             if (validated) {

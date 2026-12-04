@@ -67,4 +67,7 @@ export const ErrorMessage = {
 
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +
         `relation by ${declaration}: an array column is never a relation, so a relation must not be listed in arrays.`,
+
+    filterReplacementUnplaceable: (field: string, position: string) => 'The filters validate hook replacement ' +
+        `addresses ${field}, which cannot be placed at ${position}.`,
 } as const;

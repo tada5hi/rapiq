@@ -916,7 +916,8 @@ describe('filters/mongo-parser', () => {
         it('should validate the interior conditions of $elemMatch', () => {
             const schema = defineFiltersSchema({
                 default: new Filter(FilterFieldOperator.EQUAL, 'status', 'active'),
-                validate: (filter) => (filter.field === 'password' ? undefined : filter),
+                // the element is judged under the column-prefixed path
+                validate: (filter) => (filter.field === 'items.password' ? undefined : filter),
             });
 
             const output = parser.parse(
