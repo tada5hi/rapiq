@@ -10,7 +10,7 @@ import { flattenIssueItems } from '@ebec/core';
 import type { Issue } from '@ebec/core';
 import { extractIssueParameter } from '@rapiq/core';
 import { PARAMETER_WIRE_NAMES } from './constants';
-import type { FormatIssuesOptions, FormattedError } from './types';
+import type { FormatIssuesOptions, FormattedIssue } from './types';
 
 /**
  * Render the issue trace a rapiq error carries as this codec's response
@@ -36,11 +36,11 @@ import type { FormatIssuesOptions, FormattedError } from './types';
 export function formatIssues(
     input: readonly Issue[],
     options: FormatIssuesOptions = {},
-) : FormattedError[] {
-    const output : FormattedError[] = [];
+) : FormattedIssue[] {
+    const output : FormattedIssue[] = [];
 
     for (const issue of flattenIssueItems([...input])) {
-        const error : FormattedError = {
+        const error : FormattedIssue = {
             code: issue.code,
             detail: issue.message,
         };

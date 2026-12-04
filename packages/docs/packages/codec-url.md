@@ -143,7 +143,7 @@ try {
 }
 ```
 
-`formatErrors` is the deprecated 2.x name of `formatIssues`, removed in 3.0 ([#1046](https://github.com/tada5hi/rapiq/issues/1046)).
+`formatErrors`, `FormatErrorsOptions` and `FormattedError` are the deprecated 2.x names of `formatIssues`, `FormatIssuesOptions` and `FormattedIssue`, removed in 3.0 ([#1046](https://github.com/tada5hi/rapiq/issues/1046)).
 
 A trace is a tree of [blemish](https://github.com/tada5hi/blemish) issues, and `formatIssues` renders its **leaves**: what a group stands for is already said by the issues below it, each at the absolute position merging gave it. A decode that raises nothing has no trace: under the default drop policy the query comes back narrowed and silent.
 

@@ -6,14 +6,14 @@
  */
 
 /**
- * One formatted error, as this codec normalizes it for a response body.
+ * One issue, as this codec renders it for a response body.
  *
  * The members follow the JSON:API error object rapiq's query vocabulary is
  * modelled on, so the output drops straight into an `errors` array, but the
  * shape is this package's: `source.parameter` names the URI query parameter
  * the issue came from, which is a fact only the transport holds.
  */
-export type FormattedError = {
+export type FormattedIssue = {
     status?: string,
     code: string,
     detail: string,
@@ -37,6 +37,11 @@ export type FormatIssuesOptions = {
      */
     status?: string,
 };
+
+/**
+ * @deprecated use {@link FormattedIssue}. Removed in 3.0.
+ */
+export type FormattedError = FormattedIssue;
 
 /**
  * @deprecated use {@link FormatIssuesOptions}. Removed in 3.0.
