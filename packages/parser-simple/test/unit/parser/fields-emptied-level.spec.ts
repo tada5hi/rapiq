@@ -86,6 +86,49 @@ describe('src/parameter/fields/module.ts (an emptied projection level)', () => {
         });
     });
 
+    // a descendant name does not project a column of the level it hangs off.
+    describe('a level left with only a descendant name', () => {
+        function buildNestedParser(throwOnFailure = false) : SimpleFieldsParser {
+            const registry = new SchemaRegistry();
+            const validate = (name: string) => name !== 'secret';
+
+            registry.add(defineSchema({
+                name: 'user',
+                throwOnFailure,
+                fields: { allowed: ['id'] },
+                relations: { allowed: ['items'] },
+                schemaMapping: { items: 'item' },
+            }));
+            registry.add(defineSchema({
+                name: 'item',
+                throwOnFailure,
+                fields: {
+                    allowed: ['id', 'name', 'secret'],
+                    default: ['id', 'name', 'details.name'],
+                    validate,
+                },
+                relations: { allowed: ['details'] },
+                schemaMapping: { details: 'detail' },
+            }));
+            registry.add(defineSchema({
+                name: 'detail',
+                throwOnFailure,
+                fields: { allowed: ['id', 'name'] },
+            }));
+
+            return new SimpleFieldsParser(registry);
+        }
+
+        it.each([false, true])('should fail closed when the client excludes every direct name (throwOnFailure: %s)', (throwOnFailure) => {
+            expectRejected(() => buildNestedParser(throwOnFailure).parse({ items: ['-id', '-name'] }, included), rejected);
+        });
+
+        it('should keep a request that leaves a direct name', () => {
+            expect(names(buildNestedParser().parse({ items: ['-id'] }, included)))
+                .toEqual(['id', 'items.name', 'items.details.name']);
+        });
+    });
+
     it('should leave out a level the query does not include when the hooks deny every name of it', () => {
         expect(names(buildParser().parse(['id', 'items.secret'], { schema: 'user' }))).toEqual(['id']);
     });

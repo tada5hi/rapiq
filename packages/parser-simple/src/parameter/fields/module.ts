@@ -717,17 +717,18 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     }
 
     /**
-     * Every backend reads an empty level as "project everything", so a client
-     * input that empties an emitted level (the root, or an included relation)
-     * on its own (`id,-id`, or a `-` on every name
-     * the level would project) would widen it to every column, the names a
-     * hook denies included. Refill the level with its input-less projection
-     * (the `default`, or the `allowed` expansion) minus the names the client
-     * excluded; the caller judges them by the hooks like any implicit name.
-     * When the excludes leave nothing, the parse fails closed with
-     * `KEY_VALIDATE_REJECTED` for the excluded names, whatever the failure
-     * policy, as for a level the hooks empty. A level whose schema projects
-     * nothing without input (no `default`, no `allowed`) keeps its empty
+     * Every backend reads a level without a column of its own as "project
+     * everything", so a client input that leaves an emitted level (the root,
+     * or an included relation) without a direct name on its own (`id,-id`,
+     * or a `-` on every direct name the level would project, a descendant
+     * name such as `details.name` left over or not) would widen it to every
+     * column, the names a hook denies included. Refill the level with its
+     * input-less projection (the `default`, or the `allowed` expansion) minus
+     * the names the client excluded; the caller judges them by the hooks like
+     * any implicit name. When the excludes leave no direct name, the parse
+     * fails closed with `KEY_VALIDATE_REJECTED` for the excluded names,
+     * whatever the failure policy, as for a level the hooks empty. A level
+     * whose schema projects no direct name without input keeps its
      * projection: there is nothing to fall back to.
      *
      * @internal
@@ -741,25 +742,33 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         excluded: string[],
         scope: FieldsScope<RECORD>,
     ) : void {
-        if (output.value.length > 0 || excluded.length === 0) {
+        const isDirect = (name: string) => toIssuePath(name).length === 1;
+
+        const projectsDirect = output.value.some((field) => isDirect(field.name));
+
+        if (excluded.length === 0 || projectsDirect) {
             return;
         }
 
         const projection = defaults.length > 0 ? defaults : allowed;
+        const direct = projection.filter(isDirect);
 
-        if (projection.length === 0) {
+        if (direct.length === 0) {
             return;
         }
 
-        const names = projection.filter((name) => !excluded.includes(name));
+        const present = new Set(output.value.map((field) => field.name));
+        const names = projection.filter((name) => !excluded.includes(name) && !present.has(name));
 
-        if (names.length > 0) {
+        const refillsDirect = names.some(isDirect);
+
+        if (refillsDirect) {
             output.value.push(...names.map((name) => new Field(name)));
 
             return;
         }
 
-        for (const name of projection) {
+        for (const name of direct) {
             const path = arrayToPath([...scope.path, name]);
 
             scope.refuse({
