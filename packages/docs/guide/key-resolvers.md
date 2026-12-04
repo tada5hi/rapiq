@@ -44,13 +44,13 @@ A claimed key is only known once loaded, after the record was read, so it is ref
 
 ## What a record read loads
 
-The adapters agree on what a read loads, so a query returns the same keys from every backend:
+The adapters agree on what a read loads and which keys it returns, so a query returns the same keys from every backend. A load may fetch more keys than the read returns; the mount and the post-fetch pass drop the rest:
 
 - A scope read **without a fieldset** (the root, or an included relation) loads every name a resolver serves there as a closed set.
 - A **fieldset** loads only the names it requests; a fieldset of columns only loads none.
-- **Exclusions** subtract.
+- **Exclusions** subtract from the keys a read returns. A read of a closed set requests fewer names; a whole-prefix load still fetches the excluded keys, and the mount skips them.
 - A relation **joined only for a filter** loads nothing.
-- A **whole-prefix read** (`fields=attributes`, with `'attributes.*'` allowed) loads every key below the prefix minus the excluded; a read without a fieldset never loads a prefix.
+- A **whole-prefix read** (`fields=attributes`, with `'attributes.*'` allowed) fetches every key below the prefix. The map it returns omits the excluded names and, after the post-fetch pass, the keys failing its name suffix condition. A read without a fieldset never loads a prefix.
 
 ## Hidden keys are hidden after the fetch
 

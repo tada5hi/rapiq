@@ -46,8 +46,8 @@ const source = defineKeyValueSource({ prefix: 'attributes' });
 
 - A scope read **without a fieldset** (the root, or an included relation) loads every flat name of a source serving it.
 - A **fieldset** loads only the names it requests; a fieldset of columns only loads none.
-- **Exclusions** subtract.
+- **Exclusions** subtract from the keys a read returns: a flat selection requests fewer names, a whole-prefix load still fetches the excluded keys and the mount skips them.
 - A relation **joined only for a filter** loads nothing.
-- A **whole-prefix read** (`fields=attributes`) loads every key below the prefix minus the excluded; a read without a fieldset never loads a prefix. The mount mounts every loaded key under its own name; hiding the keys its [name suffix condition](/guide/fields#wildcards) fails is the consumer's post-fetch pass, [`applyFieldConditions`](/guide/key-resolvers#hidden-keys-are-hidden-after-the-fetch).
+- A **whole-prefix read** (`fields=attributes`) fetches every key below the prefix; a read without a fieldset never loads a prefix. The mount mounts each fetched key under its own name, skipping the excluded names; hiding the keys its [name suffix condition](/guide/fields#wildcards) fails is the consumer's post-fetch pass, [`applyFieldConditions`](/guide/key-resolvers#hidden-keys-are-hidden-after-the-fetch).
 
 A load narrows only by the positive names of a selection (`in (<names>)`): under any collation that returns a superset of the rows the mount takes, since the mount takes only the exact requested names (a case-insensitive collation answering `in ('department')` with a `DEPARTMENT` row mounts nothing for it). Exclusions and a name suffix condition never narrow a load: under a case-insensitive collation or `LIKE`, `not in ('salary')` or `not like 'app.%'` would drop `SALARY` or `APP.secret`, which the case-sensitive mount and post-fetch pass keep. The selection carries the excluded names for the mount to skip.
