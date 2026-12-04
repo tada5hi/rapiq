@@ -221,8 +221,8 @@ describe('wildcard allow-list entries', () => {
             const fields = ResolutionScope.for(registry, Parameter.FIELDS, 'user');
 
             expect(fields.resolveKey('attributes')).toMatchObject({ success: true, name: 'attributes' });
-            expect(fields.isWildcardPrefix('attributes')).toBe(true);
-            expect(fields.isWildcardPrefix('id')).toBe(false);
+            expect(fields.isParameterWildcardPrefix('attributes')).toBe(true);
+            expect(fields.isParameterWildcardPrefix('id')).toBe(false);
         });
 
         it('refuses a key below a prefix the parameter declares no wildcard for', () => {

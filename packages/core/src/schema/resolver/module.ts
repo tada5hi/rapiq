@@ -660,7 +660,7 @@ export class ResolutionScope<
         if (
             this.element ||
             this.depth >= MAX_DEPTH ||
-            this.isWildcardPrefix(name) ||
+            this.isParameterWildcardPrefix(name) ||
             this.isArrayColumn(name) ||
             this.checkSegment(name)
         ) {
@@ -927,10 +927,12 @@ export class ResolutionScope<
 
     /**
      * Whether `name`, a canonical (alias-resolved) leaf of this scope, is
-     * a wildcard prefix (`attributes`, with `'attributes.*'` allowed): a
-     * whole-prefix read under the fields parameter.
+     * a wildcard prefix of the allow-list of this scope's parameter
+     * (`attributes`, with `'attributes.*'` allowed there): a whole-prefix
+     * read under the fields parameter. Whether it is a prefix of any of
+     * the record's allow-lists is {@link isRecordWildcardPrefix}.
      */
-    isWildcardPrefix(name: string) : boolean {
+    isParameterWildcardPrefix(name: string) : boolean {
         return isWildcardPrefixOf(this.wildcards, name);
     }
 
@@ -965,7 +967,7 @@ export class ResolutionScope<
      * @experimental
      */
     isWildcardName(name: string) : boolean {
-        return this.isWildcardPrefix(name) ||
+        return this.isParameterWildcardPrefix(name) ||
             !!matchWildcard(this.wildcards, name);
     }
 
@@ -1191,7 +1193,7 @@ export class ResolutionScope<
 
         this.obligationSink.push(...this.relationObligations([]));
 
-        if (!this.isWildcardPrefix(name)) {
+        if (!this.isParameterWildcardPrefix(name)) {
             this.obligationSink.push(...this.relationObligationForTerminal(name));
         }
     }

@@ -482,7 +482,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     ) : Pick<FieldObligation, 'key' | 'schema' | 'wholePrefix'> {
         const segments = toIssuePath(name);
 
-        if (scope.isWildcardPrefix(name)) {
+        if (scope.isParameterWildcardPrefix(name)) {
             return { ...wholePrefixObligation(name), schema: scope.schema };
         }
 
@@ -515,7 +515,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         const key = arrayToPath(segments.slice(offset));
 
-        if (target.isWildcardPrefix(key)) {
+        if (target.isParameterWildcardPrefix(key)) {
             return { ...wholePrefixObligation(key), schema: target.schema };
         }
 
@@ -633,7 +633,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                         throwOnFailure: resolved.scope.throwOnFailure,
                         // a whole-prefix read names no key: the hook judges
                         // its wildcard entry instead.
-                        ...(scope.isWildcardPrefix(resolved.name) ? wholePrefixObligation(resolved.name) : {}),
+                        ...(scope.isParameterWildcardPrefix(resolved.name) ? wholePrefixObligation(resolved.name) : {}),
                     });
                 }
             }
