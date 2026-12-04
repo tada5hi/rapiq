@@ -33,7 +33,8 @@ const RELATION_KIND = 'object';
  *
  * Pass `keyResolvers` to accept the keys the key relation resolvers of
  * the model serve: undotted names of `keys`, `<prefix>.<key>` of a
- * prefix. A wildcard entry (`'attributes.*'`) must name a scalar field
+ * prefix, and in `fields` the prefix itself (a whole-prefix read). A
+ * wildcard entry (`'attributes.*'`) must name a scalar field
  * (a JSON map) or the prefix of one of them. A served key backs no
  * sort. A key-value relation (`relations.keyValue`) must be the prefix
  * of one of them.
@@ -113,9 +114,13 @@ export function assertSchemaMatchesModel<
 
         invalid.add(key);
     };
-    const checkColumnKeys = (keys: string[] | string[][]) => {
-        for (const key of keys.flat()) {
-            checkColumnKey(key);
+    // a served prefix is read whole by the fields (`default: ['id',
+    // 'attributes']`), never filtered or sorted by.
+    const checkFieldKeys = (keys: string[]) => {
+        for (const key of keys) {
+            if (!isServedPrefix(key)) {
+                checkColumnKey(key);
+            }
         }
     };
     // a filters default is a condition tree, not a key list: walk it
@@ -143,8 +148,8 @@ export function assertSchemaMatchesModel<
         }
     };
 
-    checkColumnKeys(schema.fields.default);
-    checkColumnKeys(schema.fields.allowed);
+    checkFieldKeys(schema.fields.default);
+    checkFieldKeys(schema.fields.allowed);
 
     for (const key of schema.filters.allowed || []) {
         checkFilterKey(key);

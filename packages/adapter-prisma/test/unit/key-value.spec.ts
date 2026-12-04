@@ -691,6 +691,34 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: [keyRelationResolver({ ...attributes, owner: 'Item' })] })).toThrow();
         });
 
+        it('should accept a served prefix as a whole-prefix read of the fields, never as a filter or a sort key', () => {
+            const defaults = defineSchema<any>({
+                name: 'user',
+                fields: { default: ['id', 'attributes'], allowed: ['id', 'attributes.*'] },
+            });
+            const allowed = defineSchema<any>({
+                name: 'user',
+                fields: { allowed: ['id', 'attributes', 'attributes.*'] },
+            });
+
+            expect(() => assertSchemaMatchesModel(defaults, keyValueDatamodel, 'User', { keyResolvers: resolvers() })).not.toThrow();
+            expect(() => assertSchemaMatchesModel(allowed, keyValueDatamodel, 'User', { keyResolvers: resolvers() })).not.toThrow();
+
+            const keyed = defineSchema<any>({
+                name: 'user',
+                fields: { allowed: ['id', 'attributes.*'] },
+                filters: { allowed: ['attributes'] },
+                sorts: { allowed: ['attributes'] },
+            });
+
+            try {
+                assertSchemaMatchesModel(keyed, keyValueDatamodel, 'User', { keyResolvers: resolvers() });
+                expect.unreachable();
+            } catch (error: any) {
+                expect(error.keys).toEqual(['attributes']);
+            }
+        });
+
         it('should report a served name as a sort key and an unserved wildcard', () => {
             const schema = defineSchema<any>({
                 name: 'user',
