@@ -18,11 +18,8 @@ import { PROPERTY_PARAMETERS } from './config';
 import type { GraphModel, SchemaModel } from './model';
 import { buildRegistry } from './model';
 import { checkPath } from './oracle';
-
-type Parser = {
-    parse(input: Record<string, unknown>, options: ParseQueryOptions) : Query,
-    parseAsync(input: Record<string, unknown>, options: ParseQueryOptions) : Promise<Query>,
-};
+import type { Parser } from './parse';
+import { describeThrow } from './parse';
 
 type Dialect = {
     name: string,
@@ -215,10 +212,6 @@ function judge(
     }
 
     return failures;
-}
-
-function describeThrow(error: unknown) : string {
-    return Error.isError(error) ? `${error.constructor.name}: ${error.message}` : String(error);
 }
 
 function attempt(parser: Parser, data: Record<string, unknown>, options: ParseQueryOptions) : Query | undefined {

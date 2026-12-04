@@ -19,13 +19,10 @@ import type { GraphModel } from './model';
 import { buildRegistry } from './model';
 import type { Verdict } from './oracle';
 import { checkArrayTarget, checkInteriorPath, checkPath } from './oracle';
+import type { Parser } from './parse';
+import { describeThrow } from './parse';
 import type { AbstractCondition } from './render';
 import { toExpression, toMongo, toSimple } from './render';
-
-type Parser = {
-    parse(input: Record<string, unknown>, options: ParseQueryOptions) : Query,
-    parseAsync(input: Record<string, unknown>, options: ParseQueryOptions) : Promise<Query>,
-};
 
 type Attempt = {
     dialect: string, 
@@ -83,10 +80,6 @@ function judge(model: GraphModel, filters: IFilters) : string[] {
     }
 
     return failures;
-}
-
-function describeThrow(error: unknown) : string {
-    return Error.isError(error) ? `${error.constructor.name}: ${error.message}` : String(error);
 }
 
 const arbitrary = graphModel()
