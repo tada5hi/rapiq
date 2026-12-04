@@ -44,6 +44,10 @@ describe('src/adapter/fields.ts', () => {
         expect(build(['id', 'first_name'])).toEqual({ columns: { id: true, first_name: true } });
     });
 
+    it('should project a column whose name carries brackets literally', () => {
+        expect(build(['metric[0]', 'realm.tag[1]'])).toEqual({ columns: { 'metric[0]': true }, with: { realm: { columns: { 'tag[1]': true } } } });
+    });
+
     it('should drop excluded fields from the pick set', () => {
         // an excluded field is simply not projected, as on every other
         // rapiq backend.

@@ -6,12 +6,7 @@
  */
 
 import type { IField, IFields, IFieldsVisitor } from '@rapiq/core';
-import {
-    FieldOperator,
-    isObject,
-    isPropertySet,
-    toIssuePath,
-} from '@rapiq/core';
+import { FieldOperator, isObject, isPropertySet } from '@rapiq/core';
 import type { Projector } from '../../types';
 import { createFieldConditionRedactor } from './condition';
 import type { FieldsVisitorOptions } from './types';
@@ -180,23 +175,24 @@ export class FieldsVisitor<T = Record<string, any>> implements IFieldsVisitor<Pr
     }
 
     /**
-     * The relation path of a pick and the property it picks there. A key
-     * a resolver claims is mounted onto the records of its scope under
-     * the first segment of its name: a flat name, or the map of a prefix
-     * (`attributes.app.theme` picks the map `attributes`, which holds the
-     * loaded keys only).
+     * The relation path of a pick and the property it picks there, split
+     * at the dots only: a name carrying brackets (`metric[0]`) is a
+     * property of its own. A key a resolver claims is mounted onto the
+     * records of its scope under the first segment of its name: a flat
+     * name, or the map of a prefix (`attributes.app.theme` picks the map
+     * `attributes`, which holds the loaded keys only).
      */
     protected splitPick(input: string) : [string[], string] {
         const key = this.options.claimed ? this.options.claimed(input) : undefined;
 
         if (key) {
             return [
-                key.scope.length > 0 ? toIssuePath(key.scope) : [],
-                toIssuePath(key.name)[0] as string,
+                key.scope.length > 0 ? key.scope.split('.') : [],
+                key.name.split('.')[0] as string,
             ];
         }
 
-        const segments = toIssuePath(input);
+        const segments = input.split('.');
         const name = segments.pop() as string;
 
         return [segments, name];

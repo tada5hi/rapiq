@@ -174,6 +174,19 @@ describe('fields projection', () => {
         expect(projector(user)).toEqual({ realm: user.realm });
     });
 
+    it('should pick a property whose name carries brackets literally', () => {
+        const projector = compileFields(new Fields([
+            new Field('metric[0]'),
+            new Field('realm.tag[1]'),
+        ]));
+
+        expect(projector({
+            'metric[0]': 1,
+            metric: [2],
+            realm: { 'tag[1]': 'x', tag: ['y', 'z'] },
+        } as any)).toEqual({ 'metric[0]': 1, realm: { 'tag[1]': 'x' } });
+    });
+
     it('should pass through non-object inputs', () => {
         const projector = compileFields(new Fields([
             new Field('id'),

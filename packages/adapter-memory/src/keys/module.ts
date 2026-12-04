@@ -117,10 +117,11 @@ type KeyResolverRead = {
 
 /**
  * The relation path a pick of a property path narrows: the record the
- * picked property is read from.
+ * picked property is read from (split at the dots only, as the
+ * projection splits a pick).
  */
 function pickScope(name: string) : string {
-    return toIssuePath(name).slice(0, -1).join('.');
+    return name.split('.').slice(0, -1).join('.');
 }
 
 /**

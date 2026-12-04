@@ -43,6 +43,10 @@ describe('src/adapter/fields.ts', () => {
         expect(build(['id', 'first_name'])).toEqual({ select: { id: true, first_name: true } });
     });
 
+    it('should project a field whose name carries brackets literally', () => {
+        expect(build(['metric[0]', 'realm.tag[1]'])).toEqual({ select: { 'metric[0]': true, realm: { select: { 'tag[1]': true } } } });
+    });
+
     it('should drop excluded fields instead of emitting omit', () => {
         // prisma rejects select together with omit; an excluded field is
         // simply not projected, as on every other rapiq backend.

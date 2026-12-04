@@ -19,7 +19,6 @@ import {
     collectConditionFields,
     isObject,
     isPromiseLike,
-    toIssuePath,
 } from '@rapiq/core';
 import type { KeyResolverSet } from '../keys';
 import { collectScopeRecords } from '../keys';
@@ -40,10 +39,11 @@ function join(base: string, path: string) : string {
 
 /**
  * The relation path a pick of a field narrows: the level the picked
- * field is read from.
+ * field is read from (split at the dots only, as the selection builders
+ * split a field name).
  */
 function pickScope(name: string) : string {
-    return toIssuePath(name).slice(0, -1).join('.');
+    return name.split('.').slice(0, -1).join('.');
 }
 
 /**

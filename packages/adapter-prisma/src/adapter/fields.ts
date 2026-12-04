@@ -143,8 +143,9 @@ export function buildSelection(
         }
 
         const key = keys ? keys.claimed(field.name) : undefined;
-        // an empty scope (the root) has no segment.
-        const segments = toIssuePath(key ? key.scope : field.name);
+        // an empty scope (the root) has no segment; a field name is split
+        // at the dots only (`metric[0]` is a field of its own).
+        const segments = key ? toIssuePath(key.scope) : field.name.split('.');
         const last = key ? field.name : segments.pop() as string;
 
         root.refined = true;
