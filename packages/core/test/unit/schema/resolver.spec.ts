@@ -572,6 +572,31 @@ describe('src/schema/resolver/*.ts', () => {
             }
         });
 
+        it('should prefer the longest aliased head', () => {
+            const local = new SchemaRegistry();
+
+            local.add(defineSchema({
+                name: 'user',
+                filters: { mapping: { owner: 'items', 'owner.tag': 'realm.name' } },
+                schemaMapping: { items: 'item', realm: 'realm' },
+            }));
+            local.add(defineSchema({ name: 'item' }));
+            local.add(defineSchema({ name: 'realm' }));
+
+            const scope = ResolutionScope.for(local, Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('owner.tag')).toMatchObject({
+                success: true,
+                path: ['realm'],
+                name: 'name',
+            });
+            expect(scope.resolveKey('owner.id')).toMatchObject({
+                success: true,
+                path: ['items'],
+                name: 'id',
+            });
+        });
+
         it('should walk every segment of a dotted mapping target in descend', () => {
             const schema = defineSchema({
                 relations: {

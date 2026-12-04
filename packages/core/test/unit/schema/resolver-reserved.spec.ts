@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     KeyResolutionErrorCode,
     Parameter,
     ResolutionScope,
@@ -102,7 +103,7 @@ describe('src/schema/resolver (reserved names)', () => {
             it.each(['constructor', 'prototype.id'])(`should throw for the aliased %s ${parameter} key under throwOnFailure`, (key) => {
                 const scope = ResolutionScope.for(aliased, parameter, 'user', { throwOnFailure: true });
 
-                expect(() => scope.resolveKey(key)).toThrow();
+                expect(() => scope.resolveKey(key)).toThrowError(expect.objectContaining({ code: ErrorCode.KEY_INVALID }));
             });
         }
 

@@ -273,6 +273,12 @@ export abstract class BaseParser<
      * segment (`__proto__`, `constructor`, `prototype`). Such a key is
      * passed to the resolver, which refuses it as `keyInvalid`, rather
      * than being written into an accumulator.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations (not `@internal`, which the build strips) because
+     * parser-simple calls it across the package boundary.
+     *
+     * @experimental
      */
     protected hasReservedSegment(key: string) : boolean {
         return isUnsafeKey(key);
