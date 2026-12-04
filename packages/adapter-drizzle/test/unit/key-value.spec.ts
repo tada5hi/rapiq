@@ -1,0 +1,603 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import type { ICondition, KeyValueGate, ObjectLiteral } from '@rapiq/core';
+import {
+    ErrorCode,
+    Field,
+    FieldOperator,
+    Fields,
+    ITSELF,
+    Pagination,
+    Query,
+    Relation,
+    Relations,
+    Sort,
+    Sorts,
+    and,
+    contains,
+    defineSchema,
+    elemMatch,
+    eq,
+    gt,
+    inArray,
+    isBaseError,
+    not,
+    regex,
+    startsWith,
+} from '@rapiq/core';
+import type { IMetadata, KeyRelationResolverOptions } from '../../src';
+import {
+    DrizzleAdapter,
+    assertSchemaMatchesTable,
+    defineMetadata,
+    keyRelationResolver,
+} from '../../src';
+import { keyValueDatamodel } from '../data/key-value';
+
+const encode = (operand: unknown) => (typeof operand === 'string' ? { value: operand } : undefined);
+
+const settings : KeyRelationResolverOptions = {
+    owner: 'users',
+    relation: 'settings',
+    condition: eq('kind', 'setting'),
+    keys: ['locale', 'theme'],
+    encode,
+};
+
+const attributes : KeyRelationResolverOptions = {
+    owner: 'users',
+    relation: 'attributeRows',
+    prefix: 'attributes',
+    encode,
+};
+
+const resolvers = (...items: KeyRelationResolverOptions[]) => (items.length > 0 ? items : [settings, attributes])
+    .map((item) => keyRelationResolver(item));
+
+// the side table's row filter for `settings`.
+const kind = { kind: { eq: 'setting' } };
+
+function createAdapter(table: string, keyResolvers = resolvers()) {
+    return new DrizzleAdapter({
+        provider: 'pg',
+        metadata: defineMetadata(keyValueDatamodel, table),
+        keyResolvers,
+    });
+}
+
+function buildQuery(input: {
+    relations?: (string | Relation)[],
+    fields?: (string | Field)[],
+    filters?: ICondition,
+    sorts?: string[],
+}) : Query {
+    return new Query({
+        relations: new Relations((input.relations || []).map((item) => (typeof item === 'string' ? new Relation(item) : item))),
+        fields: new Fields((input.fields || []).map((item) => (typeof item === 'string' ? new Field(item) : item))),
+        sorts: new Sorts((input.sorts || []).map((item) => new Sort(item))),
+        ...(input.filters ? { filters: and(input.filters) } : {}),
+    });
+}
+
+function expectCode(fn: () => unknown, code: string, feature?: string) {
+    let error : unknown;
+
+    try {
+        fn();
+    } catch (e) {
+        error = e;
+    }
+
+    expect(isBaseError(error)).toBe(true);
+    expect((error as { code?: string }).code).toEqual(code);
+
+    if (feature) {
+        expect((error as { feature?: string }).feature).toEqual(feature);
+    }
+}
+
+function expectFeature(fn: () => unknown, feature: string) {
+    expectCode(fn, ErrorCode.FEATURE_UNSUPPORTED, feature);
+}
+
+const row = (name: string, value: ObjectLiteral) => ({ AND: [kind, { name: { eq: name } }, { value }] });
+
+describe('src/key-value (keyRelationResolver)', () => {
+    describe('filters', () => {
+        it('should render a served name of a to-one relation as a relation filter', () => {
+            const { config } = createAdapter('items').execute(buildQuery({ filters: eq('user.locale', 'de') }));
+
+            expect(config).toEqual({ where: { user: { settings: row('locale', { ilike: 'de' }) } } });
+        });
+
+        it('should negate null-inclusively, a missing relation included', () => {
+            const { config } = createAdapter('items').execute(buildQuery({ filters: not(eq('user.locale', 'de')) }));
+
+            expect(config.where).toEqual({
+                OR: [
+                    { user: { NOT: { settings: row('locale', { ilike: 'de' }) } } },
+                    { NOT: { user: true } },
+                ],
+            });
+        });
+
+        it('should check null on the stored value', () => {
+            const present = row('theme', { isNotNull: true });
+
+            expect(createAdapter('users').execute(buildQuery({ fields: ['id'], filters: eq('theme', null) })).config.where)
+                .toEqual({ NOT: { settings: present } });
+            expect(createAdapter('users').execute(buildQuery({ fields: ['id'], filters: not(eq('theme', null)) })).config.where)
+                .toEqual({ settings: present });
+        });
+
+        it('should treat a null member of in as a missing value', () => {
+            const { config } = createAdapter('users').execute(buildQuery({ fields: ['id'], filters: inArray('locale', ['de', null]) }));
+
+            expect(config.where).toEqual({
+                OR: [
+                    { settings: row('locale', { ilike: 'de' }) },
+                    { NOT: { settings: row('locale', { isNotNull: true }) } },
+                ],
+            });
+        });
+
+        it('should keep a case-sensitive key exact and escape a folded operand', () => {
+            const adapter = new DrizzleAdapter({
+                provider: 'pg',
+                metadata: defineMetadata(keyValueDatamodel, 'users'),
+                keyResolvers: resolvers(),
+                caseSensitive: ['locale'],
+            });
+
+            expect(adapter.execute(buildQuery({ fields: ['id'], filters: eq('locale', 'de') })).config.where)
+                .toEqual({ settings: row('locale', { eq: 'de' }) });
+            expect(createAdapter('users').execute(buildQuery({ fields: ['id'], filters: eq('theme', '50%') })).config.where)
+                .toEqual({ settings: row('theme', { ilike: '50\\%' }) });
+        });
+
+        it('should not fold where the dialect has no ilike', () => {
+            const adapter = new DrizzleAdapter({
+                provider: 'sqlite',
+                metadata: defineMetadata(keyValueDatamodel, 'users'),
+                keyResolvers: resolvers(),
+            });
+
+            expect(adapter.execute(buildQuery({ fields: ['id'], filters: eq('locale', 'de') })).config.where)
+                .toEqual({ settings: row('locale', { eq: 'de' }) });
+        });
+
+        it('should bind any element of a to-many relation', () => {
+            const { config } = createAdapter('realms').execute(buildQuery({ filters: eq('users.locale', 'de') }));
+
+            expect(config.where).toEqual({ users: { settings: row('locale', { ilike: 'de' }) } });
+        });
+
+        it('should bind a served name and a column to one element', () => {
+            const { config } = createAdapter('realms').execute(buildQuery({ filters: and(eq('users.locale', 'de'), eq('users.id', 1)) }));
+
+            expect(config.where).toEqual({ users: { AND: [{ settings: row('locale', { ilike: 'de' }) }, { id: { eq: 1 } }] } });
+        });
+
+        it('should render a key of a wildcard prefix, dots kept', () => {
+            const { config } = createAdapter('users').execute(buildQuery({ fields: ['id'], filters: eq('attributes.app.theme', 'dark') }));
+
+            expect(config.where).toEqual({ attributeRows: { AND: [{ name: { eq: 'app.theme' } }, { value: { ilike: 'dark' } }] } });
+        });
+
+        it('should refuse an operand the resolver does not encode', () => {
+            expectCode(() => createAdapter('items').execute(buildQuery({ filters: eq('user.locale', 5) })), ErrorCode.KEY_VALUE_INVALID);
+        });
+
+        it('should refuse an operator without a key-value form', () => {
+            for (const condition of [gt('user.locale', 'a'), contains('user.locale', 'd')]) {
+                expectCode(() => createAdapter('items').execute(buildQuery({ filters: condition })), ErrorCode.OPERATOR_UNSUPPORTED);
+            }
+        });
+
+        it('should refuse a served name inside an elemMatch interior', () => {
+            expectFeature(
+                () => createAdapter('realms').execute(buildQuery({ filters: elemMatch('users', eq('locale', 'de')) })),
+                'filters:key-resolver-elem-match',
+            );
+        });
+
+        it('should refuse an elemMatch over a prefix, no list of elements', () => {
+            expectCode(
+                () => createAdapter('users').execute(buildQuery({ filters: elemMatch('attributes', eq('name', 'x')) })),
+                ErrorCode.OPERATOR_UNSUPPORTED,
+            );
+        });
+
+        it('should refuse a filter on the prefix itself', () => {
+            expectFeature(
+                () => createAdapter('users').execute(buildQuery({ filters: eq('attributes', 'x') })),
+                'filters:key-value-prefix',
+            );
+        });
+    });
+
+    describe('fields', () => {
+        it('should load every served name of an included relation, leaving the where alone', () => {
+            const { config, pagination } = createAdapter('items').execute(new Query({
+                relations: new Relations([new Relation('user')]),
+                pagination: new Pagination(2, 1),
+            }));
+
+            expect(config).toEqual({
+                with: { user: { with: { settings: { where: { AND: [kind, { name: { in: ['locale', 'theme'] } }] } } } } },
+                limit: 2,
+                offset: 1,
+            });
+            expect(pagination).toEqual({ limit: 2, offset: 1 });
+        });
+
+        it('should narrow a relation to the requested served names', () => {
+            const { config } = createAdapter('items').execute(buildQuery({ relations: ['user'], fields: ['title', 'user.locale'] }));
+
+            expect(config).toEqual({
+                columns: { title: true },
+                with: { user: { columns: {}, with: { settings: { where: { AND: [kind, { name: { in: ['locale'] } }] } } } } },
+            });
+        });
+
+        it('should load a requested served name of a relation without an include', () => {
+            const { config } = createAdapter('items').execute(buildQuery({ fields: ['title', 'user.theme'] }));
+
+            expect(config).toEqual({
+                columns: { title: true },
+                with: { user: { columns: {}, with: { settings: { where: { AND: [kind, { name: { in: ['theme'] } }] } } } } },
+            });
+        });
+
+        it('should load no served name of a relation narrowed to columns', () => {
+            const { config } = createAdapter('items').execute(buildQuery({ relations: ['user'], fields: ['title', 'user.email'] }));
+
+            expect(config).toEqual({ columns: { title: true }, with: { user: { columns: { email: true } } } });
+        });
+
+        it('should subtract an excluded served name', () => {
+            const { config } = createAdapter('items').execute(buildQuery({
+                relations: ['user'],
+                fields: [new Field('user.theme', FieldOperator.EXCLUDE)],
+            }));
+
+            expect(config.with).toEqual({ user: { with: { settings: { where: { AND: [kind, { name: { in: ['locale'] } }] } } } } });
+        });
+
+        it('should load nothing for a relation joined by a filter only', () => {
+            const { config } = createAdapter('items').execute(buildQuery({ fields: ['title'], filters: eq('user.locale', 'de') }));
+
+            expect(config.columns).toEqual({ title: true });
+            expect(config.with).toBeUndefined();
+        });
+
+        it('should load every root name without a fieldset and none for column picks only', () => {
+            expect(createAdapter('users').execute(buildQuery({})).config)
+                .toEqual({ with: { settings: { where: { AND: [kind, { name: { in: ['locale', 'theme'] } }] } } } });
+            expect(createAdapter('users').execute(buildQuery({ fields: ['id'] })).config).toEqual({ columns: { id: true } });
+        });
+
+        it('should load the same owner at two paths', () => {
+            const { config } = createAdapter('users').execute(buildQuery({
+                relations: ['realm', 'realm.users'],
+                fields: ['id', 'locale', 'realm.users.theme'],
+            }));
+
+            expect(config).toEqual({
+                columns: { id: true },
+                with: {
+                    settings: { where: { AND: [kind, { name: { in: ['locale'] } }] } },
+                    realm: { with: { users: { columns: {}, with: { settings: { where: { AND: [kind, { name: { in: ['theme'] } }] } } } } } },
+                },
+            });
+        });
+
+        it('should read a whole prefix, a named key and an exclusion from the rows', () => {
+            const whole = createAdapter('users').execute(buildQuery({ fields: ['id', 'attributes'] }));
+
+            expect(whole.config).toEqual({ columns: { id: true }, with: { attributeRows: true } });
+
+            const named = createAdapter('users').execute(buildQuery({ fields: ['id', 'attributes.app.theme'] }));
+
+            expect(named.config).toEqual({ columns: { id: true }, with: { attributeRows: { where: { name: { in: ['app.theme'] } } } } });
+
+            // an exclusion never narrows the load: `notIn` under a
+            // case-insensitive collation would drop `DEPARTMENT` too.
+            const excluded = createAdapter('users').execute(buildQuery({ fields: ['id', 'attributes', new Field('attributes.department', FieldOperator.EXCLUDE)] }));
+
+            expect(excluded.config).toEqual({ columns: { id: true }, with: { attributeRows: true } });
+
+            const records : ObjectLiteral[] = [{ id: 1, attributeRows: [{ name: 'department', value: 'sales' }, { name: 'DEPARTMENT', value: 'ops' }] }];
+
+            excluded.hydrate(records);
+
+            expect(records).toEqual([{ id: 1, attributes: { DEPARTMENT: 'ops' } }]);
+        });
+
+        it('should never narrow the load of a whole-prefix read by its name suffix condition', () => {
+            const { config } = createAdapter('users').execute(buildQuery({ fields: ['id', new Field('attributes', undefined, undefined, not(eq(ITSELF, 'salary')))] }));
+
+            // the post-fetch pass hides the keys: a negation under a
+            // case-insensitive LIKE would drop a case variant.
+            expect(config).toEqual({ columns: { id: true }, with: { attributeRows: true } });
+        });
+
+        it('should accept a name suffix condition the dialect cannot render: it is never rendered', () => {
+            const { config } = createAdapter('users').execute(buildQuery({ fields: ['id', new Field('attributes', undefined, undefined, regex(ITSELF, '^app'))] }));
+
+            expect(config).toEqual({ columns: { id: true }, with: { attributeRows: true } });
+        });
+
+        it('should read an included prefix whole, without narrowing its level', () => {
+            const { config } = createAdapter('users').execute(buildQuery({ relations: ['attributes'], fields: ['id'] }));
+
+            expect(config).toEqual({ columns: { id: true }, with: { attributeRows: true } });
+        });
+
+        it('should refuse a query selecting the relation of rows itself', () => {
+            const plain = resolvers({ ...settings, condition: undefined });
+
+            expectFeature(() => createAdapter('users').execute(buildQuery({ relations: ['settings'] })), 'key-value:relation-selected');
+            expectFeature(() => createAdapter('users', plain).execute(buildQuery({ relations: ['settings'] })), 'key-value:relation-selected');
+            expectFeature(() => createAdapter('users', plain).execute(buildQuery({ fields: ['id', 'locale', 'settings.name'] })), 'key-value:relation-selected');
+            expectFeature(() => createAdapter('users', plain).execute(buildQuery({ fields: ['id', 'locale', 'settings.user.id'] })), 'key-value:relation-selected');
+        });
+
+        it('should refuse a base loading the relation of rows of a load', () => {
+            expectFeature(
+                () => createAdapter('users').execute(buildQuery({ fields: ['id', 'locale'] }), { base: { with: { settings: true } } }),
+                'key-value:relation-selected',
+            );
+            expectFeature(
+                () => createAdapter('realms').execute(buildQuery({ relations: ['users'] }), { base: { with: { users: { with: { settings: true } } } } }),
+                'key-value:relation-selected',
+            );
+        });
+
+        it('should leave a relation of rows the base loads alone when no load reads it', () => {
+            // a read without a fieldset never loads a prefix.
+            const { config, hydrate } = createAdapter('users', resolvers(attributes))
+                .execute(buildQuery({}), { base: { with: { attributeRows: true } } });
+
+            expect(config).toEqual({ with: { attributeRows: true } });
+
+            const records : ObjectLiteral[] = [{ id: 1, attributeRows: [{ name: 'a', value: 'x' }] }];
+
+            hydrate(records);
+
+            expect(records).toEqual([{ id: 1, attributeRows: [{ name: 'a', value: 'x' }] }]);
+        });
+    });
+
+    describe('hydrate', () => {
+        it('should mount onto each scope entity and drop the relation of rows', () => {
+            const { hydrate } = createAdapter('realms').execute(buildQuery({ relations: ['users'] }));
+
+            const records : ObjectLiteral[] = [
+                {
+                    id: 1,
+                    users: [
+                        { id: 1, settings: [{ name: 'locale', value: 'de' }] },
+                        { id: 2, settings: [] },
+                    ],
+                },
+                { id: 2, users: [] },
+            ];
+
+            expect(hydrate(records)).toBeUndefined();
+            expect(records).toEqual([
+                {
+                    id: 1,
+                    users: [
+                        {
+                            id: 1,
+                            locale: 'de',
+                            theme: null,
+                        },
+                        {
+                            id: 2,
+                            locale: null,
+                            theme: null,
+                        },
+                    ],
+                },
+                { id: 2, users: [] },
+            ]);
+        });
+
+        it('should skip a missing to-one relation', () => {
+            const { hydrate } = createAdapter('items').execute(buildQuery({ relations: ['user'] }));
+            const records : ObjectLiteral[] = [{ id: 1, user: null }, { id: 2, user: { id: 7, settings: [{ name: 'theme', value: 'dark' }] } }];
+
+            hydrate(records);
+
+            expect(records).toEqual([{ id: 1, user: null }, {
+                id: 2,
+                user: {
+                    id: 7,
+                    locale: null,
+                    theme: 'dark',
+                },
+            }]);
+        });
+
+        it('should mount only the exact requested names of a named read', () => {
+            const { hydrate } = createAdapter('users').execute(buildQuery({ fields: ['id', 'attributes.department'] }));
+            // a case-insensitive collation answers `in` with a case variant.
+            const records : ObjectLiteral[] = [{ id: 1, attributeRows: [{ name: 'DEPARTMENT', value: 'ops' }, { name: 'department', value: 'sales' }] }];
+
+            hydrate(records);
+
+            expect(records).toEqual([{ id: 1, attributes: { department: 'sales' } }]);
+        });
+
+        it('should make a repeated hydrate of the same records a no-op', () => {
+            const { hydrate } = createAdapter('users').execute(buildQuery({ fields: ['id', 'locale', 'attributes'] }));
+            const records : ObjectLiteral[] = [{
+                id: 1,
+                settings: [{ name: 'locale', value: 'de' }],
+                attributeRows: [{ name: 'a', value: 'x' }],
+            }];
+
+            hydrate(records);
+            hydrate(records);
+
+            expect(records).toEqual([{
+                id: 1,
+                locale: 'de',
+                attributes: { a: 'x' },
+            }]);
+
+            // another page is hydrated by the same step.
+            const page : ObjectLiteral[] = [{
+                id: 2, 
+                settings: [], 
+                attributeRows: [], 
+            }];
+
+            hydrate(page);
+
+            expect(page).toEqual([{
+                id: 2,
+                locale: null,
+                attributes: {},
+            }]);
+        });
+
+        it('should mount a prefix as a map, every loaded key kept', () => {
+            const { hydrate } = createAdapter('users').execute(buildQuery({ fields: ['id', new Field('attributes', undefined, undefined, startsWith(ITSELF, 'app.'))] }));
+            const records : ObjectLiteral[] = [
+                { id: 1, attributeRows: [{ name: 'app.theme', value: 'dark' }, { name: 'APP.secret', value: 's' }] },
+                { id: 2, attributeRows: [] },
+            ];
+
+            hydrate(records);
+
+            // the post-fetch pass hides what the condition fails.
+            expect(records).toEqual([
+                { id: 1, attributes: { 'app.theme': 'dark', 'APP.secret': 's' } },
+                { id: 2, attributes: {} },
+            ]);
+        });
+
+        it('should still refuse a deferred check of an included relation', () => {
+            const gate : KeyValueGate = (keys) => keys;
+
+            expectFeature(
+                () => createAdapter('users').execute(buildQuery({ relations: [new Relation('attributes', gate)] })),
+                'relations:key-value-gate',
+            );
+        });
+
+        it('should be a no-op without key resolvers', () => {
+            const adapter = new DrizzleAdapter({ provider: 'pg', metadata: defineMetadata(keyValueDatamodel, 'users') });
+            const records : ObjectLiteral[] = [{ id: 1, settings: [] }];
+
+            expect(adapter.execute(buildQuery({})).hydrate(records)).toBeUndefined();
+            expect(records).toEqual([{ id: 1, settings: [] }]);
+        });
+    });
+
+    describe('refusals', () => {
+        it('should refuse a sort on a served name', () => {
+            expectFeature(() => createAdapter('users').execute(buildQuery({ sorts: ['locale'] })), 'sorts:key-resolver');
+        });
+
+        it('should refuse a field condition reading a served name', () => {
+            expectFeature(() => createAdapter('items').execute(buildQuery({
+                relations: ['user'],
+                fields: [new Field('user.email', undefined, eq('locale', 'de'))],
+            })), 'fields:condition-key-resolver');
+        });
+
+        it('should refuse a served name the owner table stores itself', () => {
+            expectFeature(() => createAdapter('items', resolvers({ ...settings, keys: ['email'] })), 'key-value:overlap');
+            expectFeature(() => createAdapter('items', resolvers(
+                settings,
+                {
+                    ...attributes, 
+                    prefix: undefined, 
+                    keys: ['locale'], 
+                },
+            )), 'key-value:overlap');
+        });
+
+        it('should refuse two resolvers of one table reading one relation', () => {
+            expectFeature(() => createAdapter('items', resolvers(settings, { ...settings, keys: ['other'] })), 'key-value:relation-shared');
+        });
+
+        it('should require a metadata naming the table of a scope and its fields', () => {
+            const base = defineMetadata(keyValueDatamodel, 'users');
+            const metadata : IMetadata = {
+                isRelation: (path) => base.isRelation(path),
+                isToMany: (path) => base.isToMany(path),
+                isString: (path) => base.isString(path),
+                isNullable: (path) => base.isNullable(path),
+            };
+
+            expectFeature(() => new DrizzleAdapter({
+                provider: 'pg',
+                metadata,
+                keyResolvers: resolvers(settings),
+            }), 'key-resolver:metadata');
+            expectFeature(() => new DrizzleAdapter({
+                provider: 'pg',
+                metadata: { ...metadata, getTable: (path) => base.getTable(path) },
+                keyResolvers: resolvers(settings),
+            }), 'key-resolver:metadata');
+
+            // without key resolvers, neither is needed.
+            expect(() => new DrizzleAdapter({ provider: 'pg', metadata })).not.toThrow();
+        });
+    });
+
+    describe('assertSchemaMatchesTable', () => {
+        it('should accept served names, a served wildcard and a served key-value relation of the table', () => {
+            const schema = defineSchema<any>({
+                name: 'user',
+                fields: { allowed: ['id', 'locale', 'attributes.*'] },
+                filters: { allowed: ['locale', 'attributes.*'] },
+            });
+            const legacy = defineSchema<any>({
+                name: 'user',
+                fields: { allowed: ['id', 'locale', 'attributes.app.theme'] },
+                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
+            });
+
+            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: resolvers() })).not.toThrow();
+            expect(() => assertSchemaMatchesTable(legacy, keyValueDatamodel, 'users', { keyResolvers: resolvers() })).not.toThrow();
+
+            // a resolver of another table serves nothing here.
+            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: resolvers({ ...attributes, owner: 'items' }) })).toThrow();
+        });
+
+        it('should report a served name as a sort key and an unserved wildcard', () => {
+            const schema = defineSchema<any>({
+                name: 'user',
+                fields: { allowed: ['id', 'secrets.*'] },
+                sorts: { allowed: ['locale'] },
+            });
+
+            try {
+                assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: resolvers() });
+                expect.unreachable();
+            } catch (error: any) {
+                expect(error.keys).toEqual(['secrets.*', 'locale']);
+            }
+        });
+    });
+});
+
+describe('exports (key resolvers)', () => {
+    it('should export the factory, not the resolver class or the load plumbing', async () => {
+        const module = await import('../../src');
+
+        expect(module).toHaveProperty('keyRelationResolver');
+        expect(module).not.toHaveProperty('KeyRelationResolver');
+    });
+});

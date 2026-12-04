@@ -5,6 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { ScopedKey } from '@rapiq/core';
+import type { DrizzleKeyHydrate, DrizzleKeyResolver } from '../keys';
 import type { IMetadata } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
 
@@ -73,6 +75,16 @@ export type DrizzleAdapterOptions = {
      * list.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key resolvers serving keys that are no columns of the table
+     * (`keyRelationResolver()`): a filter on a claimed key renders as its
+     * resolver's fragment, a requested one is loaded with the records and
+     * mounted by `hydrate()`. A claimed key is refused as a sort and as an
+     * operand of a field's condition. One list serves every adapter: a
+     * resolver whose table a query never reaches is ignored.
+     */
+    keyResolvers?: DrizzleKeyResolver[],
 };
 
 // -----------------------------------------------------------
@@ -109,6 +121,15 @@ export type DrizzleAdapterOutput<CONFIG extends FindManyConfig = FindManyConfig>
         limit: number | undefined,
         offset: number | undefined,
     },
+
+    /**
+     * Mount the keys the query reads through `keyResolvers` onto the
+     * records `findMany(config)` returned, in place, and remove the
+     * relations of rows only loaded for them. A no-op without key
+     * resolvers; synchronous unless a resolver mounts asynchronously, so
+     * `await` it.
+     */
+    hydrate: DrizzleKeyHydrate,
 };
 
 
@@ -130,6 +151,19 @@ export type SelectionNode = {
     operands : Set<string>,
 
     /**
+     * Keys a resolver claims picked at this level: they narrow the
+     * level like picks, but are mounted from a relation of rows instead
+     * of being selected as columns.
+     */
+    claimed : Set<string>,
+
+    /**
+     * The `with` config of a relation of rows a key resolver loads,
+     * emitted verbatim.
+     */
+    args? : Record<string, any>,
+
+    /**
      * Explicitly requested through `relations`: hydrated as a whole
      * record unless direct `<relation>.<field>` picks exist — those
      * narrow it to the fieldset (#847), matching the
@@ -142,6 +176,30 @@ export type SelectionNode = {
      * projected sparsely (`columns`) instead of wholly.
      */
     refined : boolean,
+};
+
+/**
+ * A relation of rows a key resolver loads under a level: `scope` the
+ * level (`''` = the root), `args` its arguments (`{ where }`, `true` for
+ * every row). Not part of the package's exports.
+ */
+export type SelectionKeyLoad = {
+    scope: string,
+    relation: string,
+    args: Record<string, any> | true,
+};
+
+/**
+ * The keys resolvers claim in a selection (see `buildSelection`). Not
+ * part of the package's exports.
+ */
+export type SelectionKeys = {
+    /**
+     * The scoped key a resolver claims a field name as, undefined for a
+     * column.
+     */
+    claimed: (name: string) => ScopedKey | undefined,
+    loads: SelectionKeyLoad[],
 };
 
 export type Selection = {

@@ -5,15 +5,18 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { createServedKeys, isKeyRelationResolver } from '@rapiq/adapter-kit';
 import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
     isFilter,
     isFilters,
+    isWildcardKey,
 } from '@rapiq/core';
 import { SchemaTableMismatchError } from '../errors';
 import type { Datamodel } from '../metadata';
+import type { AssertSchemaMatchesTableOptions } from './types';
 
 /**
  * Verify that every key referenced by the schema exists on the datamodel
@@ -21,10 +24,15 @@ import type { Datamodel } from '../metadata';
  * relation (the remainder belongs to the related table's own schema), and
  * `relations.allowed` and `relations.default` keys must be relation
  * names, and `filters.arrays` entries must be columns, not relations.
- * A `relations.keyValue` declaration is always reported: drizzle has
- * no key-value relation support, so such a relation would be served as an
- * ordinary one, its keys read as columns of the side table. Turns silent
- * schema/datamodel drift into a boot-time failure.
+ * Turns silent schema/datamodel drift into a boot-time failure.
+ *
+ * Pass `keyResolvers` to accept the keys the key relation resolvers of
+ * the table serve: undotted names of `keys`, `<prefix>.<key>` of a
+ * prefix. A wildcard entry (`'attributes.*'`) must name a column (a
+ * JSON map) or the prefix of one of them. A served key backs no sort.
+ * A key-value relation (`relations.keyValue`) must be the prefix of one
+ * of them: otherwise it would be read as an ordinary relation, its keys
+ * as columns of the side table.
  *
  * @throws SchemaTableMismatchError carrying every offending key.
  */
@@ -34,6 +42,7 @@ export function assertSchemaMatchesTable<
     schema: Schema<RECORD>,
     datamodel: Datamodel,
     table: string,
+    options: AssertSchemaMatchesTableOptions = {},
 ) : void {
     const target = datamodel[table];
 
@@ -49,6 +58,14 @@ export function assertSchemaMatchesTable<
 
     const invalid = new Set<string>();
 
+    // a resolver of another table serves that table, not this one.
+    const served = createServedKeys((options.keyResolvers || [])
+        .filter(isKeyRelationResolver)
+        .filter((resolver) => resolver.owner === table)
+        .map((resolver) => resolver.source.mount));
+    const isServed = (key: string) => served.has(key);
+    const isServedPrefix = (name: string) => served.hasPrefix(name);
+
     const headOf = (key: string) => {
         const index = key.indexOf('.');
 
@@ -56,7 +73,19 @@ export function assertSchemaMatchesTable<
     };
 
     const checkColumnKey = (key: unknown) => {
-        if (typeof key !== 'string' || columns.has(key)) {
+        if (typeof key !== 'string' || columns.has(key) || isServed(key)) {
+            return;
+        }
+
+        // a wildcard entry admits the keys of a map column or of a
+        // served prefix.
+        if (isWildcardKey(key)) {
+            const prefix = key.substring(0, key.length - 2);
+
+            if (!columns.has(prefix) && !isServedPrefix(prefix)) {
+                invalid.add(key);
+            }
+
             return;
         }
 
@@ -116,18 +145,36 @@ export function assertSchemaMatchesTable<
         }
     }
 
-    checkColumnKeys(schema.sorts.allowed);
-    checkColumnKeys(schema.sorts.defaultKeys);
+    // a served key backs no sort: the adapter refuses it.
+    for (const key of [...schema.sorts.allowed || [], ...schema.sorts.defaultKeys].flat()) {
+        if (typeof key === 'string' && !columns.has(key) && isServed(key)) {
+            invalid.add(key);
+        } else {
+            checkColumnKey(key);
+        }
+    }
 
-    // the allow-list getter folds in every `relations.default` entry.
+    // the allow-list getter folds in every `relations.default` entry. A
+    // served prefix is read whole by an include and has no relation
+    // below it.
     for (const key of schema.relations.allowed || []) {
-        if (!relations.has(headOf(key))) {
+        const head = headOf(key);
+
+        if (
+            (!relations.has(head) && !isServedPrefix(key)) ||
+            (head !== key && isServedPrefix(head))
+        ) {
             invalid.add(key);
         }
     }
 
+    // a key-value relation is read from the rows of a prefix resolver:
+    // one without such a resolver would be served as an ordinary
+    // relation.
     for (const key of schema.relations.keyValue || []) {
-        invalid.add(key);
+        if (!isServedPrefix(key)) {
+            invalid.add(key);
+        }
     }
 
     if (invalid.size > 0) {

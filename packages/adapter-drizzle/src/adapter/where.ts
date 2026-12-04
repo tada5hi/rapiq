@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyResolverSet } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     ConditionPlan,
@@ -13,6 +14,7 @@ import type {
     MatchPlan,
     NullCheckPlan,
     OneOfPlan,
+    ResolvedKey,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -20,7 +22,9 @@ import {
     distributeNegation,
     planCondition,
     toDate,
+    toIssuePath,
 } from '@rapiq/core';
+import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
 import type { IMetadata } from '../metadata';
 import type { ProviderOptions } from '../provider';
 import type { FiltersAdapterOptions, Where } from './types';
@@ -48,6 +52,18 @@ type Context = {
      * dotted path; this prefix is removed before rendering.
      */
     strip: string,
+
+    /**
+     * Inside an elemMatch interior: every leaf binds to one element.
+     */
+    interior?: boolean,
+
+    /**
+     * Rendering a server-authored condition on the records at `base`
+     * (`renderCondition` of a key resolver): its fields are columns of
+     * those records, never keys a resolver claims.
+     */
+    raw?: boolean,
 };
 
 type Atom = {
@@ -167,9 +183,64 @@ export class WhereRenderer {
 
     protected provider : ProviderOptions;
 
-    constructor(metadata: IMetadata, provider: ProviderOptions) {
+    protected keys : KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
+
+    /**
+     * @param metadata
+     * @param provider
+     * @param keys the key resolvers of the adapter: a leaf on a key one
+     * of them claims is rendered by it.
+     */
+    constructor(
+        metadata: IMetadata,
+        provider: ProviderOptions,
+        keys?: KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver>,
+    ) {
         this.metadata = metadata;
         this.provider = provider;
+        this.keys = keys;
+    }
+
+    /**
+     * The context a key resolver renders in.
+     *
+     * @internal
+     */
+    keyContext() : DrizzleKeyContext {
+        return {
+            ownerOf: (scope) => this.metadata.getTable?.(scope.length > 0 ? scope : undefined),
+            hasField: (owner, name) => this.metadata.hasField?.(owner, name) === true,
+            isNullable: (path) => this.metadata.isNullable(path),
+            renderCondition: (condition, base) => this.buildRowCondition(condition, base),
+            buildEquality: (path, value, caseFold) => (
+                this.foldable(path, caseFold) && typeof value === 'string' ?
+                    { ilike: escapeLike(value) } :
+                    { eq: value }
+            ),
+        };
+    }
+
+    /**
+     * Render a server-authored condition on the records at the relation
+     * path `base` (the rows of a key resolver), case-sensitively: its
+     * fields are columns of those records, never claimed keys.
+     *
+     * @internal
+     */
+    buildRowCondition(condition: ICondition, base: string) : Where | boolean {
+        const plan = planCondition(condition, { caseSensitive: true });
+
+        if (!plan) {
+            return true;
+        }
+
+        return this.render(distributeNegation(plan), {
+            metadata: this.metadata,
+            provider: this.provider,
+            base,
+            strip: '',
+            raw: true,
+        });
     }
 
     // -----------------------------------------------------------
@@ -495,6 +566,12 @@ export class WhereRenderer {
             return this.factor(key, [plan], ctx);
         }
 
+        const claimed = this.resolveKey(absolute, ctx);
+
+        if (claimed) {
+            return this.renderKey(plan, claimed, ctx);
+        }
+
         // elemMatch quantifies over the records of a to-many
         // relation; a to-one relation has no elements, and drizzle
         // offers no per-element filter for scalar arrays.
@@ -506,6 +583,7 @@ export class WhereRenderer {
             ...ctx,
             base: absolute,
             strip: '',
+            interior: true,
         };
 
         const interior = this.render(plan.condition, scoped);
@@ -543,6 +621,12 @@ export class WhereRenderer {
             return this.factor(key, [leaf], ctx);
         }
 
+        const claimed = this.resolveKey(absolute, ctx);
+
+        if (claimed) {
+            return this.renderKey(leaf, claimed, ctx);
+        }
+
         // a null check on the relation itself addresses the value as
         // a whole, not its elements.
         if (leaf.kind === 'null-check' && this.metadata.isRelation(absolute)) {
@@ -570,6 +654,62 @@ export class WhereRenderer {
             segments,
             this.renderLiteral(leaf, name, absolute),
             this.evalAtNull(leaf),
+            ctx,
+        );
+    }
+
+    /**
+     * The resolver claiming the absolute key `absolute` and the scoped
+     * key it reads, or undefined for a column. A claimed key inside an
+     * `elemMatch` interior is refused
+     * (`featureUnsupported('filters:key-resolver-elem-match')`): the
+     * interior binds every leaf to one element, which a fragment per
+     * leaf cannot express.
+     */
+    protected resolveKey(absolute: string, ctx: Context) : ResolvedKey<DrizzleKeyResolver> | undefined {
+        if (!this.keys || ctx.raw) {
+            return undefined;
+        }
+
+        const resolved = this.keys.resolve(absolute, this.keyContext());
+
+        if (!resolved.resolver) {
+            return undefined;
+        }
+
+        if (ctx.interior) {
+            throw AdapterError.featureUnsupported('filters:key-resolver-elem-match');
+        }
+
+        return resolved;
+    }
+
+    /**
+     * A leaf on a claimed key: the resolver's fragment on the record of
+     * the key's scope, behind the to-one hops from the current base to
+     * it, an absent hop taking the absence arm like any leaf.
+     */
+    protected renderKey(
+        plan: ConditionPlan,
+        claimed: ResolvedKey<DrizzleKeyResolver>,
+        ctx: Context,
+    ) : Result {
+        const { key } = claimed;
+        const resolver = claimed.resolver as DrizzleKeyResolver;
+        let hops : string[] = [];
+
+        if (key.scope !== ctx.base) {
+            if (ctx.base && !key.scope.startsWith(`${ctx.base}.`)) {
+                throw AdapterError.featureUnsupported('filters:key-resolver-scope');
+            }
+
+            hops = toIssuePath(ctx.base ? key.scope.substring(ctx.base.length + 1) : key.scope);
+        }
+
+        return this.wrapToOne(
+            hops,
+            resolver.filter(key, plan, this.keyContext()),
+            this.evalAtNull(plan),
             ctx,
         );
     }
