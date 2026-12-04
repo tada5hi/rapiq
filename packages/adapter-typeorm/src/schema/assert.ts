@@ -19,6 +19,7 @@ import type { EntityTarget } from 'typeorm';
 import { isTypeormKeyTableResolver } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
 import { isKeyValueOwnerOf } from '../adapter/key-value/owner';
+import { isMapColumn } from '../adapter/metadata';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
 import type { AssertSchemaMatchesEntityOptions } from './types';
 
@@ -39,8 +40,8 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * Pass `keyResolvers` to accept the names the key table resolvers among
  * them serve and to verify those resolvers (see
  * {@link AssertSchemaMatchesEntityOptions}). A wildcard entry
- * (`'attributes.*'`) must name a column of the entity (a JSON map) or
- * the prefix of one of them. A key-value relation (`relations.keyValue`)
+ * (`'attributes.*'`) must name a map column of the entity (`json`,
+ * `jsonb`, `simple-json` or `hstore`) or the prefix of one of them. A key-value relation (`relations.keyValue`)
  * must be served by a prefix resolver, reported as
  * `<schema>.relations.keyValue:<name>` otherwise; a prefix the schema
  * neither declares as key-value nor admits by a wildcard entry is
@@ -124,12 +125,13 @@ export function assertSchemaMatchesEntity<
         (table) => (typeof table.source.mount.prefix !== 'undefined' || !key.includes('.')) &&
             table.source.mount.resolve(key) !== undefined,
     );
-    // a wildcard entry admits the keys of a JSON map column or of a
-    // served prefix.
+    // a wildcard entry admits the keys of a map column (JSON or hstore)
+    // or of a served prefix; any other column holds no keys.
     const isServedWildcard = (key: string) => {
         const prefix = key.substring(0, key.length - 2);
+        const column = metadata.columns.find((item) => item.propertyPath === prefix);
 
-        return columns.has(prefix) || isServedRelation(prefix);
+        return (!!column && isMapColumn(column)) || isServedRelation(prefix);
     };
 
     const headOf = (key: string) => {

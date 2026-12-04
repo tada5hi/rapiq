@@ -12,6 +12,7 @@ import {
     AdapterError,
     ErrorCode,
     defineQuery,
+    defineSchema,
     eq,
 } from '@rapiq/core';
 import type { DataSource } from 'typeorm';
@@ -21,7 +22,7 @@ import {
     ManyToOne,
     PrimaryGeneratedColumn,
 } from 'typeorm';
-import { TypeormAdapter } from '../../../src';
+import { SchemaEntityMismatchError, TypeormAdapter, assertSchemaMatchesEntity } from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
 
 @Entity({ name: 'map_team' })
@@ -93,5 +94,43 @@ describe('src/adapter (keys below a map column)', () => {
 
     it('should keep a relation path and its columns', () => {
         expect(() => execute({ fields: ['id', 'team.id'], filters: eq('team.id', 1) })).not.toThrow();
+    });
+});
+
+describe('src/schema/assert.ts (wildcard entries over a column)', () => {
+    let dataSource : DataSource;
+
+    beforeAll(async () => {
+        dataSource = await createUnconnectedDataSource({
+            type: 'better-sqlite3',
+            database: ':memory:',
+            entities: [MapMember, MapTeam],
+        });
+    });
+
+    const assert = (allowed: string[]) => () => assertSchemaMatchesEntity(
+        defineSchema<ObjectLiteral>({
+            name: 'member',
+            fields: { allowed },
+            filters: { allowed },
+        }),
+        dataSource.getMetadata(MapMember),
+    );
+
+    it('should accept a wildcard entry over a JSON column', () => {
+        expect(assert(['id', 'prefs.*'])).not.toThrow();
+    });
+
+    it('should report a wildcard entry over a column that holds no map', () => {
+        let error : unknown;
+
+        try {
+            assert(['prefs', 'id.*'])();
+        } catch (e) {
+            error = e;
+        }
+
+        expect(error).toBeInstanceOf(SchemaEntityMismatchError);
+        expect((error as SchemaEntityMismatchError).keys).toEqual(['id.*']);
     });
 });

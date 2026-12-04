@@ -12,6 +12,21 @@ import {
     toIssuePath,
 } from '@rapiq/core';
 import type { EntityMetadata, SelectQueryBuilder } from 'typeorm';
+import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
+
+/**
+ * The column types holding a map of keys: the JSON types and the
+ * postgres `hstore`.
+ */
+const MAP_COLUMN_TYPES : ReadonlySet<unknown> = new Set(['json', 'jsonb', 'simple-json', 'hstore']);
+
+/**
+ * Whether a column holds a map of keys (a JSON or `hstore` column),
+ * whose keys a wildcard entry over it (`'prefs.*'`) admits.
+ */
+export function isMapColumn(column: ColumnMetadata) : boolean {
+    return MAP_COLUMN_TYPES.has(column.type);
+}
 
 /**
  * The entity a relation path (`member.team`) of `root` reaches, the
