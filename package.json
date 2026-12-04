@@ -10,7 +10,8 @@
     "version": "1.0.0",
     "description": "This package contains all rapiq related packages.",
     "workspaces": [
-        "packages/*"
+        "packages/*",
+        "examples/*"
     ],
     "devDependencies": {
         "@fast-check/vitest": "^0.6.1",
