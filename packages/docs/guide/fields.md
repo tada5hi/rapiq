@@ -121,7 +121,7 @@ For an actor of realm `a`, `fields=id,salary` then returns:
 
 The condition never removes a row; it only omits the value on the rows that fail it. `@rapiq/adapter-memory` applies it while projecting; the SQL backends project the column and rely on a post-fetch pass. Details and the fail-open caveat: [Condition verdicts](/guide/schemas#condition-verdicts).
 
-A condition also resists composition: a [merge](/guide/merging-queries) collision that would replace a field carrying a condition with one without it (or with a different condition) throws a `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently widening disclosure. A name listed twice in one `Fields` node follows the same rule when the projection is resolved: the first occurrence survives, and a later one carrying a different condition throws.
+A condition also resists composition. In a [merge](/guide/merging-queries) the left side's field survives a name collision; when the right side's field carries a condition the survivor would not keep (it has none, or a different one), the merge throws a `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently widening disclosure. The reverse is fine: a surviving field with a condition next to an incoming one without keeps its condition. A name listed twice in one `Fields` node follows the same rule when the projection is resolved: the first occurrence survives, and a later one carrying a condition the first would not keep throws.
 
 ## Wildcards {#wildcards}
 
