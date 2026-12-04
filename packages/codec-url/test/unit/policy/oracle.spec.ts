@@ -160,6 +160,31 @@ describe('policy/oracle', () => {
             expect(checkPath(model, 'relations', 'owner', { defaulted: true }).permitted).toBe(false);
         });
 
+        it('skips the relations hook for an implicit field below an untraversed default include', () => {
+            const model = graph({
+                s0: {
+                    relationsDefault: ['items'],
+                    deny: { ...schema('s0').deny, relations: ['items'] },
+                },
+                s2: {
+                    allowed: { ...schema('s2').allowed, fields: ['id', 'secret'] },
+                    deny: {
+                        ...schema('s2').deny,
+                        fields: ['secret'],
+                        relations: ['owner'],
+                    },
+                },
+            });
+
+            expect(checkPath(model, 'fields', 'items.id').permitted).toBe(false);
+            expect(checkPath(model, 'fields', 'items.id', { defaulted: true }).permitted).toBe(true);
+            // the fields hook and the allow-list still judge the leaf
+            expect(checkPath(model, 'fields', 'items.secret', { defaulted: true }).permitted).toBe(false);
+            expect(checkPath(model, 'fields', 'items.name', { defaulted: true }).permitted).toBe(false);
+            // only the first hop is the default include
+            expect(checkPath(model, 'fields', 'items.owner.id', { defaulted: true }).permitted).toBe(false);
+        });
+
         it('checks each hop of an include path in its own schema', () => {
             const model = graph({ s1: { relationsAllowed: [] } });
 

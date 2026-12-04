@@ -300,6 +300,15 @@ export type CheckPathOptions = {
      * other rule still apply. Leave it unset when a client filter, field or
      * sort also traverses the relation: that traversal is judged by the hook,
      * and a refusal prunes the default include with it.
+     *
+     * With `parameter: 'fields'` it marks a name of the implicit projection
+     * below a root default include the client's fields input does not
+     * traverse: the schema expands the related schema's fields into the
+     * projection of that include (relations.md, Default includes: "the
+     * related schema's field defaults are projected"), so the first hop
+     * skips the relations hook as the include did. The fields hook and
+     * every allow-list still apply. Filters and sorts keys are always
+     * client-named, so it changes nothing for them.
      */
     defaulted?: boolean,
 };
@@ -335,7 +344,18 @@ export function checkPath(
         return checkKeyValue(root, parameter, segments);
     }
 
-    const owner = walk(model, root, parameter, segments.slice(0, -1));
+    const hops = segments.slice(0, -1);
+    let owner : ReturnType<typeof walk>;
+
+    if (parameter === 'fields' && options.defaulted && hops.length > 0) {
+        const first = walk(model, root, parameter, hops.slice(0, 1), false);
+
+        owner = first.permitted ?
+            walk(model, first.schema, parameter, hops.slice(1)) :
+            first;
+    } else {
+        owner = walk(model, root, parameter, hops);
+    }
 
     if (!owner.permitted) {
         return owner;
