@@ -275,7 +275,7 @@ export abstract class BaseParser<
      * than being written into an accumulator.
      *
      * For the dialect parsers only, not a stable API. It stays in the
-     * declarations (not `@internal`, which the build strips) because
+     * declarations (not marked internal: the build strips those) because
      * parser-simple calls it across the package boundary.
      *
      * @experimental
