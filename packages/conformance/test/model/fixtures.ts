@@ -21,7 +21,6 @@ export function defineSchemaModel(name: string, overrides: SchemaOverrides = {})
         name,
         columns: COLUMN_POOL,
         relations: {},
-        keyValue: [],
         strict: false,
         batched: false,
         fieldsDefault: undefined,
@@ -47,7 +46,7 @@ export function defineSchemaModel(name: string, overrides: SchemaOverrides = {})
 
 /**
  * The fixed graph of the hand-written cases:
- * s0 (root) -> owner: s1, items: s2, parent: s0, key-value `attributes`;
+ * s0 (root) -> owner: s1, items: s2, parent: s0;
  * s1 -> parent: s0; s2 -> owner: s1.
  */
 export function defineGraph(overrides: GraphOverrides = {}) : GraphModel {
@@ -60,7 +59,6 @@ export function defineGraph(overrides: GraphOverrides = {}) : GraphModel {
                     items: 's2',
                     parent: 's0',
                 },
-                keyValue: ['attributes'],
                 ...overrides.s0,
             }),
             s1: defineSchemaModel('s1', { relations: { parent: 's0' }, ...overrides.s1 }),

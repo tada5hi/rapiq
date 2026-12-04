@@ -30,7 +30,6 @@ import {
     Groups,
     Pagination,
     Query,
-    Relation,
     Relations,
     Sorts,
     isCondition,
@@ -56,7 +55,6 @@ import { RelationsParseError } from './parameter/relations/error';
 import {
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
-    bindKeyValueGate,
 } from './parameter/validate';
 import {
     pruneFieldsByRelations,
@@ -181,8 +179,6 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                     ledger,
                     issueCollector,
                 ));
-
-                this.implyKeyValueRelations(output, options);
             }
         }
 
@@ -242,7 +238,6 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
-        this.bindKeyValueRelations(output, options, true);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -327,8 +322,6 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
                         ledger,
                         issueCollector,
                     ));
-
-                this.implyKeyValueRelations(output, options);
             }
         }
 
@@ -389,7 +382,6 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             this.applyIndexPolicies(output, options, issueCollector);
         });
 
-        this.bindKeyValueRelations(output, options);
         this.finishIssues(trace);
 
         return new Query(output);
@@ -519,95 +511,6 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         if (typeof relationsInput !== 'undefined' || relations.value.length > 0) {
             parameterOptions.relations = relations;
         }
-    }
-
-    /**
-     * A fieldset narrowed to keys of a key-value relation implies its include:
-     * append the relation when a parsed field names one of its keys and the
-     * includes lack it. The relation stays subject to the pooled relation
-     * obligations its keys recorded, so a rejection prunes both.
-     *
-     * @internal
-     */
-    protected implyKeyValueRelations<
-        RECORD extends ObjectLiteral = ObjectLiteral,
-    >(
-        output: QueryContext,
-        options: ParseQueryOptions<RECORD>,
-    ) : void {
-        if (!output.fields || !output.relations || !options.schema) {
-            return;
-        }
-
-        const schema = this.registry.getOrFail(options.schema);
-        const names = output.relations.value.map((relation) => relation.name);
-        const implied : string[] = [];
-
-        for (const field of output.fields.value) {
-            const segments = toIssuePath(field.name);
-            const head = segments[0];
-
-            if (
-                segments.length < 2 ||
-                typeof head === 'undefined' ||
-                !schema.relations.isKeyValue(head) ||
-                names.includes(head) ||
-                implied.includes(head)
-            ) {
-                continue;
-            }
-
-            implied.push(head);
-        }
-
-        if (implied.length > 0) {
-            output.relations = new Relations([
-                ...output.relations.value,
-                ...implied.map((name) => new Relation(name)),
-            ]);
-        }
-    }
-
-    /**
-     * Bind the parent schema's fields hook onto each included key-value
-     * relation of the root schema as its deferred key gate
-     * (`Relation.keyValueGate`), with this parse's context: a whole-map
-     * read loads keys nobody named, which the parse-time hook never saw.
-     * Runs on the final relations, after pruning. No hook, no gate. A
-     * synchronous parse binds a gate refusing an async hook, like the
-     * parse-time hooks do.
-     *
-     * @internal
-     */
-    protected bindKeyValueRelations<
-        RECORD extends ObjectLiteral = ObjectLiteral,
-    >(
-        output: QueryContext,
-        options: ParseQueryOptions<RECORD>,
-        sync = false,
-    ) : void {
-        if (!output.relations || !options.schema) {
-            return;
-        }
-
-        const schema = this.registry.getOrFail(options.schema);
-        const keyValueGate = bindKeyValueGate(schema.fields, options.context, { sync });
-
-        if (!keyValueGate) {
-            return;
-        }
-
-        const keyValue = output.relations.value.some((relation) => schema.relations.isKeyValue(relation.name));
-
-        if (!keyValue) {
-            return;
-        }
-
-        output.relations = new Relations(output.relations.value.map((relation) => (
-            schema.relations.isKeyValue(relation.name) ?
-                new Relation(relation.name, keyValueGate) :
-                relation
-        )));
     }
 
     /**

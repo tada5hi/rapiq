@@ -42,16 +42,13 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
 /**
  * A key validation obligation of the fields parameter. `implicit` marks a
  * name the schema added to the projection (its `default` or `allowed`
- * expansion) rather than one the client requested. `keyValue` marks a key of
- * a key-value relation, whose level never fails closed (see `refuseEmptied`).
- * `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
+ * expansion) rather than one the client requested. `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
  * the hook judges its wildcard entry (`attributes.*`), and a condition it
  * answers is the read's name suffix condition (see
  * `takeNameSuffixConditions`).
  */
 type FieldObligation = PendingKeyValidation & {
     implicit?: boolean,
-    keyValue?: boolean,
     wholePrefix?: boolean,
 };
 
@@ -382,12 +379,6 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * is recorded as `KEY_VALIDATE_REJECTED`, whatever the failure policy.
      * A name the scope already reported is not recorded twice.
      *
-     * A key-value relation is exempt: its keys are free-form names, so their
-     * dotted segments are no projection level, and an emptied fieldset of
-     * one widens nothing unchecked. Without an include none is implied;
-     * with one the whole map is read through the deferred key gate, which
-     * runs the same hooks and keeps every denied key out.
-     *
      * Only an emitted level is refused: the root, or a relation the query
      * includes. A relation level the query does not include hydrates
      * nothing once its fields are gone, so emptying it widens nothing
@@ -425,7 +416,6 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         for (const entry of pending) {
             if (
-                entry.keyValue ||
                 recorded.has(entry.path) ||
                 !rejected.includes(entry.path) ||
                 !emptied.has(levelOf(entry.path))
@@ -479,8 +469,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * (`user.attributes` as `attributes.*`). The walk runs on a silent
      * probe of the scope: the name is server-authored, so it neither
      * records a relation obligation nor reports a failure. A relation the
-     * probe cannot resolve to a registered schema, and a key-value
-     * relation (its keys belong to the parent record), leave the name with
+     * probe cannot resolve to a registered schema leaves the name with
      * the hook of `scope`.
      *
      * @internal
@@ -499,7 +488,6 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         if (
             segments.length === 1 ||
-            scope.isKeyValueRelation(segments[0] as string) ||
             scope.isWildcardName(name)
         ) {
             return { key: name, schema: scope.schema };
@@ -723,34 +711,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const groupedKeys = Object.keys(grouped);
 
         for (const key of groupedKeys) {
-            // an alias landing inside a key-value relation (`custom` mapped to
-            // `attributes.app`) continues its keys: `salary` reads
-            // `attributes.app.salary`.
-            const keyValuePrefix = scope.descendKeyValuePrefix(key);
-
-            if (keyValuePrefix) {
-                if (keyValuePrefix.scope instanceof ResolutionScope) {
-                    output.value.push(...this.parseKeyValue(
-                        grouped[key] as Record<string, string[]>,
-                        scope,
-                        keyValuePrefix.scope,
-                        pending,
-                        keyValuePrefix.prefix,
-                    ));
-                }
-
-                continue;
-            }
-
             const child = scope.descend(key);
 
             if (!(child instanceof ResolutionScope)) {
-                continue;
-            }
-
-            if (scope.isKeyValueRelation(child.segment as string)) {
-                output.value.push(...this.parseKeyValue(grouped[key] as Record<string, string[]>, scope, child, pending));
-
                 continue;
             }
 
@@ -880,79 +843,6 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 throwOnFailure: true,
             });
         }
-    }
-
-    /**
-     * The fields of a key-value relation: every key is one free-form name, dots
-     * included, so the subgroups the key path grouping split off
-     * (`app` + `theme`) are rejoined (`app.theme`). Each key resolves
-     * against the key-value scope (recording the relation obligation) and is
-     * validated by the PARENT schema as `<relation>.<key>`, since the keys
-     * belong to the parent record. An alias landing inside the relation
-     * passes its `prefix` (`custom` mapped to `attributes.app` continues
-     * `salary` as `app.salary`).
-     *
-     * @internal
-     */
-    protected parseKeyValue<
-        RECORD extends ObjectLiteral = ObjectLiteral,
-    >(
-        groups: Record<string, string[]>,
-        scope: FieldsScope<RECORD>,
-        child: FieldsScope<RECORD>,
-        pending: FieldObligation[],
-        prefix?: string,
-    ) : Field[] {
-        const output : Field[] = [];
-
-        for (const [group, values] of Object.entries(groups)) {
-            for (const value of values) {
-                // the operator leads the client's key, either on the whole
-                // dotted key (`fields[attributes]=-app.theme`, grouped as
-                // `-app` + `theme`) or on the leaf below a dotted group
-                // (`fields[attributes.app]=-theme`, the encoder's wire form).
-                // An alias prefix is joined only after the split, so a
-                // mapped `fields[custom]=-theme` keeps its operator too.
-                let { operator, value: key } = this.splitOperator(
-                    group === DEFAULT_ID ? value : `${group}.${value}`,
-                );
-
-                if (!operator && group !== DEFAULT_ID) {
-                    const leaf = this.splitOperator(value);
-
-                    if (leaf.operator) {
-                        operator = leaf.operator;
-                        key = `${group}.${leaf.value}`;
-                    }
-                }
-
-                if (prefix) {
-                    key = `${prefix}.${key}`;
-                }
-
-                const resolved = child.resolveKey(key);
-
-                if (!resolved.success) {
-                    continue;
-                }
-
-                const name = `${child.segment}.${resolved.name}`;
-
-                output.push(new Field(name, operator));
-
-                if (operator !== FieldOperator.EXCLUDE) {
-                    pending.push({
-                        key: name,
-                        path: name,
-                        schema: scope.schema,
-                        throwOnFailure: scope.throwOnFailure,
-                        keyValue: true,
-                    });
-                }
-            }
-        }
-
-        return output;
     }
 
     /**

@@ -7,23 +7,17 @@
 
 import { Parameter } from '../../../constants';
 import { SchemaError } from '../../../errors';
-import type { KeyValueKeys, ObjectLiteral, SimpleResourceKeys } from '../../../types';
+import type { ObjectLiteral, SimpleResourceKeys } from '../../../types';
 import { isRelationNameValid } from '../../../utils';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import type { RelationsOptions, RelationsSchemaDescription } from './types';
-
-/**
- * A relation name the relations options list: a resource key or a
- * key-value relation typed as the map it returns.
- */
-type RelationKeys<T extends ObjectLiteral> = SimpleResourceKeys<T> | KeyValueKeys<T>;
 
 export class RelationsSchema<
     T extends ObjectLiteral = ObjectLiteral,
     CONTEXT = any,
 > extends BaseKeyValidatableSchema<RelationsOptions<T, CONTEXT>> {
     /** @internal */
-    protected allowedEffective : RelationKeys<T>[] | undefined;
+    protected allowedEffective : SimpleResourceKeys<T>[] | undefined;
 
     constructor(input: RelationsOptions<T, CONTEXT> = {}) {
         super(input, Parameter.RELATIONS);
@@ -38,7 +32,7 @@ export class RelationsSchema<
      * entry (a default is always permitted, like a fields default).
      * Undefined when neither is declared.
      */
-    get allowed() : RelationKeys<T>[] | undefined {
+    get allowed() : SimpleResourceKeys<T>[] | undefined {
         return this.allowedEffective;
     }
 
@@ -46,27 +40,12 @@ export class RelationsSchema<
      * The relations included when the client sends none, undefined
      * when none are declared.
      */
-    get default() : RelationKeys<T>[] | undefined {
+    get default() : SimpleResourceKeys<T>[] | undefined {
         return this.options.default;
     }
 
     get mapping() {
         return this.options.mapping || {};
-    }
-
-    /**
-     * The declared key-value relations, undefined when none are declared.
-     */
-    get keyValue() : RelationKeys<T>[] | undefined {
-        return this.options.keyValue;
-    }
-
-    /**
-     * Whether `name` is declared a key-value relation: its entries form a
-     * free-form map whose keys follow `<name>.` (dots included).
-     */
-    isKeyValue(name: string) : boolean {
-        return !!this.options.keyValue && (this.options.keyValue as string[]).includes(name);
     }
 
     // ---------------------------------------------------------
@@ -100,14 +79,14 @@ export class RelationsSchema<
     }
 
     /** @internal */
-    protected buildAllowed() : RelationKeys<T>[] | undefined {
+    protected buildAllowed() : SimpleResourceKeys<T>[] | undefined {
         const { allowed, default: defaults } = this.options;
 
         if (typeof defaults === 'undefined') {
             return allowed;
         }
 
-        const output : RelationKeys<T>[] = allowed ? [...allowed] : [];
+        const output : SimpleResourceKeys<T>[] = allowed ? [...allowed] : [];
 
         for (const name of defaults) {
             if (!output.includes(name)) {
@@ -136,9 +115,6 @@ export class RelationsSchema<
             default: typeof this.options.default === 'undefined' ?
                 null :
                 [...this.options.default],
-            keyValue: typeof this.options.keyValue === 'undefined' ?
-                null :
-                [...this.options.keyValue],
             schemas: null,
         };
     }

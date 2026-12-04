@@ -82,7 +82,7 @@ export type FiltersBuildElemMatchInput<
  * `$elemMatch` interior deliberately keeps the full input — it opens a
  * fresh filter scope over the element type.
  */
-type FiltersBuildNestedKeyValueInput<
+type FiltersBuildNestedValueInput<
     V,
     DEPTH extends number,
 > = V extends Array<infer ELEMENT> ?
@@ -110,7 +110,7 @@ type FiltersBuildNestedInput<
     DEPTH extends number = 5,
 > = [DEPTH] extends [0] ? never :
     {
-        [K in keyof T & string]?: FiltersBuildNestedKeyValueInput<T[K], PrevIndex[DEPTH]>
+        [K in keyof T & string]?: FiltersBuildNestedValueInput<T[K], PrevIndex[DEPTH]>
     };
 
 /**

@@ -35,6 +35,7 @@ import {
     assertKnownInputKeys,
     getWildcardPrefix,
     isPathDeclared,
+    isWildcardPrefixOf,
     normalizeParameter,
     resolveAliasedKey,
 } from '../utils';
@@ -228,11 +229,6 @@ export class Schema<
                 const schemas : Record<string, string> = {};
 
                 for (const relation of output.relations.allowed) {
-                    // a key-value relation is governed by no schema.
-                    if (this.relations.isKeyValue(relation)) {
-                        continue;
-                    }
-
                     schemas[relation] = this.mapSchema(relation);
                 }
 
@@ -255,12 +251,30 @@ export class Schema<
         return output;
     }
 
+    /**
+     * Whether `name` is the prefix of a wildcard entry (`'<name>.*'`) of
+     * the fields, filters or sorts allow-list: a namespace of keys of
+     * this schema's records (`attributes` for `'attributes.*'`), never a
+     * relation. A whole-prefix read is `fields=<name>`; an include of it
+     * is refused.
+     */
+    isWildcardPrefix(name: string) : boolean {
+        return this.getWildcardLists().some((list) => isWildcardPrefixOf(list, name));
+    }
+
     // ---------------------------------------------------------
+
+    /**
+     * The allow-lists that may hold wildcard entries.
+     */
+    private getWildcardLists() : readonly string[][] {
+        return [this.fields.allowed, this.filters.allowed, this.sorts.allowed];
+    }
 
     /**
      * A filters `arrays` entry is a JSON array column, never a relation:
      * the resolver reads a listed name as a column, so one this schema
-     * also declares a relation (`relations.allowed`/`default`/`keyValue` or
+     * also declares a relation (`relations.allowed`/`default` or
      * `schemaMapping`) would escape its relation gating and the relations
      * hook while a backend still joins it. Refused at definition time.
      */
@@ -282,14 +296,12 @@ export class Schema<
 
     /**
      * A wildcard prefix (`'attributes.*'`) holds keys, never related
-     * records: one this schema also declares a relation (a key-value one
-     * included) would silently switch from relation to wildcard semantics.
+     * records: one this schema also declares a relation would silently
+     * switch from relation to wildcard semantics.
      * Refused at definition time.
      */
     private assertWildcards() {
-        const lists = [this.fields.allowed, this.filters.allowed, this.sorts.allowed];
-
-        for (const list of lists) {
+        for (const list of this.getWildcardLists()) {
             for (const entry of list) {
                 const prefix = getWildcardPrefix(entry);
 
@@ -316,10 +328,6 @@ export class Schema<
 
         if (this.relations.allowed && isPathDeclared(name, this.relations.allowed)) {
             return 'relations.allowed';
-        }
-
-        if (this.relations.isKeyValue(name)) {
-            return 'relations.keyValue';
         }
 
         if (this.hasSchemaMapping(name)) {

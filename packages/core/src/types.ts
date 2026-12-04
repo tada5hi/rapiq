@@ -29,7 +29,7 @@ export type PrevIndex = [never, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14
  * structural checks so nullable/optional columns resolve like their
  * non-nullable counterparts.
  */
-type IsLeafKeyValue<T> = T extends Scalar | Date ?
+type IsLeafValue<T> = T extends Scalar | Date ?
     T :
     T extends Record<PropertyKey, any> ?
         string extends keyof T ?
@@ -40,7 +40,7 @@ type IsLeafKeyValue<T> = T extends Scalar | Date ?
 export type SimpleKeys<
     T extends Record<PropertyKey, any>,
 > = {
-    [Key in keyof T & string]: NonNullable<T[Key]> extends IsLeafKeyValue<NonNullable<T[Key]>> ?
+    [Key in keyof T & string]: NonNullable<T[Key]> extends IsLeafValue<NonNullable<T[Key]>> ?
         `${Key}` :
         never;
 }[keyof T & string];
@@ -63,7 +63,7 @@ type KnownKeys<T> = keyof {
  * Record<string, any>) stay leaves — recursing into them would produce
  * unbounded `${string}` key unions.
  */
-type IsRecursiveKeyValue<T> = T extends Date ?
+type IsRecursiveValue<T> = T extends Date ?
     never :
     T extends Record<PropertyKey, any> ?
         string extends keyof T ?
@@ -75,12 +75,12 @@ type IsRecursiveKeyValue<T> = T extends Date ?
  * A property is a *resource* (relation target) when it is a record that carries
  * at least one explicitly-declared key. Proper records qualify, and so does an
  * entity that additionally carries a dynamic-attribute index signature (see
- * #789) — the bag guard {@link IsRecursiveKeyValue} still stops the recursion,
+ * #789) — the bag guard {@link IsRecursiveValue} still stops the recursion,
  * but it must not drop the relation key itself. A pure index-signature bag
  * (`Record<string, any>`, e.g. a JSON column) has no declared structure and is
  * therefore not a relation — it stays a leaf field.
  */
-type IsRecordKeyValue<T> = T extends Date ?
+type IsRecordValue<T> = T extends Date ?
     never :
     T extends Record<PropertyKey, any> ?
         [KnownKeys<T>] extends [never] ?
@@ -95,11 +95,11 @@ export type NestedKeys<
     {
         [Key in keyof T & string]: NonNullable<T[Key]> extends Array<infer ELEMENT> ?
             (
-                NonNullable<ELEMENT> extends IsRecursiveKeyValue<NonNullable<ELEMENT>> ?
+                NonNullable<ELEMENT> extends IsRecursiveValue<NonNullable<ELEMENT>> ?
                     `${Key}.${NestedKeys<NonNullable<ELEMENT>, PrevIndex[DEPTH]>}` :
                     `${Key}`
             ) :
-            NonNullable<T[Key]> extends IsRecursiveKeyValue<NonNullable<T[Key]>> ?
+            NonNullable<T[Key]> extends IsRecursiveValue<NonNullable<T[Key]>> ?
                 `${Key}.${NestedKeys<NonNullable<T[Key]>, PrevIndex[DEPTH]>}` :
                 `${Key}`
     }[keyof T & string];
@@ -114,7 +114,7 @@ export type SimpleArrayLeafKeys<
 > = {
     [Key in keyof T & string]: NonNullable<T[Key]> extends Array<infer ELEMENT> ?
         (
-            NonNullable<ELEMENT> extends IsLeafKeyValue<NonNullable<ELEMENT>> ?
+            NonNullable<ELEMENT> extends IsLeafValue<NonNullable<ELEMENT>> ?
                 Key :
                 never
         ) :
@@ -139,7 +139,7 @@ export type ArrayKeys<
         (
             NonNullable<ELEMENT> extends ReadonlyArray<any> ?
                 Key :
-                [IsRecordKeyValue<NonNullable<ELEMENT>>] extends [never] ?
+                [IsRecordValue<NonNullable<ELEMENT>>] extends [never] ?
                     Key :
                     never
         ) :
@@ -151,11 +151,11 @@ export type SimpleResourceKeys<
 > = {
     [Key in keyof T & string]: NonNullable<T[Key]> extends Array<infer ELEMENT> ?
         (
-            NonNullable<ELEMENT> extends IsRecordKeyValue<NonNullable<ELEMENT>> ?
+            NonNullable<ELEMENT> extends IsRecordValue<NonNullable<ELEMENT>> ?
                 Key :
                 never
         ) :
-        NonNullable<T[Key]> extends IsRecordKeyValue<NonNullable<T[Key]>> ?
+        NonNullable<T[Key]> extends IsRecordValue<NonNullable<T[Key]>> ?
             Key :
             never
 }[keyof T & string];
@@ -185,16 +185,6 @@ export type MapKeys<
             ) :
             never
 }[keyof T & string];
-
-/**
- * The keys of `T` a key-value relation may be declared for: the
- * string-indexed maps of {@link MapKeys}.
- *
- * @deprecated use {@link MapKeys}.
- */
-export type KeyValueKeys<
-    T extends Record<PropertyKey, any>,
-> = MapKeys<T>;
 
 /**
  * The wildcard allow-list entries of `T` (`'attributes.*'`): one per
@@ -237,16 +227,16 @@ export type NestedResourceKeys<
     {
         [Key in keyof T & string]: NonNullable<T[Key]> extends Array<infer ELEMENT> ?
             (
-                NonNullable<ELEMENT> extends IsRecordKeyValue<NonNullable<ELEMENT>> ?
+                NonNullable<ELEMENT> extends IsRecordValue<NonNullable<ELEMENT>> ?
                     (
-                        NonNullable<ELEMENT> extends IsRecursiveKeyValue<NonNullable<ELEMENT>> ?
+                        NonNullable<ELEMENT> extends IsRecursiveValue<NonNullable<ELEMENT>> ?
                             Key | `${Key}.${NestedResourceKeys<NonNullable<ELEMENT>, PrevIndex[DEPTH]>}` :
                             Key
                     ) :
                     never
-            ) : NonNullable<T[Key]> extends IsRecordKeyValue<NonNullable<T[Key]>> ?
+            ) : NonNullable<T[Key]> extends IsRecordValue<NonNullable<T[Key]>> ?
                 (
-                    NonNullable<T[Key]> extends IsRecursiveKeyValue<NonNullable<T[Key]>> ?
+                    NonNullable<T[Key]> extends IsRecursiveValue<NonNullable<T[Key]>> ?
                         Key | `${Key}.${NestedResourceKeys<ArrayItem<NonNullable<T[Key]>>, PrevIndex[DEPTH]>}` :
                         Key
                 ) :

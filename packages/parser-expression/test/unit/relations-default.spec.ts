@@ -13,14 +13,10 @@ function buildRegistry() : SchemaRegistry {
 
     registry.add(defineSchema({
         name: 'user',
-        fields: {
-            allowed: ['id', 'name'],
-            validateMany: (names: string[]) => Object.fromEntries(names.map((name) => [name, name !== 'attributes.salary'])),
-        },
+        fields: { allowed: ['id', 'name'] },
         relations: {
             allowed: ['items'],
-            default: ['realm', 'attributes'],
-            keyValue: ['attributes'],
+            default: ['realm', 'items'],
             validate: () => false,
         },
     }));
@@ -31,16 +27,12 @@ function buildRegistry() : SchemaRegistry {
 }
 
 describe('relations.default', () => {
-    it('applies the default without consulting the hook, and binds the key gate', () => {
+    it('applies the default without consulting the hook', () => {
         const parser = new ExpressionParser(buildRegistry());
 
         const query = parser.parse({}, { schema: 'user' });
 
-        expect(query.relations.value.map((relation) => relation.name)).toEqual(['realm', 'attributes']);
-
-        const keyValue = query.relations.value.find((relation) => relation.name === 'attributes');
-
-        expect(keyValue!.keyValueGate!(['attributes.salary', 'attributes.a'])).toEqual(['attributes.a']);
+        expect(query.relations.value.map((relation) => relation.name)).toEqual(['realm', 'items']);
     });
 
     it('is replaced by an explicit include', () => {

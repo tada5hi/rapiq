@@ -25,8 +25,9 @@ export type FieldsOptions<
      * Runs once per field against the schema that governs it (the
      * target schema for dotted keys): every client-requested field,
      * every field the schema expands into the projection (`default` or
-     * `allowed`), whose rejection drops it silently, and for a key-value
-     * relation every key a whole-map read loads.
+     * `allowed`), whose rejection drops it silently, and for a
+     * whole-prefix read (`fields=attributes`, with `'attributes.*'`
+     * allowed) the wildcard name `attributes.*` once.
      *
      * Answering with an `ICondition` keeps the field and marks it
      * visible only on rows satisfying that condition. The condition is

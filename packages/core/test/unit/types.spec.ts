@@ -6,11 +6,11 @@
  */
 
 import { expectTypeOf } from 'vitest';
-import { defineQuery, defineSchema } from '../../src';
+import { defineSchema } from '../../src';
 import type {
     ArrayKeys,
     FieldKeys,
-    KeyValueKeys,
+    MapKeys,
     NestedKeys,
     NestedResourceKeys,
     ParameterSchema,
@@ -116,7 +116,7 @@ describe('src/types.ts', () => {
         });
     });
 
-    describe('KeyValueKeys', () => {
+    describe('MapKeys', () => {
         it('should admit string-indexed map properties only (#1039)', () => {
             type Profile = {
                 id: string,
@@ -127,67 +127,21 @@ describe('src/types.ts', () => {
                 bag: BagUserPermission,
             };
 
-            const keys: KeyValueKeys<Profile>[] = ['attributes'];
+            const keys: MapKeys<Profile>[] = ['attributes'];
 
-            // @ts-expect-error a scalar column is not a key-value relation
-            const scalar: KeyValueKeys<Profile>[] = ['name'];
+            // @ts-expect-error a scalar column is no map
+            const scalar: MapKeys<Profile>[] = ['name'];
             // @ts-expect-error a record with declared keys is a resource
-            const record: KeyValueKeys<Profile>[] = ['realm'];
+            const record: MapKeys<Profile>[] = ['realm'];
             // @ts-expect-error an array of maps is a JSON array column
-            const array: KeyValueKeys<Profile>[] = ['settings'];
+            const array: MapKeys<Profile>[] = ['settings'];
             // @ts-expect-error an entity carrying an index signature is a resource (#789)
-            const bag: KeyValueKeys<Profile>[] = ['bag'];
+            const bag: MapKeys<Profile>[] = ['bag'];
 
-            expectTypeOf<KeyValueKeys<Profile>>().toEqualTypeOf<'attributes'>();
+            expectTypeOf<MapKeys<Profile>>().toEqualTypeOf<'attributes'>();
 
             expect(keys).toEqual(['attributes']);
             expect([scalar, record, array, bag]).toBeDefined();
-        });
-
-        type Profile = {
-            id: string,
-            attributes?: Record<string, unknown>,
-        };
-
-        it('should accept a map-typed key-value relation in a typed schema (#1039)', () => {
-            const schema = defineSchema<Profile>({
-                name: 'profile',
-                relations: {
-                    allowed: ['attributes'],
-                    keyValue: ['attributes'],
-                    default: ['attributes'],
-                },
-                filters: { relations: ['attributes'] },
-            });
-
-            expect(schema.relations.keyValue).toEqual(['attributes']);
-        });
-
-        it('should keep accepting a row-typed key-value relation', () => {
-            const schema = defineSchema<{ id: string, attributes: { name: string, value: string }[] }>({
-                name: 'x',
-                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
-            });
-
-            expect(schema.relations.keyValue).toEqual(['attributes']);
-        });
-
-        it('should refuse sorting by a map-typed key-value relation', () => {
-            const schema = defineSchema<Profile>({
-                name: 'profile',
-                // @ts-expect-error a key-value relation cannot be sorted by
-                sorts: { relations: ['attributes'] },
-            });
-
-            expect(schema).toBeDefined();
-        });
-
-        it('should accept a map-typed key-value relation in a typed query (#1039)', () => {
-            const many = defineQuery<Profile>({ relations: ['attributes'] });
-            const one = defineQuery<Profile>({ relations: 'attributes' });
-
-            expect(many).toBeDefined();
-            expect(one).toBeDefined();
         });
     });
 

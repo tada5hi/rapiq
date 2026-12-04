@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueKeys, NestedResourceKeys, PrevIndex } from '@rapiq/core';
+import type { NestedResourceKeys, PrevIndex } from '@rapiq/core';
 
 export type RelationsBuildInput<
     T extends Record<PropertyKey, any>,
@@ -22,6 +22,5 @@ export type RelationsBuildInput<
                 RelationsBuildInput<T[K], PrevIndex[DEPTH]> | boolean :
                 never
     } |
-    (NestedResourceKeys<T> | KeyValueKeys<T>)[] |
-    NestedResourceKeys<T> |
-    KeyValueKeys<T>;
+    NestedResourceKeys<T>[] |
+    NestedResourceKeys<T>;

@@ -50,7 +50,7 @@ function belowAllDenied(model: GraphModel, level: string[]) : boolean {
 
 /**
  * Every refused name of a parsed projection, and every emitted level
- * (the root, an included non key-value relation) left empty although
+ * (the root, an included relation) left empty although
  * it has something to fall back to: an empty level reads as "every
  * column" (fields.md). `unhooked` is the same request parsed without
  * the fields hooks: a level it projects that the hooks emptied must
@@ -71,13 +71,12 @@ export function refusedFields(model: GraphModel, request: FieldsRequest, query: 
 
         const level = levelOf(field.name).join('.');
         const head = field.name.split('.')[0] as string;
-        const keyValue = root.keyValue.includes(head);
 
-        if (gated && level !== '' && !keyValue && !includes.includes(level)) {
+        if (gated && level !== '' && !includes.includes(level)) {
             failures.push(`field '${field.name}': relation '${level}' is not included`);
         }
 
-        const defaulted = level !== '' && !keyValue && defaults.includes(head) && !request.named.includes(field.name);
+        const defaulted = level !== '' && defaults.includes(head) && !request.named.includes(field.name);
         const verdict = checkFieldKey(model, field.name, defaulted);
 
         if (!verdict.permitted) {
@@ -87,7 +86,7 @@ export function refusedFields(model: GraphModel, request: FieldsRequest, query: 
 
     const emitted = new Set(query.fields.value.map((field) => levelOf(field.name).join('.')));
     const projected = new Set((unhooked?.fields.value ?? []).map((field) => levelOf(field.name).join('.')));
-    const levels = ['', ...includes.filter((name) => !root.keyValue.includes(name.split('.')[0] as string))];
+    const levels = ['', ...includes];
 
     for (const level of levels) {
         const path = level === '' ? [] : level.split('.');

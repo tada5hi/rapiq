@@ -29,7 +29,6 @@ import {
 type Scope = {
     kind: 'schema',
     schema: SchemaModel,
-    root: boolean
 } | { kind: 'element' } | { kind: 'row' };
 
 type Resolution = { permitted: true, scope: Scope } | { permitted: false, reason: string };
@@ -78,10 +77,6 @@ function resolveTarget(model: GraphModel, scope: Scope, target: string) : Resolu
 
     const name = segments[segments.length - 1] as string;
 
-    if (scope.root && scope.schema.keyValue.includes(segments[0] as string)) {
-        return refuse(`key-value relation '${segments[0]}' is no array target`);
-    }
-
     const owner = walk(model, scope.schema, 'filters', segments.slice(0, -1));
 
     if (!owner.permitted) {
@@ -104,7 +99,6 @@ function resolveTarget(model: GraphModel, scope: Scope, target: string) : Resolu
                 scope: {
                     kind: 'schema',
                     schema: next.schema,
-                    root: false,
                 },
             };
     }
@@ -133,7 +127,6 @@ function resolveTargets(model: GraphModel, chain: string[]) : Resolution {
     let scope : Scope = {
         kind: 'schema',
         schema: rootOf(model),
-        root: true,
     };
     const path : string[] = [];
 
@@ -198,7 +191,6 @@ export function checkInteriorPath(model: GraphModel, chain: string[], interior: 
         return segments;
     }
 
-    // a relation target is never the query root: no key-value relation here.
     const owner = walk(model, scope.schema, 'filters', segments.slice(0, -1));
 
     return owner.permitted ?

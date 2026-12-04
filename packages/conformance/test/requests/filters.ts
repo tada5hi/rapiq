@@ -9,7 +9,6 @@ import { fc } from '@fast-check/vitest';
 import { ITSELF } from '@rapiq/core';
 import {
     COLUMN_POOL,
-    KEY_VALUE_POOL,
     RELATION_POOL,
     UNKNOWN,
 } from '../model/arbitrary';
@@ -55,7 +54,6 @@ export type AbstractCondition = Leaf |
 type Context = {
     targets: string[],
     schema: SchemaModel | undefined,
-    root: boolean
 };
 
 function aliases(schema: SchemaModel | undefined) : string[] {
@@ -72,7 +70,6 @@ function descend(model: GraphModel, context: Context, target: string) : Context 
         return {
             ...context,
             targets,
-            root: false,
         };
     }
 
@@ -85,19 +82,17 @@ function descend(model: GraphModel, context: Context, target: string) : Context 
     return {
         targets,
         schema: next,
-        root: false,
     };
 }
 
 /**
  * Field names proposed at `context`: every pool column (absent ones are
- * unknown), relation hops (declared or not), aliases, reserved names,
- * key-value keys at the root and ITSELF inside an interior.
+ * unknown), relation hops (declared or not), aliases, reserved names
+ * and ITSELF inside an interior.
  */
 function fieldCandidates(model: GraphModel, {
     targets,
     schema,
-    root,
 } : Context) : string[] {
     const output = targets.length > 0 ? [ITSELF] : [];
 
@@ -117,12 +112,6 @@ function fieldCandidates(model: GraphModel, {
         output.push(...RELATION_POOL.map((nested) => `${relation}.${nested}.name`));
     }
 
-    if (root) {
-        for (const relation of KEY_VALUE_POOL) {
-            output.push(relation, `${relation}.theme`, `${relation}.app.theme`, `${relation}.${RESERVED_NAMES[0]}`);
-        }
-    }
-
     return [...new Set(output)];
 }
 
@@ -130,7 +119,6 @@ function fieldCandidates(model: GraphModel, {
 function targetCandidates({
     targets,
     schema,
-    root,
 } : Context) : string[] {
     const output = targets.length > 0 ? [ITSELF] : [];
 
@@ -144,7 +132,7 @@ function targetCandidates({
         output.push(`${relation}.tags`, ...RELATION_POOL.map((nested) => `${relation}.${nested}`));
     }
 
-    return [...new Set([...output, ...(root ? KEY_VALUE_POOL : [])])];
+    return [...new Set(output)];
 }
 
 /**
@@ -234,6 +222,5 @@ export function condition(model: GraphModel) : fc.Arbitrary<AbstractCondition> {
     return node(model, {
         targets: [],
         schema: rootOf(model),
-        root: true,
     }, 3);
 }
