@@ -53,6 +53,23 @@ function levelOf(name: string) : string {
     return JSON.stringify(toIssuePath(name).slice(0, -1));
 }
 
+/**
+ * Whether a projection level, given as relation path segments (none for
+ * the root), is emitted: the root always, a relation level only when the
+ * query includes that relation.
+ *
+ * @internal
+ */
+function isEmittedLevel(segments: string[], relations?: IRelations) : boolean {
+    if (segments.length === 0) {
+        return true;
+    }
+
+    const level = JSON.stringify(segments);
+
+    return !!relations?.value.some((relation) => JSON.stringify(toIssuePath(relation.name)) === level);
+}
+
 export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFields> {
     parse<
         RECORD extends ObjectLiteral = ObjectLiteral,
@@ -330,17 +347,13 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         relations?: IRelations,
     ) : void {
         const remaining = new Set(after.value.map((field) => levelOf(field.name)));
-        const emitted = new Set([
-            JSON.stringify([]),
-            ...(relations?.value ?? []).map((relation) => JSON.stringify(toIssuePath(relation.name))),
-        ]);
         const emptied = new Set<string>();
 
         for (const fields of before) {
             for (const field of fields.value) {
                 const level = levelOf(field.name);
 
-                if (!remaining.has(level) && emitted.has(level)) {
+                if (!remaining.has(level) && isEmittedLevel(toIssuePath(field.name).slice(0, -1), relations)) {
                     emptied.add(level);
                 }
             }
@@ -660,7 +673,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             // only an included relation hydrates its level: a level of a
             // relation the query does not include projects nothing once
             // the client excluded every name of it.
-            const included = !!scope.relations?.value.some((relation) => relation.name === child.segment);
+            const included = isEmittedLevel([child.segment as string], scope.relations);
             const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded, included);
 
             excluded.push(...childExcluded.map((name) => `${child.segment}.${name}`));
