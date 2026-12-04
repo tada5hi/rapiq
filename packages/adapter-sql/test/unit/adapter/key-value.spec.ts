@@ -18,15 +18,15 @@ import {
     inArray,
     isBaseError,
 } from '@rapiq/core';
-import type { KeyValueTable } from '../../../src';
-import { Adapter, flatKeyValueMount, pg } from '../../../src';
+import type { KeyTableResolverOptions } from '../../../src';
+import { Adapter, keyTableResolver, pg } from '../../../src';
 import { columnGroup, countAggregate } from '../../data/grouped';
 
-const table : KeyValueTable = {
+const table : KeyTableResolverOptions = {
     table: 'user_attributes',
     foreignKey: 'user_id',
     condition: eq('kind', 'internal'),
-    mount: flatKeyValueMount(['clientId', 'tokenUrl']),
+    keys: ['clientId', 'tokenUrl'],
     decode: (row) => row.value,
     encode: (v) => (typeof v === 'string' || typeof v === 'number' ?
         { value: String(v), condition: eq('value_type', typeof v) } :
@@ -37,7 +37,7 @@ function createAdapter() {
     return new Adapter({
         ...pg,
         rootAlias: 'user',
-        keyValueTables: [table],
+        keyResolvers: [table].map((item) => keyTableResolver(item)),
     });
 }
 
@@ -78,12 +78,12 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
 
         expect(output.columns).toEqual(['"user"."id"']);
-        expect(output.keyValueStatements).toHaveLength(1);
-        expect(output.keyValueStatements![0]!.names).toEqual(['clientId']);
+        expect(output.loads).toHaveLength(1);
+        expect(output.loads![0]!.names).toEqual(['clientId']);
 
         const records = [{ id: 1 }, { id: 3 }];
 
-        output.keyValueStatements![0]!.merge(records, rows);
+        output.loads![0]!.merge(records, rows);
 
         expect(records).toEqual([
             { id: 1, clientId: 'a' },
@@ -98,7 +98,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         const records = [{ id: 1 }, { id: 2 }];
 
-        output.keyValueStatements![0]!.merge(records, rows);
+        output.loads![0]!.merge(records, rows);
 
         expect(records).toEqual([{ clientId: 'a' }, { clientId: 'b' }]);
     });
@@ -110,7 +110,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         const records = [{ id: 1, name: 'x' }];
 
-        output.keyValueStatements![0]!.merge(records, rows);
+        output.loads![0]!.merge(records, rows);
 
         expect(records).toEqual([{ name: 'x', clientId: 'a' }]);
     });
@@ -119,11 +119,11 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const output = createAdapter().execute(defineQuery({}));
 
         expect(output.columns).toEqual([]);
-        expect(output.keyValueStatements![0]!.names).toEqual(['clientId', 'tokenUrl']);
+        expect(output.loads![0]!.names).toEqual(['clientId', 'tokenUrl']);
 
         const records = [{ id: 1, name: 'x' }];
 
-        output.keyValueStatements![0]!.merge(records, rows);
+        output.loads![0]!.merge(records, rows);
 
         expect(records).toEqual([{
             id: 1, 
@@ -137,44 +137,68 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['name'] }));
 
         expect(output.columns).toEqual(['"user"."name"']);
-        expect(output.keyValueStatements).toEqual([]);
+        expect(output.loads).toEqual([]);
     });
 
     it('loads nothing when every served name is excluded', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['-clientId', '-tokenUrl'] }));
 
         expect(output.columns).toEqual([]);
-        expect(output.keyValueStatements).toEqual([]);
+        expect(output.loads).toEqual([]);
     });
 
     it('builds the load statement', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
 
-        expect(output.keyValueStatements![0]!.build([1, 2])).toEqual({
+        expect(output.loads![0]!.build([1, 2])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1, $2) and "kind" = $3 and "name" in ($4)',
             params: [1, 2, 'internal', 'clientId'],
         });
     });
 
-    it('excludes names in the load of a mount without names', () => {
+    it('subtracts excluded keys of a whole-prefix read at the mount, never in the load', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, mount: { resolve: (key) => key, apply: () => {} } }],
+            keyResolvers: [keyTableResolver({
+                ...table, 
+                keys: undefined, 
+                prefix: 'attributes', 
+            })],
         });
-        const output = adapter.execute(new Query({ fields: new Fields([new Field('clientSecret', '-')]) }));
+        const output = adapter.execute(new Query({ fields: new Fields([new Field('attributes'), new Field('attributes.clientSecret', '-')]) }));
 
-        expect(output.keyValueStatements![0]!.names).toBeUndefined();
-        expect(output.keyValueStatements![0]!.build([1])).toEqual({
-            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" not in ($3)',
-            params: [1, 'internal', 'clientSecret'],
+        expect(output.loads![0]!.names).toBeUndefined();
+        // `not in` under a case-insensitive collation would also drop a
+        // `CLIENTSECRET` row, which the mount keeps.
+        expect(output.loads![0]!.build([1])).toEqual({
+            sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2',
+            params: [1, 'internal'],
         });
+
+        const records : Record<string, any>[] = [{ id: 1 }];
+
+        output.loads![0]!.merge(records, [
+            {
+                user_id: 1, 
+                name: 'clientSecret', 
+                value: 's', 
+            },
+            {
+                user_id: 1, 
+                name: 'CLIENTSECRET', 
+                value: 'S', 
+            },
+        ]);
+
+        // `id` was appended for the load only.
+        expect(records).toEqual([{ attributes: { CLIENTSECRET: 'S' } }]);
     });
 
     it('builds a load statement matching nothing for no parent ids', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
 
-        expect(output.keyValueStatements![0]!.build([])).toEqual({
+        expect(output.loads![0]!.build([])).toEqual({
             sql: 'select * from "user_attributes" where 1 = 0',
             params: [],
         });
@@ -195,17 +219,17 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         );
     });
 
-    it('refuses a field gate reading a served key', () => {
+    it('refuses a field condition reading a served key', () => {
         const query = new Query({ fields: new Fields([new Field('name', undefined, eq('clientId', 'x'))]) });
 
         expectAdapterError(
             () => createAdapter().execute(query),
             ErrorCode.FEATURE_UNSUPPORTED,
-            'fields:condition-key-value',
+            'fields:condition-key-resolver',
         );
     });
 
-    it('refuses a field gate reading a served key that is also selected', () => {
+    it('refuses a field condition reading a served key that is also selected', () => {
         const query = new Query({
             fields: new Fields([
                 new Field('name', undefined, eq('clientId', 'x')),
@@ -216,16 +240,16 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         expectAdapterError(
             () => createAdapter().execute(query),
             ErrorCode.FEATURE_UNSUPPORTED,
-            'fields:condition-key-value',
+            'fields:condition-key-resolver',
         );
     });
 
-    it('keeps a gate on a served field with column operands', () => {
+    it('keeps a condition on a served field with column operands', () => {
         const query = new Query({ fields: new Fields([new Field('clientId', undefined, eq('name', 'x'))]) });
         const output = createAdapter().execute(query);
 
         expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
-        expect(output.keyValueStatements![0]!.names).toEqual(['clientId']);
+        expect(output.loads![0]!.names).toEqual(['clientId']);
     });
 
     it('refuses a group on a served key', () => {
@@ -234,7 +258,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         expectAdapterError(
             () => createAdapter().executeGrouped(query),
             ErrorCode.FEATURE_UNSUPPORTED,
-            'groups:key-value',
+            'groups:key-resolver',
         );
     });
 
@@ -247,7 +271,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         expectAdapterError(
             () => createAdapter().executeGrouped(query),
             ErrorCode.FEATURE_UNSUPPORTED,
-            'aggregates:key-value',
+            'aggregates:key-resolver',
         );
     });
 
@@ -267,22 +291,22 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table, {
+            keyResolvers: [table, {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
-                mount: flatKeyValueMount(['theme']),
-            }],
+                keys: ['theme'],
+            }].map((item) => keyTableResolver(item)),
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
 
         expect(output.columns).toEqual(['"user"."id"']);
-        expect(output.keyValueStatements).toHaveLength(2);
+        expect(output.loads).toHaveLength(2);
 
         const records = [{ id: 1 }];
 
-        output.keyValueStatements![0]!.merge(records, rows);
-        output.keyValueStatements![1]!.merge(records, [{
+        output.loads![0]!.merge(records, rows);
+        output.loads![1]!.merge(records, [{
             user_id: 1, 
             name: 'theme', 
             value: 'dark', 
@@ -295,12 +319,12 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table, {
+            keyResolvers: [table, {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
-                mount: flatKeyValueMount(['theme']),
-            }],
+                keys: ['theme'],
+            }].map((item) => keyTableResolver(item)),
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
 
@@ -320,7 +344,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
 
-        for (const load of output.keyValueStatements ?? []) {
+        for (const load of output.loads ?? []) {
             const result = run(load.build(records.map((record) => record.id)));
 
             load.merge(records, result);
@@ -336,17 +360,17 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table, {
+            keyResolvers: [table, {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
-                mount: flatKeyValueMount(['theme']),
-            }],
+                keys: ['theme'],
+            }].map((item) => keyTableResolver(item)),
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
         const records : Record<string, unknown>[] = [{ id: 1 }];
 
-        output.keyValueStatements![1]!.merge(records, [{
+        output.loads![1]!.merge(records, [{
             user_id: 1, 
             name: 'theme', 
             value: 'dark', 
@@ -354,7 +378,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         expect(records[0]!.id).toEqual(1);
 
-        output.keyValueStatements![0]!.merge(records, rows);
+        output.loads![0]!.merge(records, rows);
 
         expect(records).toEqual([{ clientId: 'a', theme: 'dark' }]);
     });
@@ -363,11 +387,11 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, condition: and(eq('kind', 'internal'), eq('deleted_at', null)) }],
+            keyResolvers: [{ ...table, condition: and(eq('kind', 'internal'), eq('deleted_at', null)) }].map((item) => keyTableResolver(item)),
         });
         const output = adapter.execute(defineQuery({ fields: ['id', 'clientId'] }));
 
-        expect(output.keyValueStatements![0]!.build([1])).toEqual({
+        expect(output.loads![0]!.build([1])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1) ' +
                 'and ("kind" = $2 and "deleted_at" is null) and "name" in ($3)',
             params: [1, 'internal', 'clientId'],
@@ -389,7 +413,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         );
         expect(output.where).not.toContain('lower("user_kv1"."kind")');
 
-        const load = output.keyValueStatements![0]!.build([1]);
+        const load = output.loads![0]!.build([1]);
 
         expect(load.sql).toEqual('select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" in ($3)');
         expect(load.sql).not.toContain('lower(');
@@ -399,14 +423,14 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, condition: inArray('kind', ['internal', 'system']) }],
+            keyResolvers: [{ ...table, condition: inArray('kind', ['internal', 'system']) }].map((item) => keyTableResolver(item)),
         });
         const output = adapter.execute(
             defineQuery({ fields: ['id', 'clientId'], filters: eq('clientId', 1) }),
             { caseSensitive: true },
         );
 
-        expect(output.keyValueStatements![0]!.build([7])).toEqual({
+        expect(output.loads![0]!.build([7])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" in($2, $3) and "name" in ($4)',
             params: [7, 'internal', 'system', 'clientId'],
         });
@@ -427,7 +451,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, condition: eq('clientId', null) }],
+            keyResolvers: [{ ...table, condition: eq('clientId', null) }].map((item) => keyTableResolver(item)),
         });
         const output = adapter.execute(defineQuery({ filters: eq('tokenUrl', null) }));
 
@@ -447,7 +471,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         const output = adapter.execute(defineQuery({ fields: ['tokenUrl'] }));
 
-        expect(output.keyValueStatements).toHaveLength(1);
-        expect(output.keyValueStatements![0]!.names).toEqual(['tokenUrl']);
+        expect(output.loads).toHaveLength(1);
+        expect(output.loads![0]!.names).toEqual(['tokenUrl']);
     });
 });

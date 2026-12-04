@@ -232,62 +232,77 @@ const output = applyFieldConditions(query.fields, rows);
 
 `compileFieldConditions(query.fields)` is the single-record form: it compiles the gates once into a reusable `(record) => redacted` function. Skipping this step fails open: consumers receive the gated column unredacted.
 
-## Key-value tables
+## Key resolvers {#key-value-tables}
 
-`keyValueTables` serves keys from `(name, value)` rows of a side table: undotted root keys from a table mounted with `flatKeyValueMount()`, and the `<relation>.<key>` keys of a [key-value relation](#key-value-relations) from one mounted with `nestedKeyValueMount()`. The descriptor is the `KeyValueTable` type: the typeorm descriptor of the same name with `table` (a name, or a `schema.table` pair split on `.`) in place of `target`. A table name containing a literal dot cannot be expressed. Properties are database column names here (the [TypeORM adapter](/packages/adapter-typeorm#key-value-table-fields) refuses a dotted `foreignKey`, `keyColumn` or `valueColumn`), and `flatKeyValueMount(names)` (exported from this package) mounts each stored key as a flat property:
+A key that is no column of the record is served by a [key resolver](/guide/key-resolvers), passed as `keyResolvers`. `keyTableResolver()` serves keys stored as `(name, value)` rows of a side table: the flat names `keys` (`locale`), or every key below a wildcard `prefix` (`attributes` for an `'attributes.*'` allow-list entry, mounted as a map). Properties are database column names (`foreignKey`, `keyColumn` default `name`, `valueColumn` default `value`, the fields of `condition`); `table` is a name, or a `schema.table` pair split on `.`, so a table name containing a literal dot cannot be expressed.
 
 ```typescript
 import { eq } from '@rapiq/core';
-import { Adapter, flatKeyValueMount, pg } from '@rapiq/adapter-sql';
+import { Adapter, keyTableResolver, pg } from '@rapiq/adapter-sql';
 
 const adapter = new Adapter({
     ...pg,
-    rootAlias: 'provider',
-    keyValueTables: [{
-        table: 'provider_attribute',
-        foreignKey: 'provider_id',
-        parentKey: 'id',
-        condition: eq('kind', 'internal'),
-        mount: flatKeyValueMount(['clientId', 'tokenUrl']),
-        decode: (row) => row.value,
-        // a parser coerces a numeric-looking value: compare its text.
-        encode: (operand) => (operand === null || typeof operand === 'object' ?
-            undefined :
-            { value: String(operand) }),
-    }],
+    rootAlias: 'user',
+    keyResolvers: [
+        keyTableResolver({
+            table: 'user_settings',
+            foreignKey: 'user_id',
+            keys: ['locale', 'colorMode'],
+            condition: eq('kind', 'ui'),
+        }),
+        // the root users and the users joined as `manager`
+        keyTableResolver({
+            table: 'user_attributes',
+            foreignKey: 'user_id',
+            prefix: 'attributes',
+            paths: ['', 'manager'],
+        }),
+    ],
 });
-
-const fragments = adapter.execute(query);
 ```
 
-A filter on a served key becomes a correlated `EXISTS` in `where` (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else is refused with `operatorUnsupported`). A [field visibility gate](#field-visibility-gates) whose condition reads a served key is refused with `featureUnsupported('fields:condition-key-value')`, whether or not the key is selected too: the gate runs against the fetched row, which never carries it. A sort on a served key is refused with `featureUnsupported('sorts:key-value')`; a group or an aggregate over one with `featureUnsupported('groups:key-value')` / `featureUnsupported('aggregates:key-value')`. Filtering a served key requires `rootAlias`; without it `featureUnsupported('filters:key-value-without-root-alias')` is thrown. A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`. A query without `fields` loads every name in `mount.names`; a fieldset that includes only columns, or that excludes every served name, loads nothing. A name two tables serve, or a served name `assertNoOverlap` finds among the entity's own keys, is a configuration fault: `featureUnsupported('key-value:overlap')`.
+| Option | Meaning |
+|---|---|
+| `keys` / `prefix` | exactly one: the flat names served (each one undotted free-form key), or the wildcard prefix whose keys are served (dots included: `attributes.app.theme` is the key `app.theme`); anything else is refused when the resolver is created (`key-value:key`, `key-value:prefix`) |
+| `paths` | the relation paths whose records own the rows: `''` for the root, `user`, `session.user`; default `['']` |
+| `parentKey` | the property of those records the foreign key references; default `id` |
+| `condition` | the condition every row satisfies (`eq('kind', 'ui')`), its fields columns of the side table |
+| `decode(row)` | the mounted value; default the value column |
+| `encode(operand, name)` | the stored form of a filter operand, `{ value, condition? }`, or `undefined` to refuse it (`keyValueInvalid`); default a string as it is, a finite number, a bigint or a boolean as its string form |
 
-::: warning Gate secrets, in fields and in filters
-A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none. The `validate` / `validateMany` hooks judge that expansion like a requested fieldset, so a hook that denies a served secret keeps it unloaded for every request. Without a hook, a secret listed in `fields.allowed` loads for any request that omits `fields`: declare a `fields.default` that leaves it out. A served name allowed in `filters` can be probed by equality like any column.
-:::
+A key reads in the records of the longest relation path it starts with (`user.locale` on the records of `user`, `attributes.app.theme` on the root), never split at its last dot alone. A filter on a served key becomes a correlated `EXISTS` in `where`, on the root alias or on the alias of the relation path, which is joined (operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; anything else, a claimed key inside an `elemMatch` interior (`filters:key-resolver-elem-match`) and a filter on a prefix itself (`filters:key-value-prefix`) are refused). Filtering a served key of the root requires `rootAlias`; without it `featureUnsupported('filters:key-value-without-root-alias')` is thrown. A sort, a group or an aggregate on a served key is refused with `featureUnsupported('sorts:key-resolver')` / `groups:key-resolver` / `aggregates:key-resolver` (also by `sorts.add()` itself), and a [field condition](#field-visibility-gates) reading one as an operand with `featureUnsupported('fields:condition-key-resolver')`: the condition runs against the fetched row, which never carries it. Two key table resolvers serving one name on one path are refused when the adapter is constructed (`featureUnsupported('key-value:overlap')`, the resolvers' `validate` hook); any two resolvers claiming one key are refused when it is read (`key-resolver:overlap`).
 
-`fragments.loads` exists only when `keyValueTables` is configured. Each `KeyValueStatement` is one follow-up read for a page of records:
+A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`, one follow-up read per resolver and scope:
+
+- A scope (the root, or an included relation) read without a fieldset loads every name of `keys`.
+- A fieldset loads only the names it requests; a fieldset of columns only loads none. A served name of a relation (`user.locale`) loads for that relation even without an include, while a relation joined only for a filter loads nothing. An include of a served key below a relation (`new Relation('user.attributes')` in a hand-built query) is refused with `featureUnsupported('relations:key-resolver')`: nothing joins the relation for its parent key.
+- Exclusions subtract from the keys a read returns.
+- A whole-prefix read (`fields=attributes`, with `'attributes.*'` allowed) fetches every key below the prefix, and `merge` mounts every one but the excluded; a read without a fieldset never loads a prefix. The post-fetch pass hides the keys its [name suffix condition](/guide/fields#wildcards) fails: run `applyFieldConditions` of `@rapiq/adapter-memory` on the merged records whenever `hasFieldConditions(query)`, as for the field conditions.
+
+A load narrows only by the names a read requests (`<key> in (...)`), and `merge` mounts only those exact names, so a case variant a case-insensitive collation returns as well (`DEPARTMENT` for `department`) stays unmounted. A whole-prefix read is never narrowed by its exclusions or its name suffix condition: under a case-insensitive collation or `LIKE`, `not in ('salary')` or `not like 'app.%'` would drop a `SALARY` or `APP.secret` row that the exact, case-sensitive mount and post-fetch pass keep. `merge` subtracts the excluded names instead, and mounts every other row under its own name.
 
 ```typescript
-const rows = await driver.query(assemble(fragments));
+const fragments = adapter.execute(query);
+const records = await driver.query(assemble(fragments));
 
-for (const load of fragments.loads ?? []) {
-    const { sql, params } = load.build(rows.map((row) => row.id));
-    await load.merge(rows, await driver.query(sql, params));
+for (const load of fragments.loads || []) {
+    const { sql, params } = load.build(load.parentIds(records));
+
+    await load.merge(records, await driver.query(sql, params));
 }
 ```
 
-`build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them on the records (a requested name without a row mounts `null`). `merge` returns `void | Promise<void>`: a Promise only when a [key-value relation's key gate](#key-value-relations) answers asynchronously, so await it before reading the records. A parent key the adapter appended to `columns` only for the loads stays on the records until the last load of the execute has merged, in whatever order the loads run, so each `build` can read it; that last merge removes it. The descriptor's `condition` and the `condition` an `encode` result carries are ordinary rapiq conditions (`eq`, `inArray`, `and`, `eq(column, null)`, ...) whose fields are columns of the side table; they render through the same plan rules as a filter (a `null` equality as `is null`, negation as the null-inclusive complement), in the loads and in the filters alike. They are server-authored (a partition or a type tag), so they always compare case-sensitively, whatever the execute's `caseSensitive`: `"kind" = ?`, never `lower("kind")`, so the side table's `(kind, name, fk)` key can serve the correlation. Only the comparison of a served key's value follows the fold policy. A served name inside them is a side-table column, never another key-value lookup. The caller runs the statements itself; [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm#key-value-table-fields) does it through `hydrate()`. `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
+`fragments.loads` exists only when `keyResolvers` is configured. Each `SqlLoadStatement` carries its `scope` (the relation path whose records it mounts onto, `''` for the root) and `names` (unset for every row). `parentIds(records)` reads the distinct parent ids of the scope's records reached from the root records: for a relation, the caller nests each related record under its relation property (`{ id, user: { id } }`, an array for a to-many relation), as an ORM hydrates them. `build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them (a requested flat name without a row mounts `null`; a prefix mounts a map, `{}` without rows, a requested key without a row absent). `merge` returns `void | Promise<void>`: a Promise only when the deferred check of a key-value relation (below) answers asynchronously, so await it before the next merge and before reading the records: a merge while an earlier one is still mounting is refused with `featureUnsupported('key-load:overlap')`. A parent key the adapter appended to `columns` only for the loads stays on the records until the last load of the execute has merged, in whatever order the loads run; that last merge removes it, except from a record that a scope selecting the key on its own also reaches (one object nested as both `user` and `actor`, the actor's fieldset picking `id`, keeps its `id`). `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 
-The registry behind this (the `IKeyValueTableRegistry` contract and its `KeyValueTableRegistry` implementation, `KeyValueRowReader`, `KeyValueSelection`, `KeyValueSelectField`, `KeyValueResolved`, `KeyValueSelectionPlan`, the backend-neutral loaders `createKeyValueLoaders()` / `KeyValueLoader` behind both `fragments.loads` and the TypeORM `hydrate()`, and the sub-adapter methods `setKeyValueTableRegistry`, `getKeyValueFields`, `planKeyValueSelections`, `resolveKeyValue`, `buildKeyValueSubquery`, `createKeyValueTableAdapter`, and `collectKeyValueConditionFields`) is for adapter authors. It is marked `@experimental` and may change in a minor release; the descriptor, `flatKeyValueMount()` and `fragments.loads` are the stable surface.
+The resolver's `condition` and the `condition` an `encode` result carries are ordinary rapiq conditions (`eq`, `inArray`, `and`, `eq(column, null)`, ...) whose fields are columns of the side table; they render through the same plan rules as a filter, in the loads and in the filters alike. They are server-authored (a partition or a type tag), so they always compare case-sensitively, whatever the execute's `caseSensitive`: `"kind" = ?`, never `lower("kind")`, so the side table's `(kind, name, fk)` key can serve the correlation. Only the comparison of a served key's value follows the fold policy.
 
-### Key-value relations
+A wildcard over a column (`'prefs.*'` for a JSON column `prefs`) needs no resolver to be read whole (`fields=prefs` selects the column), but plain SQL cannot know which columns are maps: a named key below one (`fields=prefs.theme`) renders as a column that does not exist. Serve such keys through a key resolver, or read the map whole.
 
-`nestedKeyValueMount(relation)` (exported from this package) mounts the stored keys as a map under a root [key-value relation](/guide/relations#key-value-relations): `attributes.<key>` resolves to the stored key `<key>`, dots kept, and `apply` sets `entity.attributes` to the map. `relation` must be a non-empty, undotted root relation, otherwise `featureUnsupported('key-value:nested-relation')` is thrown. A nested mount overlapping a flat name or another nested mount is a `key-value:overlap` fault.
+`SqlKeyContext`, `SqlKeyLoad`, `SqlKeyResolver`, `BaseKeyTableResolver`, `isKeyTableResolver` and the sub-adapter methods `setKeyResolvers`, `keyContext` and `planKeyLoads` are for adapter authors and may change in a minor release; the resolver set and the load set they use (`KeyResolverSet`, `KeyLoadSet`) live in [`@rapiq/adapter-kit`](/packages/adapter-kit). `keyTableResolver()` and `fragments.loads` are the stable surface.
 
-The relation is served entirely by the table and is never joined, in record reads and grouped reads alike; the relations sub-adapter's `getKeyValueRelations()` (experimental) lists the included relations a mount serves instead. A hand-built query using `attributes.x` as a relation is refused with `featureUnsupported('relations:key-value-child')`, and one traversing the served relation itself (an array operator such as `elemMatch('attributes', ...)`, which the parsers already refuse) with `featureUnsupported('relations:key-value-join')`: the relation is never joined, so no condition can reference it. An include loads every row of the parent (`names` unset); a fieldset naming keys narrows the load to those keys, while an exclusion-only fieldset (`fields[attributes]=-salary`) loads every row of the parent except the excluded keys. `merge` mounts `{}` for a parent without rows; a requested key without a row is absent.
+### Key-value relations {#key-value-relations}
 
-A whole-map load (`names` unset: an include, or an exclusion-only fieldset) carries the relation's deferred key gate (`Relation.keyValueGate`, bound by the parser from the parent schema's `fields.validate` / `validateMany`; see [gating keys](/guide/relations#gating-keys)). `merge` runs the loaded names through it as `attributes.<key>` and mounts only the kept ones, synchronously for a synchronous gate and through the returned Promise for an async one. A load naming keys was gated at parse time and skips it; a relation without a gate mounts every row. A custom loader gets the same gate, mount and parent-key handling from `createKeyValueLoaders(registry, selections, appended)`: it restricts `foreignKey` to `loader.parentIds(records)`, renders `loader.where(scope)` into a `createKeyValueTableAdapter(table)` of its filters adapter, runs the statement and hands the rows to `loader.merge`.
+Until `relations.keyValue` is removed, a key-value relation declared on a schema (`include=attributes`, `fields[attributes]=department`) is served by a resolver with that `prefix`: the relation is never joined, an include of it reads the whole map through the relation's deferred check (`Relation.keyValueGate`, bound by the parser from the parent schema's fields hook, called with `attributes.<key>`) unless the fieldset names keys of it, and one traversing it (`elemMatch('attributes', ...)`) is refused. Prefer an `'attributes.*'` wildcard entry: see [wildcards](/guide/schemas#wildcards).
 
 ## Grouped queries {#grouped-queries}
 

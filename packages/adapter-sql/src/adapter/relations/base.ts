@@ -5,11 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyResolverSet } from '@rapiq/adapter-kit';
 import type { RelationAliasFn } from '../../helpers';
-import type { KeyValueGate } from '@rapiq/core';
-import { AdapterError, composeKeyValueGates } from '@rapiq/core';
+import type { IKeyResolver, KeyValueGate } from '@rapiq/core';
+import { AdapterError, composeKeyValueGates, isPromiseLike } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
-import type { IKeyValueTableRegistry } from '../key-value';
+import type { KeyResolverRead } from '../keys';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
 
 export abstract class RelationsBaseAdapter implements IRelationsAdapter {
@@ -42,56 +43,41 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     protected relationAlias : RelationAliasFn;
 
-    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
+    protected keys : KeyResolverSet<any, any> | undefined;
 
     /**
-     * Included relations a key-value mount serves: loaded from the
-     * key-value table, never joined.
+     * Included relation paths a key resolver claims as a key: loaded by
+     * the resolver, never joined.
      */
-    protected keyValueRelations : string[];
-
-    /**
-     * The deferred key gates of the included relations a key-value
-     * mount serves, by relation.
-     */
-    protected keyValueGates : Map<string, KeyValueGate>;
+    protected keyIncludes : KeyResolverRead[];
 
     // -----------------------------------------------------------
 
     protected constructor(options: RelationsAdapterBaseOptions = {}) {
         this.value = [];
-        this.keyValueRelations = [];
-        this.keyValueGates = new Map();
+        this.keyIncludes = [];
         this.relationAlias = options.relationAlias ?? buildRelationAlias;
     }
 
     // -----------------------------------------------------------
 
     /**
-     * @experimental
-     */
-    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
-        this.keyValueTableRegistry = registry;
-    }
-
-    /**
-     * The included relations a key-value mount serves (see
-     * `KeyValueMount.relation`).
+     * Share the key resolvers of the root adapter.
      *
      * @experimental
      */
-    getKeyValueRelations() : string[] {
-        return [...this.keyValueRelations];
+    setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
+        this.keys = keys;
     }
 
     /**
-     * The deferred key gate an included relation a key-value mount
-     * serves was added with (`Relation.keyValueGate`), if any.
+     * The included relation paths a key resolver claims as a key, each
+     * read whole by its resolver.
      *
-     * @experimental
+     * @internal
      */
-    getKeyValueGate(relation: string) : KeyValueGate | undefined {
-        return this.keyValueGates.get(relation);
+    getKeyIncludes() : KeyResolverRead[] {
+        return this.keyIncludes.map((item) => ({ ...item, read: { ...item.read } }));
     }
 
     // -----------------------------------------------------------
@@ -122,8 +108,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     clear() {
         this.value = [];
-        this.keyValueRelations = [];
-        this.keyValueGates.clear();
+        this.keyIncludes = [];
     }
 
     // -----------------------------------------------------------
@@ -139,38 +124,29 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
     add(relation: string, options: RelationAddOptions = {}) {
         const include = options.include ?? false;
 
-        // a relation a key-value mount serves is loaded from its table,
-        // never joined.
-        if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelation(relation)) {
+        // a relation path a key resolver claims as a key is loaded by
+        // the resolver, never joined.
+        const claimed = this.keys ? this.keys.resolve(relation) : undefined;
+
+        if (claimed && claimed.resolver) {
             // a traversal (an array operator interior in a hand-built
             // query, e.g. `elemMatch('attributes', ...)`) would render
             // against an alias that is never joined: refused rather than
             // answered with a join that did not happen.
             if (!include) {
-                throw AdapterError.featureUnsupported('relations:key-value-join');
+                throw AdapterError.featureUnsupported('relations:key-resolver-join');
             }
 
-            if (!this.keyValueRelations.includes(relation)) {
-                this.keyValueRelations.push(relation);
+            // an include of a claimed key below a relation (a hand-built
+            // `user.attributes`) never joins the relation its load needs
+            // the parent key of: refused rather than answered with nothing.
+            if (claimed.key.scope.length > 0) {
+                throw AdapterError.featureUnsupported('relations:key-resolver');
             }
 
-            // an include accumulated over several queries (`clear: false`)
-            // keeps only the keys every gate lets through, as
-            // `Relations.merge` does for the gates of one collection.
-            if (options.keyValueGate) {
-                this.keyValueGates.set(
-                    relation,
-                    composeKeyValueGates(this.keyValueGates.get(relation), options.keyValueGate)!,
-                );
-            }
+            this.addKeyInclude(claimed.resolver, claimed.key, options.keyValueGate);
 
             return true;
-        }
-
-        // a served relation has no relation below it: a hand-built
-        // query reaching past it is refused rather than joined.
-        if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelationKey(relation)) {
-            throw AdapterError.featureUnsupported('relations:key-value-child');
         }
 
         let path : string | undefined;
@@ -228,4 +204,73 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
     getPaths() : string[] {
         return this.value.map((join) => join.path);
     }
+
+    /**
+     * The relation paths explicitly requested via `include`/`relations`,
+     * not those only traversed by a field/filter/sort path.
+     *
+     * @internal
+     */
+    getIncludedPaths() : string[] {
+        return this.value
+            .filter((join) => join.include)
+            .map((join) => join.path);
+    }
+
+    /**
+     * Record an include a key resolver claims. The deferred check of an
+     * included key-value relation (`Relation.keyValueGate`, removed with
+     * `relations.keyValue`) judges query keys below the relation
+     * (`<relation>.<key>`) and answers with them, so it is turned into
+     * one over the keys below the claimed name. An include accumulated
+     * over several queries (`clear: false`) keeps only the keys every
+     * check lets through.
+     *
+     * @internal
+     */
+    protected addKeyInclude(
+        resolver: IKeyResolver<any, any, any>,
+        key: { scope: string, name: string },
+        keyValueGate: KeyValueGate | undefined,
+    ) : void {
+        const scoped = keyValueGate ?
+            scopeKeyValueGate(key.scope ? `${key.scope}.${key.name}` : key.name, keyValueGate) :
+            undefined;
+        const existing = this.keyIncludes.find((item) => item.resolver === resolver &&
+            item.read.scope === key.scope &&
+            item.read.name === key.name);
+
+        if (existing) {
+            existing.keyValueGate = composeKeyValueGates(existing.keyValueGate, scoped);
+
+            return;
+        }
+
+        this.keyIncludes.push({
+            resolver,
+            read: { scope: key.scope, name: key.name },
+            ...(scoped ? { keyValueGate: scoped } : {}),
+        });
+    }
+}
+
+/**
+ * Read a deferred check over query keys below `path` (`<path>.<key>`) as one
+ * over the keys themselves.
+ */
+function scopeKeyValueGate(path: string, keyValueGate: KeyValueGate) : KeyValueGate {
+    const head = `${path}.`;
+    const strip = (kept: string[]) => kept
+        .filter((name) => name.startsWith(head))
+        .map((name) => name.substring(head.length));
+
+    return (names) => {
+        const kept = keyValueGate(names.map((name) => head + name));
+
+        if (isPromiseLike<string[]>(kept)) {
+            return Promise.resolve(kept).then(strip);
+        }
+
+        return strip(kept);
+    };
 }

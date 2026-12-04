@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { FieldOperator } from '@rapiq/core';
+import type { FieldOperator, ICondition } from '@rapiq/core';
 import type { ISubAdapter } from '../types';
 
 export type FieldAddOptions = {
@@ -16,18 +16,27 @@ export type FieldAddOptions = {
      * fully-selected relation the join already covers them.
      */
     operand?: boolean,
+
+    /**
+     * Which keys below the prefix a whole-prefix read returns, a
+     * condition over the suffix after the prefix (read from
+     * `Field.nameSuffixCondition`), handed to the resolver claiming the
+     * field.
+     */
+    nameSuffixCondition?: ICondition,
 };
 
 export interface IFieldsAdapter extends ISubAdapter {
     add(input: string, operator?: `${FieldOperator}`, options?: FieldAddOptions): void;
 
     /**
-     * Whether a key-value table serves `input`. Optional so an
-     * implementation predating key-value tables keeps compiling.
+     * The relation path of the records `input` is read from (`''` for
+     * the root). Optional; the visitor falls back to everything before
+     * the last dot.
      *
      * @experimental
      */
-    isKeyValueField?(input: string): boolean;
+    scopeOf?(input: string): string;
 }
 
 
@@ -36,3 +45,4 @@ export type FieldsContainerOptions = {
     rootAlias?: string,
     escapeField?: (input: string) => string
 };
+

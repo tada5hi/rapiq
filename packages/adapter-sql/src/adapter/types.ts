@@ -9,7 +9,7 @@ import type { IQuery } from '@rapiq/core';
 import type { IFieldsAdapter } from './fields';
 import type { IFiltersAdapter } from './filters';
 import type { IPaginationAdapter } from './pagination';
-import type { KeyValueStatement, KeyValueTable } from './key-value';
+import type { SqlKeyResolver, SqlLoadStatement } from './keys';
 import type { IRelationsAdapter } from './relations';
 import type { ISortsAdapter } from './sort';
 
@@ -112,11 +112,12 @@ export type SqlFragments = {
      */
     relations: string[],
     /**
-     * Follow-up reads of key-value tables for the served fields; present
-     * only when the adapter has `keyValueTables`. The caller runs each
-     * `build(parentIds)` and hands the rows to its `merge`.
+     * Follow-up reads the key resolvers need for the selected keys;
+     * present only when the adapter has `keyResolvers`. The caller runs
+     * each `build(parentIds(records))` and hands the rows to its
+     * `merge(records, rows)`.
      */
-    keyValueStatements?: KeyValueStatement[],
+    loads?: SqlLoadStatement[],
 };
 
 /**
@@ -144,10 +145,11 @@ export type AdapterOptions = DialectOptions & {
     relationAlias?: RelationAliasFn,
 
     /**
-     * Tables serving undotted root keys from (name, value) rows: a
-     * filter on a served key renders as a correlated `exists`, a
-     * selected one is read through `SqlFragments.keyValueStatements`, a sort on one
-     * is refused.
+     * Serve keys that are no columns of the record (`keyTableResolver()`
+     * for `(name, value)` rows of a side table): a filter on a claimed
+     * key renders the resolver's fragment, a selected one is read
+     * through `SqlFragments.loads`, a sort, group or aggregate on one is
+     * refused. Two resolvers claiming one key are a configuration fault.
      */
-    keyValueTables?: KeyValueTable<any>[],
+    keyResolvers?: SqlKeyResolver[],
 };

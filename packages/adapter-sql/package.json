@@ -20,6 +20,7 @@
     },
     "peerDependencies": {
         "@rapiq/core": "^2.6.0",
+        "@rapiq/adapter-kit": "^2.6.0",
         "@rapiq/adapter-memory": "^2.6.0"
     },
     "scripts": {
