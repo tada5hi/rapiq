@@ -77,9 +77,11 @@ export class TypeormKeyTableResolver<
     readonly parentKey: string | undefined;
 
     /**
-     * The owner and the entities inheriting from it, per data source.
+     * The owner and the entities inheriting from it, per metadata
+     * collection of a data source: `initialize()` builds a new one, so
+     * a re-initialized data source resolves its owners again.
      */
-    protected owners: WeakMap<DataSource, EntityMetadata[]>;
+    protected owners: WeakMap<readonly EntityMetadata[], EntityMetadata[]>;
 
     constructor(options: TypeormKeyTableResolverOptions<ROW>) {
         super(defineKeyValueSource(options), options.foreignKey);
@@ -103,12 +105,14 @@ export class TypeormKeyTableResolver<
 
     /**
      * The owner and every entity inheriting from it, resolved once per
-     * data source.
+     * metadata collection of the data source.
      *
      * @internal
      */
     protected ownersOn(connection: DataSource) : EntityMetadata[] {
-        let owners = this.owners.get(connection);
+        // typeorm replaces the collection with new metadata objects on
+        // initialize(), and serves() compares entities by identity.
+        let owners = this.owners.get(connection.entityMetadatas);
 
         if (!owners) {
             const owner = resolveKeyValueOwner(connection, this);
@@ -122,7 +126,7 @@ export class TypeormKeyTableResolver<
             }
 
             owners = expandKeyValueOwner(connection, owner);
-            this.owners.set(connection, owners);
+            this.owners.set(connection.entityMetadatas, owners);
         }
 
         return owners;

@@ -211,3 +211,58 @@ describe('src/adapter/module.ts (key-value tables of an inheritance hierarchy)',
         )).toThrow(SchemaEntityMismatchError);
     });
 });
+
+describe('src/adapter/key-value/module.ts (a resolver reused across a re-initialized data source)', () => {
+    let dataSource : DataSource;
+
+    const seed = async () => {
+        const [alice] = await dataSource.getRepository(Person).save([{ name: 'alice' }, { name: 'bob' }]);
+
+        await dataSource.getRepository(PersonSetting).save({
+            personId: alice!.id,
+            name: 'locale',
+            value: 'de',
+        });
+    };
+
+    beforeAll(async () => {
+        dataSource = createDataSource({
+            ...createDataSourceOptions(),
+            entities: [Person, Lead, PersonSetting, LeadScore, Deal],
+        } as DataSourceOptions);
+        await dataSource.initialize();
+        await dataSource.synchronize();
+        await seed();
+    });
+
+    afterAll(async () => {
+        await dataSource.destroy();
+    });
+
+    it('should serve its keys on the metadata a re-initialization builds', async () => {
+        const resolver = keyTableResolver(settings);
+
+        const read = async () => {
+            const queryBuilder = dataSource.getRepository(Person)
+                .createQueryBuilder('person')
+                .orderBy('person.id', 'ASC');
+            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [resolver] });
+            const output = adapter.execute(buildQuery([], ['name', 'locale'], eq('locale', 'de')));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            return entities.map((entity) => [entity.name, (entity as ObjectLiteral).locale]);
+        };
+
+        expect(await read()).toEqual([['alice', 'de']]);
+
+        // initialize() builds new entity metadata for the same entities.
+        await dataSource.destroy();
+        await dataSource.initialize();
+        await dataSource.synchronize();
+        await seed();
+
+        expect(await read()).toEqual([['alice', 'de']]);
+    });
+});
