@@ -76,4 +76,30 @@ describe('src/parameter/filters (reserved names)', () => {
 
         expect(query.filters.value).toEqual([]);
     });
+
+    describe('behind a mapping alias', () => {
+        beforeEach(() => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({ name: 'user', filters: { mapping: { constructor: 'name' } } }));
+
+            parser = new MongoParser(registry);
+        });
+
+        it('should refuse the aliased reserved key under throwOnFailure', () => {
+            expect(codes(() => parser.parse({ filters: document('constructor') }, {
+                schema: 'user',
+                throwOnFailure: true,
+                parameters: ['filters'],
+            }))).toEqual([ErrorCode.KEY_INVALID]);
+        });
+
+        it('should drop the aliased reserved key without polluting', () => {
+            const before = Object.getOwnPropertyNames(Object.prototype).length;
+            const query = parser.parse({ filters: document('constructor') }, { schema: 'user', parameters: ['filters'] });
+
+            expect(query.filters.value).toEqual([]);
+            expect(Object.getOwnPropertyNames(Object.prototype)).toHaveLength(before);
+        });
+    });
 });

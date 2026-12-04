@@ -422,6 +422,12 @@ export class ResolutionScope<
             return this.resolveKeyValueKey(key, raw, options);
         }
 
+        const reserved = this.checkReservedKey(key, raw);
+
+        if (reserved) {
+            return reserved;
+        }
+
         const mapped = this.mapKey(key);
 
         const separatorIndex = mapped.indexOf('.');
@@ -582,6 +588,12 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.PATH_NOT_PERMITTED, key, key);
         }
 
+        const reserved = this.checkReservedKey(key, key);
+
+        if (reserved) {
+            return reserved;
+        }
+
         const mapped = this.mapKey(key);
         const gated = options.gated ?? true;
 
@@ -648,7 +660,8 @@ export class ResolutionScope<
         scope: ResolutionScope<P, RECORD> | KeyResolutionFailure,
         prefix: string,
     } | undefined {
-        if (this.element || this.keyValue) {
+        // a reserved client key is no prefix: `descend` refuses it.
+        if (this.element || this.keyValue || isUnsafeKey(key)) {
             return undefined;
         }
 
@@ -1406,6 +1419,34 @@ export class ResolutionScope<
             path: [...this.path, name].join('.'),
             schema: base.relations,
         }];
+    }
+
+    /**
+     * Refuse a raw client key with a reserved segment before its alias is
+     * resolved: a mapping alias named `constructor` must not turn a reserved
+     * client key into an accepted one. The alias-resolved name is checked
+     * again by {@link checkName} and {@link descendSegment}.
+     */
+    protected checkReservedKey(key: string, raw: string) : KeyResolutionFailure | undefined {
+        if (!isUnsafeKey(key)) {
+            return undefined;
+        }
+
+        // the group prefix (`0:`) is no segment of its own.
+        const [head] = toIssuePath(key.substring(key.indexOf(':') + 1));
+
+        if (typeof head !== 'undefined' && isReservedPropertyName(head)) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, key, head, raw);
+        }
+
+        // a deeper reserved segment is refused where it is resolved, by the
+        // child scope, so its issue keeps the full path; unless an alias of
+        // the whole key would make it disappear first.
+        if (!isUnsafeKey(this.mapKey(key))) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, key, key, raw);
+        }
+
+        return undefined;
     }
 
     /**

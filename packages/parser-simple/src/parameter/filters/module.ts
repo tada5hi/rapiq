@@ -295,9 +295,14 @@ export class SimpleFiltersParser extends BaseParser<
 
         for (const [path, value] of this.flattenInput(input)) {
             if (this.hasReservedSegment(path)) {
-                // a key, not hostile structure: the resolver refuses it
-                // (`keyInvalid`) under the failure policy, like in every dialect.
-                scope.resolveKey(path);
+                // a key, not hostile structure: the resolver judges it (and
+                // refuses it as `keyInvalid` under the failure policy, like in
+                // every dialect). A refused key is dropped here; one the
+                // resolver accepted is never dropped, but kept out of the
+                // prototype-unsafe expansion below.
+                if (scope.resolveKey(path).success) {
+                    this.insertLeaf(output, toIssuePath(path), value);
+                }
 
                 continue;
             }
@@ -306,6 +311,33 @@ export class SimpleFiltersParser extends BaseParser<
         }
 
         return output;
+    }
+
+    /**
+     * Place one leaf into the grouped tree, whose maps are null-prototype,
+     * so any segment is an own key.
+     *
+     * @internal
+     */
+    protected insertLeaf(target: TempType, segments: string[], value: unknown) {
+        let node = target;
+
+        for (const segment of segments.slice(0, -1)) {
+            let next = node.relations[segment];
+
+            if (!next) {
+                next = {
+                    attributes: Object.create(null),
+                    relations: Object.create(null),
+                };
+
+                node.relations[segment] = next;
+            }
+
+            node = next;
+        }
+
+        node.attributes[segments[segments.length - 1] as string] = value;
     }
 
     /**

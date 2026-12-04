@@ -71,6 +71,58 @@ describe('src/schema/resolver (reserved names)', () => {
         });
     });
 
+    describe('behind a mapping alias', () => {
+        const aliased = new SchemaRegistry();
+
+        aliased.add(defineSchema({
+            name: 'user',
+            relations: { allowed: ['realm'] },
+            fields: { mapping: { constructor: 'name', prototype: 'realm' } },
+            filters: { mapping: { constructor: 'name', prototype: 'realm' } },
+            sorts: { mapping: { constructor: 'name', prototype: 'realm' } },
+        }));
+        aliased.add(defineSchema({ name: 'realm' }));
+
+        const ALIASED = [Parameter.FIELDS, Parameter.FILTERS, Parameter.SORTS] as const;
+
+        for (const parameter of ALIASED) {
+            it.each([
+                ['constructor', 'constructor'],
+                ['prototype.id', 'prototype'],
+            ])(`should drop the aliased %s ${parameter} key`, (key, segment) => {
+                const scope = ResolutionScope.for(aliased, parameter, 'user');
+
+                expect(scope.resolveKey(key)).toMatchObject({
+                    success: false,
+                    code: KeyResolutionErrorCode.KEY_INVALID,
+                    segment,
+                });
+            });
+
+            it.each(['constructor', 'prototype.id'])(`should throw for the aliased %s ${parameter} key under throwOnFailure`, (key) => {
+                const scope = ResolutionScope.for(aliased, parameter, 'user', { throwOnFailure: true });
+
+                expect(() => scope.resolveKey(key)).toThrow();
+            });
+        }
+
+        it('should refuse an aliased reserved relation segment on descend', () => {
+            const scope = ResolutionScope.for(aliased, Parameter.FILTERS, 'user');
+
+            expect(scope.descend('prototype')).toMatchObject({
+                success: false,
+                code: KeyResolutionErrorCode.KEY_INVALID,
+            });
+        });
+
+        it('should still resolve the alias target itself', () => {
+            const scope = ResolutionScope.for(aliased, Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('name').success).toBeTruthy();
+            expect(scope.resolveKey('realm.id').success).toBeTruthy();
+        });
+    });
+
     it('should refuse a reserved relation segment on descend', () => {
         const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'user');
 

@@ -61,4 +61,34 @@ describe('src/parameter/filters (reserved names)', () => {
 
         expect(query.filters.value).toHaveLength(1);
     });
+
+    describe('behind a mapping alias', () => {
+        beforeEach(() => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({ name: 'user', filters: { mapping: { constructor: 'name' } } }));
+
+            parser = new ExpressionParser(registry);
+        });
+
+        it('should refuse the aliased reserved key under throwOnFailure', () => {
+            expect(codes(() => parser.parse({ filters: 'eq(constructor,\'a\')' }, {
+                schema: 'user',
+                throwOnFailure: true,
+                parameters: ['filters'],
+            }))).toEqual([ErrorCode.KEY_INVALID]);
+        });
+
+        // the expression dialect has no drop mode for key violations
+        // (packages/parser-expression.md, Errors): it refuses here too.
+        it('should refuse the aliased reserved key without throwOnFailure, without polluting', () => {
+            const before = Object.getOwnPropertyNames(Object.prototype).length;
+
+            expect(codes(() => parser.parse({ filters: 'eq(constructor,\'a\')' }, {
+                schema: 'user',
+                parameters: ['filters'],
+            }))).toEqual([ErrorCode.KEY_INVALID]);
+            expect(Object.getOwnPropertyNames(Object.prototype)).toHaveLength(before);
+        });
+    });
 });
