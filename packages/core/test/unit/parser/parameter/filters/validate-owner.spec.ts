@@ -143,6 +143,24 @@ describe('src/parser/parameter/filters/validate.ts (owner and root hooks)', () =
                 .toEqual(and(and(and(eq('realm.name', 'x'), eq('realm.visible', true)), eq('tenant_id', 't1'))));
         });
 
+        describe('a root replacement without the leaf', () => {
+            const rebuild : Hook = (leaf) => eq(leaf.field, String(leaf.value).toLowerCase());
+
+            it('should reject the leaf instead of dropping the owner residual', async () => {
+                const input = and(eq('realm.name', 'X'));
+                const scope = buildScope(rebuild, append(preserve(eq('tenant', 't1'))));
+
+                expect(validate(scope, input)).toBeUndefined();
+                expect(await applyFiltersSchemaValidationAsync(input, scope.schema, undefined, { scope })).toBeUndefined();
+                expect(() => validate(buildScope(rebuild, append(preserve(eq('tenant', 't1'))), { user: true }), input))
+                    .toThrowError(expect.objectContaining({ code: ErrorCode.KEY_VALIDATE_REJECTED }));
+            });
+
+            it('should place it when the owner hook returned the leaf', () => {
+                expect(validate(buildScope(rebuild, (leaf) => leaf), and(eq('realm.name', 'X')))).toEqual(and(eq('realm.name', 'x')));
+            });
+        });
+
         it('should keep a preserved leaf preserved through owner dispatch', () => {
             const scope = buildScope(undefined, append(eq('tenant', 't1')));
             const [replacement] = (validate(scope, and(preserve(eq('realm.name', 'x')))) as IFilters).value as [IFilters];

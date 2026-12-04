@@ -558,7 +558,9 @@ function substitute(input: ICondition, from: ICondition, to: ICondition) : ICond
  * A replacement that cannot be placed rejects the leaf, whichever hook
  * returned it: the client chooses how to spell a leaf (dotted or inside
  * an `elemMatch`), so that choice must not turn a request into a server
- * error.
+ * error. So does a root replacement that does not contain the leaf when
+ * the owner hook replaced it: composing would drop the owner's
+ * replacement, so the leaf fails closed instead.
  */
 function settle(
     leaf: IFilter,
@@ -571,7 +573,16 @@ function settle(
     const hoisted : Hoisted[] = [];
 
     for (const [index, view] of views.entries()) {
-        const placed = placeOutput(outputs[index]!, view, position, leaf);
+        const output = outputs[index]!;
+
+        // an outer hook that does not hand the leaf back would silently
+        // discard what an inner hook put in its place (a policy residual):
+        // the query would be wider than the inner hook allowed.
+        if (condition !== leaf && output !== view.leaf && !containsLeaf(output, view.leaf)) {
+            return { rejected: view };
+        }
+
+        const placed = placeOutput(output, view, position, leaf);
 
         if (!placed) {
             return { rejected: view };
