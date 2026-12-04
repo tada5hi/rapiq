@@ -24,6 +24,10 @@ function readInteger(value: string | undefined): number | undefined {
  * RAPIQ_PROPERTY_SEED: replay seed of a failing run
  * RAPIQ_PROPERTY_PATH: replay path of a failing run
  *
+ * A failure is shrunk (fast-check's `endOnFailure` stays unset: set, it
+ * stops at the first failure without shrinking), and the reported seed
+ * and path replay the shrunk counterexample.
+ *
  * Typed `Parameters<any>`: Parameters<T> is invariant in T (it carries
  * predicate-typed callbacks), so no concrete T fits every arbitrary tuple.
  */
@@ -31,5 +35,4 @@ export const PROPERTY_PARAMETERS: Parameters<any> = {
     numRuns: readInteger(process.env.RAPIQ_PROPERTY_RUNS) ?? 100,
     seed: readInteger(process.env.RAPIQ_PROPERTY_SEED),
     path: process.env.RAPIQ_PROPERTY_PATH || undefined,
-    endOnFailure: true,
 };
