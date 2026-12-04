@@ -248,7 +248,7 @@ export class SimpleFiltersParser extends BaseParser<
             return [];
         }
 
-        const normalized = this.groupObject(this.expandObject(input));
+        const normalized = this.groupInput(input);
 
         const named = schema.name ? normalized.relations[schema.name] : undefined;
 
@@ -270,6 +270,90 @@ export class SimpleFiltersParser extends BaseParser<
             normalized,
             scope,
         );
+    }
+
+    /**
+     * Group the input into attributes and relations one leaf at a time.
+     * A key can be a field and the prefix of another key at once
+     * (`name` next to `name.x`): one expanded object holds only one of the
+     * two, so the later key would swallow the earlier one, whereas the
+     * grouped tree keeps the field among the attributes and the prefix
+     * among the relations.
+     *
+     * @internal
+     */
+    protected groupInput(input: Record<string, any>) : TempType {
+        // depth and reserved segments are refused before the walk below.
+        this.assertSafeObjectKeys(input);
+
+        const output : TempType = {
+            attributes: Object.create(null),
+            relations: Object.create(null),
+        };
+
+        for (const [path, value] of this.flattenInput(input)) {
+            this.mergeGrouped(output, this.groupObject(this.expandObject({ [path]: value })));
+        }
+
+        return output;
+    }
+
+    /**
+     * The leaves of the input, each under the dotted path `expandObject`
+     * writes it to.
+     *
+     * @internal
+     */
+    protected flattenInput(input: Record<string, any>, prefix?: string) : [string, unknown][] {
+        const output : [string, unknown][] = [];
+
+        for (const [key, value] of Object.entries(input)) {
+            const path = prefix ? `${prefix}.${key}` : key;
+
+            if (isObject(value)) {
+                output.push(...this.flattenInput(value, path));
+            } else {
+                output.push([path, value]);
+            }
+        }
+
+        return output;
+    }
+
+    /**
+     * Merge a grouped leaf into the grouped tree. A later value of the same
+     * field wins, as it does in one expanded object; two arrays (index
+     * segments, `tags.0` next to `tags.1`) merge by index, as they do there.
+     *
+     * @internal
+     */
+    protected mergeGrouped(target: TempType, source: TempType) {
+        for (const [key, value] of Object.entries(source.attributes)) {
+            const existing = target.attributes[key];
+
+            if (Array.isArray(existing) && Array.isArray(value)) {
+                // slice keeps the holes and leaves the input unmutated.
+                const merged = existing.slice();
+
+                value.forEach((element, index) => {
+                    merged[index] = element;
+                });
+
+                target.attributes[key] = merged;
+            } else {
+                target.attributes[key] = value;
+            }
+        }
+
+        for (const [key, relation] of Object.entries(source.relations)) {
+            const existing = target.relations[key];
+
+            if (existing) {
+                this.mergeGrouped(existing, relation);
+            } else {
+                target.relations[key] = relation;
+            }
+        }
     }
 
     protected runFor<RECORD extends ObjectLiteral = ObjectLiteral>(
