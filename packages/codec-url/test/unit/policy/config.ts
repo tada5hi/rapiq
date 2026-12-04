@@ -1,0 +1,32 @@
+/*
+ * Copyright (c) 2026.
+ *  Author Peter Placzek (tada5hi)
+ *  For the full copyright and license information,
+ *  view the LICENSE file that was distributed with this source code.
+ */
+
+import type { Parameters } from 'fast-check';
+
+function readInteger(value: string | undefined): number | undefined {
+    if (typeof value === 'undefined' || value === '') {
+        return undefined;
+    }
+
+    const parsed = Number.parseInt(value, 10);
+
+    return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+/**
+ * Shared run configuration of every policy property.
+ *
+ * RAPIQ_PROPERTY_RUNS: number of runs (default 100)
+ * RAPIQ_PROPERTY_SEED: replay seed of a failing run
+ * RAPIQ_PROPERTY_PATH: replay path of a failing run
+ */
+export const PROPERTY_PARAMETERS: Parameters<unknown[]> = {
+    numRuns: readInteger(process.env.RAPIQ_PROPERTY_RUNS) ?? 100,
+    seed: readInteger(process.env.RAPIQ_PROPERTY_SEED),
+    path: process.env.RAPIQ_PROPERTY_PATH || undefined,
+    endOnFailure: true,
+};
