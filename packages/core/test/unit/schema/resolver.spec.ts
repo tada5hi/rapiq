@@ -534,6 +534,44 @@ describe('src/schema/resolver/*.ts', () => {
             expect(resolved.scope.schema.name).toEqual('realm');
         });
 
+        it('should leave the segments below an aliased head to the related schema', () => {
+            const local = new SchemaRegistry();
+
+            local.add(defineSchema({
+                name: 'user',
+                filters: { mapping: { owner: 'items', alias: 'secret' } },
+                schemaMapping: { items: 'item' },
+            }));
+            local.add(defineSchema({
+                name: 'item',
+                filters: { allowed: ['id', 'alias'] },
+            }));
+
+            const scope = ResolutionScope.for(local, Parameter.FILTERS, 'user');
+
+            // `alias` sits in the item scope: the user schema's alias of
+            // the same name must not rewrite it, as it does not through a
+            // relation group (descend, then resolve).
+            const resolved = scope.resolveKey('owner.alias');
+
+            expect(resolved.success).toBeTruthy();
+
+            if (!resolved.success) {
+                return;
+            }
+
+            expect(resolved.name).toEqual('alias');
+            expect(resolved.path).toEqual(['items']);
+
+            const child = scope.descend('owner');
+
+            expect(child).toBeInstanceOf(ResolutionScope);
+
+            if (child instanceof ResolutionScope) {
+                expect(child.resolveKey('alias')).toMatchObject({ success: true, name: 'alias' });
+            }
+        });
+
         it('should walk every segment of a dotted mapping target in descend', () => {
             const schema = defineSchema({
                 relations: {

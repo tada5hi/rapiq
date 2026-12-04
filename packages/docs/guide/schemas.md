@@ -68,6 +68,8 @@ Every sub-schema also accepts its own `throwOnFailure` and `strict`.
 | `groups` | `allowed` (bare columns), `functions` (built-in `bucket` or [named functions](/guide/grouping#named-functions)), `validate` ([per-term hook](/guide/grouping#validate-hooks)); fail-closed, see [Declaring what may be grouped](/guide/grouping#declaring) |
 | `aggregates` | `functions` (built-in `count` / `sum` or named functions), `validate` (per-term hook); fail-closed |
 
+A `mapping` alias replaces the head of a key: the longest leading run of segments the schema declares as an alias. The segments below it sit in the related schema, which applies its own `mapping`: with `mapping: { owner: 'items', alias: 'secret' }`, the key `owner.alias` resolves to `items.alias`, not `items.secret`, in every dialect.
+
 Standalone factories exist for each parameter (`defineFieldsSchema`, `defineFiltersSchema`, `defineRelationsSchema`, `defineSortsSchema`, `definePaginationSchema`, `defineGroupsSchema`, `defineAggregatesSchema`), useful when calling a single parameter parser directly. `groups` and `aggregates` accept neither `throwOnFailure` nor `strict`: every rejection fails the parse, and a bound schema without their block permits nothing.
 
 ::: tip Empty vs. absent

@@ -19,6 +19,7 @@ import type { PendingKeyValidation } from '../../parser/parameter/types';
 import type { ObjectLiteral } from '../../types';
 import {
     applyMapping,
+    hasOwnProperty,
     isPathAllowed,
     isPropertyNameValid,
     isRelationNameValid,
@@ -1020,7 +1021,33 @@ export class ResolutionScope<
             }
         }
 
-        return applyMapping(key, this.mapping);
+        return this.mapHead(key);
+    }
+
+    /**
+     * Replace the longest leading segment run of `key` that is a mapping
+     * alias of this scope. The rest of the key sits below the alias target,
+     * in the scope of the relation it names, so this scope's aliases never
+     * rewrite it: that scope applies its own.
+     */
+    protected mapHead(key: string) : string {
+        const { mapping } = this;
+
+        if (!mapping) {
+            return key;
+        }
+
+        const segments = key.split('.');
+
+        for (let index = segments.length; index > 0; index--) {
+            const head = segments.slice(0, index).join('.');
+
+            if (hasOwnProperty(mapping, head)) {
+                return [mapping[head], ...segments.slice(index)].join('.');
+            }
+        }
+
+        return key;
     }
 
     /**
