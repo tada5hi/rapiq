@@ -20,6 +20,7 @@ import {
     and,
     eq,
     inArray,
+    isObject,
     not,
     or,
     startsWith,
@@ -131,6 +132,12 @@ export const keyResolverParityData = {
             id: 4, 
             title: 'staff', 
             user_id: 4, 
+        },
+        // the user without a realm.
+        {
+            id: 5,
+            title: 'wand',
+            user_id: 2,
         },
     ],
     user_settings: [
@@ -759,23 +766,27 @@ export const keyResolverParityCases : KeyResolverParityCase[] = [
         input: { fields: ['id'], filters: not(inArray('user.locale', ['de', null])) },
         expected: [
             { id: 3 },
+            { id: 5 },
         ],
     },
     {
         id: 'I2',
         label: 'null via null to-one then to-many',
         root: 'items',
+        // item 5: its user has no realm, so no realm user to bind.
         input: { fields: ['id'], filters: eq('user.realm.users.locale', null) },
         expected: [
             { id: 1 },
             { id: 2 },
             { id: 4 },
+            { id: 5 },
         ],
     },
     {
         id: 'I2b',
         label: 'not null via null to-one then to-many',
         root: 'items',
+        // item 5 (a user without a realm) is the complement of I2's.
         input: { fields: ['id'], filters: not(eq('user.realm.users.locale', null)) },
         expected: [
             { id: 1 },
@@ -834,6 +845,17 @@ export const keyResolverParityCases : KeyResolverParityCase[] = [
                     theme: null,
                 },
             },
+            {
+                id: 5,
+                title: 'wand',
+                user_id: 2,
+                user: {
+                    id: 2,
+                    email: '2@example.com',
+                    realm_id: null,
+                    theme: null,
+                },
+            },
         ],
     },
     {
@@ -886,6 +908,17 @@ export const keyResolverParityCases : KeyResolverParityCase[] = [
                     theme: null,
                 },
             },
+            {
+                id: 5,
+                user: {
+                    id: 2,
+                    email: '2@example.com',
+                    realm_id: null,
+                    realm: null,
+                    locale: 'en',
+                    theme: null,
+                },
+            },
         ],
     },
     {
@@ -910,6 +943,10 @@ export const keyResolverParityCases : KeyResolverParityCase[] = [
                 id: 4,
                 user: { locale: null },
             },
+            {
+                id: 5,
+                user: { locale: 'en' },
+            },
         ],
     },
     {
@@ -932,6 +969,10 @@ export const keyResolverParityCases : KeyResolverParityCase[] = [
             },
             {
                 id: 4,
+                user: { theme: null },
+            },
+            {
+                id: 5,
                 user: { theme: null },
             },
         ],
@@ -1063,6 +1104,19 @@ export const keyResolverParityCases : KeyResolverParityCase[] = [
                     theme: null,
                 },
             },
+            {
+                id: 5,
+                title: 'wand',
+                user_id: 2,
+                user: {
+                    id: 2,
+                    email: '2@example.com',
+                    realm_id: null,
+                    realm: null,
+                    locale: 'en',
+                    theme: null,
+                },
+            },
         ],
     },
     {
@@ -1082,6 +1136,7 @@ export const keyResolverParityCases : KeyResolverParityCase[] = [
         expected: [
             { id: 3 },
             { id: 4 },
+            { id: 5 },
         ],
     },
     {
@@ -1296,8 +1351,10 @@ export function projectKeyResolverParityRecords(
                 continue;
             }
 
+            // a mounted map is copied plain; anything else (a backend
+            // mounting none) is kept, so the comparison fails on it.
             if (table === 'users' && key === 'attributes') {
-                output[key] = { ...child as ObjectLiteral };
+                output[key] = isObject(child) ? { ...child } : child;
 
                 continue;
             }

@@ -49,3 +49,15 @@ describe('key resolver parity (memory)', () => {
         expect(run(parityCase)).toEqual(parityCase.expected);
     });
 });
+
+describe('projectKeyResolverParityRecords', () => {
+    it('should keep a map the resolver mounted, and anything else as it is', () => {
+        const parityCase = { root: 'users', input: { fields: ['id', 'attributes'] } } as const;
+
+        expect(projectKeyResolverParityRecords([{ id: 1, attributes: {} }], parityCase)).toEqual([{ id: 1, attributes: {} }]);
+
+        // a backend mounting no map must fail the comparison.
+        expect(projectKeyResolverParityRecords([{ id: 1, attributes: null }], parityCase)).toEqual([{ id: 1, attributes: null }]);
+        expect(projectKeyResolverParityRecords([{ id: 1, attributes: null }], parityCase)).not.toEqual([{ id: 1, attributes: {} }]);
+    });
+});
