@@ -87,15 +87,15 @@ defineSchema<User>({
 | `allowed` | Selectable field names. Omit to allow all; `[]` blocks the parameter. |
 | `default` | Selection when the client sends nothing (or only `+`/`-` modifiers). |
 | `mapping` | Alias → field translation applied before validation. |
-| `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): accept, reject, or gate a field per actor. |
+| `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): accept or reject a field per actor, or hide its value on some rows. |
 
-The hooks judge every field the response will contain: the names a client sends, and the names the schema adds itself (a request without a `fields` parameter expands `default`, or without one `allowed`; `+`/`-` modifiers start from the same set). A gate such as `validateMany: (keys, actor) => keys.filter((key) => key !== 'secret' || actor.canReadSecret)` therefore also holds for a plain `GET /users`. A name the schema added that a hook rejects is dropped silently, even under `throwOnFailure`, since the client never asked for it; a condition verdict gates it like a requested field. Excluded (`-name`) fields are never judged.
+The hooks judge every field the response will contain: the names a client sends, and the names the schema adds itself (a request without a `fields` parameter expands `default`, or without one `allowed`; `+`/`-` modifiers start from the same set). A check such as `validateMany: (keys, actor) => keys.filter((key) => key !== 'secret' || actor.canReadSecret)` therefore also holds for a plain `GET /users`. A name the schema added that a hook rejects is dropped silently, even under `throwOnFailure`, since the client never asked for it; a condition verdict hides its value on some rows, as for a requested field. Excluded (`-name`) fields are never judged.
 
 An empty fieldset reads as *every column* to every backend, and an include without a fieldset hydrates the whole record. So when the hooks deny every field of the root or of an included relation, the parse fails closed with `KEY_VALIDATE_REJECTED` for the denied names, whatever `throwOnFailure` says, rather than widening the projection to the names it denied. The same holds when the client input empties the root or an included relation by itself (`fields=id,-id`, or a `-` on every name the level would project): the level falls back to its input-less projection (`default`, or the `allowed` expansion) minus the excluded names, which the hooks judge like any name the schema adds, and the parse fails closed with `KEY_VALIDATE_REJECTED` when the excludes leave nothing. A relation the query does not include projects nothing once the client excluded all of its names (`fields[items]=-id` without `include=items`), so that request succeeds unchanged. A schema without `default` and `allowed` has no projection to fall back to, so excluding its names still yields the empty (every column) fieldset. Keep at least one field the actor may read in `default` (or `allowed`). The keys of a [key-value relation](/guide/relations#gating-keys) are exempt: an emptied key-value fieldset implies no include, and next to one the whole map is read through the deferred key gate, which keeps the denied keys out.
 
 ## Row-scoped fields
 
-A `validate` / `validateMany` hook may answer with a condition instead of a boolean. The field stays selected, but the condition lands on the `Field` node as its value gate (`Field.valueGate`) and marks the column **visible only on rows satisfying it**:
+A `validate` / `validateMany` hook may answer with a condition instead of a boolean. The field stays selected, and the condition lands on the `Field` node as `Field.condition`: it **hides the field's value on the rows that do not satisfy it**.
 
 ```typescript
 import { eq } from '@rapiq/core';
@@ -110,9 +110,18 @@ defineSchema<User, Actor>({
 });
 ```
 
-The gate never removes a row; it only blanks a column on the rows that fail it. `@rapiq/adapter-memory` applies it while projecting; the SQL backends project the column and rely on a post-fetch pass. Details and the fail-open caveat: [Condition verdicts](/guide/schemas#condition-verdicts).
+For an actor of realm `a`, `fields=id,salary` then returns:
 
-A gate also resists composition: a [merge](/guide/merging-queries) collision that would replace a gated field with an ungated one (or with a different gate) throws a `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently widening disclosure. A name listed twice in one `Fields` node follows the same rule when the projection is resolved: the first occurrence survives, and a later one carrying a different gate throws.
+```typescript
+// without the condition
+[{ id: 1, salary: 100 }, { id: 2, salary: 200 }]
+// with eq('realm_id', 'a'): user 2 belongs to realm b
+[{ id: 1, salary: 100 }, { id: 2 }]
+```
+
+The condition never removes a row; it only omits the value on the rows that fail it. `@rapiq/adapter-memory` applies it while projecting; the SQL backends project the column and rely on a post-fetch pass. Details and the fail-open caveat: [Condition verdicts](/guide/schemas#condition-verdicts).
+
+A condition also resists composition: a [merge](/guide/merging-queries) collision that would replace a field carrying a condition with one without it (or with a different condition) throws a `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently widening disclosure. A name listed twice in one `Fields` node follows the same rule when the projection is resolved: the first occurrence survives, and a later one carrying a different condition throws.
 
 ## Wildcards {#wildcards}
 
@@ -124,9 +133,9 @@ The prefix alone is a **whole-prefix read**: `fields=attributes` reads every key
 
 | Verdict for `attributes.*` | Meaning |
 |---|---|
-| `true` | Every key below the prefix is readable; the field carries no key gate. |
+| `true` | The read returns every key below the prefix. |
 | `false` / `undefined` | The read is rejected like any rejected field: dropped, or `KEY_VALIDATE_REJECTED` under `throwOnFailure`. A read the schema projects itself (its `default`) is dropped silently. |
-| an `ICondition` | The read's **key gate** (`Field.keyGate`): a condition over the key name, which only the keys satisfying it pass. Every leaf names `ITSELF` (`$this`), which stands for one key below the prefix (`app.theme`); a condition naming any other field is refused like a rejection. |
+| an `ICondition` | The read's **name suffix condition** (`Field.nameSuffixCondition`): it hides the keys whose suffix after `attributes.` fails it. Every leaf names `ITSELF` (`$this`), which stands for one suffix (`department` for `attributes.department`, `app.theme` for `attributes.app.theme`); a condition naming any other field is refused like a rejection. |
 
 ```typescript
 import { ITSELF, eq, not } from '@rapiq/core';
@@ -142,15 +151,24 @@ defineSchema<User, Actor>({
 });
 ```
 
-::: warning Key gates are refused for now
-No adapter applies a key gate yet, so while a whole-prefix read would carry one it is **refused at parse time**: a read the client requests follows the failure policy as `FEATURE_UNSUPPORTED` (dropped, or recorded under `throwOnFailure`), and a read the schema projects itself (its `default`, or the `allowed` expansion) is dropped silently, like a name of that projection a hook rejects, since the client never asked for it. So a hook may answer `true` for some actors and a key gate for the others: the first read every key, the others get the projection without the prefix. A `true` verdict, or no hook at all, keeps the read working; naming the keys (`fields=attributes.department`) works either way. The adapters will apply key gates in a later release, and the refusal will be lifted then.
+Applied to `fields=id,attributes`, that condition would change the result like this:
+
+```typescript
+// without the condition
+{ id: 1, attributes: { department: 'sales', salary_band: 'C' } }
+// with not(eq(ITSELF, 'salary_band'))
+{ id: 1, attributes: { department: 'sales' } }
+```
+
+::: warning Name suffix conditions are refused for now
+No adapter applies a name suffix condition yet, so while a whole-prefix read would carry one it is **refused at parse time**: a read the client requests follows the failure policy as `FEATURE_UNSUPPORTED` (dropped, or recorded under `throwOnFailure`), and a read the schema projects itself (its `default`, or the `allowed` expansion) is dropped silently, like a name of that projection a hook rejects, since the client never asked for it. So a hook may answer `true` for some actors and a name suffix condition for the others: the first read every key, the others get the projection without the prefix. A `true` verdict, or no hook at all, keeps the read working; naming the keys (`fields=attributes.department`) works either way. The adapters will apply name suffix conditions in a later release, and the refusal will be lifted then.
 :::
 
-A named key below the prefix (`fields=attributes.department`) is judged per name as before: the hook sees `attributes.department`, and a condition verdict is its value gate (`Field.valueGate`). So the hook sees `attributes.<key>` for a named read and `attributes.*` for a whole-prefix read, and should answer the two consistently: rapiq has no condition evaluator to cross-check a key gate against the per-key verdicts.
+A named key below the prefix (`fields=attributes.department`) is judged per name as before: the hook sees `attributes.department`, and a condition verdict becomes its `Field.condition`, which hides that key's value on some rows. So the hook sees `attributes.<key>` for a named read and `attributes.*` for a whole-prefix read, and should answer the two consistently: rapiq has no condition evaluator to cross-check a name suffix condition against the per-key verdicts.
 
 An exclusion below a whole-prefix read (`fields=attributes,-attributes.salary`) stays on the parsed fields as an exclusion, so the read can subtract it; without the whole-prefix read an exclusion of a key subtracts nothing.
 
-A key gate never reaches the wire: `encode()` throws `FEATURE_UNSUPPORTED` (`fields:key-gate`), as for a value gate. [`mergeQueries`](/guide/merging-queries) keeps a key gate from either side; when both sides carry one, they compose with `and()`, so a key passes only if both keep it.
+A name suffix condition never reaches the wire: `encode()` throws `FEATURE_UNSUPPORTED` (`fields:name-suffix-condition`), as for a `Field.condition`. [`mergeQueries`](/guide/merging-queries) keeps a name suffix condition from either side; when both sides carry one, they compose with `and()`, so a key is returned only if both keep it.
 
 ## Key-value table fields
 

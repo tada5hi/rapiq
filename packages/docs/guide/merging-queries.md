@@ -21,7 +21,7 @@ Per-parameter semantics:
 | `filters` | ordered logical AND; every predicate survives |
 | `groups` / `aggregates` | one side only, or identical on both sides; two different definitions throw `MergeError` (`KEY_AMBIGUOUS`), see [Grouping & Aggregates](/guide/grouping#merging) |
 
-For fields, a name collision that would discard a [row-scoped value gate](/guide/fields#row-scoped-fields) (`Field.valueGate`) throws `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently un-gating the column.
+For fields, a name collision that would discard a [row-scoped condition](/guide/fields#row-scoped-fields) (`Field.condition`, which hides the field's value on some rows) throws `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently showing the value on every row. Two [name suffix conditions](/guide/fields#wildcards) (`Field.nameSuffixCondition`) of one name compose with `and()`.
 
 ## Filters: monotonic conjunction
 

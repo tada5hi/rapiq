@@ -98,24 +98,24 @@ describe('fields visibility gates', () => {
         expect(projector({ ...records[0], name: 'other' } as any)).toEqual({});
     });
 
-    it('should honour the value gate of a custom field carrying only valueGate', () => {
-        // raw IField objects, not Field instances: no deprecated getter
+    it('should honour the condition of a raw IField', () => {
+        // plain IField objects, not Field instances
         const fields = new Fields([
             { name: 'id' },
-            { name: 'secret', valueGate: eq('kind', 'public') },
+            { name: 'secret', condition: eq('kind', 'public') },
         ] as IField[]);
 
         expect(applyFieldConditions(fields, records)).toEqual([
             {
-                id: 1, 
-                name: 'first', 
-                kind: 'public', 
-                secret: 'visible', 
+                id: 1,
+                name: 'first',
+                kind: 'public',
+                secret: 'visible',
             },
             {
-                id: 2, 
-                name: 'second', 
-                kind: 'private', 
+                id: 2,
+                name: 'second',
+                kind: 'private',
             },
         ]);
         expect(compileFields(fields)(records[1])).toEqual({ id: 2 });

@@ -10,7 +10,6 @@ import type { ICondition, IFields } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,
-    getValueGate,
     isFilter,
     isFilters,
 } from '@rapiq/core';
@@ -175,9 +174,7 @@ export function buildSelection(
     // count as picks for the include-narrowing veto (#847), and a
     // whole level covers them anyway.
     for (const field of fields.value) {
-        const valueGate = getValueGate(field);
-
-        if (!valueGate || field.operator === FieldOperator.EXCLUDE) {
+        if (!field.condition || field.operator === FieldOperator.EXCLUDE) {
             continue;
         }
 
@@ -190,7 +187,7 @@ export function buildSelection(
 
         const operands : string[] = [];
 
-        collectConditionFields(valueGate, operands);
+        collectConditionFields(field.condition, operands);
 
         for (const operand of operands) {
             // ITSELF addresses the record (or bound element) itself,

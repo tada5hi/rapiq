@@ -14,9 +14,7 @@ import {
     Query,
     eq,
     hasFieldConditions,
-    pruneFieldsByRelations,
 } from '../../../src';
-import type { ICondition, IField } from '../../../src';
 
 function names(fields: { value: { name: string }[] }) : string[] {
     return fields.value.map((field) => field.name);
@@ -153,51 +151,15 @@ describe('src/parameter/fields/*.ts', () => {
         });
     });
 
-    describe('value gate', () => {
-        // an IField implemented before valueGate existed carries the value
-        // gate as `condition` only.
-        function legacyField(name: string, condition: ICondition) : IField {
-            const field : IField = {
-                name,
-                operator: undefined,
-                condition,
-                accept: (visitor) => visitor.visitField(field as Field),
-            };
-
-            return field;
-        }
-
-        it('should read the deprecated condition as the value gate', () => {
-            const condition = eq('visible', true);
-            const gated = new Field('secret', undefined, condition);
-            const plain = new Field('id');
-
-            expect(gated.valueGate).toBe(condition);
-            expect(gated.condition).toBe(gated.valueGate);
-            expect(plain.condition).toBe(plain.valueGate);
-            expect(plain.valueGate).toBeUndefined();
-        });
-
-        it('should honour a field carrying only the deprecated condition', () => {
-            const condition = eq('visible', true);
-            const legacy = new Fields([legacyField('secret', condition)]);
-
-            expect(hasFieldConditions(legacy)).toBe(true);
-            expect(() => new Fields([new Field('secret')]).merge(legacy)).toThrowError(MergeError);
-            expect(legacy.execute({ default: [], allowed: ['secret'] }).value[0]!.valueGate).toBe(condition);
-            expect(pruneFieldsByRelations(legacy, ['realm']).value[0]!.valueGate).toBe(condition);
-        });
-    });
-
     describe('execute with a name listed twice', () => {
         // the occurrences of one name collapse like a merge collision: the
-        // first survives, and a later one may not discard a value gate.
+        // first survives, and a later one may not discard a condition.
         const run = (fields: Fields) => [
             fields.execute({ default: [], allowed: ['secret'] }),
             fields.execute({ default: [], allowed: [] }),
         ];
 
-        it('should keep the value gate of the first occurrence', () => {
+        it('should keep the condition of the first occurrence', () => {
             const condition = eq('realm_id', 'a');
 
             for (const fields of [
@@ -206,12 +168,12 @@ describe('src/parameter/fields/*.ts', () => {
             ]) {
                 for (const output of run(fields)) {
                     expect(names(output)).toEqual(['secret']);
-                    expect(output.value[0]!.valueGate).toBe(condition);
+                    expect(output.value[0]!.condition).toBe(condition);
                 }
             }
         });
 
-        it('should refuse a later occurrence whose value gate would be discarded', () => {
+        it('should refuse a later occurrence whose condition would be discarded', () => {
             for (const fields of [
                 new Fields([new Field('secret'), new Field('secret', undefined, eq('realm_id', 'a'))]),
                 new Fields([

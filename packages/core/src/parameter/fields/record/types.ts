@@ -18,45 +18,37 @@ export interface IField {
     readonly operator: string | undefined;
 
     /**
-     * The field's value gate: the field is projected, but its value is
-     * only visible on rows satisfying this condition. Set by a schema
-     * `validate` / `validateMany` hook answering with an `ICondition`;
-     * never client-supplied, and never encoded onto the wire.
+     * The per-row condition of the field: the field is projected, but its
+     * value is only visible on rows satisfying this condition. Set by a
+     * schema `validate` / `validateMany` hook answering with an
+     * `ICondition`; never client-supplied, and never encoded onto the wire.
      *
      * The condition constrains the VALUE of this one field, never the
-     * row set: a gated field never removes a row at any level. The SQL
-     * backends cannot express that (a selection must stay a bare column
+     * row set: a field carrying one never removes a row at any level. The
+     * SQL backends cannot express that (a selection must stay a bare column
      * for entity hydration), so they project the column unconditionally
-     * and the value gate is applied after the fetch;
-     * `@rapiq/adapter-memory` honours it while projecting.
-     *
-     * Optional for an `IField` implemented before it existed, which
-     * carries the value gate as {@link condition}: read
-     * `valueGate ?? condition` from an arbitrary `IField`.
+     * and the condition is applied after the fetch; `@rapiq/adapter-memory`
+     * honours it while projecting.
      */
-    readonly valueGate?: ICondition | undefined;
+    readonly condition: ICondition | undefined;
 
     /**
-     * The value gate under its former name.
+     * Restricts which suffixes after `name.` a whole-prefix read returns:
+     * `ITSELF` is one suffix (e.g. 'department' for attributes.department).
      *
-     * @deprecated use {@link valueGate}; removed in v3 (#1052).
-     */
-    readonly condition?: ICondition | undefined;
-
-    /**
-     * The key gate of a whole-prefix read (`attributes`, with
-     * `'attributes.*'` allowed): a condition over the key name, every leaf
-     * naming the field `ITSELF` (`$this`), which stands for one key below
-     * the prefix (`app.theme`). A loaded key is exposed only when it
-     * satisfies the condition. It gates which keys the read exposes, never
-     * a row or a value: that is the value gate ({@link valueGate}).
+     * A whole-prefix read (`attributes`, with `'attributes.*'` allowed)
+     * returns every key below the prefix; with this condition it returns
+     * only the keys whose suffix satisfies it, so
+     * `not(eq(ITSELF, 'salary'))` hides `attributes.salary` and keeps
+     * every other key. Every leaf names `ITSELF`. It never removes a row
+     * or hides a value: that is {@link condition}.
      *
      * The answer of the governing schema's fields hook for the name
      * `'<prefix>.*'`; never client-supplied, and never encoded onto the
-     * wire. No adapter applies a key gate yet, so the parsers refuse a
+     * wire. No adapter applies it yet, so the parsers refuse a
      * whole-prefix read whose hook answers with one.
      */
-    readonly keyGate?: ICondition | undefined;
+    readonly nameSuffixCondition?: ICondition | undefined;
 
     accept<R>(visitor: IFieldVisitor<R>): R;
 }

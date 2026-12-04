@@ -101,7 +101,7 @@ describe('wildcard allow-list entries (expression)', () => {
         expect(query.sorts.value.map((sort) => [sort.name, sort.operator])).toEqual([['attributes.app.theme', 'DESC']]);
     });
 
-    it('judges a whole-prefix read under its wildcard entry, refusing a key gate', () => {
+    it('judges a whole-prefix read under its wildcard entry, refusing a name suffix condition', () => {
         const registry = buildRegistry();
 
         registry.add(defineSchema({
@@ -119,6 +119,6 @@ describe('wildcard allow-list entries (expression)', () => {
         expect(parser.parse({ fields: 'id,attributes' }, { schema: 'user' }).fields.value.map((field) => field.name))
             .toEqual(['id']);
         expect(new ExpressionParser(buildRegistry()).parse({ fields: 'id,attributes' }, { schema: 'user' }).fields.value
-            .map((field) => [field.name, field.keyGate])).toEqual([['id', undefined], ['attributes', undefined]]);
+            .map((field) => [field.name, field.nameSuffixCondition])).toEqual([['id', undefined], ['attributes', undefined]]);
     });
 });

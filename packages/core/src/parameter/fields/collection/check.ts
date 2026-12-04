@@ -19,8 +19,8 @@ export function isFields(input: unknown) : input is IFields {
 }
 
 /**
- * Whether any field of the selection carries a value gate (see
- * `IField.valueGate`). The gate is only applied while projecting
+ * Whether any field of the selection carries a visibility condition
+ * (see `IField.condition`). The condition is only applied while projecting
  * by `@rapiq/adapter-memory`; the SQL backends fetch the column for every row
  * and rely on the consumer running the fetched rows through
  * `applyFieldConditions` before serializing them. This is the check a
@@ -31,6 +31,6 @@ export function hasFieldConditions(input: IFields | { fields: IFields }) : boole
     const fields = isFields(input) ? input : input.fields;
 
     return fields.value.some(
-        (field) => typeof (field.valueGate ?? field.condition) !== 'undefined',
+        (field) => typeof field.condition !== 'undefined',
     );
 }

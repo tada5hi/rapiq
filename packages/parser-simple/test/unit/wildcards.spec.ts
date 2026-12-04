@@ -268,10 +268,10 @@ describe('wildcard allow-list entries', () => {
     });
 
     describe('whole-prefix read', () => {
-        const keyGate = not(eq(ITSELF, 'salary_band'));
+        const nameSuffixCondition = not(eq(ITSELF, 'salary_band'));
         // the documented shape: the wildcard entry names the whole-prefix
         // read, every other name a field or a named key.
-        const gated = (verdict: unknown) : Hook => (input) => Object.fromEntries(
+        const answering = (verdict: unknown) : Hook => (input) => Object.fromEntries(
             input.map((name) => [name, name === 'attributes.*' ? verdict : name !== 'attributes.salary']),
         ) as KeyValidationVerdictRecord;
 
@@ -279,7 +279,7 @@ describe('wildcard allow-list entries', () => {
             const field = new SimpleFieldsParser(buildRegistry()).parse('attributes', { schema: 'user' }).value[0] as IField;
 
             expect(field.name).toEqual('attributes');
-            expect(field.keyGate).toBeUndefined();
+            expect(field.nameSuffixCondition).toBeUndefined();
         });
 
         it('judges the wildcard entry once, alongside the named keys of its level', () => {
@@ -288,58 +288,58 @@ describe('wildcard allow-list entries', () => {
                 hook: (input) => {
                     seen.push(input);
 
-                    return gated(true)(input);
+                    return answering(true)(input);
                 },
             }));
 
             const output = parser.parse('id,attributes,attributes.department', { schema: 'user', throwOnFailure: true });
 
             expect(names(output)).toEqual(['id', 'attributes', 'attributes.department']);
-            expect(output.value.every((field) => typeof field.keyGate === 'undefined')).toBe(true);
+            expect(output.value.every((field) => typeof field.nameSuffixCondition === 'undefined')).toBe(true);
             expect(seen).toEqual([['id', 'attributes.*', 'attributes.department']]);
         });
 
         it('rejects the read on a false verdict like any field', () => {
-            const parser = new SimpleFieldsParser(buildRegistry({ hook: gated(false) }));
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: answering(false) }));
 
             expect(names(parser.parse('id,attributes', { schema: 'user' }))).toEqual(['id']);
             expect(issueCodes(() => parser.parse('id,attributes', { schema: 'user', throwOnFailure: true })))
                 .toEqual([ErrorCode.KEY_VALIDATE_REJECTED]);
         });
 
-        it('refuses a requested read whose hook answers a key gate', async () => {
-            const parser = new SimpleFieldsParser(buildRegistry({ hook: gated(keyGate) }));
+        it('refuses a requested read whose hook answers a name suffix condition', async () => {
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: answering(nameSuffixCondition) }));
 
             expect(names(parser.parse('id,attributes', { schema: 'user' }))).toEqual(['id']);
             expect(names(parser.parse('attributes', { schema: 'user' }))).toEqual(['id', 'name']);
             expect(issueCodes(() => parser.parse('id,attributes', { schema: 'user', throwOnFailure: true })))
                 .toEqual([ErrorCode.FEATURE_UNSUPPORTED]);
 
-            const async = new SimpleFieldsParser(buildRegistry({ hook: async (input) => gated(keyGate)(input) }));
+            const async = new SimpleFieldsParser(buildRegistry({ hook: async (input) => answering(nameSuffixCondition)(input) }));
 
             await expect(async.parseAsync('id,attributes', { schema: 'user', throwOnFailure: true }))
                 .rejects.toMatchObject({ issues: [{ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['attributes'] }] });
         });
 
-        it('refuses a key gate naming another field than ITSELF', () => {
-            const parser = new SimpleFieldsParser(buildRegistry({ hook: gated(eq('realm_id', 'a')) }));
+        it('refuses a name suffix condition naming another field than ITSELF', () => {
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: answering(eq('realm_id', 'a')) }));
 
             expect(names(parser.parse('id,attributes', { schema: 'user' }))).toEqual(['id']);
             expect(issueCodes(() => parser.parse('id,attributes', { schema: 'user', throwOnFailure: true })))
                 .toEqual([ErrorCode.KEY_VALIDATE_REJECTED]);
         });
 
-        it('keeps a named key judged per name, a condition gating its value', () => {
+        it('keeps a named key judged per name, its condition hiding the value on some rows', () => {
             const parser = new SimpleFieldsParser(buildRegistry({ hook: (input) => Object.fromEntries(input.map((name) => [name, name === 'attributes.salary' ? eq('realm_id', 'a') : true])) }));
 
             const field = parser.parse('attributes.salary', { schema: 'user' }).value[0] as IField;
 
-            expect(field.valueGate).toEqual(eq('realm_id', 'a'));
-            expect(field.keyGate).toBeUndefined();
+            expect(field.condition).toEqual(eq('realm_id', 'a'));
+            expect(field.nameSuffixCondition).toBeUndefined();
         });
 
-        it('serves a read listed in default, dropping it silently on a false verdict or a key gate', () => {
-            // every key for an admin, a key gate for everybody else
+        it('serves a read listed in default, dropping it silently on a false verdict or a name suffix condition', () => {
+            // every key for an admin, a name suffix condition for everybody else
             const parser = new SimpleFieldsParser(buildRegistry({
                 default: ['id', 'attributes'],
                 validate: (name, context) => {
@@ -347,7 +347,7 @@ describe('wildcard allow-list entries', () => {
                         return true;
                     }
 
-                    return (context as { admin?: boolean }).admin ? true : keyGate;
+                    return (context as { admin?: boolean }).admin ? true : nameSuffixCondition;
                 },
             }));
 
@@ -363,12 +363,12 @@ describe('wildcard allow-list entries', () => {
                 context: {}, 
             })))
                 .toEqual(['id']);
-            expect(names(new SimpleFieldsParser(buildRegistry({ hook: gated(false), default: ['id', 'attributes'] }))
+            expect(names(new SimpleFieldsParser(buildRegistry({ hook: answering(false), default: ['id', 'attributes'] }))
                 .parse(undefined, { schema: 'user', throwOnFailure: true }))).toEqual(['id']);
         });
 
-        it('drops a key-gated default read the fallback re-derives, reporting the requested one only', () => {
-            const parser = new SimpleFieldsParser(buildRegistry({ hook: gated(keyGate), default: ['id', 'attributes'] }));
+        it('drops a default read with a name suffix condition the fallback re-derives, reporting the requested one only', () => {
+            const parser = new SimpleFieldsParser(buildRegistry({ hook: answering(nameSuffixCondition), default: ['id', 'attributes'] }));
 
             expect(names(parser.parse('attributes', { schema: 'user' }))).toEqual(['id']);
             expect(issueCodes(() => parser.parse('attributes', { schema: 'user', throwOnFailure: true })))
@@ -406,7 +406,7 @@ describe('wildcard allow-list entries', () => {
                 seen: [['attributes.*', 'user'], ['attributes.department', 'user'], ['attributes.salary', 'user']],
             });
             expect(parse(false).names).toEqual(['id', 'user.attributes.department']);
-            expect(parse(keyGate).names).toEqual(['id', 'user.attributes.department']);
+            expect(parse(nameSuffixCondition).names).toEqual(['id', 'user.attributes.department']);
         });
 
         it('judges a read below a relation by the related schema, in its scope', () => {
@@ -415,7 +415,7 @@ describe('wildcard allow-list entries', () => {
                 validate: (name, _context, scope) => {
                     seen.push([name, scope.path]);
 
-                    return name === 'attributes.*' ? keyGate : true;
+                    return name === 'attributes.*' ? nameSuffixCondition : true;
                 },
             }));
 

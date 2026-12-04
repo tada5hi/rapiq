@@ -46,7 +46,8 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
  * a key-value relation, whose level never fails closed (see `refuseEmptied`).
  * `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
  * the hook judges its wildcard entry (`attributes.*`), and a condition it
- * answers is the read's key gate (see `refuseKeyGates`).
+ * answers restricts which suffixes the read returns (see
+ * `refuseNameSuffixConditions`).
  */
 type FieldObligation = PendingKeyValidation & {
     implicit?: boolean,
@@ -185,7 +186,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
-        this.refuseKeyGates(pending, conditions, rejected, scope);
+        this.refuseNameSuffixConditions(pending, conditions, rejected, scope);
 
         let result = this.prune(output, rejected, conditions);
 
@@ -200,7 +201,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 issueCollector,
             });
 
-            this.refuseKeyGates(fallback.pending, fallbackConditions, fallbackRejected, scope);
+            this.refuseNameSuffixConditions(fallback.pending, fallbackConditions, fallbackRejected, scope);
 
             result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
             pending.push(...fallback.pending);
@@ -244,7 +245,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         });
 
-        this.refuseKeyGates(pending, conditions, rejected, scope);
+        this.refuseNameSuffixConditions(pending, conditions, rejected, scope);
 
         let result = this.prune(output, rejected, conditions);
 
@@ -259,7 +260,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 issueCollector,
             });
 
-            this.refuseKeyGates(fallback.pending, fallbackConditions, fallbackRejected, scope);
+            this.refuseNameSuffixConditions(fallback.pending, fallbackConditions, fallbackRejected, scope);
 
             result = this.prune(fallback.output, fallbackRejected, fallbackConditions);
             pending.push(...fallback.pending);
@@ -281,18 +282,19 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
     /**
      * A condition the hook answers for the wildcard entry of a whole-prefix
-     * read (`attributes.*`) is the read's key gate (`IField.keyGate`). No
-     * adapter applies a key gate yet, so such a read is refused rather than
-     * served with every key: one the client requested under the failure
-     * policy of its scope, as `FEATURE_UNSUPPORTED` (recorded when
-     * throwing, dropped otherwise); one the schema projects itself (its
-     * `default` or `allowed` expansion) is dropped silently, like a name of
-     * that expansion a hook rejects, since the client never asked for it.
-     * Either way its path joins `rejected` and leaves `conditions`.
+     * read (`attributes.*`) restricts which suffixes the read returns
+     * (`IField.nameSuffixCondition`). No adapter applies one yet, so such a
+     * read is refused rather than served with every key: one the client
+     * requested under the failure policy of its scope, as
+     * `FEATURE_UNSUPPORTED` (recorded when throwing, dropped otherwise);
+     * one the schema projects itself (its `default` or `allowed`
+     * expansion) is dropped silently, like a name of that expansion a hook
+     * rejects, since the client never asked for it. Either way its path
+     * joins `rejected` and leaves `conditions`.
      *
      * @internal
      */
-    protected refuseKeyGates<
+    protected refuseNameSuffixConditions<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
         pending: FieldObligation[],
@@ -314,7 +316,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
             scope.refuse({
                 code: ErrorCode.FEATURE_UNSUPPORTED,
-                message: ErrorMessage.keyGateUnsupported(entry.path),
+                message: ErrorMessage.nameSuffixConditionUnsupported(entry.path),
                 path: toIssuePath(entry.path),
                 key: entry.path,
                 throwOnFailure: entry.throwOnFailure,
@@ -569,7 +571,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     return field;
                 }
 
-                return new Field(field.name, field.operator, condition, field.keyGate);
+                return new Field(field.name, field.operator, condition, field.nameSuffixCondition);
             }));
     }
 

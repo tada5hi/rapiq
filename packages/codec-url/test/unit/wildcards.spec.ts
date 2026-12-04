@@ -92,21 +92,21 @@ describe('wildcard keys through the URL codec', () => {
         expect(decoded.sorts.value.map((sort) => [sort.name, sort.operator])).toEqual([['attributes.app.theme', 'DESC']]);
     });
 
-    it('never encodes a key gate, in either dialect', () => {
+    it('never encodes a name suffix condition, in either dialect', () => {
         const registry = buildRegistry();
-        const gated = defineQuery({ fields: new Fields([new Field('attributes', undefined, undefined, not(eq(ITSELF, 'salary')))]) });
+        const restricted = defineQuery({ fields: new Fields([new Field('attributes', undefined, undefined, not(eq(ITSELF, 'salary')))]) });
 
         for (const encode of [
-            () => createURLCodec(registry).encode(gated),
-            () => createURLCodec(registry).encode(gated, { codec: URL_SIMPLE_CODEC }),
-            () => createURLCodec(registry).encode(gated, { schema: 'user' }),
-            () => new SimpleURLEncoder(registry).encodeFields(gated.fields),
+            () => createURLCodec(registry).encode(restricted),
+            () => createURLCodec(registry).encode(restricted, { codec: URL_SIMPLE_CODEC }),
+            () => createURLCodec(registry).encode(restricted, { schema: 'user' }),
+            () => new SimpleURLEncoder(registry).encodeFields(restricted.fields),
         ]) {
             expect(encode).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
         }
     });
 
-    it('round-trips a whole-prefix read, refusing one whose hook answers a key gate', () => {
+    it('round-trips a whole-prefix read, refusing one whose hook answers a name suffix condition', () => {
         const plain = defineQuery({
             fields: new Fields([
                 new Field('attributes'),
@@ -117,16 +117,16 @@ describe('wildcard keys through the URL codec', () => {
         const codec = createURLCodec(buildRegistry());
         const decoded = codec.decode(codec.encode(plain, { schema: 'user' })!, { schema: 'user', throwOnFailure: true })!;
 
-        expect(decoded.fields.value.map((item) => [item.name, item.operator, item.keyGate])).toEqual([
+        expect(decoded.fields.value.map((item) => [item.name, item.operator, item.nameSuffixCondition])).toEqual([
             ['attributes', undefined, undefined],
             ['attributes.salary', FieldOperator.EXCLUDE, undefined],
         ]);
 
-        const gating = createURLCodec(buildRegistry((name) => (name === 'attributes.*' ? not(eq(ITSELF, 'salary')) : true)));
+        const restricting = createURLCodec(buildRegistry((name) => (name === 'attributes.*' ? not(eq(ITSELF, 'salary')) : true)));
 
-        expect(() => gating.decode('fields=id,attributes', { schema: 'user', throwOnFailure: true }))
+        expect(() => restricting.decode('fields=id,attributes', { schema: 'user', throwOnFailure: true }))
             .toThrow(expect.objectContaining({ issues: [expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['attributes'] })] }));
-        expect(gating.decode('fields=id,attributes', { schema: 'user' })!.fields.value.map((item) => item.name))
+        expect(restricting.decode('fields=id,attributes', { schema: 'user' })!.fields.value.map((item) => item.name))
             .toEqual(['id']);
     });
 });
