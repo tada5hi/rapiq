@@ -19,7 +19,7 @@ import type { GraphModel, SchemaModel } from './model';
 import { buildRegistry } from './model';
 import { checkPath } from './oracle';
 import type { Parser } from './parse';
-import { describeThrow } from './parse';
+import { describeThrow, parseRuns } from './parse';
 import type { AbstractCondition } from './render';
 import { toExpression, toMongo, toSimple } from './render';
 
@@ -248,10 +248,7 @@ async function check(
             throwOnFailure,
             parameters: ['relations', 'sorts', 'filters'],
         };
-        const runs : [string, () => Promise<Query>][] = [
-            ['parse', () => Promise.try(() => parser.parse(data, options))],
-            ['parseAsync', () => parser.parseAsync(data, options)],
-        ];
+        const runs = parseRuns(parser, data, options);
         const traversal = traversed(attempt(unhooked, data, { ...options, throwOnFailure: false }));
 
         for (const [method, run] of runs) {

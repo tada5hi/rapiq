@@ -19,7 +19,7 @@ import type { GraphModel, SchemaModel } from './model';
 import { buildRegistry } from './model';
 import { checkPath } from './oracle';
 import type { Parser } from './parse';
-import { describeThrow } from './parse';
+import { describeThrow, parseRuns } from './parse';
 
 type Dialect = {
     name: string,
@@ -252,10 +252,7 @@ describe('policy/fields', () => {
                 throwOnFailure,
                 parameters: ['relations', 'fields'],
             };
-            const runs : [string, () => Promise<Query>][] = [
-                ['parse', () => Promise.try(() => parser.parse(data, options))],
-                ['parseAsync', () => parser.parseAsync(data, options)],
-            ];
+            const runs = parseRuns(parser, data, options);
             const reference = attempt(unhooked, data, options);
 
             for (const [method, run] of runs) {

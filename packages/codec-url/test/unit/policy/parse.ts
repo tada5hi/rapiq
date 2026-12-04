@@ -21,3 +21,18 @@ export type Parser = {
 export function describeThrow(error: unknown) : string {
     return Error.isError(error) ? `${error.constructor.name}: ${error.message}` : String(error);
 }
+
+/**
+ * Both entry points of `parser` on the same input, each as a promise, so
+ * a synchronous throw and an async rejection are caught alike.
+ */
+export function parseRuns(
+    parser: Parser,
+    data: Record<string, unknown>,
+    options: ParseQueryOptions,
+) : [string, () => Promise<Query>][] {
+    return [
+        ['parse', () => Promise.try(() => parser.parse(data, options))],
+        ['parseAsync', () => parser.parseAsync(data, options)],
+    ];
+}

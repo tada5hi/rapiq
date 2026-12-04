@@ -20,7 +20,7 @@ import { buildRegistry } from './model';
 import type { Verdict } from './oracle';
 import { checkArrayTarget, checkInteriorPath, checkPath } from './oracle';
 import type { Parser } from './parse';
-import { describeThrow } from './parse';
+import { describeThrow, parseRuns } from './parse';
 import type { AbstractCondition } from './render';
 import { toExpression, toMongo, toSimple } from './render';
 
@@ -100,10 +100,7 @@ describe('policy/filters', () => {
                 throwOnFailure,
                 parameters: ['relations', 'filters'],
             };
-            const runs : [string, () => Promise<Query>][] = [
-                ['parse', () => Promise.try(() => parser.parse({ filters }, options))],
-                ['parseAsync', () => parser.parseAsync({ filters }, options)],
-            ];
+            const runs = parseRuns(parser, { filters }, options);
 
             for (const [method, run] of runs) {
                 const label = `${dialect}.${method} ${JSON.stringify(filters)}`;
