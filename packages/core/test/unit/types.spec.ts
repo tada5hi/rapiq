@@ -10,6 +10,7 @@ import { defineSchema } from '../../src';
 import type {
     ArrayKeys,
     FieldKeys,
+    KeyValueKeys,
     NestedKeys,
     NestedResourceKeys,
     ParameterSchema,
@@ -112,6 +113,35 @@ describe('src/types.ts', () => {
 
             expect(keys).toBeDefined();
             expect(invalid).toBeDefined();
+        });
+    });
+
+    describe('KeyValueKeys', () => {
+        it('should admit string-indexed map properties only (#1039)', () => {
+            type Profile = {
+                id: string,
+                name: string,
+                attributes?: Record<string, unknown> | null,
+                settings: Record<string, string>[],
+                realm: { id: string },
+                bag: BagUserPermission,
+            };
+
+            const keys: KeyValueKeys<Profile>[] = ['attributes'];
+
+            // @ts-expect-error a scalar column is not a key-value relation
+            const scalar: KeyValueKeys<Profile>[] = ['name'];
+            // @ts-expect-error a record with declared keys is a resource
+            const record: KeyValueKeys<Profile>[] = ['realm'];
+            // @ts-expect-error an array of maps is a JSON array column
+            const array: KeyValueKeys<Profile>[] = ['settings'];
+            // @ts-expect-error an entity carrying an index signature is a resource (#789)
+            const bag: KeyValueKeys<Profile>[] = ['bag'];
+
+            expectTypeOf<KeyValueKeys<Profile>>().toEqualTypeOf<'attributes'>();
+
+            expect(keys).toEqual(['attributes']);
+            expect([scalar, record, array, bag]).toBeDefined();
         });
     });
 

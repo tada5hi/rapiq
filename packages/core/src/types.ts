@@ -161,6 +161,33 @@ export type SimpleResourceKeys<
 }[keyof T & string];
 
 /**
+ * The keys of `T` holding a pure string-indexed map (`Record<string, unknown>`,
+ * optional or nullable): the read shape a key-value relation mounts, e.g.
+ * `attributes: { department: 'sales' }`. A record with declared keys is a
+ * resource ({@link SimpleResourceKeys}) and an array of maps is a JSON array
+ * column, so neither qualifies. A JSON column typed as such a map is
+ * structurally identical; listing it as a key-value relation is caller error.
+ * Not recursive: one level of conditional types per key.
+ */
+export type KeyValueKeys<
+    T extends Record<PropertyKey, any>,
+> = {
+    [Key in keyof T & string]: NonNullable<T[Key]> extends ReadonlyArray<any> ?
+        never :
+        NonNullable<T[Key]> extends Record<PropertyKey, any> ?
+            (
+                string extends keyof NonNullable<T[Key]> ?
+                    (
+                        [KnownKeys<NonNullable<T[Key]>>] extends [never] ?
+                            Key :
+                            never
+                    ) :
+                    never
+            ) :
+            never
+}[keyof T & string];
+
+/**
  * Keys a `fields` projection may list: scalar/leaf columns ({@link SimpleKeys})
  * plus record/array-shaped keys ({@link SimpleResourceKeys}). The latter covers
  * concrete-typed json columns (e.g. `{ k: string }[]`) — single columns at the
