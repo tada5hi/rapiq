@@ -75,7 +75,7 @@ type IsRecursiveValue<T> = T extends Date ?
  * A property is a *resource* (relation target) when it is a record that carries
  * at least one explicitly-declared key. Proper records qualify, and so does an
  * entity that additionally carries a dynamic-attribute index signature (see
- * #789) — the bag guard {@link IsRecursiveValue} still stops the recursion,
+ * #789): the bag guard {@link IsRecursiveValue} still stops the recursion,
  * but it must not drop the relation key itself. A pure index-signature bag
  * (`Record<string, any>`, e.g. a JSON column) has no declared structure and is
  * therefore not a relation — it stays a leaf field.
