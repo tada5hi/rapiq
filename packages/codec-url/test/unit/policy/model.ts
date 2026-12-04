@@ -28,6 +28,8 @@ export type SchemaModel = {
     /** fields hook as validateMany instead of validate */
     batched: boolean,
     allowed: Record<'fields' | 'filters' | 'sorts', string[] | undefined>,
+    /** fields.default (own columns) */
+    fieldsDefault: string[] | undefined,
     relationsAllowed: string[] | undefined,
     relationsDefault: string[] | undefined,
     filtersRelations: string[] | undefined,
@@ -94,6 +96,7 @@ export function buildRegistry(model: GraphModel) : SchemaRegistry {
             schemaMapping: { ...schema.relations },
             fields: {
                 allowed: schema.allowed.fields,
+                default: schema.fieldsDefault,
                 mapping: schema.mapping.fields,
                 ...buildFieldsHooks(schema),
             },

@@ -184,6 +184,23 @@ function walk(
 }
 
 /**
+ * The effective fields allow-list: `allowed` and `default` together, and
+ * either one alone when only it is declared (schemas.md, Strict mode:
+ * "validated against both lists"). A default name reaches the response
+ * through the implicit projection anyway, where the fields hook judges it.
+ */
+function fieldsAllowList(schema: SchemaModel) : string[] | undefined {
+    if (
+        typeof schema.allowed.fields === 'undefined' &&
+        typeof schema.fieldsDefault === 'undefined'
+    ) {
+        return undefined;
+    }
+
+    return [...(schema.allowed.fields ?? []), ...(schema.fieldsDefault ?? [])];
+}
+
+/**
  * A leaf inside the parameter's allow-list, not denied by the parameter's
  * hook (schemas.md, Per-parameter options, Validate hooks). Without an
  * allow-list the parameter is open: any syntactically valid key passes,
@@ -197,7 +214,7 @@ function checkLeaf(schema: SchemaModel, parameter: Leaf, name: string) : Verdict
         return refuse(`key-value relation '${name}' of '${schema.name}' is not at the query root`);
     }
 
-    const list = schema.allowed[parameter];
+    const list = parameter === 'fields' ? fieldsAllowList(schema) : schema.allowed[parameter];
 
     if (typeof list === 'undefined') {
         if (schema.strict) {

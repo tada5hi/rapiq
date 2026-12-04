@@ -143,15 +143,22 @@ function nameCandidates(schema: SchemaModel | undefined, root: boolean) : string
 }
 
 /**
- * Names that resolve at the level: its allowed (or, open, declared)
- * columns, preferred so a run projects real fields.
+ * Names that resolve at the level: its allowed and default (or, open,
+ * declared) columns, preferred so a run projects real fields.
  */
 function preferred(schema: SchemaModel | undefined) : string[] {
     if (!schema) {
         return [];
     }
 
-    return schema.allowed.fields ?? schema.columns;
+    if (
+        typeof schema.allowed.fields === 'undefined' &&
+        typeof schema.fieldsDefault === 'undefined'
+    ) {
+        return schema.columns;
+    }
+
+    return [...new Set([...(schema.allowed.fields ?? []), ...(schema.fieldsDefault ?? [])])];
 }
 
 function groupCandidates(model: GraphModel) : string[][] {

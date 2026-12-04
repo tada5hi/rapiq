@@ -147,6 +147,7 @@ function schemaModel(
             filters: optional(fc.subarray(skeleton.columns)),
             sorts: optional(fc.subarray(skeleton.columns)),
         }),
+        fieldsDefault: optional(fc.subarray(skeleton.columns)),
         relationsAllowed: optional(fc.subarray(relationLike)),
         relationsDefault: optional(fc.subarray(relationLike)),
         filtersRelations: optional(fc.subarray(relationLike)),

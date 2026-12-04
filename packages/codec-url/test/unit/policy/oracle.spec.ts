@@ -22,6 +22,7 @@ function schema(name: string, input: Partial<SchemaModel> = {}) : SchemaModel {
             filters: undefined,
             sorts: undefined,
         },
+        fieldsDefault: undefined,
         relationsAllowed: undefined,
         relationsDefault: undefined,
         filtersRelations: undefined,
@@ -204,6 +205,24 @@ describe('policy/oracle', () => {
     });
 
     describe('leaf', () => {
+        it('counts a fields default as allowed, and a default alone as the allow-list', () => {
+            const both = graph({ s0: { allowed: { ...schema('s0').allowed, fields: ['id'] }, fieldsDefault: ['name'] } });
+            const only = graph({ s0: { fieldsDefault: ['name'] } });
+
+            expect(checkPath(both, 'fields', 'id').permitted).toBe(true);
+            expect(checkPath(both, 'fields', 'name').permitted).toBe(true);
+            expect(checkPath(both, 'fields', 'secret').permitted).toBe(false);
+            expect(checkPath(only, 'fields', 'name').permitted).toBe(true);
+            expect(checkPath(only, 'fields', 'secret').permitted).toBe(false);
+
+            // the fields hook still judges a default name
+            const denied = graph({ s0: { fieldsDefault: ['name'], deny: { ...schema('s0').deny, fields: ['name'] } } });
+
+            expect(checkPath(denied, 'fields', 'name').permitted).toBe(false);
+            // filters and sorts know no fields default
+            expect(checkPath(only, 'filters', 'secret').permitted).toBe(true);
+        });
+
         it('permits any column of an open schema and refuses it under strict', () => {
             expect(checkPath(graph(), 'sorts', 'secret').permitted).toBe(true);
             expect(checkPath(graph({ s0: { strict: true } }), 'sorts', 'secret').permitted).toBe(false);
