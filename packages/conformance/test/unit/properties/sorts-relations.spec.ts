@@ -11,17 +11,17 @@ import { isObject, isParseError } from '@rapiq/core';
 import { ExpressionParser } from '@rapiq/parser-expression';
 import { MongoParser } from '@rapiq/parser-mongo';
 import { SimpleParser } from '@rapiq/parser-simple';
-import { relationsInput, sortsInput, traversalInput } from './arbitraries/request';
-import { graphModel } from './arbitraries/schema';
-import { collectFilterPaths } from './collect';
-import { PROPERTY_PARAMETERS } from './config';
-import type { GraphModel, SchemaModel } from './model';
-import { buildRegistry } from './model';
-import { checkPath } from './oracle';
-import type { Parser } from './parse';
-import { describeThrow, parseRuns } from './parse';
-import type { AbstractCondition } from './render';
-import { toExpression, toMongo, toSimple } from './render';
+import { relationsInput, sortsInput, traversalInput } from '../../arbitraries/request';
+import { graphModel } from '../../model/arbitrary';
+import { collectFilterPaths } from '../../support/collect';
+import { PROPERTY_PARAMETERS } from '../../support/config';
+import type { GraphModel, SchemaModel } from '../../model/model';
+import { buildRegistry } from '../../model/model';
+import { checkPath } from '../../oracle/oracle';
+import type { Parser } from '../../support/parse';
+import { describeThrow, parseRuns } from '../../support/parse';
+import type { AbstractCondition } from '../../support/render';
+import { toExpression, toMongo, toSimple } from '../../support/render';
 
 type Request = {
     sorts?: string[],

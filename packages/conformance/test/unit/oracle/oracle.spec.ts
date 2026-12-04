@@ -6,8 +6,8 @@
  */
 
 import { ITSELF } from '@rapiq/core';
-import type { GraphModel, SchemaModel } from './model';
-import { checkArrayTarget, checkInteriorPath, checkPath } from './oracle';
+import type { GraphModel, SchemaModel } from '../../model/model';
+import { checkArrayTarget, checkInteriorPath, checkPath } from '../../oracle/oracle';
 
 function schema(name: string, input: Partial<SchemaModel> = {}) : SchemaModel {
     return {

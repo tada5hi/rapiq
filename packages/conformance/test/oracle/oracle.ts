@@ -6,7 +6,7 @@
  */
 
 import { ITSELF } from '@rapiq/core';
-import type { GraphModel, Parameter, SchemaModel } from './model';
+import type { GraphModel, Parameter, SchemaModel } from '../model/model';
 
 /*
  * The independent schema policy oracle. Every rule is read off the

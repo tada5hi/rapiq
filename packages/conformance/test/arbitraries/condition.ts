@@ -7,12 +7,12 @@
 
 import { fc } from '@fast-check/vitest';
 import { ITSELF } from '@rapiq/core';
-import type { GraphModel, SchemaModel } from '../model';
-import { checkArrayTarget, checkInteriorPath, checkPath } from '../oracle';
-import type { AbstractCondition, LeafOperator } from '../render';
-import { COLUMN_POOL, KEY_VALUE_POOL, RELATION_POOL } from './schema';
+import type { GraphModel, SchemaModel } from '../model/model';
+import { checkArrayTarget, checkInteriorPath, checkPath } from '../oracle/oracle';
+import type { AbstractCondition, LeafOperator } from '../support/render';
+import { COLUMN_POOL, KEY_VALUE_POOL, RELATION_POOL } from '../model/arbitrary';
 
-export type { AbstractCondition } from '../render';
+export type { AbstractCondition } from '../support/render';
 
 const MAX_DEPTH = 3;
 

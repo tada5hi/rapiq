@@ -11,15 +11,15 @@ import { FieldOperator, isParseError } from '@rapiq/core';
 import { ExpressionParser } from '@rapiq/parser-expression';
 import { MongoParser } from '@rapiq/parser-mongo';
 import { SimpleParser } from '@rapiq/parser-simple';
-import type { FieldsInput } from './arbitraries/fields';
-import { fieldsInput } from './arbitraries/fields';
-import { graphModel } from './arbitraries/schema';
-import { PROPERTY_PARAMETERS } from './config';
-import type { GraphModel, SchemaModel } from './model';
-import { buildRegistry } from './model';
-import { checkPath } from './oracle';
-import type { Parser } from './parse';
-import { describeThrow, parseRuns } from './parse';
+import type { FieldsInput } from '../../arbitraries/fields';
+import { fieldsInput } from '../../arbitraries/fields';
+import { graphModel } from '../../model/arbitrary';
+import { PROPERTY_PARAMETERS } from '../../support/config';
+import type { GraphModel, SchemaModel } from '../../model/model';
+import { buildRegistry } from '../../model/model';
+import { checkPath } from '../../oracle/oracle';
+import type { Parser } from '../../support/parse';
+import { describeThrow, parseRuns } from '../../support/parse';
 
 type Dialect = {
     name: string,

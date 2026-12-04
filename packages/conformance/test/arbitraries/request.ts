@@ -6,15 +6,15 @@
  */
 
 import { fc } from '@fast-check/vitest';
-import type { GraphModel, SchemaModel } from '../model';
-import type { AbstractCondition } from '../render';
+import type { GraphModel, SchemaModel } from '../model/model';
+import type { AbstractCondition } from '../support/render';
 import {
     ALIAS_POOL,
     COLUMN_POOL,
     KEY_VALUE_KEY_POOL,
     KEY_VALUE_POOL,
     RELATION_POOL,
-} from './schema';
+} from '../model/arbitrary';
 
 const UNKNOWN = 'unknown';
 const RESERVED = '__proto__';

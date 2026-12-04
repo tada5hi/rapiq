@@ -1,0 +1,31 @@
+{
+    "name": "@rapiq/conformance",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Property-based policy conformance suite: generated schemas and requests checked against an independent policy oracle in every parser dialect.",
+    "type": "module",
+    "devDependencies": {
+        "@rapiq/core": "*",
+        "@rapiq/parser-expression": "*",
+        "@rapiq/parser-mongo": "*",
+        "@rapiq/parser-simple": "*"
+    },
+    "peerDependencies": {
+        "@rapiq/core": "*",
+        "@rapiq/parser-expression": "*",
+        "@rapiq/parser-mongo": "*",
+        "@rapiq/parser-simple": "*"
+    },
+    "scripts": {
+        "build:types": "tsc --noEmit -p tsconfig.json",
+        "build": "npm run build:types",
+        "test": "vitest --config test/vitest.config.ts --run",
+        "test:coverage": "vitest --config test/vitest.config.ts --run"
+    },
+    "author": {
+        "name": "Peter Placzek",
+        "email": "contact@tada5hi.net",
+        "url": "https://tada5hi.net"
+    },
+    "license": "MIT"
+}

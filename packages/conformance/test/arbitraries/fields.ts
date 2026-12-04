@@ -7,14 +7,14 @@
 
 import { fc } from '@fast-check/vitest';
 import { DEFAULT_ID } from '@rapiq/core';
-import type { GraphModel, SchemaModel } from '../model';
+import type { GraphModel, SchemaModel } from '../model/model';
 import {
     ALIAS_POOL,
     COLUMN_POOL,
     KEY_VALUE_KEY_POOL,
     KEY_VALUE_POOL,
     RELATION_POOL,
-} from './schema';
+} from '../model/arbitrary';
 
 const UNKNOWN = 'unknown';
 const RESERVED = '__proto__';

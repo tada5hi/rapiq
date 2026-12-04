@@ -6,7 +6,7 @@
  */
 
 import { fc } from '@fast-check/vitest';
-import type { GraphModel, Parameter, SchemaModel } from '../model';
+import type { GraphModel, Parameter, SchemaModel } from './model';
 
 /*
  * The name pools are pairwise disjoint, so a mapping alias can never

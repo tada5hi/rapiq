@@ -6,10 +6,10 @@
  */
 
 import { fc, test } from '@fast-check/vitest';
-import { graphModel } from './arbitraries/schema';
-import { PROPERTY_PARAMETERS } from './config';
-import type { Parameter } from './model';
-import { buildRegistry } from './model';
+import { graphModel } from '../../model/arbitrary';
+import { PROPERTY_PARAMETERS } from '../../support/config';
+import type { Parameter } from '../../model/model';
+import { buildRegistry } from '../../model/model';
 
 const PARAMETERS : Parameter[] = ['fields', 'filters', 'sorts', 'relations'];
 
