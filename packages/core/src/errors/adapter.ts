@@ -6,8 +6,10 @@ import type { AdapterErrorOptions } from './types';
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { markInstanceof } from '@ebec/core';
 import { isObject } from '../utils';
 import { BaseError } from './base';
+import { ADAPTER_ERROR_MARKER } from './check';
 import { ErrorCode } from './code';
 import { ErrorMessage } from './messages';
 
@@ -21,6 +23,8 @@ export class AdapterError extends BaseError {
         }
 
         super(message || 'An adapter error has occurred.');
+
+        markInstanceof(this, ADAPTER_ERROR_MARKER);
 
         this.feature = isObject(message) ? message.feature : undefined;
     }

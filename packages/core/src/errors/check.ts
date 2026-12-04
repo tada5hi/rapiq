@@ -32,6 +32,8 @@ export const BASE_ERROR_MARKER : unique symbol = Symbol.for('@rapiq/core/error')
 
 export const PARSE_ERROR_MARKER : unique symbol = Symbol.for('@rapiq/core/error/parse');
 
+export const ADAPTER_ERROR_MARKER : unique symbol = Symbol.for('@rapiq/core/error/adapter');
+
 /**
  * Whether the value is an error this library raised.
  *
@@ -47,4 +49,13 @@ export function isBaseError(input: unknown) : input is IBaseError {
  */
 export function isParseError(input: unknown) : input is IParseError {
     return matchesInstanceof(input, PARSE_ERROR_MARKER);
+}
+
+/**
+ * Whether the value is an error a backend adapter raised. Tells an
+ * adapter's `KEY_VALUE_INVALID` (a client operand the column cannot
+ * hold) apart from the build layer's, which a server-built query raises.
+ */
+export function isAdapterError(input: unknown) : input is IBaseError {
+    return matchesInstanceof(input, ADAPTER_ERROR_MARKER);
 }
