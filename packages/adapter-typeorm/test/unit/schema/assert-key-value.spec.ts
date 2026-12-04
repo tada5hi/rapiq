@@ -5,12 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { and, defineSchema, eq } from '@rapiq/core';
+import {
+    AdapterError,
+    and,
+    defineSchema,
+    eq,
+} from '@rapiq/core';
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
-import { flatKeyValueMount } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
-import type { TypeormKeyValueTable } from '../../../src';
-import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
+import type { TypeormKeyTableResolverOptions } from '../../../src';
+import { SchemaEntityMismatchError, assertSchemaMatchesEntity, keyTableResolver } from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
 import {
     Account,
@@ -22,13 +26,15 @@ import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
 
 function createTable(
-    overrides: Partial<TypeormKeyValueTable<UserAttribute>> = {},
-) : TypeormKeyValueTable<UserAttribute> {
+    overrides: Partial<TypeormKeyTableResolverOptions<UserAttribute>> = {},
+) : TypeormKeyTableResolverOptions<UserAttribute> {
     return {
         target: UserAttribute,
         foreignKey: 'userId',
+        // declared: a broken foreignKey would leave no owner to infer.
+        parent: User,
         condition: eq('kind', 'internal'),
-        mount: flatKeyValueMount(['clientId', 'tokenUrl']),
+        keys: ['clientId', 'tokenUrl'],
         decode: (row) => row.value,
         encode: (operand) => ({ value: String(operand) }),
         ...overrides,
@@ -56,11 +62,11 @@ describe('src/schema/assert.ts (key-value tables)', () => {
 
     const run = (
         options: SchemaOptions,
-        keyValueTables?: TypeormKeyValueTable<any>[],
+        keyValueTables?: TypeormKeyTableResolverOptions<any>[],
     ) => () => assertSchemaMatchesEntity(
         defineSchema({ name: 'user', ...options }),
         dataSource.getMetadata(User),
-        { keyValueTables },
+        { keyResolvers: keyValueTables?.map((item) => keyTableResolver(item)) },
     );
 
     it('should accept served names in fields and filters only with the table', () => {
@@ -83,7 +89,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             schema,
             User,
             dataSource,
-            { keyValueTables: [createTable()] },
+            { keyResolvers: [createTable()].map((item) => keyTableResolver(item)) },
         )).not.toThrow();
     });
 
@@ -103,7 +109,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
         expect(grabKeys(run({
             fields: { allowed: ['id', 'clientId'] },
             filters: { allowed: ['clientId'] },
-        }, [createTable({ mount: flatKeyValueMount(['clientId', 'tokenUrl']) })])))
+        }, [createTable({ keys: ['clientId', 'tokenUrl'] })])))
             .toEqual(['tokenUrl']);
     });
 
@@ -111,19 +117,25 @@ describe('src/schema/assert.ts (key-value tables)', () => {
         expect(run({ filters: { allowed: ['clientId'] } }, [createTable()])).not.toThrow();
     });
 
-    it('should skip coverage of a table without names', () => {
-        const mount = { ...flatKeyValueMount(['clientId']), names: undefined };
-
+    it('should skip coverage of a prefix, which serves no closed names', () => {
         expect(run({
-            fields: { allowed: ['id'] },
+            fields: { allowed: ['id', 'extras.*'] },
             filters: { allowed: ['id'] },
-        }, [createTable({ mount })])).not.toThrow();
+        }, [createTable({ keys: undefined, prefix: 'extras' })])).not.toThrow();
+    });
+
+    it('should report a prefix no wildcard entry admits', () => {
+        expect(grabKeys(run({ fields: { allowed: ['id'] } }, [createTable({ keys: undefined, prefix: 'extras' })]))).toEqual(['UserAttribute.mount:extras']);
+    });
+
+    it('should report a wildcard entry neither a column nor a prefix serves', () => {
+        expect(grabKeys(run({ fields: { allowed: ['id', 'extras.*'] } }))).toEqual(['extras.*']);
     });
 
     it('should report a served name that is also a column or relation', () => {
-        expect(grabKeys(run({}, [createTable({ mount: flatKeyValueMount(['email']) })])))
+        expect(grabKeys(run({}, [createTable({ keys: ['email'] })])))
             .toEqual(['email']);
-        expect(grabKeys(run({}, [createTable({ mount: flatKeyValueMount(['realm']) })])))
+        expect(grabKeys(run({}, [createTable({ keys: ['realm'] })])))
             .toEqual(['realm']);
     });
 
@@ -138,22 +150,16 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             .toEqual(['UserAttribute.nope']);
     });
 
-    it('should report an unknown parent key and a missing mount', () => {
+    it('should report an unknown parent key, and refuse a resolver without keys or prefix', () => {
         expect(grabKeys(run({}, [createTable({ parentKey: 'nope' })])))
             .toEqual(['User.nope']);
-        expect(grabKeys(run({}, [createTable({ mount: undefined as any })])))
-            .toEqual(['UserAttribute.mount']);
+        expect(() => keyTableResolver(createTable({ keys: undefined }))).toThrow(AdapterError);
     });
 
     it('should never serve a dotted name', () => {
-        const dotted = createTable({ mount: flatKeyValueMount(['a.b']) });
-
-        expect(grabKeys(run({ sorts: { allowed: ['a.b'] } }, [dotted])))
-            .toContain('a.b');
-        expect(grabKeys(run({ indexes: [['a.b']] }, [dotted])))
-            .toContain('a.b');
-        expect(grabKeys(run({}, [dotted])))
-            .toEqual(['UserAttribute.mount:a.b']);
+        // a dotted name addresses a relation path: refused when the
+        // resolver is declared.
+        expect(() => keyTableResolver(createTable({ keys: ['a.b'] }))).toThrow(AdapterError);
     });
 
     it('should accept a served name through fields.default alone', () => {
@@ -183,13 +189,13 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             defineSchema({ name: 'account' }),
             accounts.getMetadata(Account),
             {
-                keyValueTables: [{
+                keyResolvers: [{
                     target: AccountFlag,
                     foreignKey: 'account',
-                    mount: flatKeyValueMount(['color']),
+                    keys: ['color'],
                     decode: (row: ObjectLiteral) => row.value,
                     encode: (operand: unknown) => ({ value: String(operand) }),
-                }],
+                }].map((item) => keyTableResolver(item)),
             },
         ))).toEqual(['AccountFlag.account']);
     });
@@ -210,13 +216,14 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             defineSchema({ name: 'badge' }),
             badges.getMetadata(Badge),
             {
-                keyValueTables: [{
+                keyResolvers: [{
                     target: AccountSecret,
                     foreignKey: 'accountCode',
-                    mount: flatKeyValueMount(['apiKey']),
+                    parent: Badge,
+                    keys: ['apiKey'],
                     decode: (row: ObjectLiteral) => row.value,
                     encode: (operand: unknown) => ({ value: String(operand) }),
-                }],
+                }].map((item) => keyTableResolver(item)),
             },
         ))).toEqual(['Badge.parentKey']);
     });

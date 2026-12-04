@@ -5,14 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError, toDate } from '@rapiq/core';
-import type { DialectOptions, KeyValueTableBase, TemporalKind } from '@rapiq/adapter-sql';
-import { FiltersBaseAdapter, escapeTableName } from '@rapiq/adapter-sql';
+import { AdapterError, isObject, toDate } from '@rapiq/core';
+import type { DialectOptions, TemporalKind } from '@rapiq/adapter-sql';
+import { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
-import type { TypeormKeyValueTable } from './key-value';
-import { findKeyValueColumnName } from './key-value/column';
+import type { TypeormKeyContext } from './keys';
+import { assertNoMapKey } from './metadata';
 import type { RelationsAdapter } from './relations';
 
 /**
@@ -204,6 +204,11 @@ function nextParamNamespace(queryBuilder: SelectQueryBuilder<any>) : string {
  * descending through relation metadata segment by segment; embedded
  * paths resolve through the plain column lookup per step.
  */
+function isEntityMetadata(input: unknown) : input is EntityMetadata {
+    return isObject(input) &&
+        typeof (input as EntityMetadata).findColumnWithPropertyPath === 'function';
+}
+
 function findColumnByPropertyPath(metadata: EntityMetadata, path: string) {
     let current = metadata;
     const segments = path.split('.');
@@ -321,12 +326,15 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
     /**
      * The column a (possibly relation-dotted) property path addresses,
      * or undefined when the builder carries no entity metadata or the
-     * path resolves to none. Inside a key-value scope the path is a
-     * property of the key-value table's target.
+     * path resolves to none. On another table (`createForeignChild`)
+     * the path is a property of that table's entity, when the columns
+     * carry its metadata.
      */
     protected resolveColumn(path: string) {
-        if (this.keyValueTableRef) {
-            return this.keyValueMetadata(this.keyValueTableRef.table).findColumnWithPropertyPath(path);
+        if (this.foreign) {
+            const { target } = this.foreign;
+
+            return isEntityMetadata(target) ? target.findColumnWithPropertyPath(path) : undefined;
         }
 
         const { mainAlias } = this.queryBuilder.expressionMap;
@@ -478,63 +486,27 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * The key-value table's path (schema included) as the driver
-     * escapes it, read from the target's entity metadata.
+     * A key below a map column is refused (`filters:map-key`): it would
+     * render as a column that does not exist. A column of another table
+     * (`createForeignChild`) is never one.
      */
-    protected override keyValueTableName(table: KeyValueTableBase) : string {
-        const { tablePath } = this.keyValueMetadata(table);
+    override buildField(input: string) : string {
+        if (!this.foreign) {
+            assertNoMapKey(this.queryBuilder, this.fieldPrefix + input, 'filters');
+        }
 
-        return escapeTableName(tablePath, (segment) => this.escapeField(segment));
+        return super.buildField(input);
     }
 
     /**
-     * A key-value table column is named by its property on the target
-     * entity (`userId` -> `user_id`).
+     * The key resolvers of this adapter render with its query builder:
+     * the bound one, or the builder of a correlated `EXISTS`.
      */
-    protected override keyValueColumn(table: KeyValueTableBase, column: string) : string {
-        return findKeyValueColumnName(this.keyValueMetadata(table), column);
-    }
-
-    /**
-     * A soft-deleted key-value row counts as absent, as it does for
-     * `hydrate`, unless the bound builder reads `withDeleted`. A target
-     * that is a single-table-inheritance child only sees rows of its own
-     * discriminator values (its own and its children's), the
-     * restriction typeorm adds to the `hydrate` query of that entity.
-     */
-    protected override applyKeyValueRowConditions(scope: this, table: KeyValueTableBase, alias: string) : void {
-        const metadata = this.keyValueMetadata(table);
-        const { deleteDateColumn, discriminatorColumn } = metadata;
-
-        if (deleteDateColumn && !this.queryBuilder.expressionMap.withDeleted) {
-            scope.whereRaw(`${alias}.${this.escapeField(deleteDateColumn.databaseName)} IS NULL`);
-        }
-
-        if (!discriminatorColumn || !metadata.parentEntityMetadata) {
-            return;
-        }
-
-        const values = [
-            ...metadata.childEntityMetadatas
-                .filter((child) => child.discriminatorColumn)
-                .map((child) => child.discriminatorValue),
-            metadata.discriminatorValue,
-        ];
-
-        scope.whereRaw(
-            `${alias}.${this.escapeField(discriminatorColumn.databaseName)} IN (${scope.buildParamsPlaceholders(values).join(', ')})`,
-            ...values,
-        );
-    }
-
-    protected keyValueMetadata(table: KeyValueTableBase) : EntityMetadata {
-        const { target } = table as Partial<TypeormKeyValueTable>;
-
-        if (typeof target === 'undefined') {
-            throw AdapterError.featureUnsupported('filters:key-value-target');
-        }
-
-        return this.queryBuilder.connection.getMetadata(target);
+    override keyContext() : TypeormKeyContext {
+        return {
+            ...super.keyContext(),
+            queryBuilder: this.queryBuilder,
+        };
     }
 
     child(): this {

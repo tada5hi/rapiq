@@ -7,20 +7,19 @@
 
 import { defineSchema, eq } from '@rapiq/core';
 import type { SchemaOptions } from '@rapiq/core';
-import { flatKeyValueMount, nestedKeyValueMount } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
-import type { TypeormKeyValueTable } from '../../../src';
-import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
+import type { TypeormKeyTableResolverOptions } from '../../../src';
+import { SchemaEntityMismatchError, assertSchemaMatchesEntity, keyTableResolver } from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
 import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
 
-function createTable(relation: string) : TypeormKeyValueTable<UserAttribute> {
+function createTable(relation: string) : TypeormKeyTableResolverOptions<UserAttribute> {
     return {
         target: UserAttribute,
         foreignKey: 'userId',
         condition: eq('kind', 'custom'),
-        mount: nestedKeyValueMount(relation),
+        prefix: relation,
         decode: (row) => row.value,
         encode: (operand) => ({ value: String(operand) }),
     };
@@ -47,11 +46,11 @@ describe('src/schema/assert.ts (key-value relations)', () => {
 
     const run = (
         options: SchemaOptions,
-        keyValueTables?: TypeormKeyValueTable<any>[],
+        keyValueTables?: TypeormKeyTableResolverOptions<any>[],
     ) => () => assertSchemaMatchesEntity(
         defineSchema({ name: 'user', ...options }),
         dataSource.getMetadata(User),
-        { keyValueTables },
+        { keyResolvers: keyValueTables?.map((item) => keyTableResolver(item)) },
     );
 
     it('should accept a key-value relation a nested mount serves', () => {
@@ -70,10 +69,11 @@ describe('src/schema/assert.ts (key-value relations)', () => {
         expect(grabKeys(run({ relations: { allowed: ['attributes'], keyValue: ['attributes'] } }))).toEqual(['user.relations.keyValue:attributes']);
 
         // a flat mount over the same entity does not serve it.
-        const internal : TypeormKeyValueTable<UserAttribute> = {
+        const internal : TypeormKeyTableResolverOptions<UserAttribute> = {
             ...createTable('attributes'),
             condition: eq('kind', 'internal'),
-            mount: flatKeyValueMount(['clientId']),
+            prefix: undefined,
+            keys: ['clientId'],
         };
 
         expect(grabKeys(run({

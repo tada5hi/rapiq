@@ -5,25 +5,37 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyValueSourceOptions } from '@rapiq/adapter-kit';
 import type { ObjectLiteral } from '@rapiq/core';
-import type { KeyValueTableBase } from '@rapiq/adapter-sql';
 import type { EntityTarget } from 'typeorm';
 
 /**
- * A key-value table serving undotted root keys from `(name, value)`
- * rows of an entity. `foreignKey`, `keyColumn`, `valueColumn` and the
- * fields of `condition` (also of the condition an `encode` returns)
- * are property names of `target`; `parentKey` is a property of the
- * root entity and defaults to its single primary column.
+ * A table of `(name, value)` rows of an entity serving keys of the
+ * entity they hang off (see `keyTableResolver()`). `foreignKey`,
+ * `keyColumn`, `valueColumn` and the fields of `condition` (also of the
+ * condition an `encode` returns) are property names of `target`;
+ * `parentKey` is a property of the owner and defaults to its single
+ * primary column.
  */
-export type TypeormKeyValueTable<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueTableBase<ROW> & {
+export type TypeormKeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueSourceOptions<ROW> & {
+    /**
+     * The entity of the rows.
+     */
     target: EntityTarget<ROW>,
     /**
-     * Turns a loaded row into the value mounted on the entity. The row
-     * carries the target's selected columns plus `foreignKey`,
-     * `keyColumn`, `valueColumn` and the `condition` fields, even when one is
-     * declared `select: false`; any other `select: false` column is not
-     * loaded.
+     * The property of `target` naming the parent record of a row.
      */
-    decode: (row: ROW) => unknown,
+    foreignKey: string,
+    /**
+     * The entity owning the rows. Required when `target` has no
+     * many-to-one relation whose join column is `foreignKey`: the adapter
+     * refuses such a resolver without it when it is constructed
+     * (`featureUnsupported('key-value:owner')`).
+     */
+    parent?: EntityTarget<any>,
+    /**
+     * The property of the owner the foreign key references. Default: the
+     * owner's single primary column.
+     */
+    parentKey?: string,
 };

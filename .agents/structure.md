@@ -34,18 +34,18 @@ Foundation (no internal deps):
 Layer 1 (depend on core):
   @rapiq/parser-simple
   @rapiq/adapter-kit
-  @rapiq/adapter-sql
   @rapiq/adapter-memory
   @rapiq/adapter-prisma
   @rapiq/adapter-drizzle
   @rapiq/cache               (core; @ebec/core for the error brand; typeorm as an optional type-only peer)
 
 Layer 2:
+  @rapiq/adapter-sql         (core + adapter-kit)
   @rapiq/parser-expression   (core + parser-simple)
   @rapiq/parser-mongo        (core + parser-simple)
-  @rapiq/adapter-typeorm             (core + sql + typeorm)
 
 Layer 3:
+  @rapiq/adapter-typeorm     (core + adapter-kit + sql + typeorm)
   @rapiq/codec-url           (core + parser-simple + parser-expression)
 
 Layer 2, outside the query pipeline:
@@ -104,14 +104,14 @@ Backend/codec packages:
 
 ```
 packages/adapter-sql/src/
-├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; key-value/ serves side-table (name, value) keys: table/ (descriptor), mount/ (flatKeyValueMount(), nestedKeyValueMount()), registry/, load/ (createKeyValueLoaders(): row restriction, gate, mount, parent-key strip; shared by `loads` and typeorm's hydrate()), condition/
+├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; keys/ holds the generic seam types (SqlKeyContext, SqlKeyLoad, SqlKeyResolver, SqlLoadStatement; the resolver and load sets come from @rapiq/adapter-kit); key-value/ is keyTableResolver() (BaseKeyTableResolver: correlated EXISTS per filter leaf, load statements, the `validate` overlap hook and `isKeyTableResolver` brand; KeyTableResolver: table name + paths; legacy.ts: the deferred check of `relations.keyValue`, removed with it)
 ├── dialect/              # pg, mysql, sqlite, mssql, oracle DialectOptions presets; bucket.ts holds the mysql/sqlite bucket formats
 ├── visitor/              # QueryVisitor walking the AST into the adapter
 └── helpers/
 
 packages/adapter-typeorm/src/
-├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; key-value/ is the target-based descriptor + hydrate() (runs the adapter-sql loaders as TypeORM queries)
-└── schema/               # defineSchemaWithEntity, assertSchemaMatchesEntity (incl. keyValueTables)
+├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; metadata.ts walks relation paths and refuses keys below a map column (`*:map-key`); keys/ holds the generic seam types (TypeormKeyContext, TypeormKeyLoad, TypeormKeyResolver); key-value/ is keyTableResolver() over an entity target (owner inference incl. inheritance, required `parent` otherwise, column mapping, row conditions, hydrate loads, the `validate` construction checks)
+└── schema/               # defineSchemaWithEntity, assertSchemaMatchesEntity (incl. keyResolvers, wildcard entries)
 
 packages/adapter-prisma/src/
 ├── adapter/              # PrismaAdapter + per-parameter sub-adapters building the args object
