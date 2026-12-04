@@ -27,9 +27,9 @@ type Leaf = 'fields' | 'filters' | 'sorts';
  * single-segment key only.
  */
 type Scope = {
-    kind: 'schema', 
-    schema: SchemaModel, 
-    root: boolean 
+    kind: 'schema',
+    schema: SchemaModel,
+    root: boolean
 } |
     { kind: 'element' } |
     { kind: 'row' };
@@ -89,7 +89,7 @@ function isListed(list: string[] | undefined, name: string, strict: boolean) : b
 
 /**
  * The effective relations allow-list: a default entry counts as allowed,
- * and a default without `allowed` becomes the allow-list
+ * and a default without `allowed` becomes the allow-lis
  * (relations.md, Default includes).
  */
 function relationsAllowList(schema: SchemaModel) : string[] | undefined {
@@ -109,9 +109,15 @@ function relationsAllowList(schema: SchemaModel) : string[] | undefined {
  * back to the relations allow-list (filters.md, Nested fields); fields,
  * sorts and includes use the relations allow-list (fields.md, sort.md,
  * relations.md); the relations hook gates every traversal, whichever
- * parameter forced it (schemas.md, Rules that apply to every hook).
+ * parameter forced it (schemas.md, Rules that apply to every hook),
+ * except for a default include (`hooked: false`, see {@link CheckPathOptions}).
  */
-function checkRelationGate(schema: SchemaModel, parameter: Parameter, name: string) : Verdict {
+function checkRelationGate(
+    schema: SchemaModel,
+    parameter: Parameter,
+    name: string,
+    hooked = true,
+) : Verdict {
     const list = parameter === 'filters' && typeof schema.filtersRelations !== 'undefined' ?
         schema.filtersRelations :
         relationsAllowList(schema);
@@ -120,7 +126,7 @@ function checkRelationGate(schema: SchemaModel, parameter: Parameter, name: stri
         return refuse(`relation '${name}' of '${schema.name}' is not permitted for ${parameter}`);
     }
 
-    if (schema.deny.relations.includes(name)) {
+    if (hooked && schema.deny.relations.includes(name)) {
         return refuse(`relation '${name}' of '${schema.name}' is denied by the relations hook`);
     }
 
@@ -132,17 +138,20 @@ function hop(
     schema: SchemaModel,
     parameter: Parameter,
     name: string,
+    hooked = true,
 ) : { permitted: true, schema: SchemaModel } | { permitted: false, reason: string } {
     if (!Object.hasOwn(schema.relations, name)) {
         return refuse(`'${name}' is no relation of '${schema.name}'`);
     }
 
-    const gate = checkRelationGate(schema, parameter, name);
+    const gate = checkRelationGate(schema, parameter, name, hooked);
 
     if (!gate.permitted) {
         return gate;
     }
 
+    // moot for generated models, which map every relation to a schema of the
+    // graph (filters.md gives an unregistered relation the row-scope interior).
     const target = model.schemas[schema.relations[name] as string];
 
     if (!target) {
@@ -157,11 +166,12 @@ function walk(
     schema: SchemaModel,
     parameter: Parameter,
     segments: string[],
+    hooked = true,
 ) : { permitted: true, schema: SchemaModel } | { permitted: false, reason: string } {
     let current = schema;
 
     for (const segment of segments) {
-        const next = hop(model, current, parameter, segment);
+        const next = hop(model, current, parameter, segment, hooked);
 
         if (!next.permitted) {
             return next;
@@ -174,16 +184,30 @@ function walk(
 }
 
 /**
- * A column of the schema, inside the parameter's allow-list, not denied
- * by the parameter's hook (schemas.md, Per-parameter options, Strict
- * mode, Validate hooks).
+ * A leaf inside the parameter's allow-list, not denied by the parameter's
+ * hook (schemas.md, Per-parameter options, Validate hooks). Without an
+ * allow-list the parameter is open: any syntactically valid key passes,
+ * column or not, unless the schema is strict (schemas.md, Strict mode).
  */
 function checkLeaf(schema: SchemaModel, parameter: Leaf, name: string) : Verdict {
-    if (!schema.columns.includes(name)) {
-        return refuse(`'${name}' is no column of '${schema.name}'`);
+    // the root's key-value names are routed to checkKeyValue before a leaf
+    // is reached, so a key-value name here sits below another roo
+    // (relations.md, Key-value relations: refused for every parameter).
+    if (schema.keyValue.includes(name)) {
+        return refuse(`key-value relation '${name}' of '${schema.name}' is not at the query root`);
     }
 
-    if (!isListed(schema.allowed[parameter], name, schema.strict)) {
+    const list = schema.allowed[parameter];
+
+    if (typeof list === 'undefined') {
+        if (schema.strict) {
+            return refuse(`strict '${schema.name}' declares no ${parameter} allow-list`);
+        }
+
+        if (!IDENTIFIER.test(name)) {
+            return refuse(`'${name}' is no identifier`);
+        }
+    } else if (!list.includes(name)) {
         return refuse(`'${name}' of '${schema.name}' is not allowed for ${parameter}`);
     }
 
@@ -233,6 +257,7 @@ function checkKeyValue(root: SchemaModel, parameter: Leaf, segments: string[]) :
 }
 
 function split(path: string) : string[] | undefined {
+    // a plain split: the generated name pools contain no escaped dots.
     const segments = path.split('.');
 
     const malformed = segments.some((segment) => segment.length === 0 || segment === ITSELF);
@@ -244,7 +269,12 @@ function split(path: string) : string[] | undefined {
     return segments;
 }
 
-function checkRelationsPath(model: GraphModel, root: SchemaModel, segments: string[]) : Verdict {
+function checkRelationsPath(
+    model: GraphModel,
+    root: SchemaModel,
+    segments: string[],
+    hooked: boolean,
+) : Verdict {
     const [head, ...rest] = segments as [string, ...string[]];
 
     if (root.keyValue.includes(head)) {
@@ -252,20 +282,39 @@ function checkRelationsPath(model: GraphModel, root: SchemaModel, segments: stri
             return refuse(`no include below the key-value relation '${head}'`);
         }
 
-        return checkRelationGate(root, 'relations', head);
+        return checkRelationGate(root, 'relations', head, hooked);
     }
 
-    const verdict = walk(model, root, 'relations', segments);
+    const verdict = walk(model, root, 'relations', segments, hooked);
 
     return verdict.permitted ? PERMIT : verdict;
 }
+
+export type CheckPathOptions = {
+    /**
+     * The include was added by the root schema's `relations.default`, no
+     * requested by the client. Defaults are server-authored and bypass the
+     * relations `validate` / `validateMany` hooks (relations.md, Defaul
+     * includes), so with `parameter: 'relations'` the relations hook (the
+     * model's `deny.relations`) is not consulted; the allow-list and every
+     * other rule still apply. Leave it unset when a client filter, field or
+     * sort also traverses the relation: that traversal is judged by the hook,
+     * and a refusal prunes the default include with it.
+     */
+    defaulted?: boolean,
+};
 
 /**
  * Is the canonical (alias-free) `path` permitted for `parameter`? For
  * `relations` it is an include path, every hop judged in its own schema;
  * otherwise it is a key whose last segment is the leaf.
  */
-export function checkPath(model: GraphModel, parameter: Parameter, path: string) : Verdict {
+export function checkPath(
+    model: GraphModel,
+    parameter: Parameter,
+    path: string,
+    options: CheckPathOptions = {},
+) : Verdict {
     const root = model.schemas[model.root];
 
     if (!root) {
@@ -279,7 +328,7 @@ export function checkPath(model: GraphModel, parameter: Parameter, path: string)
     }
 
     if (parameter === 'relations') {
-        return checkRelationsPath(model, root, segments);
+        return checkRelationsPath(model, root, segments, !options.defaulted);
     }
 
     if (root.keyValue.includes(segments[0] as string)) {
@@ -346,17 +395,15 @@ function resolveTarget(model: GraphModel, scope: Scope, target: string) : Resolu
         return {
             permitted: true,
             scope: {
-                kind: 'schema', 
-                schema: next.schema, 
-                root: false, 
-            }, 
+                kind: 'schema',
+                schema: next.schema,
+                root: false,
+            },
         };
     }
 
-    if (!schema.columns.includes(name)) {
-        return refuse(`'${name}' is no column or relation of '${schema.name}'`);
-    }
-
+    // a non-relation target: undeclared `arrays` permits any of them unless
+    // strict (filters.md, Array columns); the filters leaf rule still applies.
     if (typeof schema.arrays !== 'undefined') {
         if (!schema.arrays.includes(name)) {
             return refuse(`'${name}' of '${schema.name}' is not listed in filters.arrays`);
@@ -390,9 +437,9 @@ function resolveTargets(model: GraphModel, target: string | string[]) : Resoluti
     }
 
     let scope : Scope = {
-        kind: 'schema', 
-        schema: root, 
-        root: true, 
+        kind: 'schema',
+        schema: root,
+        root: true,
     };
 
     for (const element of chain) {

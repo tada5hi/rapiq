@@ -18,24 +18,24 @@ function schema(name: string, input: Partial<SchemaModel> = {}) : SchemaModel {
         strict: false,
         batched: false,
         allowed: {
-            fields: undefined, 
-            filters: undefined, 
-            sorts: undefined, 
+            fields: undefined,
+            filters: undefined,
+            sorts: undefined,
         },
         relationsAllowed: undefined,
         relationsDefault: undefined,
         filtersRelations: undefined,
         arrays: undefined,
         mapping: {
-            fields: {}, 
-            filters: {}, 
-            sorts: {}, 
+            fields: {},
+            filters: {},
+            sorts: {},
             relations: {},
         },
         deny: {
-            fields: [], 
-            filters: [], 
-            sorts: [], 
+            fields: [],
+            filters: [],
+            sorts: [],
             relations: [],
         },
         ...input,
@@ -53,9 +53,9 @@ function graph(overrides: Partial<Record<'s0' | 's1' | 's2', Partial<SchemaModel
         schemas: {
             s0: schema('s0', {
                 relations: {
-                    owner: 's1', 
-                    items: 's2', 
-                    parent: 's0', 
+                    owner: 's1',
+                    items: 's2',
+                    parent: 's0',
                 },
                 keyValue: ['attributes'],
                 ...overrides.s0,
@@ -142,6 +142,24 @@ describe('policy/oracle', () => {
             expect(checkPath(model, 'relations', 'items').permitted).toBe(true);
         });
 
+        it('lets a default include bypass the relations hook, but not the allow-list', () => {
+            const deny = {
+                fields: [],
+                filters: [],
+                sorts: [],
+                relations: ['items'],
+            };
+            const model = graph({ s0: { relationsDefault: ['items'], deny } });
+
+            expect(checkPath(model, 'relations', 'items').permitted).toBe(false);
+            expect(checkPath(model, 'relations', 'items', { defaulted: false }).permitted).toBe(false);
+            expect(checkPath(model, 'relations', 'items', { defaulted: true }).permitted).toBe(true);
+            // a client traversal of the same relation is still judged by the hook
+            expect(checkPath(model, 'filters', 'items.id', { defaulted: true }).permitted).toBe(false);
+            // the allow-list still applies to a defaulted include
+            expect(checkPath(model, 'relations', 'owner', { defaulted: true }).permitted).toBe(false);
+        });
+
         it('checks each hop of an include path in its own schema', () => {
             const model = graph({ s1: { relationsAllowed: [] } });
 
@@ -171,9 +189,9 @@ describe('policy/oracle', () => {
                 s0: {
                     strict: true,
                     allowed: {
-                        fields: ['id', 'name'], 
-                        filters: [], 
-                        sorts: undefined, 
+                        fields: ['id', 'name'],
+                        filters: [],
+                        sorts: undefined,
                     },
                 },
             });
@@ -184,13 +202,49 @@ describe('policy/oracle', () => {
             expect(checkPath(model, 'sorts', 'id').permitted).toBe(false);
         });
 
-        it('refuses a name that is no column of the schema', () => {
+        it('permits any identifier as a leaf of an open, non-strict parameter', () => {
             const model = graph();
 
+            expect(checkPath(model, 'fields', 'nope').permitted).toBe(true);
+            expect(checkPath(model, 'filters', 'owner').permitted).toBe(true);
+            expect(checkPath(model, 'sorts', 'items').permitted).toBe(true);
+            expect(checkPath(model, 'filters', 'owner.nope').permitted).toBe(true);
+        });
+
+        it('refuses an unknown name under strict without an allow-list', () => {
+            const model = graph({ s0: { strict: true, relationsAllowed: ['owner'] } });
+
             expect(checkPath(model, 'fields', 'nope').permitted).toBe(false);
-            expect(checkPath(model, 'filters', 'owner').permitted).toBe(false);
-            expect(checkPath(model, 'sorts', 'items').permitted).toBe(false);
+            expect(checkPath(model, 'filters', 'nope').permitted).toBe(false);
+            expect(checkPath(model, 'sorts', 'nope').permitted).toBe(false);
+            // s1 is not strict: its open leaves stay open behind a permitted hop
+            expect(checkPath(model, 'filters', 'owner.nope').permitted).toBe(true);
+        });
+
+        it('refuses a name outside a declared allow-list', () => {
+            const model = graph({
+                s0: {
+                    allowed: {
+                        fields: ['id'],
+                        filters: ['id'],
+                        sorts: ['id'],
+                    },
+                },
+            });
+
+            expect(checkPath(model, 'fields', 'nope').permitted).toBe(false);
+            expect(checkPath(model, 'filters', 'name').permitted).toBe(false);
+            expect(checkPath(model, 'sorts', 'owner').permitted).toBe(false);
+            expect(checkPath(model, 'sorts', 'id').permitted).toBe(true);
+        });
+
+        it('refuses a malformed key or the ITSELF marker outside an interior', () => {
+            const model = graph();
+
             expect(checkPath(model, 'filters', '').permitted).toBe(false);
+            expect(checkPath(model, 'filters', 'a..b').permitted).toBe(false);
+            expect(checkPath(model, 'fields', '1st').permitted).toBe(false);
+            expect(checkPath(model, 'sorts', 'first-name').permitted).toBe(false);
             expect(checkPath(model, 'filters', ITSELF).permitted).toBe(false);
         });
 
@@ -198,9 +252,9 @@ describe('policy/oracle', () => {
             const model = graph({
                 s0: {
                     deny: {
-                        fields: ['secret'], 
-                        filters: [], 
-                        sorts: ['name'], 
+                        fields: ['secret'],
+                        filters: [],
+                        sorts: ['name'],
                         relations: [],
                     },
                 },
@@ -216,14 +270,14 @@ describe('policy/oracle', () => {
             const model = graph({
                 s1: {
                     allowed: {
-                        fields: undefined, 
-                        filters: ['id'], 
-                        sorts: undefined, 
+                        fields: undefined,
+                        filters: ['id'],
+                        sorts: undefined,
                     },
                     deny: {
-                        fields: ['secret'], 
-                        filters: [], 
-                        sorts: [], 
+                        fields: ['secret'],
+                        filters: [],
+                        sorts: [],
                         relations: [],
                     },
                 },
@@ -264,11 +318,11 @@ describe('policy/oracle', () => {
             const model = graph({
                 s0: {
                     allowed: {
-                        fields: ['id'], 
-                        filters: ['id'], 
-                        sorts: ['id'], 
-                    }, 
-                }, 
+                        fields: ['id'],
+                        filters: ['id'],
+                        sorts: ['id'],
+                    },
+                },
             });
 
             expect(checkPath(model, 'fields', 'attributes.theme').permitted).toBe(true);
@@ -289,9 +343,9 @@ describe('policy/oracle', () => {
             const denied = graph({
                 s0: {
                     deny: {
-                        fields: [], 
-                        filters: [], 
-                        sorts: [], 
+                        fields: [],
+                        filters: [],
+                        sorts: [],
                         relations: ['attributes'],
                     },
                 },
@@ -318,9 +372,9 @@ describe('policy/oracle', () => {
             const model = graph({
                 s0: {
                     deny: {
-                        fields: ['attributes.theme'], 
-                        filters: ['attributes.app.theme'], 
-                        sorts: [], 
+                        fields: ['attributes.theme'],
+                        filters: ['attributes.app.theme'],
+                        sorts: [],
                         relations: [],
                     },
                 },
@@ -373,10 +427,10 @@ describe('policy/oracle', () => {
                 s0: { filtersRelations: ['items'] },
                 s2: {
                     allowed: {
-                        fields: undefined, 
-                        filters: ['id'], 
-                        sorts: undefined, 
-                    }, 
+                        fields: undefined,
+                        filters: ['id'],
+                        sorts: undefined,
+                    },
                 },
             });
 
@@ -425,6 +479,13 @@ describe('policy/oracle', () => {
             expect(checkInteriorPath(model, 'meta', '__proto__').permitted).toBe(false);
         });
 
+        it('permits any non-relation target while arrays is undeclared and the schema not strict', () => {
+            expect(checkArrayTarget(graph(), 'nope').permitted).toBe(true);
+            expect(checkInteriorPath(graph(), 'nope', 'kind').permitted).toBe(true);
+            expect(checkArrayTarget(graph({ s0: { strict: true } }), 'nope').permitted).toBe(false);
+            expect(checkArrayTarget(graph({ s0: { arrays: ['tags'] } }), 'nope').permitted).toBe(false);
+        });
+
         it('refuses a column outside a declared arrays list, and every column for arrays: []', () => {
             const listed = graph({ s0: { arrays: ['tags'] } });
 
@@ -443,9 +504,9 @@ describe('policy/oracle', () => {
                     strict: true,
                     relationsAllowed: ['items'],
                     allowed: {
-                        fields: undefined, 
-                        filters: ['tags'], 
-                        sorts: undefined, 
+                        fields: undefined,
+                        filters: ['tags'],
+                        sorts: undefined,
                     },
                 },
             });
@@ -459,14 +520,14 @@ describe('policy/oracle', () => {
                 s0: {
                     arrays: ['tags', 'meta'],
                     allowed: {
-                        fields: undefined, 
-                        filters: ['tags'], 
-                        sorts: undefined, 
+                        fields: undefined,
+                        filters: ['tags'],
+                        sorts: undefined,
                     },
                     deny: {
-                        fields: [], 
-                        filters: ['tags'], 
-                        sorts: [], 
+                        fields: [],
+                        filters: ['tags'],
+                        sorts: [],
                         relations: [],
                     },
                 },
@@ -534,7 +595,7 @@ describe('policy/oracle', () => {
 
             expect(checkArrayTarget(model, ['items', ITSELF]).permitted).toBe(true);
             expect(checkInteriorPath(model, ['items', ITSELF], 'name').permitted).toBe(true);
-            expect(checkInteriorPath(model, ['items', ITSELF], 'nope').permitted).toBe(false);
+            expect(checkInteriorPath(model, ['items', ITSELF], 'nope.id').permitted).toBe(false);
         });
 
         it('accepts ITSELF as an interior key but never outside an interior', () => {
