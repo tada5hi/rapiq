@@ -4,6 +4,10 @@
 
 Rapiq needs no Nest module. Two small pieces connect it: a parameter decorator that hands the raw query string to a pipe, and the pipe that decodes it against a schema and turns contract violations into `400`s. Controllers then receive a validated `IQuery` like any other argument. Neither piece knows about the database: the controller hands the query to whichever backend adapter you use (TypeORM, Prisma or Drizzle below).
 
+::: tip Runnable example
+The TypeORM variant of this recipe is a complete, tested Nest application in the repository: [`examples/nest`](https://github.com/tada5hi/rapiq/tree/master/examples/nest).
+:::
+
 ## Project layout
 
 ```txt
