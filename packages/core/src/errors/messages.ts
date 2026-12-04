@@ -37,6 +37,8 @@ export const ErrorMessage = {
 
     keyValidateRejected: (key: string) => `The key ${key} was rejected by the schema validator.`,
 
+    keyExcludedLevelEmpty: (key: string) => `The key ${key} was excluded along with every other key of its level.`,
+
     keyCombinationNotIndexed: (keys: string[]) => `The key combination ${keys.join(', ')} is not indexed.`,
 
     operatorUnsupported: (operator: string) => `The operator ${operator} is not supported.`,

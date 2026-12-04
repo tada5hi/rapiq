@@ -23,7 +23,7 @@ function fieldNames(input: IFields) : string[] {
 
 const rejection = (name: string) => ({
     code: ErrorCode.KEY_VALIDATE_REJECTED,
-    message: ErrorMessage.keyValidateRejected(name),
+    message: ErrorMessage.keyExcludedLevelEmpty(name),
 });
 
 function buildRegistry(throwOnFailure: boolean) : SchemaRegistry {
@@ -91,6 +91,28 @@ describe('src/parameter/fields/module.ts (a level the client input empties)', ()
             expectRejected(() => parser.parse(input, options), rejection('items.id'));
             await expect(parser.parseAsync(input, options)).rejects
                 .toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+        });
+
+        it('should keep the empty level of a relation the query does not include', async () => {
+            const input = { items: ['-id', '-name', '-secret'] };
+
+            // no include: the items level is never emitted, so nothing widens.
+            expect(fieldNames(parser.parse(input, { schema: 'user' }))).toEqual(['id', 'name']);
+            expect(fieldNames(await parser.parseAsync(input, { schema: 'user' }))).toEqual(['id', 'name']);
+
+            const query = new SimpleParser(registry).parse({ fields: input }, { schema: 'user' });
+
+            expect(fieldNames(query.fields)).toEqual(['id', 'name']);
+        });
+
+        it('should still fail closed for the level once the query includes it', () => {
+            expectRejected(
+                () => new SimpleParser(registry).parse(
+                    { fields: { items: ['-id', '-name', '-secret'] }, relations: ['items'] },
+                    { schema: 'user' },
+                ),
+                rejection('items.id'),
+            );
         });
 
         it('should fail closed through the query parser', () => {

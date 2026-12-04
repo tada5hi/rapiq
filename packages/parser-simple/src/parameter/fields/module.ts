@@ -5,6 +5,7 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
+import { arrayToPath } from 'pathtrace';
 import {
     BaseParser,
     DEFAULT_ID,
@@ -459,6 +460,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         scope: ResolutionScope<`${Parameter.FIELDS}`, RECORD>,
         pending: FieldObligation[],
         excluded: string[] = [],
+        emitted = true,
     ) : IFields {
         const { schema } = scope;
 
@@ -533,7 +535,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             allowed: schema.allowed,
         });
 
-        this.refillSelfEmptied(output, schema.default, schema.allowed, levelExcluded, scope);
+        if (emitted) {
+            this.refillSelfEmptied(output, schema.default, schema.allowed, levelExcluded, scope);
+        }
 
         // the schema expands `default` (or `allowed`) into the projection when
         // the client names nothing or only `+`/`-` modifiers. Those names reach
@@ -640,7 +644,11 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
             const childPending : FieldObligation[] = [];
             const childExcluded : string[] = [];
-            const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded);
+            // only an included relation hydrates its level: a level of a
+            // relation the query does not include projects nothing once
+            // the client excluded every name of it.
+            const included = !!scope.relations?.value.some((relation) => relation.name === child.segment);
+            const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded, included);
 
             excluded.push(...childExcluded.map((name) => `${child.segment}.${name}`));
 
@@ -684,7 +692,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
     /**
      * Every backend reads an empty level as "project everything", so a client
-     * input that empties a level on its own (`id,-id`, or a `-` on every name
+     * input that empties an emitted level (the root, or an included relation)
+     * on its own (`id,-id`, or a `-` on every name
      * the level would project) would widen it to every column, the names a
      * hook denies included. Refill the level with its input-less projection
      * (the `default`, or the `allowed` expansion) minus the names the client
@@ -725,11 +734,11 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         for (const name of projection) {
-            const path = [...scope.path, name].join('.');
+            const path = arrayToPath([...scope.path, name]);
 
             scope.refuse({
                 code: ErrorCode.KEY_VALIDATE_REJECTED,
-                message: ErrorMessage.keyValidateRejected(path),
+                message: ErrorMessage.keyExcludedLevelEmpty(path),
                 path: toIssuePath(path),
                 key: name,
                 throwOnFailure: true,

@@ -191,7 +191,7 @@ describe('src/fields/index.ts', () => {
         // every column: the parse fails closed instead.
         expectRejected(() => parser.parse('-id', { schema }), {
             code: ErrorCode.KEY_VALIDATE_REJECTED,
-            message: ErrorMessage.keyValidateRejected('id'),
+            message: ErrorMessage.keyExcludedLevelEmpty('id'),
         });
 
         // fields as string and append fields
