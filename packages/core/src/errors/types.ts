@@ -49,6 +49,16 @@ export interface IBaseError extends IError {
 export interface IParseError extends IBaseError {}
 
 /**
+ * An error a backend adapter raised, as consumers see it.
+ */
+export interface IAdapterError extends IBaseError {
+    /**
+     * The capability tag a feature refusal carries, if any.
+     */
+    readonly feature?: string,
+}
+
+/**
  * What `JSON.stringify` emits for a rapiq error.
  *
  * `issues` is the point of it: an error that crosses a boundary without its

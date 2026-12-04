@@ -29,6 +29,12 @@ describe('src/errors/check.ts', () => {
         expect(isAdapterError(undefined)).toBeFalsy();
     });
 
+    it('should narrow to the capability tag of a feature refusal', () => {
+        const error : unknown = AdapterError.featureUnsupported('regexp');
+
+        expect(isAdapterError(error) && error.feature).toBe('regexp');
+    });
+
     it('should recognize an adapter error after a round trip', () => {
         const revived = JSON.parse(JSON.stringify(AdapterError.keyValueInvalid('realm.id')));
 

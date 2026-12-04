@@ -6,7 +6,7 @@
  */
 
 import { matchesInstanceof } from '@ebec/core';
-import type { IBaseError, IParseError } from './types';
+import type { IAdapterError, IBaseError, IParseError } from './types';
 
 /**
  * Cross-realm brands for the error hierarchy, mirroring `CONDITION_MARKER`.
@@ -56,6 +56,6 @@ export function isParseError(input: unknown) : input is IParseError {
  * adapter's `KEY_VALUE_INVALID` (a client operand the column cannot
  * hold) apart from the build layer's, which a server-built query raises.
  */
-export function isAdapterError(input: unknown) : input is IBaseError {
+export function isAdapterError(input: unknown) : input is IAdapterError {
     return matchesInstanceof(input, ADAPTER_ERROR_MARKER);
 }

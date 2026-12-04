@@ -1,4 +1,4 @@
-import type { AdapterErrorOptions } from './types';
+import type { AdapterErrorOptions, IAdapterError } from './types';
 /*
  * Copyright (c) 2026.
  * Author Peter Placzek (tada5hi)
@@ -14,7 +14,7 @@ import { ErrorCode } from './code';
 import { ErrorMessage } from './messages';
 
 
-export class AdapterError extends BaseError {
+export class AdapterError extends BaseError implements IAdapterError {
     public readonly feature : string | undefined;
 
     constructor(message?: string | AdapterErrorOptions) {
