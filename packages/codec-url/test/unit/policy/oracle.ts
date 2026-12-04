@@ -302,9 +302,55 @@ function checkRelationsPath(
         return checkRelationGate(root, 'relations', head, hooked);
     }
 
-    const verdict = walk(model, root, 'relations', segments, hooked);
+    // an include needs no registered schema (relations.md, Schema options:
+    // an undeclared allow-list permits every name): a relation the schema
+    // does not map passes its own gate and leaves an unbound level below
+    // it, which has no allow-list, no hook and is never strict.
+    let current : SchemaModel | undefined = root;
 
-    return verdict.permitted ? PERMIT : verdict;
+    for (const segment of segments) {
+        if (!current) {
+            const grammar = checkIdentifier(segment);
+
+            if (!grammar.permitted) {
+                return grammar;
+            }
+
+            continue;
+        }
+
+        if (current.keyValue.includes(segment)) {
+            return refuse(`key-value relation '${segment}' of '${current.name}' is not at the query root`);
+        }
+
+        if (Object.hasOwn(current.relations, segment)) {
+            const next = hop(model, current, 'relations', segment, hooked);
+
+            if (!next.permitted) {
+                return next;
+            }
+
+            current = next.schema;
+
+            continue;
+        }
+
+        const grammar = checkIdentifier(segment);
+
+        if (!grammar.permitted) {
+            return grammar;
+        }
+
+        const gate = checkRelationGate(current, 'relations', segment, hooked);
+
+        if (!gate.permitted) {
+            return gate;
+        }
+
+        current = undefined;
+    }
+
+    return PERMIT;
 }
 
 export type CheckPathOptions = {

@@ -193,7 +193,26 @@ describe('policy/oracle', () => {
             expect(checkPath(model, 'relations', 'owner.parent').permitted).toBe(false);
             expect(checkPath(model, 'relations', 'items.owner').permitted).toBe(true);
             expect(checkPath(model, 'relations', 'items.owner.parent').permitted).toBe(false);
-            expect(checkPath(model, 'relations', 'items.nope').permitted).toBe(false);
+            expect(checkPath(model, 'relations', 'owner.nope').permitted).toBe(false);
+        });
+
+        it('lets an open schema include a relation it maps to no schema', () => {
+            const model = graph({ s1: { strict: true } });
+
+            // an undeclared allow-list permits every name; the level below
+            // binds no schema, so nothing restricts it
+            expect(checkPath(model, 'relations', 'nope').permitted).toBe(true);
+            expect(checkPath(model, 'relations', 'items.nope').permitted).toBe(true);
+            expect(checkPath(model, 'relations', 'nope.deep.x').permitted).toBe(true);
+            // the relation gate of the schema it leaves still applies
+            expect(checkPath(model, 'relations', 'owner.nope').permitted).toBe(false);
+            expect(checkPath(graph({ s0: { relationsAllowed: ['items'] } }), 'relations', 'nope').permitted).toBe(false);
+            expect(checkPath(graph({ s0: { deny: { ...schema('s0').deny, relations: ['nope'] } } }), 'relations', 'nope').permitted).toBe(false);
+            // the name grammar applies at every level
+            expect(checkPath(model, 'relations', '__proto__').permitted).toBe(false);
+            expect(checkPath(model, 'relations', 'nope.__proto__').permitted).toBe(false);
+            // a key-value relation is one only at the query root
+            expect(checkPath(model, 'relations', 'parent.attributes').permitted).toBe(false);
         });
 
         it('judges a nested hop by the hook of the schema it leaves', () => {
