@@ -13,6 +13,11 @@ import type { TypeormKeyLoad, TypeormKeyResolver } from './keys';
 import { assertNoMapKey, findRelationPathMetadata } from './metadata';
 import type { RelationsAdapter } from './relations';
 
+/**
+ * An entry of the select list of a query builder.
+ */
+type SelectEntry = SelectQueryBuilder<any>['expressionMap']['selects'][number];
+
 export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     protected queryBuilder : SelectQueryBuilder<any>;
 
@@ -40,13 +45,15 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     protected keySelectedKeys : KeyLoadSelectedKey[];
 
     /**
-     * Parent key columns this adapter added to the caller's select with
-     * `addSelect`, kept across executions on the same builder: a later
-     * execute finds them selected and still owns (and strips) them.
+     * Parent key columns this adapter added to the select with
+     * `addSelect`, each with the entry it added, kept across executions
+     * on the same builder: a later execute finds the entry selected and
+     * still owns (and strips) the column. An entry the caller replaced,
+     * by the same column even, is the caller's.
      *
      * @internal
      */
-    protected keyAddedSelects : Set<string>;
+    protected keyAddedSelects : Map<string, SelectEntry>;
 
     constructor(queryBuilder: SelectQueryBuilder<any>, relations: RelationsAdapter) {
         super(relations);
@@ -55,7 +62,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         this.keyLoads = [];
         this.keyParentKeys = [];
         this.keySelectedKeys = [];
-        this.keyAddedSelects = new Set<string>();
+        this.keyAddedSelects = new Map<string, SelectEntry>();
     }
 
     override clear() {
@@ -137,6 +144,9 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             return !selected.has(column.substring(0, index));
         });
 
+        // an entry added by an earlier execute that the caller replaced
+        // or dropped since is no longer the adapter's.
+        this.reconcileKeyAddedSelects();
         this.prepareKeyLoads(columns);
 
         if (columns.length === 0) {
@@ -164,7 +174,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * primary key anyway (#847), so only a parent key beyond it is
      * stripped again; the relation counts as selecting its primary key.
      * A relation selected whole by its join leaves a `select: false`
-     * parent key out: it is appended and stripped the same way.
+     * parent key out: completeKeyLoadPlan() selects it after the joins.
      *
      * @internal
      */
@@ -192,20 +202,80 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
                 this.keyParentKeys.push(item);
             }
+        }
+    }
 
-            for (const { load } of this.keyLoads) {
-                const column = this.buildHiddenRelationParentKey(load.scope, load.parentKey);
+    /**
+     * Complete the key loads of the last execute() once the relations
+     * are joined: a relation selected whole by its join whose parent
+     * column is `select: false`, which the join's alias-wide selection
+     * leaves out, gets it added and recorded, unless the select holds it
+     * already (an `onJoin` hook selecting it, say), which keeps it. Then
+     * every scope selecting an appended key on its own is listed.
+     *
+     * @internal
+     */
+    completeKeyLoadPlan() {
+        for (const { load } of this.keyLoads) {
+            const column = this.buildHiddenRelationParentKey(load.scope, load.parentKey);
 
-                if (!column || columns.includes(column)) {
-                    continue;
-                }
-
-                columns.push(column);
-                this.keyParentKeys.push({ scope: load.scope, key: load.parentKey });
+            if (column) {
+                this.selectParentKey(load.scope, load.parentKey, column);
             }
         }
 
-        this.listSelectingScopes(columns);
+        this.listSelectingScopes();
+    }
+
+    /**
+     * Forget a parent key column added by an earlier execute() whose
+     * entry is gone from the select: the caller replaced the select (by
+     * the same column even) or dropped the column.
+     *
+     * @internal
+     */
+    protected reconcileKeyAddedSelects() {
+        const { selects } = this.queryBuilder.expressionMap;
+
+        for (const [column, entry] of this.keyAddedSelects) {
+            if (!selects.includes(entry)) {
+                this.keyAddedSelects.delete(column);
+            }
+        }
+    }
+
+    /**
+     * Make sure the select holds `column`, the parent key of `scope`:
+     * a column the select holds is kept, recorded for stripping only
+     * when an earlier execute added the very entry; a missing one is
+     * added and recorded.
+     *
+     * @internal
+     */
+    protected selectParentKey(scope: string, parentKey: string, column: string) {
+        const recorded = this.keyParentKeys.some((item) => item.scope === scope && item.key === parentKey);
+
+        if (recorded) {
+            return;
+        }
+
+        // read live: addSelect may replace the array.
+        const entry = this.queryBuilder.expressionMap.selects.find((select) => select.selection === column);
+
+        if (entry) {
+            if (this.keyAddedSelects.get(column) === entry) {
+                this.keyParentKeys.push({ scope, key: parentKey });
+            }
+
+            return;
+        }
+
+        this.queryBuilder.addSelect(column);
+
+        const { selects } = this.queryBuilder.expressionMap;
+
+        this.keyAddedSelects.set(column, selects[selects.length - 1]!);
+        this.keyParentKeys.push({ scope, key: parentKey });
     }
 
     /**
@@ -241,11 +311,11 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     /**
      * No select from the query: the builder keeps the caller's select,
      * which is every column unless the caller narrowed it. A narrowed
-     * select lacking the parent key gets it added and recorded; so does
-     * an alias-wide select, the root's or the one a relation is joined
-     * with, when the parent column is `select: false`, which alias-wide
-     * selection skips. A parent column an earlier execute added stays
-     * recorded.
+     * select lacking the root's parent key gets it added and recorded;
+     * so does an alias-wide select of the root when the parent column is
+     * `select: false`, which alias-wide selection skips. A parent column
+     * an earlier execute added stays recorded. The parent keys of the
+     * relations wait for their joins (see completeKeyLoadPlan()).
      *
      * @internal
      */
@@ -253,49 +323,21 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         const { alias } = this.queryBuilder;
         const { selects } = this.queryBuilder.expressionMap;
 
+        // no select at all reads every column.
+        if (selects.length === 0) {
+            return;
+        }
+
         const selectsAll = selects.some((select) => select.selection === alias);
 
         for (const { load } of this.keyLoads) {
             const { scope, parentKey } = load;
 
-            let column : string | undefined;
-
-            if (scope.length > 0) {
-                // a joined relation reaching here is selected whole by
-                // its join, parent key included unless it is hidden.
-                column = this.buildHiddenRelationParentKey(scope, parentKey);
-            } else if (selects.length > 0) {
-                column = this.buildField(parentKey);
-            }
-
-            if (!column) {
+            if (scope.length > 0 || (selectsAll && !this.isHiddenColumn('', parentKey))) {
                 continue;
             }
 
-            const recorded = this.keyParentKeys.some((item) => item.scope === scope && item.key === parentKey);
-
-            if (recorded) {
-                continue;
-            }
-
-            // read live: addSelect may replace the array.
-            const selected = this.queryBuilder.expressionMap.selects.some((select) => select.selection === column);
-
-            if (selected) {
-                if (this.keyAddedSelects.has(column)) {
-                    this.keyParentKeys.push({ scope, key: parentKey });
-                }
-
-                continue;
-            }
-
-            if (scope.length === 0 && selectsAll && !this.isHiddenColumn('', parentKey)) {
-                continue;
-            }
-
-            this.queryBuilder.addSelect(column);
-            this.keyAddedSelects.add(column);
-            this.keyParentKeys.push({ scope, key: parentKey });
+            this.selectParentKey(scope, parentKey, this.buildField(parentKey));
         }
     }
 
@@ -329,7 +371,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      *
      * @internal
      */
-    protected listSelectingScopes(columns: string[]) {
+    protected listSelectingScopes() {
         const appends = (scope: string, key: string) => this.keyParentKeys.some((item) => item.scope === scope && item.key === key);
 
         this.keySelectedKeys = this.keySelectedKeys.filter((item) => !appends(item.scope, item.key));
@@ -338,7 +380,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             for (const scope of ['', ...this.relations.getPaths()]) {
                 const listed = this.keySelectedKeys.some((item) => item.scope === scope && item.key === key);
 
-                if (!listed && !appends(scope, key) && this.selectsOwnKey(scope, key, columns)) {
+                if (!listed && !appends(scope, key) && this.selectsOwnKey(scope, key)) {
                     this.keySelectedKeys.push({ scope, key });
                 }
             }
@@ -347,18 +389,15 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
     /**
      * Whether the selection of `scope` reads `property` on its own: a
-     * column the query (or, without one, the caller) selects, a primary
-     * key a relation hydrates by, or a visible column of a scope
-     * selected whole.
+     * column the select holds (the query's, else the caller's, with what
+     * the joins and their hooks added), a primary key a relation
+     * hydrates by, or a visible column of a scope selected whole.
      *
      * @internal
      */
-    protected selectsOwnKey(scope: string, property: string, columns: string[]) : boolean {
+    protected selectsOwnKey(scope: string, property: string) : boolean {
         const alias = scope.length > 0 ? this.relations.buildAlias(scope) : this.queryBuilder.alias;
-        // the query's columns replace the caller's select.
-        const selection = columns.length > 0 ?
-            columns :
-            this.queryBuilder.expressionMap.selects.map((select) => select.selection);
+        const selection = this.queryBuilder.expressionMap.selects.map((select) => select.selection);
 
         if (selection.includes(`${alias}.${property}`)) {
             return true;

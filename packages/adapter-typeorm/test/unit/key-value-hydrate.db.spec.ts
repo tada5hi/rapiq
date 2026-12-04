@@ -616,6 +616,41 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 }
             });
 
+            it('should keep a hidden parent key the onJoin hook of the relation selects', async () => {
+                // without fields the caller's select is kept; a root
+                // column replaces it.
+                for (const fields of [[], ['label']]) {
+                    const queryBuilder = buildVaultKeys();
+                    let joined = '';
+                    const adapter = new TypeormAdapter({
+                        queryBuilder,
+                        relations: {
+                            onJoin: (path, alias, builder) => {
+                                if (path !== 'vault') {
+                                    return;
+                                }
+
+                                joined = alias;
+                                builder.addSelect(`${alias}.code`);
+                            },
+                        },
+                        keyResolvers: [keyTableResolver(vault)],
+                    });
+                    const output = adapter.execute(buildQuery(fields));
+                    const entities = await queryBuilder.getMany();
+
+                    await output.hydrate(entities);
+
+                    expect(queryBuilder.expressionMap.selects.filter((select) => select.selection === `${joined}.code`))
+                        .toHaveLength(1);
+                    expect(vaults(entities)).toEqual([
+                        [['code', 'acme'], ['color', 'red'], ['label', 'Acme vault']],
+                        null,
+                        [['code', 'zeta'], ['color', 'blue'], ['label', 'Zeta vault']],
+                    ]);
+                }
+            });
+
             it('should strip the hidden parent key of the relation when the root appends one of its name', async () => {
                 const queryBuilder = buildVaultKeys();
                 const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [vaultKey, vault].map((item) => keyTableResolver(item)) });
@@ -917,6 +952,37 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 entities.map(() => ['clientId', 'first_name', 'tokenUrl']),
             );
         }
+    });
+
+    it('should keep a parent key the caller selects after the adapter added it', async () => {
+        const queryBuilder = build().select(['user.first_name']);
+        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
+
+        const read = async () => {
+            const output = adapter.execute(defineQuery<ObjectLiteral>({}));
+            const entities = await queryBuilder.getMany();
+
+            await output.hydrate(entities);
+
+            return entities;
+        };
+
+        const added = await read();
+
+        expect(added.map((entity) => definedKeys(entity))).toEqual(
+            added.map(() => ['clientId', 'first_name', 'tokenUrl']),
+        );
+
+        // the caller replaces the select, the parent key included.
+        queryBuilder.select(['user.first_name', 'user.id']);
+
+        const selected = await read();
+
+        expect(selected.map((entity) => definedKeys(entity))).toEqual(
+            selected.map(() => ['clientId', 'first_name', 'id', 'tokenUrl']),
+        );
+        expect(queryBuilder.expressionMap.selects.map((select) => select.selection))
+            .toEqual(['user.first_name', 'user.id']);
     });
 
     it('should hydrate the served field next to a joined include while paging', async () => {

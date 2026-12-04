@@ -166,6 +166,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         this.pagination.execute();
         this.sorts.execute();
         this.relations.execute();
+
+        // after the joins: an onJoin hook may select a parent key the
+        // key loads need.
+        this.fields.completeKeyLoadPlan();
         this.projectPagingColumns();
 
         return {
