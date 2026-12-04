@@ -17,7 +17,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     protected value : Record<string, `${SortDirection}`>;
 
-    protected keys : KeyResolverSet<any, any> | undefined;
+    protected keyResolvers : KeyResolverSet<any, any> | undefined;
 
     // -----------------------------------------------------------
 
@@ -67,7 +67,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      * @experimental
      */
     setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
-        this.keys = keys;
+        this.keyResolvers = keys;
     }
 
     /**
@@ -76,7 +76,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      * `execute()` refuses it before the walk.
      */
     add(input: string, value: `${SortDirection}`) {
-        if (this.keys && this.keys.resolve(input).resolver) {
+        if (this.keyResolvers && this.keyResolvers.resolve(input).resolver) {
             throw AdapterError.featureUnsupported('sorts:key-resolver');
         }
 

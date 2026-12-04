@@ -38,7 +38,7 @@ export abstract class FieldsBaseAdapter<
      */
     protected keyReads : KeyResolverRead[];
 
-    protected keys : KeyResolverSet<any, any> | undefined;
+    protected keyResolvers : KeyResolverSet<any, any> | undefined;
 
     // -----------------------------------------------------------
 
@@ -65,7 +65,7 @@ export abstract class FieldsBaseAdapter<
      * @experimental
      */
     setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
-        this.keys = keys;
+        this.keyResolvers = keys;
     }
 
     /**
@@ -75,8 +75,8 @@ export abstract class FieldsBaseAdapter<
      * @internal
      */
     scopeOf(input: string) : string {
-        if (this.keys) {
-            return this.keys.resolve(input).key.scope;
+        if (this.keyResolvers) {
+            return this.keyResolvers.resolve(input).key.scope;
         }
 
         return resolveKey([], input, {
@@ -128,7 +128,7 @@ export abstract class FieldsBaseAdapter<
         columns: string[],
         context?: unknown,
     ) : KeyLoadPlan<LOAD, RESOLVER> {
-        if (!this.keys) {
+        if (!this.keyResolvers) {
             return {
                 items: [],
                 appended: [],
@@ -187,7 +187,7 @@ export abstract class FieldsBaseAdapter<
 
         const items : KeyLoadPlan<LOAD, RESOLVER>['items'] = [];
 
-        for (const resolver of this.keys.resolvers as readonly RESOLVER[]) {
+        for (const resolver of this.keyResolvers.resolvers as readonly RESOLVER[]) {
             // the deferred check of an included key-value relation rides
             // along on its read until relations.keyValue is removed.
             const keys : KeyRead[] = [...reads, ...includes]
@@ -195,7 +195,7 @@ export abstract class FieldsBaseAdapter<
                 .map((item) => (item.keyValueGate ? { ...item.read, keyValueGate: item.keyValueGate } : item.read))
                 .filter((read) => loadsRelations || read.scope.length === 0);
 
-            const loads = resolver.load({ keys, scopes }, context ?? this.keys.context()) as LOAD[];
+            const loads = resolver.load({ keys, scopes }, context ?? this.keyResolvers.context()) as LOAD[];
 
             for (const load of loads) {
                 if (load.scope.length > 0 && !loadsRelations) {
@@ -294,8 +294,8 @@ export abstract class FieldsBaseAdapter<
     // -----------------------------------------------------------
 
     add(input: string, operator?: `${FieldOperator}`, options: FieldAddOptions = {}) {
-        const { key, resolver } = this.keys ?
-            this.keys.resolve(input) :
+        const { key, resolver } = this.keyResolvers ?
+            this.keyResolvers.resolve(input) :
             { key: undefined, resolver: undefined };
 
         // a claimed key is no column: its resolver loads it. A claimed

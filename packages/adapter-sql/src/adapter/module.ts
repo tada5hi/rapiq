@@ -47,7 +47,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     /**
      * The key resolvers, shared by every sub-adapter.
      */
-    protected readonly keys : KeyResolverSet<SqlKeyContext, SqlKeyResolver> | undefined;
+    protected readonly keyResolvers : KeyResolverSet<SqlKeyContext, SqlKeyResolver> | undefined;
 
     // -----------------------------------------------------------
 
@@ -81,19 +81,19 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             return;
         }
 
-        this.keys = new KeyResolverSet<SqlKeyContext, SqlKeyResolver>(options.keyResolvers, {
+        this.keyResolvers = new KeyResolverSet<SqlKeyContext, SqlKeyResolver>(options.keyResolvers, {
             context: () => this.filters.keyContext(),
             isRelationPath: (path) => this.relations.isRelationPath(path),
         });
 
         // a resolver checks its declaration against the others once:
         // two key table resolvers serving one name of one path, say.
-        this.keys.validate();
+        this.keyResolvers.validate();
 
-        this.relations.setKeyResolvers(this.keys);
-        this.fields.setKeyResolvers(this.keys);
-        this.filters.setKeyResolvers(this.keys);
-        this.sorts.setKeyResolvers(this.keys);
+        this.relations.setKeyResolvers(this.keyResolvers);
+        this.fields.setKeyResolvers(this.keyResolvers);
+        this.filters.setKeyResolvers(this.keyResolvers);
+        this.sorts.setKeyResolvers(this.keyResolvers);
     }
 
     // -----------------------------------------------------------
@@ -136,10 +136,10 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keys } = this;
+        const { keyResolvers } = this;
 
-        if (keys) {
-            assertKeyUsage(query, (name) => keys.resolve(name));
+        if (keyResolvers) {
+            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
         }
 
         if (options.clear ?? true) {
@@ -153,7 +153,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
 
         // before the relations are read: a parent key appended for a
         // relation's load registers that relation's join.
-        const loads = keys ? this.buildLoadStatements(columns) : undefined;
+        const loads = keyResolvers ? this.buildLoadStatements(columns) : undefined;
 
         return {
             columns,

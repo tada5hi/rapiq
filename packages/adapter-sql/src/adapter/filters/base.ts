@@ -35,7 +35,7 @@ export abstract class FiltersBaseAdapter<
     /**
      * The key resolvers of the adapter, shared with children.
      */
-    protected keys : KeyResolverSet<any, any> | undefined;
+    protected keyResolvers : KeyResolverSet<any, any> | undefined;
 
     /**
      * Numbers the aliases of subqueries over other tables; shared with
@@ -290,7 +290,7 @@ export abstract class FiltersBaseAdapter<
      * @experimental
      */
     setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
-        this.keys = keys;
+        this.keyResolvers = keys;
     }
 
     /**
@@ -305,11 +305,11 @@ export abstract class FiltersBaseAdapter<
      * @internal
      */
     resolveKey(field: string) : ResolvedKey<SqlKeyResolver> | undefined {
-        if (!this.keys || this.foreign) {
+        if (!this.keyResolvers || this.foreign) {
             return undefined;
         }
 
-        const resolved = this.keys.resolve(this.fieldPrefix + field, this.keyContext());
+        const resolved = this.keyResolvers.resolve(this.fieldPrefix + field, this.keyContext());
 
         if (!resolved.resolver) {
             return undefined;
@@ -431,7 +431,7 @@ export abstract class FiltersBaseAdapter<
     >(child: T) : T {
         child.setFieldPrefix(this.fieldPrefix);
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
-        child.setKeyResolvers(this.keys);
+        child.setKeyResolvers(this.keyResolvers);
         child.setAliasIndexer(this.aliasIndexer);
         child.setForeignColumns(this.foreign);
 

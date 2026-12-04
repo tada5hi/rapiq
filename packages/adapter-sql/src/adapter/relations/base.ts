@@ -43,7 +43,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     protected relationAlias : RelationAliasFn;
 
-    protected keys : KeyResolverSet<any, any> | undefined;
+    protected keyResolvers : KeyResolverSet<any, any> | undefined;
 
     /**
      * Included relation paths a key resolver claims as a key: loaded by
@@ -67,7 +67,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
      * @experimental
      */
     setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
-        this.keys = keys;
+        this.keyResolvers = keys;
     }
 
     /**
@@ -126,7 +126,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
         // a relation path a key resolver claims as a key is loaded by
         // the resolver, never joined.
-        const claimed = this.keys ? this.keys.resolve(relation) : undefined;
+        const claimed = this.keyResolvers ? this.keyResolvers.resolve(relation) : undefined;
 
         if (claimed && claimed.resolver) {
             // a traversal (an array operator interior in a hand-built
