@@ -16,7 +16,7 @@ import type {
     SortsOptions,
 } from '@rapiq/core';
 import type { EntityTarget } from 'typeorm';
-import type { TypeormKeyValueTable } from '../adapter';
+import type { TypeormKeyValueSource } from '../adapter';
 
 /**
  * Marks an `allowed` list to be inherited from the entity's column
@@ -63,12 +63,16 @@ export type SchemaRegistryWithDataSourceOptions = {
 
 export type AssertSchemaMatchesEntityOptions = {
     /**
-     * Key-value tables mounted on the entity. Their served names are
-     * accepted as fields/filters keys and checked against the schema
-     * and the entity; a table problem is reported as
-     * `<TargetName>.<property>` (`<EntityName>.<parentKey>` for the
-     * parent key). Only undotted root keys are served: a `mount.names`
-     * entry containing a dot is reported as `<TargetName>.mount:<name>`.
+     * Key-value tables mounted on the entity. A table owned by another
+     * entity (`parent`, or inferred from its relation) is skipped, so
+     * one global list can be passed for every entity; a table without a
+     * resolvable owner is checked against every entity. The served
+     * names of a considered table are accepted as fields/filters keys
+     * and checked against the schema and the entity; a table problem is
+     * reported as `<TargetName>.<property>` (`<EntityName>.<parentKey>`
+     * for the parent key). A served name is a single segment: a
+     * `mount.names` entry containing a dot is reported as
+     * `<TargetName>.mount:<name>`.
      */
-    keyValueTables?: TypeormKeyValueTable<any>[],
+    keyValueSources?: TypeormKeyValueSource<any>[],
 };

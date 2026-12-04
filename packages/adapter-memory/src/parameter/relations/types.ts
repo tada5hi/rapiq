@@ -17,4 +17,8 @@ export type KeyValueGateApplier<T = Record<string, any>> = {
      * gate is returned by reference.
      */
     apply(records: T[]): T[],
+    /**
+     * `apply` awaiting a gate that answers with a Promise.
+     */
+    applyAsync(records: T[]): Promise<T[]>,
 };

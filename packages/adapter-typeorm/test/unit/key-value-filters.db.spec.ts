@@ -14,22 +14,22 @@ import {
     defineQuery,
     defineSchema,
     eq,
+    flatKeyValueMount,
     gt,
     inArray,
     isBaseError,
     ne,
     not,
 } from '@rapiq/core';
-import { flatKeyValueMount } from '@rapiq/adapter-sql';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource, SelectQueryBuilder } from 'typeorm';
-import type { TypeormKeyValueTable } from '../../src';
+import type { TypeormKeyValueSource } from '../../src';
 import { TypeormAdapter } from '../../src';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
 import { createDataSource } from '../data/factory';
 
-const table : TypeormKeyValueTable<UserAttribute> = {
+const table : TypeormKeyValueSource<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'internal'),
@@ -147,7 +147,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         options: Parameters<TypeormAdapter['execute']>[1] = {},
         queryBuilder: SelectQueryBuilder<User> = build(),
     ) => {
-        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [table] });
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: [table] });
 
         adapter.execute(query, options);
 
@@ -205,7 +205,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
 
             // the filter agrees with the mounted value
             const queryBuilder = build().andWhere('user.id = :id', { id: user.id });
-            const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [table] });
+            const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: [table] });
             const { hydrate } = adapter.execute(defineQuery<ObjectLiteral>({}));
             const entities = await queryBuilder.getMany();
 
@@ -238,7 +238,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         const wide = { ...table, condition: inArray('kind', ['internal', 'custom']) };
         const queryBuilder = build();
 
-        new TypeormAdapter({ queryBuilder, keyValueTables: [wide] })
+        new TypeormAdapter({ queryBuilder, keyValueSources: [wide] })
             .execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') }));
 
         const entities = await queryBuilder.orderBy('user.first_name', 'ASC').getMany();
@@ -253,7 +253,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         };
         const queryBuilder = build();
 
-        new TypeormAdapter({ queryBuilder, keyValueTables: [typed] })
+        new TypeormAdapter({ queryBuilder, keyValueSources: [typed] })
             .execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') }));
 
         // every seeded row is typed `string`, so none satisfies the operand.
@@ -299,7 +299,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         for (const key of ['email', 'attributes']) {
             expect(() => new TypeormAdapter({
                 queryBuilder: build(),
-                keyValueTables: [{ ...table, mount: flatKeyValueMount([key]) }],
+                keyValueSources: [{ ...table, mount: flatKeyValueMount([key]) }],
             })).toThrow(AdapterError);
         }
     });
@@ -307,7 +307,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
     it('should refuse a descriptor property the target does not have', () => {
         const adapter = new TypeormAdapter({
             queryBuilder: build(),
-            keyValueTables: [{ ...table, foreignKey: 'ownerId' }],
+            keyValueSources: [{ ...table, foreignKey: 'ownerId' }],
         });
 
         expect(() => adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') })))
@@ -361,7 +361,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
                 .createQueryBuilder('user')
                 .where('user.last_name = :lastName', { lastName: 'kv-numeric' });
 
-            new TypeormAdapter({ queryBuilder, keyValueTables: [table] }).execute(query);
+            new TypeormAdapter({ queryBuilder, keyValueSources: [table] }).execute(query);
 
             const entities = await queryBuilder.getMany();
 

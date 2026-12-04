@@ -5,17 +5,21 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery } from '@rapiq/core';
-import { AdapterError, assertGroupedQuery, isGroupedQuery } from '@rapiq/core';
-import type { ExecuteOptions, IKeyValueTableRegistry, IRootAdapter } from '@rapiq/adapter-sql';
+import type { IKeyValueSourceRegistry, IQuery } from '@rapiq/core';
+import {
+    AdapterError,
+    KeyValueSourceRegistry,
+    assertGroupedQuery,
+    isGroupedQuery,
+} from '@rapiq/core';
+import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
-    KeyValueTableRegistry,
     QueryVisitor,
     buildGroupedClauses,
     normalizeGroupedRows,
 } from '@rapiq/adapter-sql';
-import type { SelectQueryBuilder } from 'typeorm';
+import type { EntityMetadata, SelectQueryBuilder } from 'typeorm';
 // not re-exported from the typeorm root; the column alias of TypeORM's
 // paging query must match its own computation (long names are hashed)
 import { DriverUtils } from 'typeorm/driver/DriverUtils.js';
@@ -24,9 +28,10 @@ import { resolveQueryDialect } from '../dialect';
 import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
-import type { TypeormKeyValueTable } from './key-value';
+import type { TypeormKeyValueSource } from './key-value';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from './key-value/column';
 import { createKeyValueHydrate } from './key-value/hydrate';
+import { expandKeyValueOwner, findRelationPathMetadata, resolveKeyValueOwner } from './key-value/owner';
 import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
 import { PaginationAdapter } from './pagination';
@@ -60,34 +65,41 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * One registry per adapter, shared by every sub-adapter and by the
      * filters of the to-many `EXISTS` subquery.
      */
-    protected readonly keyValueTableRegistry : IKeyValueTableRegistry<TypeormKeyValueTable> | undefined;
+    protected readonly keyValueSourceRegistry : IKeyValueSourceRegistry<TypeormKeyValueSource> | undefined;
 
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
         this.queryBuilder = options.queryBuilder;
-        this.keyValueTableRegistry = this.buildKeyValueTableRegistry(options.keyValueTables);
+        this.keyValueSourceRegistry = this.buildKeyValueSourceRegistry(options.keyValueSources);
 
         this.relations = new RelationsAdapter(options.queryBuilder, options.relations);
         // a relation a key-value mount serves is loaded, never joined.
-        this.relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.relations.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
         this.fields = new FieldsAdapter(options.queryBuilder, this.relations);
-        this.fields.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.fields.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
         this.filters = new FiltersAdapter(options.queryBuilder, this.relations);
-        this.filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.filters.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
         this.pagination = new PaginationAdapter(options.queryBuilder);
         this.sorts = new SortsAdapter(options.queryBuilder, this.relations);
-        this.sorts.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.sorts.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
     }
 
     /**
      * Build the registry. A `foreignKey` must be a column property of
      * the target, not a relation, and neither it nor `keyColumn` or
-     * `valueColumn` may be an embedded path. With root metadata, a table without
-     * `parentKey` correlates on the root's single primary column, and
-     * a served key the root stores itself (a column or a relation) is
-     * refused.
+     * `valueColumn` may be an embedded path. With root metadata, each
+     * table belongs to its owner (`parent`, else the many-to-one
+     * relation of its target joined on `foreignKey`, else the root) and
+     * serves every scope reaching that owner: the root, or a relation
+     * path whose target is the owner or an entity inheriting from it
+     * (single-table inheritance). A table of an owner the query never
+     * reaches is ignored. A table without `parentKey` correlates
+     * on its owner's single primary column, and a served key its owner
+     * stores itself (a column or a relation) is refused.
      */
-    protected buildKeyValueTableRegistry(tables: TypeormKeyValueTable<any>[] | undefined) : IKeyValueTableRegistry<TypeormKeyValueTable> | undefined {
+    protected buildKeyValueSourceRegistry(
+        tables: TypeormKeyValueSource<any>[] | undefined,
+    ) : IKeyValueSourceRegistry<TypeormKeyValueSource> | undefined {
         if (!tables) {
             return undefined;
         }
@@ -119,33 +131,53 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         if (!mainAlias || !mainAlias.hasMetadata) {
             tables.forEach((table) => assertParentKey(table.parentKey));
 
-            return new KeyValueTableRegistry(tables);
+            return new KeyValueSourceRegistry(tables);
         }
 
-        const { metadata } = mainAlias;
+        const root = mainAlias.metadata;
+        const owners = new Map<TypeormKeyValueSource, EntityMetadata[]>();
 
-        const registry = new KeyValueTableRegistry(tables.map((table) => {
+        const items = tables.map((table) => {
+            const owner = resolveKeyValueOwner(connection, table) ?? root;
+            let item : TypeormKeyValueSource = table;
+
             if (table.parentKey) {
                 assertParentKey(table.parentKey);
+            } else {
+                if (owner.primaryColumns.length !== 1) {
+                    throw AdapterError.featureUnsupported('key-value:composite-key');
+                }
 
-                return table;
+                const parentKey = owner.primaryColumns[0]!.propertyPath;
+
+                assertParentKey(parentKey);
+
+                item = { ...table, parentKey };
             }
 
-            if (metadata.primaryColumns.length !== 1) {
-                throw AdapterError.featureUnsupported('key-value:composite-key');
-            }
+            owners.set(item, expandKeyValueOwner(connection, owner));
 
-            const parentKey = metadata.primaryColumns[0]!.propertyPath;
+            return item;
+        });
 
-            assertParentKey(parentKey);
+        const scopes = new Map<string, EntityMetadata | undefined>();
+        const registry = new KeyValueSourceRegistry(items, {
+            ownersOf: (item) => owners.get(item) || [],
+            ownerAt: (scope) => {
+                if (!scopes.has(scope)) {
+                    scopes.set(scope, findRelationPathMetadata(root, scope));
+                }
 
-            return { ...table, parentKey };
-        }));
+                return scopes.get(scope);
+            },
+        });
 
-        registry.assertNoOverlap([
-            ...metadata.columns.map((column) => column.propertyPath),
-            ...metadata.relations.map((relation) => relation.propertyName),
-        ]);
+        for (const owner of new Set(owners.values().toArray().flat())) {
+            registry.assertNoOverlap([
+                ...owner.columns.map((column) => column.propertyPath),
+                ...owner.relations.map((relation) => relation.propertyName),
+            ], owner);
+        }
 
         return registry;
     }
@@ -231,10 +263,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                 limit: this.pagination.limit,
                 offset: this.pagination.offset,
             },
-            hydrate: this.keyValueTableRegistry ?
+            hydrate: this.keyValueSourceRegistry ?
                 createKeyValueHydrate({
                     queryBuilder: this.queryBuilder,
-                    registry: this.keyValueTableRegistry,
+                    registry: this.keyValueSourceRegistry,
                     selections: this.fields.getKeyValueSelections(),
                     added: this.fields.getKeyValueParentKeys(),
                 }) :
@@ -484,12 +516,12 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const relations = new RelationsAdapter(queryBuilder, this.options.relations);
 
-        relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        relations.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
 
         const filters = new FiltersAdapter(queryBuilder, relations);
 
         // served keys correlate with this builder's own alias.
-        filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        filters.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
 
         query.filters.accept(new FiltersVisitor(filters, { caseSensitive: options.caseSensitive }));
 

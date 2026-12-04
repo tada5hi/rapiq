@@ -15,14 +15,15 @@ import {
     and,
     defineQuery,
     eq,
+    flatKeyValueMount,
     inArray,
     isBaseError,
 } from '@rapiq/core';
-import type { KeyValueTable } from '../../../src';
-import { Adapter, flatKeyValueMount, pg } from '../../../src';
+import type { SqlKeyValueSource } from '../../../src';
+import { Adapter, pg } from '../../../src';
 import { columnGroup, countAggregate } from '../../data/grouped';
 
-const table : KeyValueTable = {
+const table : SqlKeyValueSource = {
     table: 'user_attributes',
     foreignKey: 'user_id',
     condition: eq('kind', 'internal'),
@@ -37,7 +38,7 @@ function createAdapter() {
     return new Adapter({
         ...pg,
         rootAlias: 'user',
-        keyValueTables: [table],
+        keyValueSources: [table],
     });
 }
 
@@ -160,7 +161,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, mount: { resolve: (key) => key, apply: () => {} } }],
+            keyValueSources: [{ ...table, mount: { resolve: (key) => key, apply: () => {} } }],
         });
         const output = adapter.execute(new Query({ fields: new Fields([new Field('clientSecret', '-')]) }));
 
@@ -267,7 +268,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table, {
+            keyValueSources: [table, {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
@@ -295,7 +296,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table, {
+            keyValueSources: [table, {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
@@ -336,7 +337,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table, {
+            keyValueSources: [table, {
                 ...table,
                 table: 'user_settings',
                 where: undefined,
@@ -363,7 +364,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, condition: and(eq('kind', 'internal'), eq('deleted_at', null)) }],
+            keyValueSources: [{ ...table, condition: and(eq('kind', 'internal'), eq('deleted_at', null)) }],
         });
         const output = adapter.execute(defineQuery({ fields: ['id', 'clientId'] }));
 
@@ -399,7 +400,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, condition: inArray('kind', ['internal', 'system']) }],
+            keyValueSources: [{ ...table, condition: inArray('kind', ['internal', 'system']) }],
         });
         const output = adapter.execute(
             defineQuery({ fields: ['id', 'clientId'], filters: eq('clientId', 1) }),
@@ -427,7 +428,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, condition: eq('clientId', null) }],
+            keyValueSources: [{ ...table, condition: eq('clientId', null) }],
         });
         const output = adapter.execute(defineQuery({ filters: eq('tokenUrl', null) }));
 

@@ -1,0 +1,488 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    Aggregates,
+    ErrorCode,
+    Field,
+    Fields,
+    Groups,
+    KeyValueSourceRegistry,
+    Query,
+    Relation,
+    Relations,
+    and,
+    defineQuery,
+    elemMatch,
+    eq,
+    flatKeyValueMount,
+    isBaseError,
+    ne,
+    not,
+} from '@rapiq/core';
+import type { SqlKeyValueSource } from '../../../src';
+import {
+    Adapter,
+    FiltersAdapter,
+    FiltersVisitor,
+    RelationsAdapter,
+    pg,
+} from '../../../src';
+import { columnGroup, countAggregate } from '../../data/grouped';
+
+const settings : SqlKeyValueSource = {
+    table: 'user_settings',
+    paths: ['user'],
+    foreignKey: 'user_id',
+    mount: flatKeyValueMount(['locale']),
+    decode: (row) => row.value,
+    encode: (v) => (typeof v === 'string' ? { value: v } : undefined),
+};
+
+function createAdapter(tables: SqlKeyValueSource[] = [settings]) {
+    return new Adapter({
+        ...pg,
+        rootAlias: 'user_role',
+        keyValueSources: tables,
+    });
+}
+
+function expectAdapterError(fn: () => unknown, code: string, feature?: string) {
+    let error : unknown;
+
+    try {
+        fn();
+    } catch (e) {
+        error = e;
+    }
+
+    expect(isBaseError(error)).toBe(true);
+    expect((error as { code?: string }).code).toEqual(code);
+
+    if (feature) {
+        expect((error as { feature?: string }).feature).toEqual(feature);
+    }
+}
+
+const userExists = 'exists (select 1 from "user_settings" "r4_user_kv1" ' +
+    'where "r4_user_kv1"."user_id" = "r4_user"."id" ' +
+    'and "r4_user_kv1"."name" = $1 ' +
+    'and lower("r4_user_kv1"."value") = lower($2))';
+
+describe('src/adapter/filters (key-value tables of joined relations)', () => {
+    it('correlates a served filter on the relation alias and joins the relation', () => {
+        const output = createAdapter().execute(defineQuery({ filters: eq('user.locale', 'de') }));
+
+        expect(output.where).toEqual(userExists);
+        expect(output.params).toEqual(['locale', 'de']);
+        expect(output.relations).toEqual(['user']);
+    });
+
+    it('renders the negation as the exact complement', () => {
+        const output = createAdapter().execute(defineQuery({ filters: ne('user.locale', 'de') }));
+
+        expect(output.where).toEqual(`not ${userExists}`);
+
+        const negated = createAdapter().execute(defineQuery({ filters: not(eq('user.locale', 'de')) }));
+
+        expect(negated.where).toEqual(`not ${userExists}`);
+    });
+
+    it('renders a null check as the absence of a non-null row', () => {
+        const output = createAdapter().execute(defineQuery({ filters: eq('user.locale', null) }));
+
+        expect(output.where).toEqual(
+            'not exists (select 1 from "user_settings" "r4_user_kv1" ' +
+            'where "r4_user_kv1"."user_id" = "r4_user"."id" ' +
+            'and "r4_user_kv1"."name" = $1 ' +
+            'and "r4_user_kv1"."value" is not null)',
+        );
+    });
+
+    it('keeps the case policy and the table condition of the root', () => {
+        const output = createAdapter([{ ...settings, condition: eq('kind', 'ui') }])
+            .execute(defineQuery({ filters: eq('user.locale', 'de') }), { caseSensitive: true });
+
+        expect(output.where).toEqual(
+            'exists (select 1 from "user_settings" "r4_user_kv1" ' +
+            'where "r4_user_kv1"."user_id" = "r4_user"."id" ' +
+            'and "r4_user_kv1"."kind" = $1 ' +
+            'and "r4_user_kv1"."name" = $2 ' +
+            'and "r4_user_kv1"."value" = $3)',
+        );
+        expect(output.params).toEqual(['ui', 'locale', 'de']);
+    });
+
+    it('correlates on the alias of a relation two levels deep', () => {
+        const output = createAdapter([{ ...settings, paths: ['session.user'] }])
+            .execute(defineQuery({ filters: eq('session.user.locale', 'de') }));
+
+        expect(output.where).toEqual(
+            'exists (select 1 from "user_settings" "r7_session_4_user_kv1" ' +
+            'where "r7_session_4_user_kv1"."user_id" = "r7_session_4_user"."id" ' +
+            'and "r7_session_4_user_kv1"."name" = $1 ' +
+            'and lower("r7_session_4_user_kv1"."value") = lower($2))',
+        );
+        expect(output.relations).toEqual(['session', 'session.user']);
+    });
+
+    it('serves every path one table lists', () => {
+        const adapter = createAdapter([{ ...settings, paths: ['', 'session.user'] }]);
+        const output = adapter.execute(defineQuery({ filters: and(eq('locale', 'en'), eq('session.user.locale', 'de')) }));
+
+        expect(output.where).toContain('"user_role_kv1"."user_id" = "user_role"."id"');
+        expect(output.where).toContain('"r7_session_4_user_kv2"."user_id" = "r7_session_4_user"."id"');
+        // a path the table does not list stays a column.
+        expect(createAdapter([{ ...settings, paths: ['', 'session.user'] }])
+            .execute(defineQuery({ filters: eq('user.locale', 'de') })).where).toEqual('lower("r4_user"."locale") = lower($1)');
+    });
+
+    it('correlates on a to-many relation alias', () => {
+        const output = createAdapter([{ ...settings, paths: ['users'] }])
+            .execute(defineQuery({ filters: eq('users.locale', 'de') }));
+
+        expect(output.where).toContain('"r5_users_kv1"."user_id" = "r5_users"."id"');
+        expect(output.relations).toEqual(['users']);
+    });
+
+    it('resolves the parent key for the relation', () => {
+        const calls : [string, string | undefined][] = [];
+
+        class Filters extends FiltersAdapter {
+            override resolveFieldName(name: string, relationPath?: string) : string {
+                calls.push([name, relationPath]);
+
+                return name === 'uid' ? 'u_id' : name;
+            }
+        }
+
+        const relations = new RelationsAdapter();
+        const filters = new Filters(relations, { ...pg, rootAlias: 'user_role' });
+
+        filters.setKeyValueSourceRegistry(new KeyValueSourceRegistry(
+            [{ ...settings, parentKey: 'uid' }],
+            { ownersOf: (item) => item.paths ?? [''] },
+        ));
+
+        new FiltersVisitor(filters).visitFilters(eq('user.locale', 'de'));
+
+        expect(filters.getQuery()).toContain('"r4_user_kv1"."user_id" = "r4_user"."u_id"');
+        expect(calls).toContainEqual(['uid', 'user']);
+        expect(relations.getPaths()).toEqual(['user']);
+    });
+
+    it('serves a root name and the name of a joined relation side by side', () => {
+        const root : SqlKeyValueSource = {
+            ...settings,
+            paths: undefined,
+            table: 'role_settings',
+            foreignKey: 'role_id',
+        };
+
+        const output = createAdapter([root, settings]).execute(defineQuery({ filters: and(eq('locale', 'en'), eq('user.locale', 'de')) }));
+
+        expect(output.where).toEqual(
+            '(exists (select 1 from "role_settings" "user_role_kv1" ' +
+            'where "user_role_kv1"."role_id" = "user_role"."id" ' +
+            'and "user_role_kv1"."name" = $1 ' +
+            'and lower("user_role_kv1"."value") = lower($2)) and ' +
+            'exists (select 1 from "user_settings" "r4_user_kv2" ' +
+            'where "r4_user_kv2"."user_id" = "r4_user"."id" ' +
+            'and "r4_user_kv2"."name" = $3 ' +
+            'and lower("r4_user_kv2"."value") = lower($4)))',
+        );
+    });
+
+    it('treats a key of a relation without a table as a column', () => {
+        const output = createAdapter().execute(defineQuery({ filters: eq('role.locale', 'de') }));
+
+        expect(output.where).toEqual('lower("r4_role"."locale") = lower($1)');
+    });
+
+    it('refuses a sort on a nested served name', () => {
+        expectAdapterError(
+            () => createAdapter().execute(defineQuery({ sorts: ['user.locale'] })),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'sorts:key-value',
+        );
+    });
+
+    it('refuses a group on a nested served name', () => {
+        expectAdapterError(
+            () => createAdapter().executeGrouped(new Query({ groups: new Groups([columnGroup('user.locale')]) })),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'groups:key-value',
+        );
+    });
+
+    it('refuses an aggregate on a nested served name', () => {
+        const query = new Query({
+            groups: new Groups([columnGroup('name')]),
+            aggregates: new Aggregates([countAggregate('user.locale')]),
+        });
+
+        expectAdapterError(
+            () => createAdapter().executeGrouped(query),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'aggregates:key-value',
+        );
+    });
+
+    it('refuses a field gate reading a nested served name', () => {
+        const query = new Query({ fields: new Fields([new Field('name', undefined, eq('user.locale', 'de'))]) });
+
+        expectAdapterError(
+            () => createAdapter().execute(query),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'fields:condition-key-value',
+        );
+    });
+
+    it('refuses a served name inside an elemMatch interior', () => {
+        expectAdapterError(
+            () => createAdapter([{ ...settings, paths: ['users'] }])
+                .execute(defineQuery({ filters: elemMatch('users', eq('locale', 'de')) })),
+            ErrorCode.FEATURE_UNSUPPORTED,
+            'filters:key-value-elem-match',
+        );
+    });
+
+    it('keeps a root name inside an elemMatch interior a column of the element', () => {
+        const root : SqlKeyValueSource = { ...settings, paths: undefined };
+        const output = createAdapter([root])
+            .execute(defineQuery({ filters: elemMatch('items', eq('locale', 'de')) }));
+
+        expect(output.where).toEqual('lower("r5_items"."locale") = lower($1)');
+    });
+});
+
+function fieldsQuery(relations: string[], fields: [string, string?][] = [], filters?: Query['filters']) : Query {
+    return new Query({
+        relations: new Relations(relations.map((name) => new Relation(name))),
+        fields: new Fields(fields.map(([name, operator]) => new Field(name, operator))),
+        filters,
+    });
+}
+
+describe('src/adapter/fields (key-value tables of joined relations)', () => {
+    it('loads every served name of an included relation without a fieldset', () => {
+        const output = createAdapter().execute(fieldsQuery(['user']));
+
+        expect(output.columns).toEqual([]);
+        expect(output.keyValueStatements).toHaveLength(1);
+
+        const [load] = output.keyValueStatements!;
+
+        expect(load!.scope).toEqual('user');
+        expect(load!.names).toEqual(['locale']);
+
+        const records : Record<string, any>[] = [
+            { id: 1, user: { id: 7, name: 'a' } },
+            { id: 2, user: null },
+        ];
+
+        expect(load!.parentIds(records)).toEqual([7]);
+        expect(load!.build(load!.parentIds(records))).toEqual({
+            sql: 'select * from "user_settings" where "user_id" in ($1) and "name" in ($2)',
+            params: [7, 'locale'],
+        });
+
+        load!.merge(records, [{
+            user_id: 7, 
+            name: 'locale', 
+            value: 'de', 
+        }]);
+
+        expect(records).toEqual([
+            {
+                id: 1,
+                user: {
+                    id: 7, 
+                    name: 'a', 
+                    locale: 'de', 
+                }, 
+            },
+            { id: 2, user: null },
+        ]);
+    });
+
+    it('appends the parent key of a narrowed relation and strips it after the merge', () => {
+        const output = createAdapter().execute(fieldsQuery(['user'], [['user.locale']]));
+
+        expect(output.columns).toEqual(['"r4_user"."id"']);
+        expect(output.relations).toEqual(['user']);
+
+        const [load] = output.keyValueStatements!;
+
+        expect(load!.scope).toEqual('user');
+        expect(load!.names).toEqual(['locale']);
+
+        const records : Record<string, any>[] = [{ user: { id: 7 } }, { user: { id: 8 } }];
+
+        expect(load!.parentIds(records)).toEqual([7, 8]);
+
+        load!.merge(records, [{
+            user_id: 7, 
+            name: 'locale', 
+            value: 'de', 
+        }]);
+
+        expect(records).toEqual([{ user: { locale: 'de' } }, { user: { locale: null } }]);
+    });
+
+    it('keeps a selected parent key of a narrowed relation', () => {
+        const output = createAdapter().execute(fieldsQuery(['user'], [['user.name'], ['user.locale']]));
+
+        expect(output.columns).toEqual(['"r4_user"."name"', '"r4_user"."id"']);
+
+        const kept = createAdapter().execute(fieldsQuery(['user'], [['user.id'], ['user.locale']]));
+
+        expect(kept.columns).toEqual(['"r4_user"."id"']);
+
+        const records : Record<string, any>[] = [{ user: { id: 7 } }];
+
+        kept.keyValueStatements![0]!.merge(records, [{
+            user_id: 7, 
+            name: 'locale', 
+            value: 'de', 
+        }]);
+
+        expect(records).toEqual([{ user: { id: 7, locale: 'de' } }]);
+    });
+
+    it('loads no served name of an included relation narrowed to columns', () => {
+        const output = createAdapter().execute(fieldsQuery(['user'], [['user.name']]));
+
+        expect(output.columns).toEqual(['"r4_user"."name"']);
+        expect(output.keyValueStatements).toEqual([]);
+    });
+
+    it('loads only the requested served name next to a column of an included relation', () => {
+        const output = createAdapter([{ ...settings, mount: flatKeyValueMount(['locale', 'theme']) }])
+            .execute(fieldsQuery(['user'], [['user.name'], ['user.locale']]));
+
+        expect(output.keyValueStatements).toHaveLength(1);
+        expect(output.keyValueStatements![0]!.names).toEqual(['locale']);
+    });
+
+    it('subtracts an excluded name of an included relation', () => {
+        const output = createAdapter([{ ...settings, mount: flatKeyValueMount(['locale', 'theme']) }])
+            .execute(fieldsQuery(['user'], [['user.theme', '-']]));
+
+        expect(output.columns).toEqual([]);
+        expect(output.keyValueStatements![0]!.names).toEqual(['locale']);
+    });
+
+    it('mounts on every element of a to-many relation', () => {
+        const output = createAdapter([{ ...settings, paths: ['users'] }]).execute(fieldsQuery(['users']));
+        const [load] = output.keyValueStatements!;
+        const records : Record<string, any>[] = [
+            { id: 1, users: [{ id: 7 }, { id: 8 }] },
+            { id: 2, users: [{ id: 8 }] },
+            { id: 3, users: [] },
+        ];
+
+        expect(load!.scope).toEqual('users');
+        expect(load!.parentIds(records)).toEqual([7, 8]);
+
+        load!.merge(records, [
+            {
+                user_id: 7, 
+                name: 'locale', 
+                value: 'de', 
+            },
+            {
+                user_id: 8, 
+                name: 'locale', 
+                value: 'en', 
+            },
+        ]);
+
+        expect(records).toEqual([
+            { id: 1, users: [{ id: 7, locale: 'de' }, { id: 8, locale: 'en' }] },
+            { id: 2, users: [{ id: 8, locale: 'en' }] },
+            { id: 3, users: [] },
+        ]);
+    });
+
+    it('mounts on a relation two levels deep', () => {
+        const output = createAdapter([{ ...settings, paths: ['session.user'] }])
+            .execute(fieldsQuery(['session.user'], [['session.user.locale']]));
+
+        expect(output.columns).toEqual(['"r7_session_4_user"."id"']);
+
+        const [load] = output.keyValueStatements!;
+        const records : Record<string, any>[] = [{ session: { user: { id: 7 } } }, { session: null }];
+
+        expect(load!.parentIds(records)).toEqual([7]);
+
+        load!.merge(records, [{
+            user_id: 7, 
+            name: 'locale', 
+            value: 'de', 
+        }]);
+
+        expect(records).toEqual([{ session: { user: { locale: 'de' } } }, { session: null }]);
+    });
+
+    it('loads nothing for a relation joined only by a filter', () => {
+        const output = createAdapter().execute(fieldsQuery([], [], eq('user.locale', 'de')));
+
+        expect(output.columns).toEqual([]);
+        expect(output.keyValueStatements).toEqual([]);
+    });
+
+    it('loads nothing for a relation that is not included', () => {
+        const output = createAdapter().execute(fieldsQuery(['role']));
+
+        expect(output.keyValueStatements).toEqual([]);
+    });
+
+    it('serves a root name and the name of a joined relation side by side', () => {
+        const root : SqlKeyValueSource = {
+            ...settings,
+            paths: undefined,
+            table: 'role_settings',
+            foreignKey: 'role_id',
+        };
+
+        const output = createAdapter([root, settings]).execute(fieldsQuery(['user'], [['locale'], ['user.locale']]));
+
+        expect(output.columns).toEqual(['"r4_user"."id"', '"user_role"."id"']);
+        expect(output.keyValueStatements!.map((load) => [load.scope, load.names])).toEqual([
+            ['', ['locale']],
+            ['user', ['locale']],
+        ]);
+
+        const records : Record<string, any>[] = [{ id: 1, user: { id: 7 } }];
+        const [rootLoad, userLoad] = output.keyValueStatements!;
+
+        expect(rootLoad!.parentIds(records)).toEqual([1]);
+        expect(userLoad!.parentIds(records)).toEqual([7]);
+
+        rootLoad!.merge(records, [{
+            role_id: 1, 
+            name: 'locale', 
+            value: 'en', 
+        }]);
+
+        // the parent keys stay until the last load merged.
+        expect(records).toEqual([{
+            id: 1, 
+            locale: 'en', 
+            user: { id: 7 }, 
+        }]);
+
+        userLoad!.merge(records, [{
+            user_id: 7, 
+            name: 'locale', 
+            value: 'de', 
+        }]);
+
+        expect(records).toEqual([{ locale: 'en', user: { locale: 'de' } }]);
+    });
+});

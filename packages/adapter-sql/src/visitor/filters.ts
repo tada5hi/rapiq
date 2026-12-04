@@ -14,6 +14,8 @@ import type {
     IFilterVisitor,
     IFiltersVisitor,
     IPlanInterpreter,
+    KeyValueOperand,
+    KeyValueResolved,
     MatchPlan,
     ModPlan,
     NullCheckPlan,
@@ -26,7 +28,7 @@ import {
     interpretPlan,
     planCondition,
 } from '@rapiq/core';
-import type { IFiltersAdapter, KeyValueOperand, KeyValueResolved } from '../adapter';
+import type { IFiltersAdapter, SqlKeyValueSourceBase } from '../adapter';
 import { LIKE_ESCAPE_CHARACTER, escapeLikePattern } from '../helpers';
 import type { VisitorOptions } from './types';
 
@@ -284,7 +286,7 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
 
     // -----------------------------------------------------------
 
-    protected resolveKeyValue(field: string) : KeyValueResolved | undefined {
+    protected resolveKeyValue(field: string) : KeyValueResolved<SqlKeyValueSourceBase> | undefined {
         return this.adapter.resolveKeyValue?.(field);
     }
 
@@ -297,7 +299,7 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
      */
     protected keyValue(
         plan: NullCheckPlan | ComparePlan | OneOfPlan,
-        resolved: KeyValueResolved,
+        resolved: KeyValueResolved<SqlKeyValueSourceBase>,
     ) : IFiltersAdapter {
         if (plan.kind === 'null-check') {
             const [sql, params] = this.buildKeyValueExists(resolved);
@@ -354,7 +356,7 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
      * filter, so it requires a non-null value.
      */
     protected buildKeyValueExists(
-        resolved: KeyValueResolved,
+        resolved: KeyValueResolved<SqlKeyValueSourceBase>,
         operands?: KeyValueOperand[],
         fold: boolean[] = [],
     ) : [string, unknown[]] {
@@ -362,7 +364,7 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             throw AdapterError.featureUnsupported('filters:key-value');
         }
 
-        const { table } = resolved;
+        const { source: table } = resolved;
         const { adapter: scope, from } = this.adapter.buildKeyValueSubquery(resolved);
 
         if (table.condition) {
@@ -414,8 +416,8 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
         new FiltersVisitor(adapter, { ...this.options, caseSensitive: true }).visitFilters(condition);
     }
 
-    protected encodeKeyValue(resolved: KeyValueResolved, field: string, value: unknown) : KeyValueOperand {
-        const operand = resolved.table.encode(value, resolved.name);
+    protected encodeKeyValue(resolved: KeyValueResolved<SqlKeyValueSourceBase>, field: string, value: unknown) : KeyValueOperand {
+        const operand = resolved.source.encode(value, resolved.name);
 
         if (typeof operand === 'undefined') {
             throw AdapterError.keyValueInvalid(field);

@@ -9,14 +9,15 @@ import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
 import {
     ErrorCode,
     SchemaError,
+    collectConditionFields,
     isFilter,
     isFilters,
 } from '@rapiq/core';
-import { collectKeyValueConditionFields } from '@rapiq/adapter-sql';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
-import type { TypeormKeyValueTable } from '../adapter';
+import type { TypeormKeyValueSource } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
+import { isKeyValueOwnerOf, resolveKeyValueOwner } from '../adapter/key-value/owner';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
 import type { AssertSchemaMatchesEntityOptions } from './types';
 
@@ -34,8 +35,11 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * an index of the entity, so an index policy cannot outlive the
  * index it promises.
  *
- * Pass `keyValueTables` to accept the names those tables serve and to
+ * Pass `keyValueSources` to accept the names those tables serve and to
  * verify the tables themselves (see {@link AssertSchemaMatchesEntityOptions}).
+ * Only the tables the entity owns (see `TypeormKeyValueSource.parent`),
+ * those owned by an entity it inherits from, and those without a resolvable owner are considered, so one global
+ * list serves every schema.
  * A key-value relation (`relations.keyValue`) must be served by a nested
  * mount of one of them, reported as `<schema>.relations.keyValue:<name>`
  * otherwise; a nested mount serving a relation the schema does not
@@ -102,7 +106,14 @@ export function assertSchemaMatchesEntity<
 
     const invalid = new Set<string>();
 
-    const tables : TypeormKeyValueTable<any>[] = options?.keyValueTables || [];
+    // a table owned by another entity serves that entity (and the
+    // entities inheriting from it), not this one; a table without a
+    // resolvable owner serves any root.
+    const tables : TypeormKeyValueSource<any>[] = (options?.keyValueSources || []).filter((table) => {
+        const owner = resolveKeyValueOwner(dataSource || metadata.connection, table);
+
+        return typeof owner === 'undefined' || isKeyValueOwnerOf(metadata, owner);
+    });
     // a nested mount serves its relation as a whole (`<relation>.<key>`
     // keys); every other mount serves undotted root names only.
     const isServedRelation = (name: string) => tables.some(
@@ -289,7 +300,7 @@ export function assertSchemaMatchesEntity<
                 table.foreignKey,
                 table.keyColumn || 'name',
                 table.valueColumn || 'value',
-                ...collectKeyValueConditionFields(table.condition),
+                ...collectConditionFields(table.condition),
             ];
 
             for (const property of properties) {

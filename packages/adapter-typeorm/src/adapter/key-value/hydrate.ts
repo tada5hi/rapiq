@@ -5,14 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError } from '@rapiq/core';
-import type { ObjectLiteral } from '@rapiq/core';
-import type { IKeyValueTableRegistry, KeyValueLoader, KeyValueSelection } from '@rapiq/adapter-sql';
-import { collectKeyValueConditionFields, createKeyValueLoaders } from '@rapiq/adapter-sql';
+import { AdapterError, collectConditionFields } from '@rapiq/core';
+import type { IKeyValueSourceRegistry, KeyValueSelection, ObjectLiteral } from '@rapiq/core';
+import type { KeyValueAppendedKey, KeyValueLoader } from '@rapiq/adapter-sql';
+import { createKeyValueLoaders } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import { FiltersAdapter } from '../filters';
 import { RelationsAdapter } from '../relations';
-import type { TypeormKeyValueTable } from './types';
+import type { TypeormKeyValueSource } from './types';
 
 /**
  * The adapter's wiring of the key-value loads of one execute().
@@ -25,18 +25,22 @@ type KeyValueHydrateContext = {
      * runner, so they join the caller's transaction.
      */
     queryBuilder: SelectQueryBuilder<any>,
-    registry: IKeyValueTableRegistry<TypeormKeyValueTable>,
-    selections: KeyValueSelection<TypeormKeyValueTable>[],
+    registry: IKeyValueSourceRegistry<TypeormKeyValueSource>,
+    selections: KeyValueSelection<TypeormKeyValueSource>[],
     /**
-     * Root properties added to the select only for the loads; they are
-     * removed from each entity after the last merge.
+     * Parent keys added to the select only for the loads, each with the
+     * scope (`''` for the root, else a relation path) whose entities
+     * carry it; they are removed from those entities after the last
+     * merge.
      */
-    added: string[],
+    added: KeyValueAppendedKey[],
 };
 
 /**
  * Build `hydrate()`: the adapter-sql loaders, run one after the other,
- * each as a query over the target entity (`foreignKey IN (ids)`). The
+ * each as a query over the target entity (`foreignKey IN (ids)`) with
+ * the ids of the entities its scope reaches from the root entities
+ * (the root, or every entity of a joined relation path). The
  * loader decides the rows (the table `condition`, the names) and gates
  * and mounts them; this side owns the TypeORM statement. The rows carry the
  * target's selected columns plus `foreignKey`, `keyColumn`,
@@ -48,7 +52,11 @@ type KeyValueHydrateContext = {
 export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
     entities: ObjectLiteral[],
 ) => Promise<void> {
-    const loaders = createKeyValueLoaders(context.registry, context.selections, context.added);
+    const loaders = createKeyValueLoaders(
+        context.registry,
+        context.selections,
+        context.added,
+    );
     // read at execute(), like the filters' soft-delete clause: a later
     // withDeleted() call must not make the loads disagree with them.
     const { withDeleted } = context.queryBuilder.expressionMap;
@@ -71,11 +79,11 @@ export function createKeyValueHydrate(context: KeyValueHydrateContext) : (
 
 async function loadRows(
     root: SelectQueryBuilder<any>,
-    loader: KeyValueLoader<TypeormKeyValueTable>,
+    loader: KeyValueLoader<TypeormKeyValueSource>,
     ids: unknown[],
     withDeleted: boolean,
 ) : Promise<ObjectLiteral[]> {
-    const { table } = loader.selection;
+    const { source: table } = loader.selection;
 
     if (typeof table.target === 'undefined') {
         throw AdapterError.featureUnsupported('fields:key-value-target');
@@ -97,7 +105,7 @@ async function loadRows(
         table.foreignKey,
         table.keyColumn || 'name',
         table.valueColumn || 'value',
-        ...collectKeyValueConditionFields(table.condition),
+        ...collectConditionFields(table.condition),
     ]);
 
     for (const property of required) {

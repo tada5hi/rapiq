@@ -5,11 +5,15 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { and, defineSchema, eq } from '@rapiq/core';
+import {
+    and,
+    defineSchema,
+    eq,
+    flatKeyValueMount,
+} from '@rapiq/core';
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
-import { flatKeyValueMount } from '@rapiq/adapter-sql';
 import type { DataSource } from 'typeorm';
-import type { TypeormKeyValueTable } from '../../../src';
+import type { TypeormKeyValueSource } from '../../../src';
 import { SchemaEntityMismatchError, assertSchemaMatchesEntity } from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
 import {
@@ -22,8 +26,8 @@ import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
 
 function createTable(
-    overrides: Partial<TypeormKeyValueTable<UserAttribute>> = {},
-) : TypeormKeyValueTable<UserAttribute> {
+    overrides: Partial<TypeormKeyValueSource<UserAttribute>> = {},
+) : TypeormKeyValueSource<UserAttribute> {
     return {
         target: UserAttribute,
         foreignKey: 'userId',
@@ -56,11 +60,11 @@ describe('src/schema/assert.ts (key-value tables)', () => {
 
     const run = (
         options: SchemaOptions,
-        keyValueTables?: TypeormKeyValueTable<any>[],
+        keyValueSources?: TypeormKeyValueSource<any>[],
     ) => () => assertSchemaMatchesEntity(
         defineSchema({ name: 'user', ...options }),
         dataSource.getMetadata(User),
-        { keyValueTables },
+        { keyValueSources },
     );
 
     it('should accept served names in fields and filters only with the table', () => {
@@ -83,7 +87,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             schema,
             User,
             dataSource,
-            { keyValueTables: [createTable()] },
+            { keyValueSources: [createTable()] },
         )).not.toThrow();
     });
 
@@ -183,7 +187,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             defineSchema({ name: 'account' }),
             accounts.getMetadata(Account),
             {
-                keyValueTables: [{
+                keyValueSources: [{
                     target: AccountFlag,
                     foreignKey: 'account',
                     mount: flatKeyValueMount(['color']),
@@ -210,7 +214,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             defineSchema({ name: 'badge' }),
             badges.getMetadata(Badge),
             {
-                keyValueTables: [{
+                keyValueSources: [{
                     target: AccountSecret,
                     foreignKey: 'accountCode',
                     mount: flatKeyValueMount(['apiKey']),

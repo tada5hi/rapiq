@@ -16,6 +16,15 @@ export type FieldsVisitorOptions = {
     relations?: string[],
 
     /**
+     * Whether a relation path is a key-value relation: a pick below it
+     * names one key, dots included.
+     *
+     * @experimental set by the compiled query from its key-value
+     * sources; may change in a minor release.
+     */
+    keyValueRelation?: (name: string) => boolean,
+
+    /**
      * Options for compiling the visibility gate conditions carried
      * by the fields (`Field.condition`). The same knobs the query's
      * filters are compiled with.

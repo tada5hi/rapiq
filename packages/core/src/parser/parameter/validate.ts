@@ -11,7 +11,7 @@ import type {
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { toIssuePath } from '../../utils';
+import { isPromiseLike, toIssuePath } from '../../utils';
 import { Parameter } from '../../constants';
 import {
     ErrorCode,
@@ -555,11 +555,3 @@ function refuseAsync<T>(input: MaybeAsync<T>) : T {
     return input;
 }
 
-function isPromiseLike(input: unknown) : input is PromiseLike<unknown> {
-    return (
-        input !== null &&
-        (typeof input === 'object' || typeof input === 'function') &&
-        'then' in input &&
-        typeof input.then === 'function'
-    );
-}

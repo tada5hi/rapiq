@@ -23,6 +23,8 @@ import {
     toDate,
 } from '@rapiq/core';
 import { resolvePath } from '../helpers';
+import type { MemoryKeyValueRegistry } from '../key-value';
+import { createKeyValueRegistry } from '../key-value/factory';
 import type { ApplyOutput, QueryVisitorOptions  } from '../types';
 import { FiltersVisitor, PaginationVisitor, SortsVisitor } from '../parameter';
 
@@ -84,12 +86,17 @@ function toSummand(value: unknown) : number | undefined {
     return Number.isFinite(output) ? output : undefined;
 }
 
-function compileGroup(group: IGroup) : GroupReader {
+function compileGroup(group: IGroup, keyValues?: MemoryKeyValueRegistry) : GroupReader {
     const { lowering } = group;
 
     // every group reads a root column: a bare one or a bucket's.
     if (!lowering || typeof lowering.field === 'undefined') {
         throw AdapterError.featureUnsupported('groups:unresolved');
+    }
+
+    // a served key is no column of the record.
+    if (keyValues && keyValues.resolve(lowering.field)) {
+        throw AdapterError.featureUnsupported('groups:key-value');
     }
 
     const { fn, field } = lowering;
@@ -113,11 +120,15 @@ function compileGroup(group: IGroup) : GroupReader {
     throw AdapterError.featureUnsupported(`groups:${fn}`);
 }
 
-function compileAggregate(aggregate: IAggregate) : AggregateReducer {
+function compileAggregate(aggregate: IAggregate, keyValues?: MemoryKeyValueRegistry) : AggregateReducer {
     const { lowering } = aggregate;
 
     if (!lowering || typeof lowering.fn === 'undefined') {
         throw AdapterError.featureUnsupported('aggregates:unresolved');
+    }
+
+    if (lowering.field && keyValues && keyValues.resolve(lowering.field)) {
+        throw AdapterError.featureUnsupported('aggregates:key-value');
     }
 
     const { fn, field } = lowering;
@@ -164,16 +175,18 @@ export function compileGroupedQuery(
 ) : (data: unknown[]) => ApplyOutput<ObjectLiteral> {
     assertGroupedQuery(query);
 
+    const keyValues = createKeyValueRegistry(options.keyValueSources);
+
     const groups = (query.groups?.value ?? []).map((group) => ({
         key: group.key,
-        read: compileGroup(group),
+        read: compileGroup(group, keyValues),
     }));
     const aggregates = (query.aggregates?.value ?? []).map((aggregate) => ({
         key: aggregate.key,
-        reduce: compileAggregate(aggregate),
+        reduce: compileAggregate(aggregate, keyValues),
     }));
 
-    const predicate = query.filters.accept(new FiltersVisitor({ caseSensitive: options.caseSensitive }));
+    const predicate = query.filters.accept(new FiltersVisitor({ caseSensitive: options.caseSensitive }, keyValues));
     const comparator = new Sorts(resolveGroupedSorts(query)).accept(new SortsVisitor<ObjectLiteral>());
     const slicer = query.pagination.accept(new PaginationVisitor());
     const { limit, offset } = query.pagination;

@@ -16,6 +16,7 @@ import {
     interpretPlan,
     planCondition,
 } from '@rapiq/core';
+import { MemoryKeyValueRegistry } from '../../key-value/module';
 import type { Predicate } from '../../types';
 import { createBoundPredicate } from './binding';
 import { FiltersCompiler } from './compiler';
@@ -24,8 +25,28 @@ import type { FiltersVisitorOptions } from './types';
 export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisitor<Predicate> {
     protected options : FiltersVisitorOptions;
 
-    constructor(options: FiltersVisitorOptions = {}) {
+    /** @experimental */
+    protected keyValues : MemoryKeyValueRegistry | undefined;
+
+    /**
+     * @param options
+     * @param keyValues a registry built from `options.keyValueSources`
+     * already (shared by a compiled query; experimental).
+     */
+    constructor(options: FiltersVisitorOptions = {}, keyValues?: MemoryKeyValueRegistry) {
         this.options = options;
+
+        if (keyValues) {
+            this.keyValues = keyValues;
+        } else if (options.keyValueSources && options.keyValueSources.length > 0) {
+            // row conditions are server-authored: case-sensitive.
+            const visitor = new FiltersVisitor({ caseSensitive: true });
+
+            this.keyValues = new MemoryKeyValueRegistry(
+                options.keyValueSources,
+                (condition) => visitor.compile(condition),
+            );
+        }
     }
 
     visitFilters(expr: IFilters) : Predicate {
@@ -58,6 +79,6 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
     }
 
     protected createCompiler() : FiltersCompiler {
-        return new FiltersCompiler();
+        return new FiltersCompiler(this.keyValues);
     }
 }

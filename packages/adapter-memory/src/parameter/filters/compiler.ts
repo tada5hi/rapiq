@@ -11,9 +11,12 @@ import type {
     ConstantPlan,
     ElemMatchPlan,
     IPlanInterpreter,
+    KeyValueOperand,
+    KeyValueResolved,
     MatchPlan,
     ModPlan,
     NullCheckPlan,
+    ObjectLiteral,
     OneOfPlan,
     SizePlan,
 } from '@rapiq/core';
@@ -30,8 +33,28 @@ import {
     resolveProperty,
     toText,
 } from '../../helpers';
+import type { MemoryKeyValueRegistry, MemoryKeyValueSource } from '../../key-value';
 import { BINDING_ELEMENT_FLAG, BINDING_SCOPE_SEPARATOR } from './constants';
 import type { ConditionEval, ValueTest } from './types';
+
+type Resolved = KeyValueResolved<MemoryKeyValueSource>;
+
+const MATCH_OPERATORS : Record<MatchPlan['pattern']['mode'], string> = {
+    starts: 'startsWith',
+    ends: 'endsWith',
+    contains: 'contains',
+    regex: 'regex',
+};
+
+/**
+ * A stored value compared against an encoded operand: `fold` compares
+ * a string case-insensitively.
+ */
+type OperandTest = {
+    value: string,
+    fold: boolean,
+    admits?: (row: ObjectLiteral) => boolean,
+};
 
 /**
  * Positive leaf tests treat an array value by element
@@ -65,10 +88,20 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
 
     protected scopeSequence : number;
 
-    constructor() {
+    /**
+     * The plain field prefix of the enclosing elemMatch interiors
+     * (`items.`), without scope discriminators.
+     */
+    protected fieldPrefix : string;
+
+    protected keyValues : MemoryKeyValueRegistry | undefined;
+
+    constructor(keyValues?: MemoryKeyValueRegistry) {
         this.paths = new Set();
         this.bindingPrefix = '';
+        this.fieldPrefix = '';
         this.scopeSequence = 0;
+        this.keyValues = keyValues;
     }
 
     // -----------------------------------------------------------
@@ -98,6 +131,15 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     nullCheck(plan: NullCheckPlan) : ConditionEval {
+        const resolved = this.resolveKeyValue(plan.field);
+
+        if (resolved) {
+            // a row with a null value reads as null, as it mounts.
+            const exists = this.keyValueExists(resolved);
+
+            return plan.negated ? exists : this.negateEval(exists);
+        }
+
         const base : ValueTest = (value) => normalizeValue(value) === null;
         const test = plan.elementwise ? anyValue(base) : base;
 
@@ -105,6 +147,20 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     compare(plan: ComparePlan) : ConditionEval {
+        const resolved = this.resolveKeyValue(plan.field);
+
+        if (resolved) {
+            if (plan.op !== 'eq') {
+                throw AdapterError.operatorUnsupported(plan.op, plan.field);
+            }
+
+            const exists = this.keyValueExists(resolved, [
+                this.encodeKeyValue(resolved, plan.field, plan.value, plan.caseFold),
+            ]);
+
+            return plan.negated ? this.negateEval(exists) : exists;
+        }
+
         if (plan.op === 'eq') {
             const test = anyValue(this.buildValueEqualTest(plan.value, plan.caseFold));
 
@@ -117,6 +173,25 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     oneOf(plan: OneOfPlan) : ConditionEval {
+        const resolved = this.resolveKeyValue(plan.field);
+
+        if (resolved) {
+            const exists = this.keyValueExists(
+                resolved,
+                plan.values.map((value) => this.encodeKeyValue(resolved, plan.field, value, plan.caseFold)),
+            );
+
+            if (!plan.includesNull) {
+                return plan.negated ? this.negateEval(exists) : exists;
+            }
+
+            const present = this.keyValueExists(resolved);
+
+            return plan.negated ?
+                (ctx, root) => !exists(ctx, root) && present(ctx, root) :
+                (ctx, root) => exists(ctx, root) || !present(ctx, root);
+        }
+
         const tests = plan.values.map(
             (value) => this.buildValueEqualTest(value, plan.caseFold),
         );
@@ -133,6 +208,8 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     match(plan: MatchPlan) : ConditionEval {
+        this.refuseKeyValue(plan.field, MATCH_OPERATORS[plan.pattern.mode]);
+
         let regex : RegExp;
 
         if (plan.pattern.mode === 'regex') {
@@ -159,6 +236,8 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     mod(plan: ModPlan) : ConditionEval {
+        this.refuseKeyValue(plan.field, 'mod');
+
         return this.leaf(plan.field, anyValue(
             (value) => typeof value === 'number' &&
                 Number.isFinite(value) &&
@@ -167,6 +246,8 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     size(plan: SizePlan) : ConditionEval {
+        this.refuseKeyValue(plan.field, 'size');
+
         if (plan.count === null) {
             return this.leaf(plan.field, () => false);
         }
@@ -180,7 +261,15 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     elemMatch(plan: ElemMatchPlan) : ConditionEval {
+        this.refuseKeyValue(plan.field, 'elemMatch');
+
+        // a key-value relation is never a list of elements.
+        if (this.keyValues && !this.fieldPrefix && this.keyValues.isRelation(plan.field)) {
+            throw AdapterError.featureUnsupported('relations:key-value-join');
+        }
+
         const oldBindingPrefix = this.bindingPrefix;
+        const oldFieldPrefix = this.fieldPrefix;
 
         // every elemMatch opens its own quantifier scope: the
         // discriminated segment gives this interior an element binding
@@ -188,12 +277,121 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
         // independently (e.g. one per $all value).
         this.scopeSequence += 1;
         this.bindingPrefix = `${oldBindingPrefix}${plan.field}${BINDING_SCOPE_SEPARATOR}${this.scopeSequence}.`;
+        this.fieldPrefix = `${oldFieldPrefix}${plan.field}.`;
 
         try {
             return interpretPlan(plan.condition, this);
         } finally {
             this.bindingPrefix = oldBindingPrefix;
+            this.fieldPrefix = oldFieldPrefix;
         }
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * The key-value source serving `field`, as the SQL adapter resolves
+     * it. A served name of a flat mount inside an elemMatch interior is
+     * refused with `featureUnsupported('filters:key-value-elem-match')`:
+     * the interior binds every leaf to one element, which an existence
+     * check per name cannot express.
+     */
+    protected resolveKeyValue(field: string) : Resolved | undefined {
+        if (!this.keyValues || field === ITSELF) {
+            return undefined;
+        }
+
+        if (this.fieldPrefix) {
+            const resolved = this.keyValues.resolve(this.fieldPrefix + field);
+
+            if (resolved && typeof resolved.source.mount.relation === 'undefined') {
+                throw AdapterError.featureUnsupported('filters:key-value-elem-match');
+            }
+
+            return undefined;
+        }
+
+        return this.keyValues.resolve(field);
+    }
+
+    /**
+     * Refuse an operator the key-value evaluation has no form for
+     * (ranges, the like family, regex, mod, size, elemMatch).
+     */
+    protected refuseKeyValue(field: string, operator: string) : void {
+        if (this.resolveKeyValue(field)) {
+            throw AdapterError.operatorUnsupported(operator, field);
+        }
+    }
+
+    protected encodeKeyValue(resolved: Resolved, field: string, value: unknown, caseFold: boolean) : OperandTest {
+        const operand : KeyValueOperand | undefined = resolved.source.encode(value, resolved.name);
+
+        if (typeof operand === 'undefined') {
+            throw AdapterError.keyValueInvalid(field);
+        }
+
+        return {
+            value: operand.value,
+            // only an original string folds: a custom encode may turn
+            // `true` into 'TRUE', which must still match exactly.
+            fold: caseFold && typeof value === 'string',
+            admits: operand.condition && this.keyValues ?
+                this.keyValues.compileCondition(operand.condition) :
+                undefined,
+        };
+    }
+
+    /**
+     * Whether the scope entity of the key has a row of the source under
+     * the stored key, matching one of `operands`, or, without operands,
+     * carrying a non-null value. The scope entity is the root, or the
+     * element bound to the relation path (any element of a to-many
+     * relation, as a joined row).
+     */
+    protected keyValueExists(resolved: Resolved, operands?: OperandTest[]) : ConditionEval {
+        const registry = this.keyValues as MemoryKeyValueRegistry;
+        const {
+            source, 
+            key, 
+            scope, 
+        } = resolved;
+        const keyColumn = source.keyColumn || 'name';
+        const valueColumn = source.valueColumn || 'value';
+
+        const matches = (row: ObjectLiteral) : boolean => {
+            if (!isValueEqual(resolveProperty(row, keyColumn), key)) {
+                return false;
+            }
+
+            const value = resolveProperty(row, valueColumn);
+
+            if (!operands) {
+                return value !== null;
+            }
+
+            return operands.some((operand) => {
+                const equal = operand.fold && typeof value === 'string' ?
+                    value.toLowerCase() === operand.value.toLowerCase() :
+                    isValueEqual(value, operand.value);
+
+                return equal && (!operand.admits || operand.admits(row));
+            });
+        };
+
+        const test = (entity: unknown) => registry.rowsOf(source, entity).some(matches);
+
+        if (scope.length === 0) {
+            return (_ctx, root) => test(root);
+        }
+
+        this.registerPath(scope);
+
+        return (ctx) => test(ctx.get(scope));
+    }
+
+    protected negateEval(input: ConditionEval) : ConditionEval {
+        return (ctx, root) => !input(ctx, root);
     }
 
     // -----------------------------------------------------------

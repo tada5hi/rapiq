@@ -144,8 +144,7 @@ export class FieldsVisitor<T = Record<string, any>> implements IFieldsVisitor<Pr
         const root = createKeepNode();
 
         for (const pick of picks) {
-            const segments = (pick as IField).name.split('.');
-            const name = segments.pop() as string;
+            const [segments, name] = this.splitPick((pick as IField).name);
 
             descend(root, segments).picks.add(name);
         }
@@ -173,5 +172,27 @@ export class FieldsVisitor<T = Record<string, any>> implements IFieldsVisitor<Pr
         }
 
         return (input) => project(root, input) as T;
+    }
+
+    /**
+     * The property path of a pick and its picked name. A key of a
+     * key-value relation is everything after the relation's prefix,
+     * dots included (`attributes.app.theme` picks `app.theme`).
+     */
+    protected splitPick(input: string) : [string[], string] {
+        const segments = input.split('.');
+        const { keyValueRelation } = this.options;
+
+        if (keyValueRelation) {
+            for (let i = 1; i < segments.length; i++) {
+                if (keyValueRelation(segments.slice(0, i).join('.'))) {
+                    return [segments.slice(0, i), segments.slice(i).join('.')];
+                }
+            }
+        }
+
+        const name = segments.pop() as string;
+
+        return [segments, name];
     }
 }

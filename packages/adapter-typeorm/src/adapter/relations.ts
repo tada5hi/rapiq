@@ -7,6 +7,7 @@
 
 import { RelationsBaseAdapter, splitFirst } from '@rapiq/adapter-sql';
 import type { EntityMetadata, SelectQueryBuilder } from 'typeorm';
+import { findRelationPathMetadata } from './key-value/owner';
 import type { RelationsAdapterOptions } from './types';
 
 type RelationSelectMode = 'none' | 'full' | 'key';
@@ -40,24 +41,7 @@ export class RelationsAdapter extends RelationsBaseAdapter {
             return super.isRelationPath(path);
         }
 
-        let { metadata } = mainAlias;
-        let rest : string | undefined = path;
-
-        while (rest) {
-            let segment : string;
-
-            [segment, rest] = splitFirst(rest);
-
-            const relation = metadata.findRelationWithPropertyPath(segment);
-
-            if (!relation) {
-                return false;
-            }
-
-            metadata = relation.inverseEntityMetadata;
-        }
-
-        return true;
+        return !!findRelationPathMetadata(mainAlias.metadata, path);
     }
 
     /**
@@ -135,6 +119,27 @@ export class RelationsAdapter extends RelationsBaseAdapter {
         }
 
         return output;
+    }
+
+    /**
+     * Whether every hydrated relation is narrowed to its primary key
+     * (`hydrationMode: 'key'`): such a relation loads no key-value
+     * names.
+     *
+     * @internal
+     */
+    hydratesKeysOnly() : boolean {
+        return this.options.hydrationMode === 'key';
+    }
+
+    /**
+     * Whether `execute()` selects the primary key of the relation at
+     * `path` on its own: an id-only or a field-narrowed hydration.
+     *
+     * @internal
+     */
+    selectsPrimaryKey(path: string) : boolean {
+        return this.selectMode(path) === 'key';
     }
 
     protected join(input: string): boolean {

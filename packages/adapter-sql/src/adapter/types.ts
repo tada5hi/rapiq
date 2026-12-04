@@ -9,7 +9,7 @@ import type { IQuery } from '@rapiq/core';
 import type { IFieldsAdapter } from './fields';
 import type { IFiltersAdapter } from './filters';
 import type { IPaginationAdapter } from './pagination';
-import type { KeyValueStatement, KeyValueTable } from './key-value';
+import type { KeyValueStatement, SqlKeyValueSource } from './key-value';
 import type { IRelationsAdapter } from './relations';
 import type { ISortsAdapter } from './sort';
 
@@ -113,7 +113,7 @@ export type SqlFragments = {
     relations: string[],
     /**
      * Follow-up reads of key-value tables for the served fields; present
-     * only when the adapter has `keyValueTables`. The caller runs each
+     * only when the adapter has `keyValueSources`. The caller runs each
      * `build(parentIds)` and hands the rows to its `merge`.
      */
     keyValueStatements?: KeyValueStatement[],
@@ -144,10 +144,11 @@ export type AdapterOptions = DialectOptions & {
     relationAlias?: RelationAliasFn,
 
     /**
-     * Tables serving undotted root keys from (name, value) rows: a
-     * filter on a served key renders as a correlated `exists`, a
-     * selected one is read through `SqlFragments.keyValueStatements`, a sort on one
+     * Tables serving keys from (name, value) rows, at the root and on
+     * the relation paths their `paths` name (`<path>.<name>`): a filter
+     * on a served key renders as a correlated `exists`, a selected one
+     * is read through `SqlFragments.keyValueStatements`, a sort on one
      * is refused.
      */
-    keyValueTables?: KeyValueTable<any>[],
+    keyValueSources?: SqlKeyValueSource<any>[],
 };

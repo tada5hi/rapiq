@@ -7,6 +7,7 @@
 
 export * from './build';
 export * from './errors';
+export * from './key-value';
 export * from './constants';
 export * from './parameter';
 export * from './parser';
@@ -16,6 +17,7 @@ export * from './types';
 export {
     isEmptyParameterInput,
     isObject,
+    isPromiseLike,
     isPropertySet,
     normalizeParameter,
     parseKey,

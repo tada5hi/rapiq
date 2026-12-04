@@ -6,14 +6,10 @@
  */
 
 import { AdapterError, ITSELF } from '@rapiq/core';
+import type { IKeyValueSourceRegistry, KeyValueResolved } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
 import { ParamPlaceholderIndexer, escapeTableName, parseField } from '../../helpers';
-import type {
-    IKeyValueTableRegistry,
-    KeyValueResolved,
-    KeyValueTable,
-    KeyValueTableBase,
-} from '../key-value';
+import type { SqlKeyValueSource, SqlKeyValueSourceBase } from '../key-value';
 import type { IRelationsAdapter } from '../relations';
 import type { IFiltersAdapter, KeyValueSubquery, KeyValueTableRef } from './types';
 
@@ -35,7 +31,7 @@ export abstract class FiltersBaseAdapter<
 
     protected fieldPrefix: string;
 
-    protected keyValueTableRegistry: IKeyValueTableRegistry | undefined;
+    protected keyValueSourceRegistry: IKeyValueSourceRegistry<SqlKeyValueSourceBase> | undefined;
 
     /**
      * Numbers the key-value subquery aliases; shared with children so
@@ -290,24 +286,40 @@ export abstract class FiltersBaseAdapter<
     /**
      * @experimental
      */
-    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
-        this.keyValueTableRegistry = registry;
+    setKeyValueSourceRegistry(registry: IKeyValueSourceRegistry<SqlKeyValueSourceBase> | undefined) {
+        this.keyValueSourceRegistry = registry;
     }
 
     /**
-     * The table serving `field`. Only undotted root keys are served:
-     * a prefixed field (elemMatch interior), a relation path or a
-     * field of a key-value scope (a column of the side table) is an
-     * ordinary column.
+     * The table serving `field`: an undotted root name, a
+     * `<relation>.<key>` of a nested mount, or `<scope>.<name>` of a
+     * table owned by the relation path `<scope>`. A field of a
+     * key-value scope (a column of the side table) is an ordinary
+     * column. A served name of a flat mount inside an elemMatch
+     * interior (a prefixed field) is refused with `featureUnsupported('filters:key-value-elem-match')`:
+     * the interior binds every leaf to one element, which a correlated
+     * `exists` per leaf cannot express.
      *
      * @experimental
      */
-    resolveKeyValue(field: string) : KeyValueResolved | undefined {
-        if (!this.keyValueTableRegistry || this.fieldPrefix || this.keyValueTableRef) {
+    resolveKeyValue(field: string) : KeyValueResolved<SqlKeyValueSourceBase> | undefined {
+        if (!this.keyValueSourceRegistry || this.keyValueTableRef) {
             return undefined;
         }
 
-        return this.keyValueTableRegistry.resolve(field);
+        if (this.fieldPrefix) {
+            // a key of a nested mount here traverses the served relation
+            // itself, which the relations adapter refuses as a join.
+            const resolved = this.keyValueSourceRegistry.resolve(this.fieldPrefix + field);
+
+            if (resolved && typeof resolved.source.mount.relation === 'undefined') {
+                throw AdapterError.featureUnsupported('filters:key-value-elem-match');
+            }
+
+            return undefined;
+        }
+
+        return this.keyValueSourceRegistry.resolve(field);
     }
 
     /**
@@ -321,10 +333,10 @@ export abstract class FiltersBaseAdapter<
      *
      * @experimental
      */
-    createKeyValueTableAdapter(table: KeyValueTableBase, alias?: string) : this {
+    createKeyValueTableAdapter(table: SqlKeyValueSourceBase, alias?: string) : this {
         const child = this.child();
 
-        child.setKeyValueTableRegistry(undefined);
+        child.setKeyValueSourceRegistry(undefined);
         child.setFieldPrefix('');
         child.setKeyValueTableRef({ table, alias });
 
@@ -334,29 +346,25 @@ export abstract class FiltersBaseAdapter<
     /**
      * The scope of the correlated `exists` over the key-value table of
      * `resolved`: a fresh alias, the correlation `<kv>.<fk> =
-     * <root>.<parentKey>` and the backend's extra row conditions
+     * <parent>.<parentKey>` and the backend's extra row conditions
      * already in place. The caller adds the table's `condition`, the
      * key equality and the operands, then renders `exists (select 1
-     * from <from> where <conditions>)`. The correlation targets this
-     * adapter's own root alias, so a child rendering inside another
-     * subquery binds to that subquery's root.
+     * from <from> where <conditions>)`. At the root the correlation
+     * targets this adapter's own root alias, so a child rendering
+     * inside another subquery binds to that subquery's root; in a
+     * joined scope it targets that relation's alias (see
+     * `buildKeyValueParentAlias()`).
      *
      * @experimental
      */
-    buildKeyValueSubquery(resolved: KeyValueResolved) : KeyValueSubquery {
-        const rootAlias = this.rootAlias();
-
-        if (!rootAlias) {
-            // an unqualified parent key would bind to the key-value
-            // table's own column inside the subquery.
-            throw AdapterError.featureUnsupported('filters:key-value-without-root-alias');
-        }
-
-        const { table } = resolved;
-        const alias = `${rootAlias}_kv${this.keyValueAliasIndexer.next()}`;
+    buildKeyValueSubquery(resolved: KeyValueResolved<SqlKeyValueSourceBase>) : KeyValueSubquery {
+        const { source: table, scope } = resolved;
+        const parentAlias = this.buildKeyValueParentAlias(scope);
+        const alias = `${parentAlias}_kv${this.keyValueAliasIndexer.next()}`;
         const adapter = this.createKeyValueTableAdapter(table, alias);
 
-        const parent = `${this.escapeField(rootAlias)}.${this.escapeField(this.resolveFieldName(table.parentKey || 'id'))}`;
+        const parentKey = this.resolveFieldName(table.parentKey || 'id', scope || undefined);
+        const parent = `${this.escapeField(parentAlias)}.${this.escapeField(parentKey)}`;
 
         adapter.whereRaw(`${adapter.buildField(table.foreignKey)} = ${parent}`);
 
@@ -369,12 +377,38 @@ export abstract class FiltersBaseAdapter<
     }
 
     /**
+     * The (unescaped) alias the key-value rows of `scope` correlate
+     * on: the root alias for the root scope (`''`), otherwise the alias
+     * of the relation path `scope`, which is registered as a join like
+     * the relation of any relation field.
+     *
+     * @experimental
+     */
+    protected buildKeyValueParentAlias(scope: string) : string {
+        if (scope.length > 0) {
+            this.relations.add(scope);
+
+            return this.relations.buildAlias(scope);
+        }
+
+        const rootAlias = this.rootAlias();
+
+        if (!rootAlias) {
+            // an unqualified parent key would bind to the key-value
+            // table's own column inside the subquery.
+            throw AdapterError.featureUnsupported('filters:key-value-without-root-alias');
+        }
+
+        return rootAlias;
+    }
+
+    /**
      * The escaped table name of a key-value table. Backends whose
      * descriptor addresses the table differently (an entity target)
      * override this.
      */
-    protected keyValueTableName(table: KeyValueTableBase) : string {
-        const name = (table as Partial<KeyValueTable>).table;
+    protected keyValueTableName(table: SqlKeyValueSourceBase) : string {
+        const name = (table as Partial<SqlKeyValueSource>).table;
 
         if (typeof name !== 'string') {
             throw AdapterError.featureUnsupported('filters:key-value-table-name');
@@ -388,7 +422,7 @@ export abstract class FiltersBaseAdapter<
      * descriptors name columns directly; backends with metadata
      * override this to map property names.
      */
-    protected keyValueColumn(_table: KeyValueTableBase, column: string) : string {
+    protected keyValueColumn(_table: SqlKeyValueSourceBase, column: string) : string {
         return column;
     }
 
@@ -399,7 +433,7 @@ export abstract class FiltersBaseAdapter<
      * discriminator a backend with entity metadata applies. `alias` is
      * the escaped alias of the row.
      */
-    protected applyKeyValueRowConditions(_scope: this, _table: KeyValueTableBase, _alias: string) : void {
+    protected applyKeyValueRowConditions(_scope: this, _table: SqlKeyValueSourceBase, _alias: string) : void {
         // plain SQL descriptors carry no row conditions of their own.
     }
 
@@ -444,7 +478,7 @@ export abstract class FiltersBaseAdapter<
     >(child: T) : T {
         child.setFieldPrefix(this.fieldPrefix);
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
-        child.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        child.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
         child.setKeyValueAliasIndexer(this.keyValueAliasIndexer);
         child.setKeyValueTableRef(this.keyValueTableRef);
 

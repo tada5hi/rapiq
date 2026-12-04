@@ -6,12 +6,12 @@
  */
 
 import { AdapterError, toDate } from '@rapiq/core';
-import type { DialectOptions, KeyValueTableBase, TemporalKind } from '@rapiq/adapter-sql';
+import type { DialectOptions, SqlKeyValueSourceBase, TemporalKind } from '@rapiq/adapter-sql';
 import { FiltersBaseAdapter, escapeTableName } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
-import type { TypeormKeyValueTable } from './key-value';
+import type { TypeormKeyValueSource } from './key-value';
 import { findKeyValueColumnName } from './key-value/column';
 import type { RelationsAdapter } from './relations';
 
@@ -481,7 +481,7 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * The key-value table's path (schema included) as the driver
      * escapes it, read from the target's entity metadata.
      */
-    protected override keyValueTableName(table: KeyValueTableBase) : string {
+    protected override keyValueTableName(table: SqlKeyValueSourceBase) : string {
         const { tablePath } = this.keyValueMetadata(table);
 
         return escapeTableName(tablePath, (segment) => this.escapeField(segment));
@@ -491,7 +491,7 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * A key-value table column is named by its property on the target
      * entity (`userId` -> `user_id`).
      */
-    protected override keyValueColumn(table: KeyValueTableBase, column: string) : string {
+    protected override keyValueColumn(table: SqlKeyValueSourceBase, column: string) : string {
         return findKeyValueColumnName(this.keyValueMetadata(table), column);
     }
 
@@ -502,7 +502,7 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * discriminator values (its own and its children's), the
      * restriction typeorm adds to the `hydrate` query of that entity.
      */
-    protected override applyKeyValueRowConditions(scope: this, table: KeyValueTableBase, alias: string) : void {
+    protected override applyKeyValueRowConditions(scope: this, table: SqlKeyValueSourceBase, alias: string) : void {
         const metadata = this.keyValueMetadata(table);
         const { deleteDateColumn, discriminatorColumn } = metadata;
 
@@ -527,8 +527,8 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         );
     }
 
-    protected keyValueMetadata(table: KeyValueTableBase) : EntityMetadata {
-        const { target } = table as Partial<TypeormKeyValueTable>;
+    protected keyValueMetadata(table: SqlKeyValueSourceBase) : EntityMetadata {
+        const { target } = table as Partial<TypeormKeyValueSource>;
 
         if (typeof target === 'undefined') {
             throw AdapterError.featureUnsupported('filters:key-value-target');

@@ -6,10 +6,10 @@
  */
 
 import type { RelationAliasFn } from '../../helpers';
-import type { KeyValueGate } from '@rapiq/core';
+import type { IKeyValueSourceRegistry, KeyValueGate  } from '@rapiq/core';
 import { AdapterError, composeKeyValueGates } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
-import type { IKeyValueTableRegistry } from '../key-value';
+import type { SqlKeyValueSourceBase } from '../key-value';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
 
 export abstract class RelationsBaseAdapter implements IRelationsAdapter {
@@ -42,7 +42,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     protected relationAlias : RelationAliasFn;
 
-    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
+    protected keyValueSourceRegistry : IKeyValueSourceRegistry<SqlKeyValueSourceBase> | undefined;
 
     /**
      * Included relations a key-value mount serves: loaded from the
@@ -70,8 +70,8 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
     /**
      * @experimental
      */
-    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
-        this.keyValueTableRegistry = registry;
+    setKeyValueSourceRegistry(registry: IKeyValueSourceRegistry<SqlKeyValueSourceBase> | undefined) {
+        this.keyValueSourceRegistry = registry;
     }
 
     /**
@@ -141,7 +141,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
         // a relation a key-value mount serves is loaded from its table,
         // never joined.
-        if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelation(relation)) {
+        if (this.keyValueSourceRegistry && this.keyValueSourceRegistry.isRelation(relation)) {
             // a traversal (an array operator interior in a hand-built
             // query, e.g. `elemMatch('attributes', ...)`) would render
             // against an alias that is never joined: refused rather than
@@ -169,7 +169,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
         // a served relation has no relation below it: a hand-built
         // query reaching past it is refused rather than joined.
-        if (this.keyValueTableRegistry && this.keyValueTableRegistry.isRelationKey(relation)) {
+        if (this.keyValueSourceRegistry && this.keyValueSourceRegistry.isRelationKey(relation)) {
             throw AdapterError.featureUnsupported('relations:key-value-child');
         }
 
@@ -227,5 +227,15 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
      */
     getPaths() : string[] {
         return this.value.map((join) => join.path);
+    }
+
+    /**
+     * The relation paths explicitly requested via `include`/`relations`,
+     * not those only traversed by a field/filter/sort path.
+     */
+    getIncludedPaths() : string[] {
+        return this.value
+            .filter((join) => join.include)
+            .map((join) => join.path);
     }
 }

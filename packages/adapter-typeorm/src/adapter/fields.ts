@@ -5,10 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueSelection } from '@rapiq/adapter-sql';
+import type { KeyValueSelection } from '@rapiq/core';
+import type { KeyValueAppendedKey } from '@rapiq/adapter-sql';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
-import type { TypeormKeyValueTable } from './key-value';
+import type { TypeormKeyValueSource } from './key-value';
+import { findRelationPathMetadata } from './key-value/owner';
 import type { RelationsAdapter } from './relations';
 
 export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
@@ -19,15 +21,15 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      *
      * @internal
      */
-    protected keyValueSelections : KeyValueSelection<TypeormKeyValueTable>[];
+    protected keyValueSelections : KeyValueSelection<TypeormKeyValueSource>[];
 
     /**
-     * Root properties execute() added to the select only for the
-     * key-value loads.
+     * Parent keys execute() added to the select only for the key-value
+     * loads, each with the scope whose entities carry it.
      *
      * @internal
      */
-    protected keyValueParentKeys : string[];
+    protected keyValueParentKeys : KeyValueAppendedKey[];
 
     /**
      * Parent key columns this adapter added to the caller's select with
@@ -54,12 +56,12 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         this.keyValueParentKeys = [];
     }
 
-    getKeyValueSelections() : KeyValueSelection<TypeormKeyValueTable>[] {
+    getKeyValueSelections() : KeyValueSelection<TypeormKeyValueSource>[] {
         return [...this.keyValueSelections];
     }
 
-    getKeyValueParentKeys() : string[] {
-        return [...this.keyValueParentKeys];
+    getKeyValueParentKeys() : KeyValueAppendedKey[] {
+        return this.keyValueParentKeys.map((item) => ({ ...item }));
     }
 
     rootAlias(): string | undefined {
@@ -128,31 +130,75 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * be empty and so select every column, `<alias>.<parentKey>` is
      * appended (mutating `columns`) and recorded for `hydrate`.
      *
+     * A joined relation loads the served names of its owner's tables
+     * when it is included (all of them, or the named ones of a narrowed
+     * fieldset), never when it is joined only for a filter or every
+     * relation is hydrated key-only. A narrowed relation hydrates its
+     * primary key anyway (#847), so only a parent key beyond it is
+     * stripped again.
+     *
      * @internal
      */
     protected prepareKeyValueLoads(columns: string[]) {
         this.keyValueSelections = [];
         this.keyValueParentKeys = [];
 
-        // picked columns replace the caller's select below, so the
-        // parent key the plan appends to them must be recorded too.
-        const picked = columns.length > 0;
+        const plan = this.planKeyValueSelections<TypeormKeyValueSource>(columns);
+        const { items } = plan;
 
-        const plan = this.planKeyValueSelections<TypeormKeyValueTable>(columns);
+        this.keyValueSelections = items.map((item) => item.selection);
 
-        this.keyValueSelections = plan.items.map((item) => item.selection);
-
-        if (!plan.includes && !picked) {
+        // nothing picked and nothing appended: the builder keeps the
+        // caller's select below.
+        if (!plan.includes && columns.length === 0) {
             this.keepCallerSelectParentKeys();
 
             return;
         }
 
-        for (const item of plan.items) {
-            if (item.appended) {
-                this.keyValueParentKeys.push(item.parentKey);
+        for (const item of items) {
+            if (!item.appended) {
+                continue;
             }
+
+            const { scope } = item.selection;
+
+            if (scope.length > 0 && this.isBaselineKey(scope, item.parentKey)) {
+                continue;
+            }
+
+            this.keyValueParentKeys.push({ scope, key: item.parentKey });
         }
+    }
+
+    /**
+     * A relation hydrated key-only loads no served name, so it needs no
+     * parent key either.
+     */
+    protected override loadsKeyValueRelations() : boolean {
+        return !this.relations.hydratesKeysOnly();
+    }
+
+    /**
+     * Whether the relation at `scope` selects `property` on its own: a
+     * primary column of a relation hydrated by its key.
+     *
+     * @internal
+     */
+    protected isBaselineKey(scope: string, property: string) : boolean {
+        if (!this.relations.selectsPrimaryKey(scope)) {
+            return false;
+        }
+
+        const { mainAlias } = this.queryBuilder.expressionMap;
+
+        if (!mainAlias || !mainAlias.hasMetadata) {
+            return false;
+        }
+
+        const metadata = findRelationPathMetadata(mainAlias.metadata, scope);
+
+        return !!metadata && metadata.primaryColumns.some((column) => column.propertyPath === property);
     }
 
     /**
@@ -176,10 +222,18 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         const selectsAll = selects.some((select) => select.selection === alias);
 
         for (const selection of this.keyValueSelections) {
-            const parentKey = selection.table.parentKey || 'id';
+            // a joined relation reaching here is selected whole by its
+            // join, parent key included.
+            if (selection.scope.length > 0) {
+                continue;
+            }
+
+            const parentKey = selection.source.parentKey || 'id';
             const column = this.buildField(parentKey);
 
-            if (this.keyValueParentKeys.includes(parentKey)) {
+            const recorded = this.keyValueParentKeys.some((item) => item.scope === '' && item.key === parentKey);
+
+            if (recorded) {
                 continue;
             }
 
@@ -188,7 +242,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
             if (selected) {
                 if (this.keyValueAddedSelects.has(column)) {
-                    this.keyValueParentKeys.push(parentKey);
+                    this.keyValueParentKeys.push({ scope: '', key: parentKey });
                 }
 
                 continue;
@@ -200,7 +254,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
             this.queryBuilder.addSelect(column);
             this.keyValueAddedSelects.add(column);
-            this.keyValueParentKeys.push(parentKey);
+            this.keyValueParentKeys.push({ scope: '', key: parentKey });
         }
     }
 

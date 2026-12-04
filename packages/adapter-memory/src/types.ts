@@ -5,6 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { MemoryKeyValueSource } from './key-value';
+
 export type Predicate = (input: unknown) => boolean;
 
 export type Comparator<T = any> = (a: T, b: T) => number;
@@ -35,4 +37,13 @@ export type QueryVisitorOptions = {
      * schema's `filters.caseSensitive` list.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key-value side tables (`(name, value)` rows) serving keys of the
+     * root or of a relation path (`relation`), mounted onto the
+     * returned records and evaluated by filters as an existence check
+     * over the scope entity's rows, with the semantics of the SQL
+     * adapters' `keyValueSources`.
+     */
+    keyValueSources?: MemoryKeyValueSource[],
 };

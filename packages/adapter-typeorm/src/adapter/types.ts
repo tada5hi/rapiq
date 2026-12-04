@@ -8,7 +8,7 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
-import type { TypeormKeyValueTable } from './key-value';
+import type { TypeormKeyValueSource } from './key-value';
 
 
 
@@ -61,12 +61,16 @@ export type TypeormAdapterOptions = {
     queryBuilder: SelectQueryBuilder<any>,
     relations?: RelationsAdapterOptions,
     /**
-     * Tables serving undotted root keys from (name, value) rows: a
-     * filter on a served key renders as a correlated `exists`, a sort
-     * on one is refused. A served key the root entity also stores as a
-     * column or relation is refused at construction.
+     * Tables serving keys from (name, value) rows, at the root and on
+     * every joined relation whose entity owns them (`parent`, else the
+     * many-to-one relation of the table joined on `foreignKey`, an
+     * entity inheriting from the owner included), keyed
+     * `<relation path>.<name>` there: a filter on a served key renders
+     * as a correlated `exists`, a selected one is loaded by `hydrate`,
+     * a sort on one is refused. A served key its owner also stores as
+     * a column or relation is refused at construction.
      */
-    keyValueTables?: TypeormKeyValueTable<any>[],
+    keyValueSources?: TypeormKeyValueSource<any>[],
 };
 
 export type TypeormAdapterOutput = {

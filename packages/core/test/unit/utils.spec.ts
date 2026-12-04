@@ -8,6 +8,7 @@
 import {
     Parameter,
     isObject,
+    isPromiseLike,
     isPropertySet,
     normalizeParameter,
     parseKey,
@@ -246,5 +247,16 @@ describe('src/utils/date.ts', () => {
         expect(toDate(true)).toBeUndefined();
         expect(toDate({})).toBeUndefined();
         expect(toDate(NaN)).toBeUndefined();
+    });
+
+    it('should recognize a thenable', () => {
+        expect(isPromiseLike(Promise.resolve(1))).toBe(true);
+        expect(isPromiseLike({ then: () => undefined })).toBe(true);
+        expect(isPromiseLike(Object.assign(() => undefined, { then: () => undefined }))).toBe(true);
+
+        expect(isPromiseLike(null)).toBe(false);
+        expect(isPromiseLike(undefined)).toBe(false);
+        expect(isPromiseLike(['a'])).toBe(false);
+        expect(isPromiseLike({ then: true })).toBe(false);
     });
 });

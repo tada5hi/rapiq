@@ -6,7 +6,8 @@
  */
 
 import type { DialectOptions, TemporalKind  } from '../../dialect';
-import type { KeyValueResolved, KeyValueTable, KeyValueTableBase } from '../key-value';
+import type { KeyValueResolved } from '@rapiq/core';
+import type { SqlKeyValueSource, SqlKeyValueSourceBase } from '../key-value';
 import type { ISubAdapter } from '../types';
 
 
@@ -70,7 +71,7 @@ export interface IFiltersAdapter extends ISubAdapter {
      *
      * @experimental
      */
-    resolveKeyValue?(field: string) : KeyValueResolved | undefined;
+    resolveKeyValue?(field: string) : KeyValueResolved<SqlKeyValueSourceBase> | undefined;
 
     /**
      * The scope of a correlated `exists (...)` over the key-value table
@@ -82,7 +83,7 @@ export interface IFiltersAdapter extends ISubAdapter {
      *
      * @experimental
      */
-    buildKeyValueSubquery?(resolved: KeyValueResolved) : KeyValueSubquery;
+    buildKeyValueSubquery?(resolved: KeyValueResolved<SqlKeyValueSourceBase>) : KeyValueSubquery;
 
     merge<
         T extends IFiltersAdapter,
@@ -100,9 +101,10 @@ export interface IFiltersAdapter extends ISubAdapter {
 export type FiltersContainerOptions = {
     rootAlias?: string,
     /**
-     * Tables serving undotted root keys from (name, value) rows.
+     * Tables serving keys from (name, value) rows, at the root and on
+     * the relation paths their `paths` name.
      */
-    keyValueTables?: KeyValueTable<any>[],
+    keyValueSources?: SqlKeyValueSource<any>[],
 } & DialectOptions;
 
 /**
@@ -112,7 +114,7 @@ export type FiltersContainerOptions = {
  * @experimental
  */
 export type KeyValueTableRef = {
-    table: KeyValueTableBase,
+    table: SqlKeyValueSourceBase,
     alias?: string,
 };
 

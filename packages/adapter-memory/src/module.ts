@@ -1,11 +1,3 @@
-import type {
-    ApplyOutput,
-    Comparator,
-    Predicate,
-    Projector,
-    QueryVisitorOptions,
-    Slicer,
-} from './types';
 /*
  * Copyright (c) 2026.
  * Author Peter Placzek (tada5hi)
@@ -21,7 +13,14 @@ import type {
     IQueryVisitor,
     ISorts,
 } from '@rapiq/core';
-import { AdapterError, FieldOperator, isGroupedQuery } from '@rapiq/core';
+import {
+    AdapterError,
+    FieldOperator,
+    assertKeyValueUsage,
+    isGroupedQuery,
+} from '@rapiq/core';
+import { createKeyValueMounter } from './key-value';
+import { createKeyValueRegistry } from './key-value/factory';
 import type { FieldsVisitorOptions, FiltersVisitorOptions } from './parameter';
 import {
     FieldsVisitor,
@@ -33,6 +32,14 @@ import {
 } from './parameter';
 import { createKeyValueGateApplier } from './parameter/relations/gate';
 import { CompiledQuery } from './query';
+import type {
+    ApplyOutput,
+    Comparator,
+    Predicate,
+    Projector,
+    QueryVisitorOptions,
+    Slicer,
+} from './types';
 
 export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<CompiledQuery<T>> {
     protected options : QueryVisitorOptions;
@@ -42,6 +49,12 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
     }
 
     visitQuery(expr: IQuery) : CompiledQuery<T> {
+        const keyValues = createKeyValueRegistry(this.options.keyValueSources);
+
+        if (keyValues) {
+            assertKeyValueUsage(keyValues, expr);
+        }
+
         const relations = expr.relations.accept(new RelationsVisitor());
 
         let projector : Projector<T> | undefined;
@@ -58,18 +71,38 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             projector = expr.fields.accept(new FieldsVisitor<T>({
                 relations,
                 filters: { caseSensitive: this.options.caseSensitive },
+                ...(keyValues ? { keyValueRelation: (name: string) => keyValues.isRelation(name) } : {}),
             }));
         }
 
         // a whole map under a gated key-value relation keeps only the keys
         // its gate lets through, before any projection.
-        const keyValueGateApplier = createKeyValueGateApplier<T>(expr.relations.value, expr.fields.value);
+        // a relation a key-value source serves is built (and gated) from
+        // its rows instead.
+        const keyValueGateApplier = createKeyValueGateApplier<T>(
+            expr.relations.value,
+            expr.fields.value,
+            (name) => !!keyValues && keyValues.isRelation(name),
+        );
+        const keyValueMounter = keyValues ?
+            createKeyValueMounter<T>(keyValues, expr.fields.value, expr.relations.value) :
+            undefined;
         const fieldsProjector = projector;
 
-        if (keyValueGateApplier) {
-            projector = fieldsProjector ?
-                (input) => fieldsProjector(keyValueGateApplier.apply([input])[0] as T) :
-                (input) => keyValueGateApplier.apply([input])[0] as T;
+        if (keyValueGateApplier || keyValueMounter) {
+            projector = (input) => {
+                let output = [input];
+
+                if (keyValueMounter) {
+                    output = keyValueMounter.mount(output);
+                }
+
+                if (keyValueGateApplier) {
+                    output = keyValueGateApplier.apply(output);
+                }
+
+                return fieldsProjector ? fieldsProjector(output[0] as T) : output[0] as T;
+            };
         }
 
         let comparator : Comparator<T> | undefined;
@@ -79,10 +112,11 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
         }
 
         return new CompiledQuery<T>({
-            predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive })),
+            predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive }, keyValues)),
             comparator,
             projector,
             keyValueGateApplier,
+            keyValueMounter,
             fieldsProjector,
             slicer: expr.pagination.accept(new PaginationVisitor()),
             pagination: {
@@ -113,6 +147,19 @@ export function applyQuery<T = Record<string, any>>(
     options: QueryVisitorOptions = {},
 ) : ApplyOutput<T> {
     return compileQuery<T>(query, options).apply(data);
+}
+
+/**
+ * `applyQuery` for a query whose key-value relations carry an
+ * asynchronous key gate (`Relation.keyValueGate` bound from an async
+ * fields hook): the gate is awaited instead of refused.
+ */
+export function applyQueryAsync<T = Record<string, any>>(
+    query: IQuery,
+    data: T[],
+    options: QueryVisitorOptions = {},
+) : Promise<ApplyOutput<T>> {
+    return compileQuery<T>(query, options).applyAsync(data);
 }
 
 export function compileFilters(

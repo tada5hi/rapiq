@@ -7,8 +7,8 @@ import type { FiltersContainerOptions } from './types';
  */
 
 import { AdapterError } from '@rapiq/core';
+import { createKeyValueSourceRegistry } from '../key-value/table/module';
 
-import { KeyValueTableRegistry } from '../key-value';
 import type { RelationsAdapter } from '../relations';
 import { FiltersBaseAdapter } from './base';
 
@@ -24,8 +24,8 @@ export class FiltersAdapter extends FiltersBaseAdapter {
         super(relations);
         this.options = options;
 
-        if (options.keyValueTables) {
-            this.setKeyValueTableRegistry(new KeyValueTableRegistry(options.keyValueTables));
+        if (options.keyValueSources) {
+            this.setKeyValueSourceRegistry(createKeyValueSourceRegistry(options.keyValueSources));
         }
     }
 
@@ -94,7 +94,7 @@ export class FiltersAdapter extends FiltersBaseAdapter {
         // it again from the options would only be thrown away.
         const child = new FiltersAdapter(
             this.relations as unknown as RelationsAdapter,
-            { ...this.options, keyValueTables: undefined },
+            { ...this.options, keyValueSources: undefined },
         );
 
         this.setChildAttributes(child);

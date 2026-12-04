@@ -178,9 +178,35 @@ const one = redact(entity);
 
 Records with nothing to hide are passed through **by reference**; only affected records are replaced by a shallow redacted copy. Both helpers take the same options as `compileFilters` as their last argument (e.g. `{ caseSensitive: [...] }`), so a gate evaluates exactly like the equivalent filter would.
 
-A [key-value relation](/guide/relations#key-value-relations) works when the objects carry the map (`attributes.department` resolves as a nested property), but a literal dotted key such as `app.theme` cannot be addressed, since a dotted key splits into path segments.
+A [key-value relation](/guide/relations#key-value-relations) the objects carry themselves (no [key-value source](#key-value-sources) serves it) works when the objects carry the map (`attributes.department` resolves as a nested property), but a literal dotted key such as `app.theme` cannot be addressed, since a dotted key splits into path segments.
 
-A relation carrying a deferred key gate (`Relation.keyValueGate`, bound by the parser from the parent schema's fields hook, see [gating keys](/guide/relations#gating-keys)) keeps only the map keys the gate answers with, asked as `attributes.<key>`, unless the fieldset names keys of it (gated at parse time). `apply()` asks the gate once per call, over the keys of every returned record; the compiled `projector` used on its own asks once per record. The input is never mutated. The projection is synchronous, so the gate must be too: a gate answering with a Promise (an async fields hook) throws `featureUnsupported('relations:key-value-async-gate')`.
+A relation carrying a deferred key gate (`Relation.keyValueGate`, bound by the parser from the parent schema's fields hook, see [gating keys](/guide/relations#gating-keys)) keeps only the map keys the gate answers with, asked as `attributes.<key>`, unless the fieldset names keys of it (gated at parse time). `apply()` asks the gate once per call, over the keys of every returned record; the compiled `projector` used on its own asks once per record. The input is never mutated. The projection is synchronous, so the gate must be too: a gate answering with a Promise (an async fields hook) throws `featureUnsupported('relations:key-value-async-gate')` from `apply()` / `applyQuery`; `applyAsync()` / `applyQueryAsync` await it.
+
+## Key-value sources
+
+`keyValueSources` (an option of `compileQuery`, `applyQuery`, `applyQueryAsync`, the grouped entry points and `compileFilters`) serves keys from `(name, value)` rows held in memory, with the semantics of the SQL adapters' [key-value tables](/packages/adapter-sql#key-value-tables), so the same query gives the same answer here as on a database. The descriptor is `MemoryKeyValueSource`: core's `KeyValueSource` (`mount`, `decode`, `encode`) plus `rows` (the side table, read when the query compiles), `foreignKey` (the row property referencing the parent), `parentKey` (default `id`), `keyColumn` (default `name`), `valueColumn` (default `value`), an optional row `condition` and `paths`, the relation paths whose records own the rows (`''` for the root; default `['']`, the root only).
+
+```typescript
+import { eq, flatKeyValueMount } from '@rapiq/core';
+import { applyQuery } from '@rapiq/adapter-memory';
+
+const { data } = applyQuery(query, userRoles, {
+    keyValueSources: [{
+        rows: userSettings,
+        paths: ['user'],
+        foreignKey: 'user_id',
+        mount: flatKeyValueMount(['locale']),
+        decode: (row) => row.value,
+        encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+    }],
+});
+```
+
+- **Names.** A flat mount serves undotted names of the root, or `<relation>.<name>` of the records at its relation path (`user.locale`, `session.user.locale`), through to-one and to-many relations at any depth. One descriptor serves every path it lists (`paths: ['', 'user', 'session.user']`). Two sources serving one name at a path they both list are refused with `featureUnsupported('key-value:overlap')`.
+- **Fields.** Values mount onto copies of the returned records (the input is never mutated): on the root without a fieldset, on each included relation (every element of a to-many relation), and for each requested served name. A fieldset narrows a relation to its named names, an exclusion subtracts, column picks without a served root name load no root name, and a relation joined only by a filter loads nothing. A requested name without a row mounts `null`; a missing relation mounts nothing.
+- **Filters.** A filter on a served name is the existence of a row of the scope's record under that name whose stored value equals `encode(operand, name).value` (and satisfies the operand's `condition`), as the SQL `EXISTS`: operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; negation is the null-inclusive complement; a null check tests for a row with a non-null value; across a to-many relation it holds for any element. A string operand compares case-insensitively unless `caseSensitive` opts the key out. The descriptor's `condition` restricts the rows of both the filters and the mounted values; it and an operand's `condition` are evaluated case-sensitively against the row. An operand `encode` refuses throws `keyValueInvalid`; any other operator `operatorUnsupported`.
+- **Refusals.** As at the SQL adapters: a sort on a served name (`sorts:key-value`), a group or an aggregate over one (`groups:key-value`, `aggregates:key-value`), a field visibility gate reading one (`fields:condition-key-value`), a served name inside an `elemMatch` interior (`filters:key-value-elem-match`), and an `elemMatch` over a key-value relation (`relations:key-value-join`).
+- **Key-value relations.** A `nestedKeyValueMount('attributes')` source builds the root relation's map from its rows (dots in keys kept): an include mounts the whole map, `{}` for a record without rows; a fieldset naming keys mounts those, an exclusion drops a key, and a filter on `attributes.<key>` is an existence check like a flat name. A whole-map read runs the relation's deferred key gate over the loaded keys, once per page; an asynchronous gate needs `applyQueryAsync(query, data, options)` (or `compiled.applyAsync(data)`), while `applyQuery` refuses it with `featureUnsupported('relations:key-value-async-gate')`.
 
 ## Sorting & pagination
 

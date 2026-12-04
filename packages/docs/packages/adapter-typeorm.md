@@ -152,9 +152,8 @@ Dotted field paths resolve against the entity metadata segment by segment: only 
 Some entities keep part of their properties in a side table of `(name, value)` rows: an identity provider with a `clientId` and a `tokenUrl` stored as rows next to the provider, say. A key-value table serves those names as ordinary root keys of the parent's schema, so a client can select and filter them like columns. Describe the table once and hand it to the adapter:
 
 ```typescript
-import { eq } from '@rapiq/core';
+import { eq, flatKeyValueMount } from '@rapiq/core';
 import { TypeormAdapter } from '@rapiq/adapter-typeorm';
-import { flatKeyValueMount } from '@rapiq/adapter-sql';
 
 const internal = {
     target: ProviderAttribute,            // entity of the side table
@@ -169,7 +168,7 @@ const internal = {
 
 const queryBuilder = dataSource.getRepository(Provider).createQueryBuilder('provider');
 
-const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [internal] });
+const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: [internal] });
 const { hydrate } = adapter.execute(query);
 
 const [entities, total] = await queryBuilder.getManyAndCount();
@@ -180,13 +179,14 @@ await hydrate(entities);
 |---|---|
 | `target` | The entity of the side table. |
 | `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. A `keyColumn` naming a relation is refused with `featureUnsupported('key-value:relation-key-column')` for the same reason. For the same reason a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` is refused with `featureUnsupported('key-value:embedded-column')`. |
-| `parentKey` | Property of the root entity the foreign key refers to. Defaults to its single primary column. |
+| `parent` | The entity owning the rows (see [joined relations](#key-value-names-on-joined-relations)). Optional: inferred from the `@ManyToOne` of `target` whose join column is `foreignKey` (by property or column name); a table resolving neither is owned by the root of whatever query it is used on. |
+| `parentKey` | Property of the owner the foreign key refers to. Defaults to its single primary column (a composite primary key is refused with `featureUnsupported('key-value:composite-key')`). |
 | `condition` | A rapiq condition every row of the table satisfies (`eq('kind', 'internal')`, `and(...)`, `inArray(...)`, `eq('deletedAt', null)`, ...), its fields property names of `target`. Rows outside it are invisible to rapiq. It renders through the same plan rules as a filter (a `null` equality as `IS NULL`, negation as the null-inclusive complement) and always compares case-sensitively, whatever the execute's `caseSensitive`, so the side table's `(kind, name, fk)` key can serve the correlation; an `encode` result's `condition` does too. Only the comparison of the served value follows the [case policy](#case-folding-column-types). A served name inside it is a column of `target`, never another key-value lookup. |
-| `mount` | Which names the table serves and where decoded values land. `flatKeyValueMount(names)` mounts each stored key as a flat property under the same name. `flatKeyValueMount` is imported from `@rapiq/adapter-sql`; `@rapiq/adapter-typeorm` does not re-export it. |
+| `mount` | Which names the table serves and where decoded values land. `flatKeyValueMount(names)` mounts each stored key as a flat property under the same name. `flatKeyValueMount` is imported from `@rapiq/core`; `@rapiq/adapter-typeorm` does not re-export it. |
 | `decode` | Turns a stored row into the value mounted on the entity. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the fields of `condition`, even when one of those is declared `select: false`; any other `select: false` column is not loaded. |
 | `encode` | Turns a filter operand into the stored `value` (and an optional `condition` on the row for that operand, e.g. `eq('valueType', 'boolean')`, rendered like the table's `condition`); returning `undefined` refuses the operand. A parser coerces a numeric-looking value (`filter[clientId]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
 
-A table mounted with `flatKeyValueMount()` serves **undotted root keys** only; the keys of a [key-value relation](#key-value-relations) are served by a table mounted with `nestedKeyValueMount()`. A served name the root entity also stores as a column or relation, or a name two tables serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`.
+A table mounted with `flatKeyValueMount()` serves single-segment names on its owner: at the root (`clientId`) when the root is the owner, and on every [joined relation](#key-value-names-on-joined-relations) whose target is the owner (`provider.clientId`). The keys of a [key-value relation](#key-value-relations) are served by a table mounted with `nestedKeyValueMount()`, at the root only. A served name the owner also stores as a column or relation, or a name two tables of one owner serve, is a configuration fault refused at construction with `featureUnsupported('key-value:overlap')`, for every owner in the list, whether or not the query reaches it.
 
 ### Selecting
 
@@ -218,15 +218,40 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, s
 - `hydrate` sends the ids of all given entities in one `IN` list. That suits a paginated read; an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 - A write to the side table must invalidate the parent in a [result cache](/packages/cache#key-value-tables); `@rapiq/cache` handles it when told about the table.
 
-### Key-value relations
+### Key-value names on joined relations
 
-A [key-value relation](/guide/relations#key-value-relations) exposes the table as one map, `attributes: { department: 'sales' }`. Mount it with `nestedKeyValueMount('attributes')` (from `@rapiq/adapter-sql`, root relations only) instead of `flatKeyValueMount(...)`:
+A table serves its owner wherever a query reaches it, so one global list can be passed to every adapter:
 
 ```typescript
-import { nestedKeyValueMount } from '@rapiq/adapter-sql';
+const settings = {
+    target: UserSetting,          // @ManyToOne(() => User) joined on `userId`: owned by User
+    foreignKey: 'userId',
+    mount: flatKeyValueMount(['locale']),
+    decode: (row) => row.value,
+    encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+};
+
+const keyValueSources = [settings /* , every other table */];
+
+// a UserRole root: `user.locale`, `role.users.locale`, ...
+const adapter = new TypeormAdapter({ queryBuilder, keyValueSources });
+```
+
+A table serves its owner's child entities too (single-table inheritance: a table whose `@ManyToOne` targets `User` serves a root or relation of `@ChildEntity() Admin extends User`), while a table owned by a child entity serves neither its parent nor a sibling. A table whose owner the query never reaches is ignored. A table whose `target` has no `@ManyToOne` joined on `foreignKey` (a side table keyed by a code, say) names its owner with `parent`; without one it stays owned by the root of each query it is used on, as before.
+
+- **Fields.** An included relation (`include=user`) without a fieldset for it loads every served name of its owner's tables and mounts the values on each of its entities: the to-one object, every element of a to-many array, at any depth. `fields[user]=locale` loads only the named, and exclusions subtract. A relation joined only by a filter, or hydrated id-only (`relations.hydrationMode: 'key'`), loads nothing; that holds under `relations.joinAndSelect` as well, which hydrates a relation joined only by a filter without its served names. A missing to-one relation (`null`) mounts nothing. A narrowed relation keeps its primary key (its [id-only baseline](#options)); a parent key beyond it the adapter added for the load (a non-primary `parentKey`) is removed from the relation's entities again.
+- **Filters.** `filter[user.locale]=de` renders the same correlated `EXISTS` as at the root, correlated on the relation's join alias and the owner's parent key. Inside a [to-many relation](#filters-across-to-many-relations) it is any-element, like a column of that relation. A served name inside an `elemMatch` interior (`elemMatch('users', eq('locale', 'de'))`) is refused with `featureUnsupported('filters:key-value-elem-match')`: the interior binds every leaf to one element, which a lookup per leaf cannot express.
+- Sorts, groups, aggregates and field condition gates on such a name are refused as at the root.
+
+### Key-value relations
+
+A [key-value relation](/guide/relations#key-value-relations) exposes the table as one map, `attributes: { department: 'sales' }`. Mount it with `nestedKeyValueMount('attributes')` (from `@rapiq/core`, root relations only) instead of `flatKeyValueMount(...)`:
+
+```typescript
+import { nestedKeyValueMount } from '@rapiq/core';
 
 const attributes = { ...internal, mount: nestedKeyValueMount('attributes') };
-const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [attributes] });
+const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: [attributes] });
 const { hydrate } = adapter.execute(query);
 
 const [entities, total] = await queryBuilder.getManyAndCount();
@@ -328,15 +353,15 @@ Schemas produced by `defineSchemaWithEntity` don't need this: their structure co
 
 ### Key-value tables
 
-A schema that exposes key-value names lists them in `allowed`, and none of them is a column. Pass the same descriptors so they are accepted as keys and checked against the entity:
+A schema that exposes key-value names lists them in `allowed`, and none of them is a column. Pass the same descriptors so they are accepted as keys and checked against the entity. Only the tables the entity owns (and tables without a resolvable owner) are considered, so the global list can be passed for every entity:
 
 ```typescript
 assertSchemaMatchesEntity(providerSchema, Provider, dataSource, {
-    keyValueTables: [internal],
+    keyValueSources: [internal],
 });
 ```
 
-Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A `flatKeyValueMount()` mount serves undotted root keys only, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`.
+Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A problem with a table is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A served name is a single segment, so a `mount.names` entry containing a dot is reported as `<TargetName>.mount:<name>`. A joined relation's served names (`user.locale`) belong to the related entity's schema: assert that schema against its own entity.
 
 A key-value relation (`relations.keyValue`) must be served by a table mounted with `nestedKeyValueMount()`: `assertSchemaMatchesEntity` reports one no mount serves as `<schema>.relations.keyValue:<name>`, and a nested mount whose relation the schema does not declare as key-value, or whose relation names a column of the entity (the map would replace it), as `<TargetName>.mount:<relation>`. A served key-value relation need not exist as an entity relation. Keys of a key-value relation in `sorts` or `indexes` are mismatches.
 

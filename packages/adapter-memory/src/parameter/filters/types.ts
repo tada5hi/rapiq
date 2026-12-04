@@ -5,6 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { MemoryKeyValueSource } from '../../key-value';
+
 /**
  * One binding per relation path: the array element (or NULL row)
  * a condition tree is currently evaluated against.
@@ -34,4 +36,11 @@ export type FiltersVisitorOptions = {
      * field keys aren't known upfront. `false` equals the default.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key-value side tables serving keys of the root or of a relation
+     * path: a filter on a served key is an existence check over the
+     * scope entity's rows.
+     */
+    keyValueSources?: MemoryKeyValueSource[],
 };

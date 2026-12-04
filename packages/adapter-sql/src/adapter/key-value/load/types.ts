@@ -5,25 +5,44 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral } from '@rapiq/core';
+import type { KeyValueSelection, ObjectLiteral } from '@rapiq/core';
 import type { IFiltersAdapter } from '../../filters';
-import type { KeyValueSelection } from '../registry';
-import type { KeyValueTableBase } from '../table';
+import type { SqlKeyValueSourceBase } from '../table';
 
 /**
  * One follow-up read of a key-value table for a page of records
- * (`SqlFragments.keyValueStatements`). The caller runs `build(ids)` with the parent
- * ids of the fetched records and hands the rows to `merge`.
+ * (`SqlFragments.keyValueStatements`). The caller runs
+ * `build(parentIds(records))` with the fetched root records and hands
+ * the rows to `merge(records, rows)`.
+ *
+ * For a statement of a joined relation (`scope` not `''`), the caller
+ * assembles the root records with each related row nested under its
+ * relation property name (`{ id, user: { id, ... } }`, an array for a
+ * to-many relation, `null` or absent for a missing one), as an ORM
+ * hydrates them. The relation's parent key, appended to `columns` when
+ * the relation's selection was narrowed, lives on the nested record
+ * under the property name `parentKey` (default `id`).
  */
 export type KeyValueStatement = {
+    /**
+     * The relation path whose records the values mount on, `''` for
+     * the root.
+     */
+    scope: string,
     /**
      * The stored names to load; undefined loads every row under the
      * table's `condition`.
      */
     names: string[] | undefined,
+    /**
+     * The distinct parent ids of the scope's records reached from the
+     * root `records` (null and undefined skipped).
+     */
+    parentIds(records: ObjectLiteral[]): unknown[],
     build(parentIds: unknown[]): { sql: string, params: unknown[] },
     /**
-     * Mount the decoded rows onto `records` (a requested flat name
+     * Mount the decoded rows onto the scope's records reached from the
+     * root `records` (a requested flat name
      * without a row mounts `null`; a nested map leaves it absent).
      * The last merge of an execute()'s loads, in whatever order they
      * run, drops the parent keys the adapter appended to the
@@ -52,10 +71,16 @@ export type KeyValueStatement = {
  *
  * @experimental
  */
-export type KeyValueLoader<T extends KeyValueTableBase = KeyValueTableBase> = {
+export type KeyValueLoader<T extends SqlKeyValueSourceBase = SqlKeyValueSourceBase> = {
     selection: KeyValueSelection<T>,
     /**
-     * The distinct parent ids of `records` (null and undefined
+     * The scope of the selection: the relation path whose records the
+     * values mount on, `''` for the root.
+     */
+    scope: string,
+    /**
+     * The distinct parent ids of the scope's records reached from the
+     * root `records` (`collectScopeRecords`; null and undefined
      * skipped), read under the table's `parentKey` (default `id`),
      * also after an earlier merge removed an appended parent key.
      */
@@ -71,11 +96,22 @@ export type KeyValueLoader<T extends KeyValueTableBase = KeyValueTableBase> = {
      */
     where(scope: IFiltersAdapter): void,
     /**
-     * Gate, decode and mount the rows onto `records`, then drop the
-     * appended parent keys once every loader of the set has merged
+     * Gate, decode and mount the rows onto the scope's records reached
+     * from the root `records`, then drop the appended parent keys once every loader of the set has merged
      * (see `KeyValueStatement.merge`).
      */
     merge(records: ObjectLiteral[], rows: ObjectLiteral[]): void | Promise<void>,
+};
+
+/**
+ * A parent key appended to the selection only for the loads, with the
+ * scope whose records carry it (`''` for the root).
+ *
+ * @experimental
+ */
+export type KeyValueAppendedKey = {
+    scope: string,
+    key: string,
 };
 
 /**
@@ -83,24 +119,26 @@ export type KeyValueLoader<T extends KeyValueTableBase = KeyValueTableBase> = {
  *
  * @experimental
  */
-export type KeyValueSelectionPlan<T extends KeyValueTableBase = KeyValueTableBase> = {
+export type KeyValueSelectionPlan<T extends SqlKeyValueSourceBase = SqlKeyValueSourceBase> = {
     /**
      * A name served as a root property (a flat mount) was explicitly
      * included. Without one, flat loads read the declared names minus
      * the excluded next to every column. A key of a nested mount
-     * (`<relation>.<key>`) never counts: it does not narrow the root.
+     * (`<relation>.<key>`) or a name served on a joined relation
+     * (`user.locale`) never counts: it does not narrow the root.
      */
     includes: boolean,
     items: {
         selection: KeyValueSelection<T>,
         /**
-         * The root property the load correlates on (`parentKey`,
-         * default `id`).
+         * The property of the scope's records the load correlates on
+         * (`parentKey`, default `id`).
          */
         parentKey: string,
         /**
          * The parent key column was appended to the selection only for
-         * this load and is removed from each record after the merge.
+         * this load and is removed from each record of the scope after
+         * the merge.
          */
         appended: boolean,
     }[],

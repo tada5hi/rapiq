@@ -6,18 +6,28 @@
  */
 
 import type { ObjectLiteral } from '@rapiq/core';
-import type { KeyValueTableBase } from '@rapiq/adapter-sql';
+import type { SqlKeyValueSourceBase } from '@rapiq/adapter-sql';
 import type { EntityTarget } from 'typeorm';
 
 /**
- * A key-value table serving undotted root keys from `(name, value)`
- * rows of an entity. `foreignKey`, `keyColumn`, `valueColumn` and the
- * fields of `condition` (also of the condition an `encode` returns)
- * are property names of `target`; `parentKey` is a property of the
- * root entity and defaults to its single primary column.
+ * A key-value table serving names from `(name, value)` rows of an
+ * entity, on every entity of its owner a query reaches: the root
+ * (`locale`) and each joined relation path whose target is the owner
+ * (`user.locale`). The owner is `parent`, else the target of the
+ * many-to-one relation of `target` whose join column is `foreignKey`;
+ * a table resolving neither is owned by the root of the query it is
+ * used on. `foreignKey`, `keyColumn`, `valueColumn` and the fields of
+ * `condition` (also of the condition an `encode` returns) are property
+ * names of `target`; `parentKey` is a property of the owner and
+ * defaults to its single primary column.
  */
-export type TypeormKeyValueTable<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueTableBase<ROW> & {
+export type TypeormKeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = SqlKeyValueSourceBase<ROW> & {
     target: EntityTarget<ROW>,
+    /**
+     * The entity owning the rows, when `target` has no many-to-one
+     * relation whose join column is `foreignKey`.
+     */
+    parent?: EntityTarget<any>,
     /**
      * Turns a loaded row into the value mounted on the entity. The row
      * carries the target's selected columns plus `foreignKey`,

@@ -12,6 +12,7 @@ import {
     defineQuery,
     elemMatch,
     eq,
+    flatKeyValueMount,
     gt,
     inArray,
     isBaseError,
@@ -23,17 +24,16 @@ import {
     size,
     startsWith,
 } from '@rapiq/core';
-import type { KeyValueTable } from '../../../src';
+import type { SqlKeyValueSource } from '../../../src';
 import {
     Adapter,
     FiltersAdapter,
     FiltersVisitor,
     RelationsAdapter,
-    flatKeyValueMount,
     pg,
 } from '../../../src';
 
-const table : KeyValueTable = {
+const table : SqlKeyValueSource = {
     table: 'user_attributes',
     foreignKey: 'user_id',
     condition: eq('kind', 'internal'),
@@ -107,7 +107,7 @@ describe('key-value table filters', () => {
         adapter = new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table],
+            keyValueSources: [table],
         });
     });
 
@@ -126,7 +126,7 @@ describe('key-value table filters', () => {
         adapter = new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{
+            keyValueSources: [{
                 ...table,
                 condition: and(eq('kind', 'internal'), eq('deleted_at', null)),
                 encode: (v) => ({ value: String(v), condition: eq('discriminator', null) }),
@@ -261,7 +261,7 @@ describe('key-value table filters', () => {
         adapter = new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{
+            keyValueSources: [{
                 ...table,
                 condition: undefined,
                 encode: (v) => ({ value: typeof v === 'boolean' ? String(v).toUpperCase() : String(v) }),
@@ -280,7 +280,7 @@ describe('key-value table filters', () => {
     it('refuses a served key without a root alias', () => {
         adapter = new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
-            keyValueTables: [table],
+            keyValueSources: [table],
         });
 
         let error : unknown;
@@ -300,7 +300,7 @@ describe('key-value table filters', () => {
         adapter = new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, table: 'public.user_attributes' }],
+            keyValueSources: [{ ...table, table: 'public.user_attributes' }],
         });
 
         const [sql] = render(eq('clientId', null));
@@ -324,11 +324,11 @@ describe('key-value table filters', () => {
 });
 
 describe('key-value table filters through the root adapter', () => {
-    it('hands keyValueTables to the filters adapter', () => {
+    it('hands keyValueSources to the filters adapter', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table],
+            keyValueSources: [table],
         });
 
         const output = adapter.execute(defineQuery({ filters: eq('clientId', 'a') }));

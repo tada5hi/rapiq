@@ -7,39 +7,14 @@ import type { FieldsInterpreterOptions } from './types';
  */
 
 import type {
-    ICondition,
     IField,
     IFieldVisitor,
     IFields,
     IFieldsVisitor,
 } from '@rapiq/core';
-import {
-    FieldOperator,
-    ITSELF,
-    isFilter,
-    isFilters,
-} from '@rapiq/core';
+import { FieldOperator, ITSELF, collectConditionFields } from '@rapiq/core';
 import type { IFieldsAdapter } from '../adapter';
 
-
-/**
- * Collect the leaf fields a condition tree reads. An elemMatch leaf
- * contributes its own field (the array column) and is never descended
- * into: its interior operands are element-relative, not columns.
- */
-function collectConditionFields(condition: ICondition, output: string[]) : void {
-    if (isFilters(condition)) {
-        for (const child of condition.value) {
-            collectConditionFields(child, output);
-        }
-
-        return;
-    }
-
-    if (isFilter(condition)) {
-        output.push(condition.field);
-    }
-}
 
 export class FieldsVisitor implements IFieldsVisitor<IFieldsAdapter>,
 IFieldVisitor<IFieldsAdapter> {
@@ -109,11 +84,7 @@ IFieldVisitor<IFieldsAdapter> {
 
             prefix.pop();
 
-            const operands : string[] = [];
-
-            collectConditionFields(item.condition as ICondition, operands);
-
-            for (const operand of operands) {
+            for (const operand of collectConditionFields(item.condition)) {
                 // ITSELF addresses the record (or bound element) itself,
                 // never a projectable column.
                 if (operand === ITSELF) {

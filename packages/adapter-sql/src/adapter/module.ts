@@ -12,7 +12,7 @@ import type {
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery } from '@rapiq/core';
+import type { IKeyValueSourceRegistry, IQuery } from '@rapiq/core';
 import { AdapterError, isGroupedQuery } from '@rapiq/core';
 import { QueryVisitor } from '../visitor';
 
@@ -20,12 +20,8 @@ import { QueryVisitor } from '../visitor';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
 import { buildGroupedClauses } from './grouped';
-import type {
-    IKeyValueTableRegistry,
-    KeyValueStatement,
-    KeyValueTable,
-} from './key-value';
-import { KeyValueTableRegistry, createKeyValueLoaders } from './key-value';
+import type { KeyValueStatement, SqlKeyValueSource } from './key-value';
+import { createKeyValueLoaders, createKeyValueSourceRegistry } from './key-value';
 import { createKeyValueLoad } from './key-value/load/statement';
 import { PaginationAdapter } from './pagination';
 import { RelationsAdapter } from './relations';
@@ -47,34 +43,34 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     /**
      * One registry per adapter, shared by every sub-adapter.
      */
-    protected readonly keyValueTableRegistry : IKeyValueTableRegistry<KeyValueTable> | undefined;
+    protected readonly keyValueSourceRegistry : IKeyValueSourceRegistry<SqlKeyValueSource> | undefined;
 
     // -----------------------------------------------------------
 
     constructor(options: AdapterOptions) {
         this.options = options;
-        this.keyValueTableRegistry = options.keyValueTables ?
-            new KeyValueTableRegistry(options.keyValueTables) :
+        this.keyValueSourceRegistry = options.keyValueSources ?
+            createKeyValueSourceRegistry(options.keyValueSources) :
             undefined;
 
         this.relations = new RelationsAdapter({
             join: () => true,
             relationAlias: options.relationAlias,
         });
-        this.relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.relations.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
         this.fields = new FieldsAdapter(this.relations, {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
-        this.fields.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.fields.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
 
         // forward the full DialectOptions rather than hand-picking known
         // members: FiltersContainerOptions is `{ rootAlias? } & DialectOptions`,
         // so a hand-picked subset silently drops any option added later
         // (this is how `mod` went missing here while `FiltersAdapter`
         // itself supported it all along).
-        this.filters = new FiltersAdapter(this.relations, { ...options, keyValueTables: undefined });
-        this.filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.filters = new FiltersAdapter(this.relations, { ...options, keyValueSources: undefined });
+        this.filters.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
 
         this.pagination = new PaginationAdapter();
 
@@ -82,7 +78,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
-        this.sorts.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.sorts.setKeyValueSourceRegistry(this.keyValueSourceRegistry);
     }
 
     // -----------------------------------------------------------
@@ -144,8 +140,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             relations: this.relations.getPaths(),
         };
 
-        if (this.keyValueTableRegistry) {
-            output.keyValueStatements = this.buildKeyValueStatements(this.keyValueTableRegistry, columns);
+        if (this.keyValueSourceRegistry) {
+            output.keyValueStatements = this.buildKeyValueStatements(this.keyValueSourceRegistry, columns);
         }
 
         return output;
@@ -156,12 +152,14 @@ export class Adapter implements IRootAdapter<SqlFragments> {
      * `FieldsBaseAdapter.planKeyValueSelections`), its rows restricted on
      * the table's bare columns.
      */
-    protected buildKeyValueStatements(registry: IKeyValueTableRegistry<KeyValueTable>, columns: string[]) : KeyValueStatement[] {
-        const { items } = this.fields.planKeyValueSelections<KeyValueTable>(columns);
+    protected buildKeyValueStatements(registry: IKeyValueSourceRegistry<SqlKeyValueSource>, columns: string[]) : KeyValueStatement[] {
+        const { items } = this.fields.planKeyValueSelections<SqlKeyValueSource>(columns);
         const loaders = createKeyValueLoaders(
             registry,
             items.map((item) => item.selection),
-            items.filter((item) => item.appended).map((item) => item.parentKey),
+            items
+                .filter((item) => item.appended)
+                .map((item) => ({ scope: item.selection.scope, key: item.parentKey })),
         );
 
         return loaders.map((loader) => createKeyValueLoad(loader, {
@@ -169,7 +167,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             createScope: (table) => new FiltersAdapter(this.relations, {
                 ...this.options,
                 rootAlias: undefined,
-                keyValueTables: undefined,
+                keyValueSources: undefined,
             }).createKeyValueTableAdapter(table),
         }));
     }

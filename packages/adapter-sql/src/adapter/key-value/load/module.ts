@@ -5,24 +5,29 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral } from '@rapiq/core';
+import type { IKeyValueSourceRegistry, KeyValueSelection, ObjectLiteral } from '@rapiq/core';
+import {
+    collectScopeRecords,
+    gateKeyValueSelection,
+    isPromiseLike,
+    readKeyValueParent,
+    stripKeyValueParent,
+} from '@rapiq/core';
 import { FiltersVisitor } from '../../../visitor';
 import type { IFiltersAdapter } from '../../filters';
-import { gateKeyValueSelection } from './gate';
-import { readKeyValueParent, stripKeyValueParent } from './parent';
-import type { IKeyValueTableRegistry, KeyValueSelection } from '../registry';
-import type { KeyValueTableBase } from '../table';
-import type { KeyValueLoader } from './types';
+import type { SqlKeyValueSourceBase } from '../table';
+import type { KeyValueAppendedKey, KeyValueLoader } from './types';
 
 /**
  * The parent keys the loaders of one execute() share.
  */
 type KeyValueLoadParents = {
     /**
-     * Parent keys appended to the selection for the loads only; the
-     * last merge removes them from each record.
+     * Parent keys appended to the selection for the loads only, per
+     * scope; the last merge removes them from each record of the
+     * scope.
      */
-    appended: string[],
+    appended: KeyValueAppendedKey[],
     /**
      * Loaders that have not merged yet.
      */
@@ -36,19 +41,20 @@ type KeyValueLoadParents = {
 
 /**
  * The loaders of one execute(), one per selection. `appended` lists the
- * parent keys the adapter added to the root selection only for the
- * loads: the last merge of the set removes them from each record, in
- * whatever order the loaders run.
+ * parent keys the adapter added to the selection only for the loads,
+ * each with the scope whose records carry it (`''` for the root): the
+ * last merge of the set removes them from each record of that scope,
+ * in whatever order the loaders run.
  *
  * @experimental
  */
-export function createKeyValueLoaders<T extends KeyValueTableBase = KeyValueTableBase>(
-    registry: IKeyValueTableRegistry<T>,
+export function createKeyValueLoaders<T extends SqlKeyValueSourceBase = SqlKeyValueSourceBase>(
+    registry: IKeyValueSourceRegistry<T>,
     selections: KeyValueSelection<T>[],
-    appended: string[],
+    appended: KeyValueAppendedKey[],
 ) : KeyValueLoader<T>[] {
     const parents : KeyValueLoadParents = {
-        appended: [...appended],
+        appended: appended.map((item) => ({ ...item })),
         pending: selections.length,
         dropped: new WeakMap<ObjectLiteral, ObjectLiteral>(),
     };
@@ -56,12 +62,12 @@ export function createKeyValueLoaders<T extends KeyValueTableBase = KeyValueTabl
     return selections.map((selection) => createKeyValueLoader(registry, selection, parents));
 }
 
-function createKeyValueLoader<T extends KeyValueTableBase>(
-    registry: IKeyValueTableRegistry<T>,
+function createKeyValueLoader<T extends SqlKeyValueSourceBase>(
+    registry: IKeyValueSourceRegistry<T>,
     selection: KeyValueSelection<T>,
     parents: KeyValueLoadParents,
 ) : KeyValueLoader<T> {
-    const { table } = selection;
+    const { source: table, scope } = selection;
     const parentKey = table.parentKey || 'id';
     const keyColumn = table.keyColumn || 'name';
     let merged = false;
@@ -70,10 +76,11 @@ function createKeyValueLoader<T extends KeyValueTableBase>(
 
     return {
         selection,
+        scope,
         parentIds(records) {
             const ids = new Set<unknown>();
 
-            for (const record of records) {
+            for (const record of collectScopeRecords(records, scope)) {
                 const id = parentOf(record);
 
                 if (id !== null && typeof id !== 'undefined') {
@@ -109,7 +116,7 @@ function createKeyValueLoader<T extends KeyValueTableBase>(
         },
         merge(records, rows) {
             const finish = (gated: KeyValueSelection<T>) => {
-                registry.mount(records, gated, rows, {
+                registry.mount(collectScopeRecords(records, scope), gated, rows, {
                     parentOf,
                     parentOfRow: (row) => row[table.foreignKey],
                     nameOfRow: (row) => row[keyColumn],
@@ -126,9 +133,9 @@ function createKeyValueLoader<T extends KeyValueTableBase>(
                     return;
                 }
 
-                for (const key of parents.appended) {
-                    for (const record of records) {
-                        stripKeyValueParent(record, key, parents.dropped);
+                for (const item of parents.appended) {
+                    for (const record of collectScopeRecords(records, item.scope)) {
+                        stripKeyValueParent(record, item.key, parents.dropped);
                     }
                 }
             };
@@ -137,7 +144,7 @@ function createKeyValueLoader<T extends KeyValueTableBase>(
             // relation's key gate before anything is mounted.
             const gated = gateKeyValueSelection(selection, rows, (row) => row[keyColumn]);
 
-            if (gated instanceof Promise) {
+            if (isPromiseLike(gated)) {
                 return gated.then(finish);
             }
 

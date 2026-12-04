@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueGate } from '@rapiq/core';
+import type { KeyValueGate, KeyValueMount } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -18,15 +18,11 @@ import {
     and,
     elemMatch,
     eq,
-} from '@rapiq/core';
-import type { KeyValueMount, KeyValueRowReader, KeyValueTable } from '../../../src';
-import {
-    Adapter,
-    KeyValueTableRegistry,
     flatKeyValueMount,
     nestedKeyValueMount,
-    pg,
-} from '../../../src';
+} from '@rapiq/core';
+import type { SqlKeyValueSource } from '../../../src';
+import { Adapter, pg } from '../../../src';
 import { columnGroup } from '../../data/grouped';
 
 function expectUnsupported(fn: () => unknown, feature: string) {
@@ -43,11 +39,7 @@ function expectUnsupported(fn: () => unknown, feature: string) {
     expect((error as { feature?: string }).feature).toEqual(feature);
 }
 
-function expectOverlap(fn: () => unknown) {
-    expectUnsupported(fn, 'key-value:overlap');
-}
-
-function build(mount: KeyValueMount = nestedKeyValueMount('attributes'), name = 'user_attributes'): KeyValueTable {
+function build(mount: KeyValueMount = nestedKeyValueMount('attributes'), name = 'user_attributes'): SqlKeyValueSource {
     return {
         table: name,
         mount,
@@ -56,12 +48,6 @@ function build(mount: KeyValueMount = nestedKeyValueMount('attributes'), name = 
         encode: (operand) => ({ value: String(operand) }),
     };
 }
-
-const reader : KeyValueRowReader = {
-    parentOf: (record) => record.id,
-    parentOfRow: (row) => row.user_id,
-    nameOfRow: (row) => row.name,
-};
 
 const rows = [
     {
@@ -94,209 +80,15 @@ function query(input: {
     });
 }
 
-function createAdapter(tables: KeyValueTable[] = [build()]) {
+function createAdapter(tables: SqlKeyValueSource[] = [build()]) {
     return new Adapter({
         ...pg,
         rootAlias: 'user',
-        keyValueTables: tables,
+        keyValueSources: tables,
     });
 }
 
 describe('src/adapter/key-value (nested mount)', () => {
-    describe('nested', () => {
-        it('resolves keys under the relation, dots kept', () => {
-            const mount = nestedKeyValueMount('attributes');
-
-            expect(mount.relation).toEqual('attributes');
-            expect(mount.names).toBeUndefined();
-            expect(mount.resolve('attributes.department')).toEqual('department');
-            expect(mount.resolve('attributes.app.theme')).toEqual('app.theme');
-            expect(mount.resolve('attributes')).toBeUndefined();
-            expect(mount.resolve('attributes.')).toBeUndefined();
-            expect(mount.resolve('department')).toBeUndefined();
-            expect(mount.resolve('attributesx.department')).toBeUndefined();
-        });
-
-        it('mounts the values as a plain object under the relation', () => {
-            const entity : Record<string, unknown> = { id: 1 };
-            const values : Record<string, unknown> = Object.create(null);
-
-            values.department = 'sales';
-            values['app.theme'] = 'dark';
-
-            nestedKeyValueMount('attributes').apply(entity, values);
-
-            expect(entity.attributes).toEqual({ department: 'sales', 'app.theme': 'dark' });
-            expect(Object.getPrototypeOf(entity.attributes)).toBe(Object.prototype);
-        });
-
-        it('mounts a __proto__ key as an own property of the map', () => {
-            const entity : Record<string, unknown> = { id: 1 };
-            const values : Record<string, unknown> = Object.create(null);
-            const proto = '__proto__';
-
-            values[proto] = { polluted: true };
-
-            nestedKeyValueMount('attributes').apply(entity, values);
-
-            const map = entity.attributes as Record<string, unknown>;
-
-            expect(Object.getPrototypeOf(map)).toBe(Object.prototype);
-            expect(Object.getOwnPropertyDescriptor(map, '__proto__')?.value).toEqual({ polluted: true });
-            expect(map.polluted).toBeUndefined();
-        });
-
-        it('refuses a relation that is not a root relation', () => {
-            expectUnsupported(() => nestedKeyValueMount(''), 'key-value:nested-relation');
-            expectUnsupported(() => nestedKeyValueMount('attributes.app'), 'key-value:nested-relation');
-        });
-
-        it('flat never answers a dotted key', () => {
-            expect(flatKeyValueMount(['a.b']).resolve('a.b')).toBeUndefined();
-        });
-    });
-
-    describe('KeyValueTableRegistry', () => {
-        it('resolves a dotted key of a nested table', () => {
-            const t1 = build();
-            const registry = new KeyValueTableRegistry([t1]);
-
-            expect(registry.resolve('attributes.app.theme')).toEqual({
-                table: t1,
-                key: 'app.theme',
-                name: 'app.theme',
-            });
-            expect(registry.resolve('attributes.department')?.key).toEqual('department');
-            expect(registry.resolve('attributes')).toBeUndefined();
-            expect(registry.resolve('department')).toBeUndefined();
-        });
-
-        it('refuses two nested tables serving the same relation', () => {
-            expectOverlap(() => new KeyValueTableRegistry([build(), build(nestedKeyValueMount('attributes'), 'other')]));
-        });
-
-        it('accepts root relations sharing a leading substring', () => {
-            const t1 = build();
-            const t2 = build(nestedKeyValueMount('attr'), 'other');
-            const registry = new KeyValueTableRegistry([t1, t2]);
-
-            expect(registry.resolve('attr.a')?.table).toBe(t2);
-            expect(registry.resolve('attributes.a')?.table).toBe(t1);
-            expect(registry.select([], ['attr'])).toEqual([{ table: t2, names: undefined }]);
-        });
-
-        it('tells a nested key from a flat name', () => {
-            const registry = new KeyValueTableRegistry([build(), build(flatKeyValueMount(['clientId']), 'other')]);
-
-            expect(registry.isRelation('attributes')).toBe(true);
-            expect(registry.isRelation('clientId')).toBe(false);
-            expect(registry.isRelationKey('attributes.a')).toBe(true);
-            expect(registry.isRelationKey('clientId')).toBe(false);
-            expect(registry.isRelationKey('attributes')).toBe(false);
-        });
-
-        it('refuses a nested relation a flat table serves as a name', () => {
-            expectOverlap(() => new KeyValueTableRegistry([build(), build(flatKeyValueMount(['attributes']), 'other')]));
-        });
-
-        it('accepts a nested table next to a flat one', () => {
-            const registry = new KeyValueTableRegistry([build(), build(flatKeyValueMount(['clientId']), 'other')]);
-
-            expect(registry.resolve('clientId')?.table.table).toEqual('other');
-            expect(registry.resolve('attributes.clientId')?.table.table).toEqual('user_attributes');
-        });
-
-        it('does not count the relation name itself as an overlap with entity keys', () => {
-            const registry = new KeyValueTableRegistry([build()]);
-
-            expect(() => registry.assertNoOverlap(['id', 'attributes'])).not.toThrow();
-        });
-
-        it('selects all rows for an included relation without key fields', () => {
-            const t1 = build();
-            const registry = new KeyValueTableRegistry([t1]);
-
-            expect(registry.select([], ['attributes'])).toEqual([{ table: t1, names: undefined }]);
-            expect(registry.select([{ name: 'name' }], ['attributes'])).toEqual([{ table: t1, names: undefined }]);
-        });
-
-        it('selects the stored names of key fields', () => {
-            const t1 = build();
-            const registry = new KeyValueTableRegistry([t1]);
-
-            expect(registry.select([
-                { name: 'attributes.department' },
-                { name: 'attributes.app.theme' },
-                { name: 'attributes.department' },
-            ], ['attributes'])).toEqual([{ table: t1, names: ['department', 'app.theme'] }]);
-
-            // a key field alone selects as well.
-            expect(registry.select([{ name: 'attributes.department' }], []))
-                .toEqual([{ table: t1, names: ['department'] }]);
-        });
-
-        it('honors exclusions under an included relation', () => {
-            const t1 = build();
-            const registry = new KeyValueTableRegistry([t1]);
-
-            expect(registry.select([{ name: 'attributes.secret', operator: '-' }], ['attributes']))
-                .toEqual([{
-                    table: t1, 
-                    names: undefined, 
-                    excluded: ['secret'], 
-                }]);
-        });
-
-        it('selects nothing without the relation or a key field', () => {
-            const registry = new KeyValueTableRegistry([build()]);
-
-            expect(registry.select([])).toEqual([]);
-            expect(registry.select([], ['realm'])).toEqual([]);
-            // an exclusion alone requests no key.
-            expect(registry.select([{ name: 'attributes.secret', operator: '-' }], [])).toEqual([]);
-            expect(registry.select([{ name: 'name' }], [])).toEqual([]);
-        });
-
-        it('keeps flat selection unaffected by nested key fields', () => {
-            const t1 = build();
-            const t2 = build(flatKeyValueMount(['clientId']), 'other');
-            const registry = new KeyValueTableRegistry([t1, t2]);
-
-            expect(registry.select([{ name: 'attributes.department' }], [])).toEqual([
-                { table: t1, names: ['department'] },
-                { table: t2, names: ['clientId'] },
-            ]);
-        });
-
-        it('mounts an empty map for a parent without rows and leaves a missing key absent', () => {
-            const t1 = build();
-            const registry = new KeyValueTableRegistry([t1]);
-            const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }, { id: 3 }];
-
-            registry.mount(records, { table: t1, names: ['department', 'missing'] }, rows, reader);
-
-            expect(records).toEqual([
-                { id: 1, attributes: { department: 'sales' } },
-                { id: 2, attributes: { department: 'ops' } },
-                { id: 3, attributes: {} },
-            ]);
-        });
-
-        it('mounts every row for an all-rows selection minus the excluded', () => {
-            const t1 = build();
-            const registry = new KeyValueTableRegistry([t1]);
-            const records : Record<string, unknown>[] = [{ id: 1 }];
-
-            registry.mount(records, {
-                table: t1, 
-                names: undefined, 
-                excluded: ['department'], 
-            }, rows, reader);
-
-            expect(records).toEqual([{ id: 1, attributes: { 'app.theme': 'dark' } }]);
-        });
-    });
-
     describe('Adapter', () => {
         it('does not join a relation a mount serves', () => {
             const output = createAdapter().execute(query({ relations: ['attributes', 'realm'] }));

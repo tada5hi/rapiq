@@ -6,3 +6,5 @@
  */
 
 export * from './module';
+export * from './mount';
+export * from './types';

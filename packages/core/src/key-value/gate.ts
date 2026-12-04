@@ -5,9 +5,10 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { MaybeAsync, ObjectLiteral } from '@rapiq/core';
-import type { KeyValueSelection } from '../registry';
-import type { KeyValueTableBase } from '../table';
+import type { MaybeAsync, ObjectLiteral } from '../types';
+import { isPromiseLike } from '../utils';
+import type { KeyValueSelection } from './registry';
+import type { KeyValueSource } from './types';
 
 /**
  * Run the names a whole-map read loaded through the selection's deferred
@@ -17,15 +18,16 @@ import type { KeyValueTableBase } from '../table';
  * back unchanged. The answer is synchronous unless the gate answers
  * with a Promise.
  *
- * @internal
+ * @experimental the key-value source API is for adapter authors and
+ * may change in a minor release.
  */
-export function gateKeyValueSelection<T extends KeyValueTableBase = KeyValueTableBase>(
+export function gateKeyValueSelection<T extends KeyValueSource = KeyValueSource>(
     selection: KeyValueSelection<T>,
     rows: ObjectLiteral[],
     nameOfRow: (row: ObjectLiteral) => unknown,
 ) : MaybeAsync<KeyValueSelection<T>> {
     const { keyValueGate } = selection;
-    const { relation } = selection.table.mount;
+    const { relation } = selection.source.mount;
 
     if (!keyValueGate || selection.names || typeof relation === 'undefined') {
         return selection;
@@ -52,7 +54,11 @@ export function gateKeyValueSelection<T extends KeyValueTableBase = KeyValueTabl
             }
         }
 
-        return { table: selection.table, names: [...names] };
+        return {
+            source: selection.source,
+            scope: selection.scope,
+            names: [...names],
+        };
     };
 
     if (keys.size === 0) {
@@ -68,8 +74,3 @@ export function gateKeyValueSelection<T extends KeyValueTableBase = KeyValueTabl
     return narrow(kept);
 }
 
-function isPromiseLike(input: unknown) : input is PromiseLike<string[]> {
-    return input !== null &&
-        typeof input === 'object' &&
-        typeof (input as { then?: unknown }).then === 'function';
-}

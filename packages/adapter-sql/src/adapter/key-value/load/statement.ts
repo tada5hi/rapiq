@@ -7,7 +7,7 @@
 
 import { escapeTableName } from '../../../helpers';
 import type { IFiltersAdapter } from '../../filters';
-import type { KeyValueTable } from '../table';
+import type { SqlKeyValueSource } from '../table';
 import type { KeyValueLoader, KeyValueStatement } from './types';
 
 /**
@@ -19,16 +19,18 @@ import type { KeyValueLoader, KeyValueStatement } from './types';
  * @internal
  */
 export function createKeyValueLoad(
-    loader: KeyValueLoader<KeyValueTable>,
+    loader: KeyValueLoader<SqlKeyValueSource>,
     context: {
         escapeField: (input: string) => string,
-        createScope: (table: KeyValueTable) => IFiltersAdapter,
+        createScope: (table: SqlKeyValueSource) => IFiltersAdapter,
     },
 ) : KeyValueStatement {
-    const { table } = loader.selection;
+    const { source: table } = loader.selection;
 
     return {
+        scope: loader.scope,
         names: loader.selection.names,
+        parentIds: (records) => loader.parentIds(records),
         build(parentIds) {
             const name = escapeTableName(table.table, context.escapeField);
 

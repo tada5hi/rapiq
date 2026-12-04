@@ -6,10 +6,10 @@ import type { ISortsAdapter } from './types';
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { SortDirection } from '@rapiq/core';
+import type { IKeyValueSourceRegistry, SortDirection  } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
 import { parseField } from '../../helpers';
-import type { IKeyValueTableRegistry } from '../key-value';
+import type { SqlKeyValueSourceBase } from '../key-value';
 import type { RelationsBaseAdapter } from '../relations';
 
 export abstract class SortsBaseAdapter implements ISortsAdapter {
@@ -17,7 +17,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     protected value : Record<string, `${SortDirection}`>;
 
-    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
+    protected keyValueSourceRegistry : IKeyValueSourceRegistry<SqlKeyValueSourceBase> | undefined;
 
     // -----------------------------------------------------------
 
@@ -64,8 +64,8 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
     /**
      * @experimental
      */
-    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
-        this.keyValueTableRegistry = registry;
+    setKeyValueSourceRegistry(registry: IKeyValueSourceRegistry<SqlKeyValueSourceBase> | undefined) {
+        this.keyValueSourceRegistry = registry;
     }
 
     /**
@@ -75,7 +75,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      * `assertSchemaMatchesEntity` reports at boot.
      */
     add(input: string, value: `${SortDirection}`) {
-        if (this.keyValueTableRegistry && this.keyValueTableRegistry.resolve(input)) {
+        if (this.keyValueSourceRegistry && this.keyValueSourceRegistry.resolve(input)) {
             throw AdapterError.featureUnsupported('sorts:key-value');
         }
 

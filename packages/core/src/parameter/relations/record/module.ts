@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { isPromiseLike } from '../../../utils';
 import type { IRelation, IRelationVisitor, KeyValueGate } from './types';
 
 export class Relation implements IRelation {
@@ -22,11 +23,6 @@ export class Relation implements IRelation {
     }
 }
 
-function isPromiseLike(input: unknown) : input is PromiseLike<string[]> {
-    return input !== null &&
-        typeof input === 'object' &&
-        typeof (input as { then?: unknown }).then === 'function';
-}
 
 /**
  * Compose two key gates of one relation: a key survives only if both

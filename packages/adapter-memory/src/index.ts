@@ -6,6 +6,7 @@
  */
 
 export * from './grouped';
+export type { MemoryKeyValueRegistry, MemoryKeyValueSource } from './key-value';
 export * from './module';
 export type { QueryVisitorOptions } from './types';
 export * from './parameter';

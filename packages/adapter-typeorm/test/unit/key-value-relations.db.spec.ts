@@ -23,10 +23,11 @@ import {
     defineSchema,
     elemMatch,
     eq,
+    flatKeyValueMount,
     gt,
     isBaseError,
+    nestedKeyValueMount,
 } from '@rapiq/core';
-import { flatKeyValueMount, nestedKeyValueMount } from '@rapiq/adapter-sql';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type {
     DataSource,
@@ -34,7 +35,7 @@ import type {
     Logger,
     QueryRunner,
 } from 'typeorm';
-import type { TypeormKeyValueTable } from '../../src';
+import type { TypeormKeyValueSource } from '../../src';
 import { TypeormAdapter } from '../../src';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
@@ -63,7 +64,7 @@ class RecordingLogger implements Logger {
     log() {}
 }
 
-const internal : TypeormKeyValueTable<UserAttribute> = {
+const internal : TypeormKeyValueSource<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'internal'),
@@ -72,7 +73,7 @@ const internal : TypeormKeyValueTable<UserAttribute> = {
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
-const custom : TypeormKeyValueTable<UserAttribute> = {
+const custom : TypeormKeyValueSource<UserAttribute> = {
     target: UserAttribute,
     foreignKey: 'userId',
     condition: eq('kind', 'custom'),
@@ -212,11 +213,11 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
     const load = async (
         query: IQuery,
         options: {
-            tables?: TypeormKeyValueTable[],
+            tables?: TypeormKeyValueSource[],
         } = {},
     ) => {
         const queryBuilder = build();
-        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: options.tables || [custom] });
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: options.tables || [custom] });
         const output = adapter.execute(query);
 
         logger.queries = [];
@@ -250,7 +251,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
 
     it('should not join the served relation on the bound builder', () => {
         const queryBuilder = build();
-        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [custom] });
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: [custom] });
 
         adapter.execute(parse({ relations: ['attributes'] }));
 
@@ -264,7 +265,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
             const onJoin = vi.fn();
             const adapter = new TypeormAdapter({
                 queryBuilder,
-                keyValueTables: [custom],
+                keyValueSources: [custom],
                 relations: {
                     joinAndSelect: true,
                     hydrationMode,
@@ -284,10 +285,10 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
     it('should combine a key-value filter with a filter across a to-many relation', async () => {
         // the key-value relation under another name, so the entity relation
         // `attributes` stays a real to-many join (rendered as EXISTS).
-        const extras : TypeormKeyValueTable<UserAttribute> = { ...custom, mount: nestedKeyValueMount('extras') };
+        const extras : TypeormKeyValueSource<UserAttribute> = { ...custom, mount: nestedKeyValueMount('extras') };
 
         const queryBuilder = build();
-        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [extras] });
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: [extras] });
 
         adapter.execute(defineQuery<ObjectLiteral>({
             filters: and(
@@ -554,7 +555,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
 
     it('should page and count correctly with the relation included', async () => {
         const queryBuilder = build();
-        const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [custom] });
+        const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: [custom] });
         const output = adapter.execute(parse({ relations: ['attributes'], pagination: { limit: 2, offset: 1 } }));
 
         const [entities, total] = await queryBuilder.getManyAndCount();
@@ -620,7 +621,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
             expect(JSON.stringify(e)).toContain(ErrorCode.KEY_NOT_ALLOWED);
         }
 
-        const adapter = new TypeormAdapter({ queryBuilder: build(), keyValueTables: [custom] });
+        const adapter = new TypeormAdapter({ queryBuilder: build(), keyValueSources: [custom] });
         const query = new Query({ sorts: new Sorts([new Sort('attributes.department', SortDirection.ASC)]) });
 
         try {
@@ -639,7 +640,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
 
             try {
                 const queryBuilder = build();
-                const adapter = new TypeormAdapter({ queryBuilder, keyValueTables: [custom] });
+                const adapter = new TypeormAdapter({ queryBuilder, keyValueSources: [custom] });
 
                 adapter.execute(defineQuery<ObjectLiteral>({
                     relations,
@@ -658,7 +659,7 @@ describe('src/adapter/module.ts (key-value relation, rapiq#917)', () => {
     });
 
     it('should refuse a range on a key-value key', () => {
-        const adapter = new TypeormAdapter({ queryBuilder: build(), keyValueTables: [custom] });
+        const adapter = new TypeormAdapter({ queryBuilder: build(), keyValueSources: [custom] });
 
         try {
             adapter.execute(defineQuery<ObjectLiteral>({ filters: gt('attributes.department', 'a') }));

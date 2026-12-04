@@ -5,17 +5,19 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition } from '@rapiq/core';
-import { isCondition, isFilter, isFilters } from '@rapiq/core';
+import { isCondition } from './condition';
+import { isFilters } from './collection';
+import { isFilter } from './record';
+import type { ICondition } from './types';
 
 /**
- * The fields the leaves of a key-value table condition name (columns
- * of the side table), in tree order and without duplicates. A custom
- * condition that is neither a filter nor a group contributes none.
- *
- * @experimental
+ * The fields the leaves of a condition tree read, in tree order and
+ * without duplicates. An `elemMatch` leaf contributes its own field and
+ * is never descended into: its interior names fields relative to the
+ * element. A custom condition that is neither a filter nor a group
+ * contributes none.
  */
-export function collectKeyValueConditionFields(condition: ICondition | undefined) : string[] {
+export function collectConditionFields(condition: ICondition | undefined) : string[] {
     const output : string[] = [];
 
     const walk = (input: ICondition) => {
@@ -27,8 +29,6 @@ export function collectKeyValueConditionFields(condition: ICondition | undefined
             return;
         }
 
-        // an elemMatch interior names fields relative to the element,
-        // not columns of the table, so it is not descended into.
         if (isFilter(input) && !output.includes(input.field)) {
             output.push(input.field);
         }
