@@ -187,22 +187,47 @@ export type MapKeys<
 }[keyof T & string];
 
 /**
+ * The keys of `T` holding an array of records with declared keys, e.g.
+ * `attributes: { name: string, value: unknown }[]`: the rows of a side
+ * table typed as the relation they are stored in (a TypeORM `OneToMany`),
+ * which a key resolver mounts as a map. A to-many relation is
+ * structurally the same, so it qualifies too; the schema refuses a
+ * wildcard prefix it also declares a relation. An array of maps is a
+ * JSON array column ({@link ArrayKeys}) and does not qualify. Not
+ * recursive: one level of conditional types per key.
+ */
+export type RowArrayKeys<
+    T extends Record<PropertyKey, any>,
+> = {
+    [Key in keyof T & string]: NonNullable<T[Key]> extends ReadonlyArray<infer ELEMENT> ?
+        (
+            [IsRecordValue<NonNullable<ELEMENT>>] extends [never] ?
+                never :
+                Key
+        ) :
+        never
+}[keyof T & string];
+
+/**
  * The wildcard allow-list entries of `T` (`'attributes.*'`): one per
- * string-indexed map property ({@link MapKeys}). A wildcard admits every
- * key below its prefix, dots included.
+ * string-indexed map property ({@link MapKeys}) and per property typed
+ * as the rows a key resolver mounts as a map ({@link RowArrayKeys}). A
+ * wildcard admits every key below its prefix, dots included.
  */
 export type WildcardKeys<
     T extends Record<PropertyKey, any>,
-> = `${MapKeys<T>}.*`;
+> = `${MapKeys<T> | RowArrayKeys<T>}.*`;
 
 /**
- * The keys below the string-indexed map properties of `T`
- * (`attributes.department`, `attributes.app.theme`): what a wildcard
- * allow-list entry ({@link WildcardKeys}) admits.
+ * The keys below the wildcard prefixes of `T` (`attributes.department`,
+ * `attributes.app.theme`): what a wildcard allow-list entry
+ * ({@link WildcardKeys}) admits. Below a to-many relation (an array of
+ * records, see {@link RowArrayKeys}) every dotted key is admitted, so a
+ * misspelled field of such a relation is no type error in this form.
  */
 export type MapEntryKeys<
     T extends Record<PropertyKey, any>,
-> = `${MapKeys<T>}.${string}`;
+> = `${MapKeys<T> | RowArrayKeys<T>}.${string}`;
 
 /**
  * Keys a `fields` projection may list: scalar/leaf columns ({@link SimpleKeys})

@@ -7,6 +7,7 @@
 
 import type { ICondition } from '../../../parameter';
 import type {
+    MapEntryKeys,
     NestedKeys,
     ObjectLiteral,
     PrevIndex,
@@ -119,7 +120,9 @@ type FiltersBuildNestedInput<
  *  - the nested-object arm ({@link FiltersBuildNestedInput}) —
  *    `{ realm: { name: 'x' } }`;
  *  - the flat dotted-key arm — `{ 'realm.name': 'x' }`, every relation path
- *    reachable within DEPTH.
+ *    reachable within DEPTH, plus every key below a wildcard prefix
+ *    (`{ 'attributes.department': 'x' }`, {@link MapEntryKeys}), whose
+ *    value type is unknown.
  *
  * The arms are kept disjoint: the nested arm does not re-enumerate its
  * children's dotted paths (the flat arm already does, once). The only shape
@@ -135,4 +138,6 @@ export type FiltersBuildInput<
 > = [DEPTH] extends [0] ? never :
     FiltersBuildNestedInput<T, DEPTH> & {
         [K in NestedKeys<T, DEPTH>]?: FiltersBuildValueInput<TypeFromNestedKeyPath<T, K, DEPTH>>
+    } & {
+        [K in MapEntryKeys<T>]?: FiltersBuildValueInput<unknown>
     };

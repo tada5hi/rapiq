@@ -6,10 +6,11 @@
  */
 
 import { expectTypeOf } from 'vitest';
-import { defineSchema } from '../../src';
+import { collectConditionFields, defineQuery, defineSchema } from '../../src';
 import type {
     ArrayKeys,
     FieldKeys,
+    MapEntryKeys,
     MapKeys,
     NestedKeys,
     NestedResourceKeys,
@@ -18,6 +19,7 @@ import type {
     SimpleResourceKeys,
     SortsSchema,
     TypeFromNestedKeyPath,
+    WildcardKeys,
 } from '../../src';
 import type {
     BagUserPermission, 
@@ -142,6 +144,75 @@ describe('src/types.ts', () => {
 
             expect(keys).toEqual(['attributes']);
             expect([scalar, record, array, bag]).toBeDefined();
+        });
+    });
+
+    describe('WildcardKeys', () => {
+        type Profile = {
+            id: string,
+            name: string,
+            // a JSON column, or a map a key resolver mounts
+            attributes?: Record<string, unknown> | null,
+            // the rows of a side table (a TypeORM OneToMany), mounted as a map
+            settings: { name: string, value: unknown }[],
+            realm: { id: string, name: string },
+            labels: Record<string, string>[],
+        };
+
+        it('should admit a map-typed and a row-typed property (#1039)', () => {
+            const keys: WildcardKeys<Profile>[] = ['attributes.*', 'settings.*'];
+
+            expectTypeOf<WildcardKeys<Profile>>().toEqualTypeOf<'attributes.*' | 'settings.*'>();
+            expectTypeOf<MapEntryKeys<Profile>>().toEqualTypeOf<`attributes.${string}` | `settings.${string}`>();
+
+            const schema = defineSchema<Profile>({
+                name: 'profile',
+                fields: { allowed: ['id', 'attributes.*', 'settings.*'], default: ['id', 'attributes', 'settings'] },
+                filters: { allowed: ['id', 'attributes.*', 'settings.*'] },
+            });
+
+            const query = defineQuery<Profile>({ fields: ['id', 'attributes.department', 'settings.app.theme', '-settings.salary'] });
+
+            expect(keys).toBeDefined();
+            expect(schema.fields.allowed).toEqual(['id', 'attributes.*', 'settings.*']);
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'attributes.department', 'settings.app.theme', 'settings.salary']);
+        });
+
+        it('should refuse a scalar, a record with declared keys and an array of maps', () => {
+            // @ts-expect-error a scalar column has no keys
+            const scalar: WildcardKeys<Profile>[] = ['name.*'];
+            // @ts-expect-error a record with declared keys is a resource
+            const record: WildcardKeys<Profile>[] = ['realm.*'];
+            // @ts-expect-error an array of maps is a JSON array column
+            const array: WildcardKeys<Profile>[] = ['labels.*'];
+
+            // @ts-expect-error a scalar column has no keys
+            defineSchema<Profile>({ name: 'profile', fields: { allowed: ['name.*'] } });
+            // @ts-expect-error a record with declared keys is a resource
+            defineQuery<Profile>({ fields: ['realm.secret'] });
+            // @ts-expect-error the nested form still checks the fields of the rows
+            defineQuery<Profile>({ fields: { settings: ['nmae'] } });
+
+            expect([scalar, record, array]).toBeDefined();
+        });
+
+        it('should admit a filter on a key below a wildcard prefix in the flat arm', () => {
+            const query = defineQuery<Profile>({
+                filters: {
+                    'attributes.department': 'sales',
+                    'settings.app.theme': { $in: ['dark', null] },
+                    'realm.name': 'x',
+                },
+            });
+
+            // @ts-expect-error a record with declared keys is a resource
+            defineQuery<Profile>({ filters: { 'realm.secret': 'x' } });
+            // @ts-expect-error a scalar column has no keys
+            defineQuery<Profile>({ filters: { 'name.first': 'x' } });
+            // @ts-expect-error a declared field keeps its value type
+            defineQuery<Profile>({ filters: { 'realm.name': 1 } });
+
+            expect(collectConditionFields(query.filters)).toEqual(['attributes.department', 'settings.app.theme', 'realm.name']);
         });
     });
 
