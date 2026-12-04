@@ -149,7 +149,7 @@ RAPIQ_PROPERTY_SEED=<seed> RAPIQ_PROPERTY_PATH=<path> npm run test --workspace=p
 
 - **Sorts and relations have no property.** The fixes the suite found for them are pinned by regression specs in the parser packages.
 - **Adapter-level checks are not covered.** The suite judges the parsed `Query`, not what it does in SQL, TypeORM, Prisma, Drizzle or memory (invariant 6 of [#1032](https://github.com/tada5hi/rapiq/issues/1032)).
-- **The properties discover, the regression specs guard.** A random property may need many runs to hit a known regression again: a reintroduced bypass took about 600 runs on average to surface, more than the default 200. The worked examples and the regression specs in the owning packages catch it on every run.
+- **The properties discover, the regression specs guard.** A random property may need many runs to hit a known regression again: a reintroduced bypass took several hundred runs on average to surface (measured mean about 700, range 24 to 3,349 over 15 seeds), more than the default 200. The worked examples and the regression specs in the owning packages catch it on every run.
 - **Generated hooks judge by name only.** They deny the fixed names of the graph's `deny` lists. Hooks that read the parse context or return a replacement condition are not generated; hand-written specs cover them, e.g. `packages/core/test/unit/parser/parameter/filters/validate-owner.spec.ts`.
 
 ## License
