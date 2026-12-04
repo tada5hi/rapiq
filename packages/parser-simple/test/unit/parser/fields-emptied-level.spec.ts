@@ -129,6 +129,38 @@ describe('src/parameter/fields/module.ts (an emptied projection level)', () => {
         });
     });
 
+    it.each([false, true])('should refuse an emptied level reached through a multi-hop alias like its canonical spelling (throwOnFailure: %s)', (
+        throwOnFailure,
+    ) => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            throwOnFailure,
+            fields: { allowed: ['id'], mapping: { recent: 'items.details' } },
+            relations: { allowed: ['items'] },
+            schemaMapping: { items: 'item' },
+        }));
+        registry.add(defineSchema({
+            name: 'item',
+            throwOnFailure,
+            fields: { allowed: ['id'] },
+            relations: { allowed: ['details'] },
+            schemaMapping: { details: 'detail' },
+        }));
+        registry.add(defineSchema({
+            name: 'detail',
+            throwOnFailure,
+            fields: { allowed: ['id', 'name'], default: ['id'] },
+        }));
+
+        const parser = new SimpleFieldsParser(registry);
+        const options = { schema: 'user', relations: new Relations([new Relation('items'), new Relation('items.details')]) };
+
+        expectRejected(() => parser.parse({ 'items.details': ['id', '-id'] }, options), rejected);
+        expectRejected(() => parser.parse({ recent: ['id', '-id'] }, options), rejected);
+    });
+
     it('should leave out a level the query does not include when the hooks deny every name of it', () => {
         expect(names(buildParser().parse(['id', 'items.secret'], { schema: 'user' }))).toEqual(['id']);
     });

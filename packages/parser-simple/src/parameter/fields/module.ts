@@ -673,7 +673,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             // only an included relation hydrates its level: a level of a
             // relation the query does not include projects nothing once
             // the client excluded every name of it.
-            const included = isEmittedLevel([child.segment as string], scope.relations);
+            // a multi-hop alias (`recent` mapped to `items.details`) enters
+            // through a dotted segment: compare it segment by segment.
+            const included = isEmittedLevel(toIssuePath(child.segment as string), scope.relations);
             const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded, included);
 
             excluded.push(...childExcluded.map((name) => `${child.segment}.${name}`));
