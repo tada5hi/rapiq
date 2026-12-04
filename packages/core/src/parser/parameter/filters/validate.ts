@@ -29,6 +29,7 @@ import {
 import type { IssueInput } from '../../../errors';
 
 import { FiltersParseError } from './error';
+import { markOwnerResidual } from './residual';
 
 function appendFilterPath(path: string[], field: string) : string[] {
     return field === ITSELF ? path : [...path, ...toIssuePath(field)];
@@ -114,6 +115,8 @@ type Position = {
 } | {
     kind: 'element',
     schema: FiltersSchema,
+    /** the scope owning the column (undefined without a scope) */
+    owner?: FiltersScope,
     prefix: string,
 };
 
@@ -127,13 +130,24 @@ type Dispatch = {
     leaf: IFilter,
     place?: (field: string) => string | undefined,
     position: string,
+    /**
+     * The hook belongs to an owner schema reached through a relation,
+     * not to the parse's root: its preserved residual is marked, so
+     * relation pruning refuses the client leaf instead of raising a
+     * server contradiction (see ./residual.ts).
+     */
+    owned: boolean,
 };
+
+function isOwned(root: FiltersScope | undefined, owner: FiltersScope | undefined) : boolean {
+    return !!root && !!owner && owner !== root;
+}
 
 function relocate(leaf: IFilter, field: string) : IFilter {
     return new Filter(leaf.operator, field, leaf.value, { preserved: leaf.preserved });
 }
 
-function dispatch(leaf: IFilter, position: Position) : Dispatch {
+function dispatch(leaf: IFilter, position: Position, root: FiltersScope | undefined) : Dispatch {
     if (position.kind === 'element') {
         const { prefix } = position;
         const field = leaf.field === ITSELF ? prefix : `${prefix}.${leaf.field}`;
@@ -142,7 +156,9 @@ function dispatch(leaf: IFilter, position: Position) : Dispatch {
             schema: position.schema,
             leaf: relocate(leaf, field),
             place: (next) => {
-                if (next === prefix || next === ITSELF) {
+                // the element itself is spelled ITSELF: a condition on the
+                // column path would silently turn into an element condition.
+                if (next === ITSELF) {
                     return ITSELF;
                 }
 
@@ -153,15 +169,17 @@ function dispatch(leaf: IFilter, position: Position) : Dispatch {
                 return undefined;
             },
             position: prefix,
+            owned: isOwned(root, position.owner),
         };
     }
 
     // the element ITSELF of a relation interior is the related record.
     if (!position.scope || leaf.field === ITSELF) {
         return {
-            schema: position.schema, 
-            leaf, 
-            position: '', 
+            schema: position.schema,
+            leaf,
+            position: '',
+            owned: isOwned(root, position.scope),
         };
     }
 
@@ -169,9 +187,10 @@ function dispatch(leaf: IFilter, position: Position) : Dispatch {
 
     if (owner.path.length === 0) {
         return {
-            schema: owner.scope.schema, 
-            leaf, 
-            position: '', 
+            schema: owner.scope.schema,
+            leaf,
+            position: '',
+            owned: isOwned(root, owner.scope),
         };
     }
 
@@ -180,8 +199,10 @@ function dispatch(leaf: IFilter, position: Position) : Dispatch {
     return {
         schema: owner.scope.schema,
         leaf: relocate(leaf, owner.name),
-        place: (next) => (next === ITSELF ? next : `${prefix}.${next}`),
+        // ITSELF names no record at a schema position.
+        place: (next) => (next === ITSELF ? undefined : `${prefix}.${next}`),
         position: prefix,
+        owned: isOwned(root, owner.scope),
     };
 }
 
@@ -200,6 +221,7 @@ function interiorOf(target: string, position: Position) : Position {
         return {
             kind: 'element',
             schema: position.schema,
+            owner: position.owner,
             prefix: `${position.prefix}.${target}`,
         };
     }
@@ -213,15 +235,16 @@ function interiorOf(target: string, position: Position) : Position {
 
     if (child) {
         return {
-            kind: 'schema', 
-            schema: child.schema, 
-            scope: child, 
+            kind: 'schema',
+            schema: child.schema,
+            scope: child,
         };
     }
 
     return {
         kind: 'element',
         schema: owner.scope.schema,
+        owner: owner.scope,
         prefix: owner.name,
     };
 }
@@ -274,11 +297,21 @@ function settle(
         return undefined;
     }
 
-    const placed = output === target.leaf ? leaf : place(output, target);
+    if (output === target.leaf) {
+        return leaf.preserved ? preserve(leaf) : leaf;
+    }
+
+    const placed = place(output, target);
 
     // The replacement stands in for the leaf, so it inherits
     // relation-pruning preservation.
-    return leaf.preserved ? preserve(placed) : placed;
+    const result = leaf.preserved ? preserve(placed) : placed;
+
+    if (target.owned) {
+        markOwnerResidual(result);
+    }
+
+    return result;
 }
 
 function rebuild(input: IFilters, conditions: ICondition[]) : ICondition | undefined {
@@ -299,9 +332,9 @@ function rebuild(input: IFilters, conditions: ICondition[]) : ICondition | undef
 function rootPosition(schema: FiltersSchema, options: FiltersValidationOptions) : Position {
     if (options.scope) {
         return {
-            kind: 'schema', 
-            schema: options.scope.schema, 
-            scope: options.scope, 
+            kind: 'schema',
+            schema: options.scope.schema,
+            scope: options.scope,
         };
     }
 
@@ -341,7 +374,7 @@ function validateSync(
             }
         }
 
-        const target = dispatch(leaf, position);
+        const target = dispatch(leaf, position, options.scope);
 
         if (!target.schema.hasValidator()) {
             return leaf;
@@ -404,7 +437,7 @@ async function validateAsync(
             }
         }
 
-        const target = dispatch(leaf, position);
+        const target = dispatch(leaf, position, options.scope);
 
         if (!target.schema.hasValidator()) {
             return leaf;

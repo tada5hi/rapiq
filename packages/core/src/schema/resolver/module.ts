@@ -659,10 +659,10 @@ export class ResolutionScope<
      * per-schema hook: no relation policy is consulted and nothing is
      * recorded or thrown.
      *
-     * For the dialect parsers and the validation drivers only, not a
-     * stable API.
+     * Called by the filters validation driver (core's
+     * `applyFiltersSchemaValidation`) to find the schema owning a leaf.
      *
-     * @experimental
+     * @internal
      */
     lookupRelation(name: string) : ResolutionScope<P, RECORD> | undefined {
         if (
@@ -698,7 +698,9 @@ export class ResolutionScope<
      * owner is the deepest schema the key provably reaches. `name` is the
      * key relative to the owner, `path` the relation segments walked.
      *
-     * @experimental
+     * Called by the filters validation driver only.
+     *
+     * @internal
      */
     lookupOwner(key: string) : {
         scope: ResolutionScope<P, RECORD>, 

@@ -465,8 +465,7 @@ describe('relations.validate for traversed relation paths (#815)', () => {
             it('drops the client leaf and keeps the residual, no error', () => {
                 const parser = new SimpleParser(buildLocalRegistry(localResidual));
 
-                // the user hook judges the local leaf (a dotted leaf is judged
-                // by the hook of the schema that owns it): its residual stays,
+                // a residual of the user hook (on the user's own leaf) stays;
                 // the client leaf through the rejected relation is pruned.
                 const query = parser.parse(
                     { filters: { name: 'John', 'realm.name': 'master' } },
@@ -474,6 +473,38 @@ describe('relations.validate for traversed relation paths (#815)', () => {
                 );
 
                 expect(filterFields(query.filters)).toEqual(['name', 'realm_id']);
+            });
+
+            it('refuses the client leaf whose owner residual needs the rejected relation', () => {
+                // the original scenario: a residual returned for the dotted
+                // realm.name leaf. The realm schema owns that leaf, so its hook
+                // returns the residual, which sits under the rejected relation:
+                // the leaf is refused as client input under either policy.
+                const registry = new SchemaRegistry();
+
+                registry.add(defineSchema<Record<string, any>, Actor>({
+                    name: 'user',
+                    filters: { allowed: ['id', 'name'] },
+                    relations: { allowed: ['realm'], validate: (name) => name !== 'realm' },
+                    schemaMapping: { realm: 'realm' },
+                }));
+                registry.add(defineSchema({
+                    name: 'realm',
+                    filters: { allowed: ['id', 'name'], validate: localResidual },
+                }));
+
+                const parser = new SimpleParser(registry);
+
+                for (const throwOnFailure of [false, true]) {
+                    expectRejected(() => parser.parse(
+                        { filters: { 'realm.name': 'master' } },
+                        {
+                            schema: 'user', 
+                            context: actor, 
+                            throwOnFailure, 
+                        },
+                    ), { code: ErrorCode.KEY_PATH_NOT_ALLOWED });
+                }
             });
 
             it('keeps the residual preserved through normalization', () => {

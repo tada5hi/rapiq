@@ -6,11 +6,14 @@
  */
 
 import {
+    ErrorCode,
     SchemaRegistry,
     and,
     defineSchema,
     elemMatch,
     eq,
+    isParseError,
+    preserve,
 } from '@rapiq/core';
 import type { IFilter } from '@rapiq/core';
 import { MongoParser } from '../../../src';
@@ -95,5 +98,88 @@ describe('filters validate hook: owner-schema dispatch', () => {
         parse({ 'attributes.theme': 'dark' });
 
         expect(seen).toEqual(['user:attributes.theme']);
+    });
+});
+
+/**
+ * A preserved residual an owner hook attached, under a relation the
+ * relations hook rejects: the client leaf that brought it is refused.
+ */
+describe('owner residual under a rejected relation', () => {
+    function build(root?: (leaf: IFilter) => unknown, realmResidual = true) {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            schemaMapping: { realm: 'realm' },
+            relations: { validate: (name) => name !== 'realm' },
+            ...(root ? { filters: { validate: root as (leaf: IFilter) => IFilter | undefined } } : {}),
+        }));
+        registry.add(defineSchema({
+            name: 'realm',
+            ...(realmResidual ? { filters: { validate: (leaf: IFilter) => and(leaf, preserve(eq('tenant', 't1'))) } } : {}),
+        }));
+
+        return new MongoParser(registry);
+    }
+
+    function codes(error: unknown) : string[] {
+        const output : string[] = [];
+        const walk = (input: unknown) => {
+            if (!input || typeof input !== 'object') {
+                return;
+            }
+
+            const { code, issues } = input as { code?: string, issues?: unknown[] };
+
+            if (typeof code === 'string') {
+                output.push(code);
+            }
+
+            for (const issue of issues ?? []) {
+                walk(issue);
+            }
+        };
+
+        walk(error);
+
+        return output;
+    }
+
+    it('should refuse the leaf as a client error in drop and throw mode', async () => {
+        const parser = build();
+
+        for (const filters of [{ 'realm.name': 'x' }, { realm: { $elemMatch: { name: 'x' } } }]) {
+            for (const throwOnFailure of [false, true]) {
+                const options = { schema: 'user', throwOnFailure };
+
+                for (const run of [
+                    () => Promise.try(() => parser.parse({ filters }, options)),
+                    () => parser.parseAsync({ filters }, options),
+                ]) {
+                    let thrown : unknown;
+
+                    try {
+                        await run();
+                    } catch (error) {
+                        thrown = error;
+                    }
+
+                    expect(isParseError(thrown), `${JSON.stringify(filters)} ${throwOnFailure}`).toBe(true);
+                    expect(codes(thrown)).toContain(ErrorCode.KEY_PATH_NOT_ALLOWED);
+                }
+            }
+        }
+    });
+
+    it('should keep the server contradiction for a root residual needing the relation', () => {
+        const parser = build(
+            (leaf: IFilter) => (leaf.field === 'name' ? and(leaf, preserve(eq('realm.id', 'r1'))) : leaf),
+            false,
+        );
+
+        // the client traverses realm (rejected), the root residual needs it.
+        expect(() => parser.parse({ filters: { name: 'x', 'realm.name': 'y' } }, { schema: 'user' }))
+            .toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_PRESERVED_CONDITION_PRUNED }));
     });
 });
