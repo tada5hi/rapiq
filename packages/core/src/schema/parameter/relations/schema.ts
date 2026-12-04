@@ -7,17 +7,23 @@
 
 import { Parameter } from '../../../constants';
 import { SchemaError } from '../../../errors';
-import type { ObjectLiteral, SimpleResourceKeys } from '../../../types';
+import type { KeyValueKeys, ObjectLiteral, SimpleResourceKeys } from '../../../types';
 import { isRelationNameValid } from '../../../utils';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import type { RelationsOptions, RelationsSchemaDescription } from './types';
+
+/**
+ * A relation name the relations options list: a resource key or a
+ * key-value relation typed as the map it returns.
+ */
+type RelationKeys<T extends ObjectLiteral> = SimpleResourceKeys<T> | KeyValueKeys<T>;
 
 export class RelationsSchema<
     T extends ObjectLiteral = ObjectLiteral,
     CONTEXT = any,
 > extends BaseKeyValidatableSchema<RelationsOptions<T, CONTEXT>> {
     /** @internal */
-    protected allowedEffective : SimpleResourceKeys<T>[] | undefined;
+    protected allowedEffective : RelationKeys<T>[] | undefined;
 
     constructor(input: RelationsOptions<T, CONTEXT> = {}) {
         super(input, Parameter.RELATIONS);
@@ -32,7 +38,7 @@ export class RelationsSchema<
      * entry (a default is always permitted, like a fields default).
      * Undefined when neither is declared.
      */
-    get allowed() : SimpleResourceKeys<T>[] | undefined {
+    get allowed() : RelationKeys<T>[] | undefined {
         return this.allowedEffective;
     }
 
@@ -40,7 +46,7 @@ export class RelationsSchema<
      * The relations included when the client sends none, undefined
      * when none are declared.
      */
-    get default() : SimpleResourceKeys<T>[] | undefined {
+    get default() : RelationKeys<T>[] | undefined {
         return this.options.default;
     }
 
@@ -51,7 +57,7 @@ export class RelationsSchema<
     /**
      * The declared key-value relations, undefined when none are declared.
      */
-    get keyValue() : SimpleResourceKeys<T>[] | undefined {
+    get keyValue() : RelationKeys<T>[] | undefined {
         return this.options.keyValue;
     }
 
@@ -94,14 +100,14 @@ export class RelationsSchema<
     }
 
     /** @internal */
-    protected buildAllowed() : SimpleResourceKeys<T>[] | undefined {
+    protected buildAllowed() : RelationKeys<T>[] | undefined {
         const { allowed, default: defaults } = this.options;
 
         if (typeof defaults === 'undefined') {
             return allowed;
         }
 
-        const output : SimpleResourceKeys<T>[] = allowed ? [...allowed] : [];
+        const output : RelationKeys<T>[] = allowed ? [...allowed] : [];
 
         for (const name of defaults) {
             if (!output.includes(name)) {

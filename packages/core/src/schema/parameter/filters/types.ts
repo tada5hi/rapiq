@@ -8,6 +8,7 @@
 import type { ICondition, IFilter } from '../../../parameter';
 import type {
     ArrayKeys,
+    KeyValueKeys,
     MaybeAsync,
     ObjectLiteral,
     SimpleArrayLeafKeys,
@@ -70,7 +71,7 @@ export type FiltersOptions<
      * named like a registered schema belongs in {@link arrays}; listing
      * it here instead keeps working, listing it in both is refused.
      */
-    relations?: (SimpleResourceKeys<T> | SimpleArrayLeafKeys<T>)[],
+    relations?: (SimpleResourceKeys<T> | KeyValueKeys<T> | SimpleArrayLeafKeys<T>)[],
     /**
      * JSON array columns an array operator (`size`, `elemMatch`, `all`)
      * may target. A target that is neither a relation nor listed here is
