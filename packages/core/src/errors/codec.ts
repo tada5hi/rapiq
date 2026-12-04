@@ -8,6 +8,7 @@
 import { isObject } from '../utils';
 import { BaseError } from './base';
 import { ErrorCode } from './code';
+import { buildIssue } from './issue';
 import type { BaseErrorOptions } from './types';
 
 export class CodecError extends BaseError {
@@ -20,11 +21,19 @@ export class CodecError extends BaseError {
     }
 
     static notResolvable(name?: string) {
+        const message = name ?
+            `The codec ${name} could not be resolved.` :
+            'No codec could be resolved.';
+
+        // traced: a stamp the client sent, answered like a parse failure
         return new this({
-            message: name ?
-                `The codec ${name} could not be resolved.` :
-                'No codec could be resolved.',
+            message,
             code: ErrorCode.CODEC_UNRESOLVABLE,
+            issues: [buildIssue({
+                code: ErrorCode.CODEC_UNRESOLVABLE,
+                path: [],
+                message,
+            })],
         });
     }
 }

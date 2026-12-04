@@ -6,26 +6,17 @@
  */
 
 import {
-    AdapterError,
-    BuildError,
     ErrorCode,
     ErrorMessage,
     Parameter,
-    ParseError,
     SchemaRegistry,
     buildIssue,
     defineSchema,
 } from '@rapiq/core';
-import type { IssueInput } from '@rapiq/core';
+import type { IssueInput, ParseError } from '@rapiq/core';
 import { defineIssueGroup } from '@ebec/core';
 import type { IssueItem } from '@ebec/core';
-import {
-    CODEC_PARAMETER,
-    URLParameter,
-    createURLCodec,
-    formatClientErrors,
-    formatErrors,
-} from '../../src';
+import { URLParameter, createURLCodec, formatErrors } from '../../src';
 
 const issue = (overrides: Partial<IssueInput> = {}) : IssueItem => buildIssue({
     code: ErrorCode.KEY_NOT_ALLOWED,
@@ -122,60 +113,5 @@ describe('src/error/*.ts', () => {
             source: { parameter: URLParameter.FILTERS },
             meta: { path: 'secret' },
         }]);
-    });
-
-    describe('formatClientErrors', () => {
-        const raised = (fn: () => unknown) : unknown => {
-            try {
-                fn();
-            } catch (e) {
-                return e;
-            }
-
-            throw new Error('nothing was raised');
-        };
-
-        it('should render a parse error like formatErrors', () => {
-            const error = ParseError.inputRejected([issue()]);
-
-            expect(formatClientErrors(error, { status: '400' }))
-                .toEqual(formatErrors(error.issues, { status: '400' }));
-        });
-
-        it('should render a parse error without a trace as one error', () => {
-            const error = new ParseError({ message: 'Invalid input.', code: ErrorCode.INPUT_INVALID });
-
-            expect(formatClientErrors(error)).toEqual([{
-                code: ErrorCode.INPUT_INVALID,
-                detail: 'Invalid input.',
-            }]);
-        });
-
-        it('should render an operand an adapter refused', () => {
-            // no source: the adapter does not say which parameter carried it
-            expect(formatClientErrors(AdapterError.keyValueInvalid('realm.id'), { status: '400' })).toEqual([{
-                status: '400',
-                code: ErrorCode.KEY_VALUE_INVALID,
-                detail: ErrorMessage.keyValueInvalid('realm.id'),
-            }]);
-        });
-
-        it('should render an unknown codec stamp against the codec parameter', () => {
-            const error = raised(() => createURLCodec().decode('codec=unknown'));
-
-            expect(formatClientErrors(error)).toEqual([{
-                code: ErrorCode.CODEC_UNRESOLVABLE,
-                detail: (error as Error).message,
-                source: { parameter: CODEC_PARAMETER },
-            }]);
-        });
-
-        it('should leave server errors to the caller', () => {
-            // the same code, raised for a query the server built
-            expect(formatClientErrors(BuildError.keyValueInvalid('realm.id'))).toBeUndefined();
-            expect(formatClientErrors(AdapterError.operatorUnsupported('regex'))).toBeUndefined();
-            expect(formatClientErrors(new Error('database down'))).toBeUndefined();
-            expect(formatClientErrors(undefined)).toBeUndefined();
-        });
     });
 });

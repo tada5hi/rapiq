@@ -1,4 +1,4 @@
-import type { AdapterErrorOptions, IAdapterError } from './types';
+import type { AdapterErrorOptions } from './types';
 /*
  * Copyright (c) 2026.
  * Author Peter Placzek (tada5hi)
@@ -6,15 +6,14 @@ import type { AdapterErrorOptions, IAdapterError } from './types';
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { markInstanceof } from '@ebec/core';
-import { isObject } from '../utils';
+import { isObject, toIssuePath } from '../utils';
 import { BaseError } from './base';
-import { ADAPTER_ERROR_MARKER } from './check';
 import { ErrorCode } from './code';
+import { buildIssue } from './issue';
 import { ErrorMessage } from './messages';
 
 
-export class AdapterError extends BaseError implements IAdapterError {
+export class AdapterError extends BaseError {
     public readonly feature : string | undefined;
 
     constructor(message?: string | AdapterErrorOptions) {
@@ -23,8 +22,6 @@ export class AdapterError extends BaseError implements IAdapterError {
         }
 
         super(message || 'An adapter error has occurred.');
-
-        markInstanceof(this, ADAPTER_ERROR_MARKER);
 
         this.feature = isObject(message) ? message.feature : undefined;
     }
@@ -50,9 +47,18 @@ export class AdapterError extends BaseError implements IAdapterError {
      * a malformed client value with a server error.
      */
     static keyValueInvalid(key: string) {
+        const message = ErrorMessage.keyValueInvalid(key);
+
+        // traced: the operand came from the client, so the error is
+        // answered like a parse failure (the build layer's twin is not)
         return new this({
-            message: ErrorMessage.keyValueInvalid(key),
+            message,
             code: ErrorCode.KEY_VALUE_INVALID,
+            issues: [buildIssue({
+                code: ErrorCode.KEY_VALUE_INVALID,
+                path: toIssuePath(key),
+                message,
+            })],
         });
     }
 
