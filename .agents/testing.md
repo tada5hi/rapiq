@@ -24,6 +24,10 @@ Vitest sets `NODE_ENV=test` automatically. Nx caches `test` targets — pass `--
 
 Default tests need no external servers. TypeORM tests include live in-memory SQLite queries as well as unconnected query-builder tests.
 
+### Policy Property Suite
+
+`packages/codec-url/test/unit/policy/` generates schema graphs and requests with fast-check and checks every parsed fields, filters, sorts and relations key against a plain-data oracle of the documented schema rules; it also checks that the dialects and `parse`/`parseAsync` agree. `RAPIQ_PROPERTY_RUNS` sets the runs per property (default 100), and a failure prints the `seed` and `path` to replay through `RAPIQ_PROPERTY_SEED` and `RAPIQ_PROPERTY_PATH`. Pass `--testTimeout=0` for large run counts.
+
 ### Engine Tests
 
 `npm run test:db --workspace=packages/adapter-typeorm` runs `.db.spec.ts` on SQLite by default, or MySQL/PostgreSQL with `DB_TYPE=mysql|postgres` and `DB_DATABASE` plus connection settings. The suite recreates its schema: use a dedicated disposable database.
