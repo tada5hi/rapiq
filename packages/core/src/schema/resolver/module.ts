@@ -23,6 +23,7 @@ import {
     isPropertyNameValid,
     isRelationNameValid,
     isReservedPropertyName,
+    isUnsafeKey,
     toIssuePath,
 } from '../../utils';
 import { Schema } from '../module';
@@ -1125,6 +1126,12 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.SCHEMA_UNRESOLVABLE, input, segment, raw);
         }
 
+        // a reserved relation segment is refused like a reserved leaf name
+        // (see checkName), before any schema or registry is consulted.
+        if (isUnsafeKey(segment)) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, input, segment, raw);
+        }
+
         // a key-value scope holds named values, never related records: a mapped
         // dotted key must not descend from it into a registered schema.
         if (this.keyValue || this.isNestedKeyValueRelation(segment)) {
@@ -1405,6 +1412,14 @@ export class ResolutionScope<
      * Allow-list verdict for a local (alias-resolved) name.
      */
     protected checkName(name: string) : KeyResolutionErrorCode | undefined {
+        // a reserved name (`__proto__`, `constructor`, `prototype`) is never a
+        // key, whatever the allow-list says: it reaches the prototype instead
+        // of an own property once a backend or an in-memory object uses it.
+        // isUnsafeKey also sees through a group prefix (`0:__proto__`).
+        if (isUnsafeKey(name)) {
+            return KeyResolutionErrorCode.KEY_INVALID;
+        }
+
         switch (this.parameter as `${Parameter}`) {
             case Parameter.FIELDS: {
                 const schema = this.schema as FieldsSchema<RECORD>;

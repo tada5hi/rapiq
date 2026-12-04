@@ -12,7 +12,6 @@ import {
     ITSELF,
     isObject,
     isParseError,
-    toIssuePath,
 } from '@rapiq/core';
 import { ExpressionParser } from '@rapiq/parser-expression';
 import { MongoParser } from '@rapiq/parser-mongo';
@@ -55,8 +54,8 @@ type Dialect = {
     /**
      * The dialect groups its keys by relation prefix before resolving them,
      * so a rejected relation is ONE issue for every key below it, where the
-     * other dialects record one per key. No doc states either granularity:
-     * an open finding (task-7-report.md, C5), so codes are compared as sets.
+     * other dialects record one per key (guide/errors.md, One issue per key
+     * or per relation), so codes are compared as sets.
      */
     grouped: boolean,
 };
@@ -181,20 +180,6 @@ function namesItself(input: unknown) : boolean {
     return Object.entries(input).some(([key, value]) => key === ITSELF || namesItself(value));
 }
 
-const RESERVED = ['__proto__', 'constructor', 'prototype'];
-
-/**
- * Whether a simple filter key has a reserved segment. The simple dialect
- * refuses such a key as a hostile input (`inputInvalid`, before any
- * resolution), the expression and mongo dialects resolve it like any other
- * name, so on an open schema they accept it. No doc states either reading:
- * an open finding awaiting a decision (task-7-report.md, C6), excluded
- * here until then. The list restates core's internal `isUnsafeKey`.
- */
-function namesReserved(input: Record<string, unknown>) : boolean {
-    return Object.keys(input).some((key) => toIssuePath(key).some((segment) => RESERVED.includes(segment)));
-}
-
 function dialects(model: GraphModel, input: AbstractCondition) : Dialect[] {
     const registry = buildRegistry(model);
     const output : Dialect[] = [
@@ -225,7 +210,7 @@ function dialects(model: GraphModel, input: AbstractCondition) : Dialect[] {
 
     const simple = toSimple(input);
 
-    if (typeof simple !== 'undefined' && !namesReserved(simple)) {
+    if (typeof simple !== 'undefined') {
         output.push({
             name: 'simple',
             filters: simple,

@@ -13,7 +13,7 @@ import {
 } from '@rapiq/core';
 import { SimpleParser } from '../../../src';
 
-function codes(fn: () => unknown) : string[] {
+function codes(fn: () => unknown) : (string | undefined)[] {
     try {
         fn();
     } catch (error) {

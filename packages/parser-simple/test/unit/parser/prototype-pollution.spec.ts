@@ -5,7 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { ParseError } from '@rapiq/core';
+import { flattenIssueItems } from '@ebec/core';
+import { ErrorCode, ParseError, isParseError } from '@rapiq/core';
 import { SimpleParser } from '../../../src';
 
 /**
@@ -39,57 +40,71 @@ describe('src/parameter (prototype pollution)', () => {
 
     const propertyCount = () => Object.getOwnPropertyNames(Object.prototype).length;
 
-    it.each(HOSTILE)('should not pollute via a %s fields group', (prefix) => {
+    // a reserved segment in a key is a key the resolver refuses
+    // (`keyInvalid`) under the failure policy, as in every dialect: dropped
+    // by default, raised under throwOnFailure, and never written through.
+    const KEYED : [string, (prefix: string) => Record<string, unknown>][] = [
+        ['fields', (prefix) => ({ fields: [`${prefix}.a`, `${prefix}.polluted`] })],
+        ['sort', (prefix) => ({ sort: [`${prefix}.a`] })],
+        ['relations', (prefix) => ({ relations: [`${prefix}.a`] })],
+        ['filters', (prefix) => ({ filters: { [`${prefix}.a`]: '1' } })],
+    ];
+
+    describe.each(KEYED)('a %s key', (_, build) => {
+        it.each(HOSTILE)('should drop a %s key without polluting', (prefix) => {
+            const before = propertyCount();
+
+            const output = parser.parse(build(prefix));
+
+            expect(output.fields.value).toEqual([]);
+            expect(output.sorts.value).toEqual([]);
+            expect(output.relations.value).toEqual([]);
+            expect(output.filters.value).toEqual([]);
+
+            expect(propertyCount()).toBe(before);
+            expect(({} as any).a).toBeUndefined();
+            expect(({} as any).polluted).toBeUndefined();
+        });
+
+        it.each(HOSTILE)('should refuse a %s key as keyInvalid under throwOnFailure', (prefix) => {
+            const before = propertyCount();
+            let error : unknown;
+
+            try {
+                parser.parse(build(prefix), { throwOnFailure: true });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isParseError(error)).toBeTruthy();
+
+            const codes = isParseError(error) ?
+                flattenIssueItems([...error.issues]).map((issue) => issue.code) :
+                [];
+
+            expect(codes.length).toBeGreaterThan(0);
+            expect(codes.every((code) => code === ErrorCode.KEY_INVALID)).toBeTruthy();
+
+            expect(propertyCount()).toBe(before);
+            expect(({} as any).a).toBeUndefined();
+        });
+    });
+
+    it.each(['__proto__', 'constructor', 'prototype'])('should refuse an object nested below %s as hostile filters input', (name) => {
         const before = propertyCount();
+        const filters : Record<string, unknown> = {};
 
-        // a hostile segment is never a legitimate key: the guard
-        // rejects it typed rather than dropping it silently
-        expect(() => parser.parse({ fields: [`${prefix}.a`, `${prefix}.polluted`] }))
-            .toThrow(ParseError);
+        // an own property, as a parsed query string or JSON body carries it
+        Object.defineProperty(filters, name, {
+            value: { polluted: '1' },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        });
 
-
+        expect(() => parser.parse({ filters })).toThrow(ParseError);
         expect(propertyCount()).toBe(before);
-        expect(({} as any).a).toBeUndefined();
         expect(({} as any).polluted).toBeUndefined();
-    });
-
-    it.each(HOSTILE)('should not pollute via a %s sort group', (prefix) => {
-        const before = propertyCount();
-
-        // a hostile segment is never a legitimate key: the guard
-        // rejects it typed rather than dropping it silently
-        expect(() => parser.parse({ sort: [`${prefix}.a`] }))
-            .toThrow(ParseError);
-
-
-        expect(propertyCount()).toBe(before);
-        expect(({} as any).a).toBeUndefined();
-    });
-
-    it.each(HOSTILE)('should not pollute via a %s relations group', (prefix) => {
-        const before = propertyCount();
-
-        // a hostile segment is never a legitimate key: the guard
-        // rejects it typed rather than dropping it silently
-        expect(() => parser.parse({ relations: [`${prefix}.a`] }))
-            .toThrow(ParseError);
-
-
-        expect(propertyCount()).toBe(before);
-        expect(({} as any).a).toBeUndefined();
-    });
-
-    it.each(HOSTILE)('should not pollute via a %s filters group', (prefix) => {
-        const before = propertyCount();
-
-        // a hostile segment is never a legitimate key: the guard
-        // rejects it typed rather than dropping it silently
-        expect(() => parser.parse({ filters: { [`${prefix}.a`]: '1' } }))
-            .toThrow(ParseError);
-
-
-        expect(propertyCount()).toBe(before);
-        expect(({} as any).a).toBeUndefined();
     });
 
     it.each(HOSTILE)('should not pollute via a %s pagination key', (prefix) => {

@@ -274,6 +274,19 @@ describe('policy/oracle', () => {
             expect(checkPath(model, 'filters', 'owner.nope').permitted).toBe(true);
         });
 
+        it('refuses a reserved name as a leaf or a relation segment, even on an open schema', () => {
+            const model = graph();
+
+            for (const parameter of ['fields', 'filters', 'sorts', 'relations'] as const) {
+                expect(checkPath(model, parameter, 'constructor').permitted).toBe(false);
+                expect(checkPath(model, parameter, 'owner.__proto__').permitted).toBe(false);
+                expect(checkPath(model, parameter, 'prototype.id').permitted).toBe(false);
+            }
+
+            expect(checkArrayTarget(model, 'constructor').permitted).toBe(false);
+            expect(checkInteriorPath(model, 'items', 'constructor').permitted).toBe(false);
+        });
+
         it('refuses an unknown name under strict without an allow-list', () => {
             const model = graph({ s0: { strict: true, relationsAllowed: ['owner'] } });
 

@@ -286,6 +286,17 @@ function split(path: string) : string[] | undefined {
     return segments;
 }
 
+/**
+ * A reserved name is never a key segment, on any schema and for every
+ * parameter, open or not (guide/schemas.md, Reserved names): the resolver
+ * refuses it as `keyInvalid`.
+ */
+function checkReserved(segments: string[]) : Verdict {
+    const segment = segments.find((item) => RESERVED.includes(item));
+
+    return typeof segment === 'undefined' ? PERMIT : refuse(`'${segment}' is a reserved name`);
+}
+
 function checkRelationsPath(
     model: GraphModel,
     root: SchemaModel,
@@ -399,6 +410,12 @@ export function checkPath(
         return refuse(`'${path}' is no valid key path`);
     }
 
+    const reserved = checkReserved(segments);
+
+    if (!reserved.permitted) {
+        return reserved;
+    }
+
     if (parameter === 'relations') {
         return checkRelationsPath(model, root, segments, !options.defaulted);
     }
@@ -449,6 +466,12 @@ function resolveTarget(model: GraphModel, scope: Scope, target: string) : Resolu
 
     if (!segments) {
         return refuse(`'${target}' is no valid key path`);
+    }
+
+    const reserved = checkReserved(segments);
+
+    if (!reserved.permitted) {
+        return reserved;
     }
 
     if (scope.root && scope.schema.keyValue.includes(segments[0] as string)) {
@@ -590,6 +613,12 @@ export function checkInteriorPath(
 
     if (!segments) {
         return refuse(`'${interior}' is no valid key path`);
+    }
+
+    const reserved = checkReserved(segments);
+
+    if (!reserved.permitted) {
+        return reserved;
     }
 
     // a relation target is never the query root, so no key-value relation

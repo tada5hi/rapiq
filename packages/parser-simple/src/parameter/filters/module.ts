@@ -13,7 +13,9 @@ import {
     Filter,
     FilterCompoundOperator,
     Filters,
+    MAX_TRAVERSAL_DEPTH,
     Parameter,
+    ParseError,
     RelationsParseError,
     ResolutionScope,
     applyFiltersIndexPolicy,
@@ -248,7 +250,7 @@ export class SimpleFiltersParser extends BaseParser<
             return [];
         }
 
-        const normalized = this.groupInput(input);
+        const normalized = this.groupInput(input, scope);
 
         const named = schema.name ? normalized.relations[schema.name] : undefined;
 
@@ -282,16 +284,24 @@ export class SimpleFiltersParser extends BaseParser<
      *
      * @internal
      */
-    protected groupInput(input: Record<string, any>) : TempType {
-        // depth and reserved segments are refused before the walk below.
-        this.assertSafeObjectKeys(input);
-
+    protected groupInput<RECORD extends ObjectLiteral = ObjectLiteral>(
+        input: Record<string, any>,
+        scope: FiltersScope<RECORD>,
+    ) : TempType {
         const output : TempType = {
             attributes: Object.create(null),
             relations: Object.create(null),
         };
 
         for (const [path, value] of this.flattenInput(input)) {
+            if (this.hasReservedSegment(path)) {
+                // a key, not hostile structure: the resolver refuses it
+                // (`keyInvalid`) under the failure policy, like in every dialect.
+                scope.resolveKey(path);
+
+                continue;
+            }
+
             this.mergeGrouped(output, this.groupObject(this.expandObject({ [path]: value })));
         }
 
@@ -300,18 +310,35 @@ export class SimpleFiltersParser extends BaseParser<
 
     /**
      * The leaves of the input, each under the dotted path `expandObject`
-     * writes it to.
+     * writes it to. Nesting is bounded by the shared traversal depth, so a
+     * crafted deep (or cyclic) input fails typed. An object nested below a
+     * reserved name (`{ __proto__: { ... } }`) is hostile structure rather
+     * than a key, and is refused as `inputInvalid`.
      *
      * @internal
      */
-    protected flattenInput(input: Record<string, any>, prefix?: string) : [string, unknown][] {
+    protected flattenInput(
+        input: Record<string, any>,
+        prefix?: string,
+        depth = 0,
+    ) : [string, unknown][] {
         const output : [string, unknown][] = [];
 
         for (const [key, value] of Object.entries(input)) {
+            const next = depth + key.split('.').length;
+
+            if (next > MAX_TRAVERSAL_DEPTH) {
+                throw ParseError.inputInvalid();
+            }
+
             const path = prefix ? `${prefix}.${key}` : key;
 
             if (isObject(value)) {
-                output.push(...this.flattenInput(value, path));
+                if (this.hasReservedSegment(key)) {
+                    throw ParseError.inputInvalid();
+                }
+
+                output.push(...this.flattenInput(value, path, next));
             } else {
                 output.push([path, value]);
             }

@@ -74,6 +74,10 @@ Standalone factories exist for each parameter (`defineFieldsSchema`, `defineFilt
 `allowed: []` blocks the parameter entirely; **omitting** `allowed` permits everything, unless [strict mode](#strict-mode) is on. Be deliberate about which one you mean.
 :::
 
+### Reserved names {#reserved-names}
+
+A key segment named `__proto__`, `constructor` or `prototype` is never a key: as a column or a relation segment it is refused with `keyInvalid` in fields, filters, sorts and relations, in every dialect and whatever the allow-list says, under the usual [drop-vs-throw policy](#failure-behavior-drop-vs-throw) (an object nested below such a name in legacy simple filter input is hostile input and fails the parse with `inputInvalid`).
+
 ## Defaults
 
 Defaults fill the gaps when a client sends nothing (or nothing valid) for a parameter:
