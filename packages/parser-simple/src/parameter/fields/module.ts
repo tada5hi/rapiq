@@ -552,6 +552,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         const keys = Object.keys(normalized);
+        // the relation groups the client named, as opposed to the includes
+        // appended below: only a client group is a traversal of its own.
+        const named = new Set(keys.map((key) => key.split('.')[0] as string));
 
         if (scope.relations) {
             for (const relation of scope.relations.value) {
@@ -620,6 +623,15 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 output.value.push(...this.parseKeyValue(grouped[key] as Record<string, string[]>, scope, child, pending));
 
                 continue;
+            }
+
+            // the group projects the related schema's implicit names even
+            // when none of its own names resolves, and they auto-join the
+            // relation: a client group is a traversal the relations hook
+            // judges. An include the group meets (a default one too) is
+            // judged with it, as a filter traversing it would be.
+            if (named.has(key)) {
+                child.recordTraversal();
             }
 
             const childPending : FieldObligation[] = [];

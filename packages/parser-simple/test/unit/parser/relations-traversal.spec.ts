@@ -172,6 +172,39 @@ describe('relations.validate for traversed relation paths (#815)', () => {
             expect(fieldNames(query)).not.toContain('items.id');
         });
 
+        it('runs the hook for a field group that resolves no name of its own', () => {
+            // no client name of the group resolves, yet the group still
+            // projects the related schema's allowed fields: they auto-join.
+            const inputs = [
+                { items: ['unknown'] },
+                { items: { nope: ['id'] } },
+                { items: { realm: ['unknown'] } },
+            ];
+
+            for (const fields of inputs) {
+                const validate = vi.fn((name: string) => name !== 'items');
+                const parser = new SimpleParser(buildRegistry(validate));
+
+                const query = parser.parse({ fields }, { schema: 'user', context: actor });
+
+                expect(validate).toHaveBeenCalledWith('items', actor, USER_ROOT_SCOPE);
+                expect(fieldNames(query).filter((name) => name.startsWith('items.'))).toEqual([]);
+            }
+        });
+
+        it('keeps the projection of such a group when the hook accepts the relation', () => {
+            const validate = vi.fn(() => true);
+            const parser = new SimpleParser(buildRegistry(validate));
+
+            const query = parser.parse(
+                { fields: { items: ['unknown'] } },
+                { schema: 'user', context: actor },
+            );
+
+            expect(validate).toHaveBeenCalledWith('items', actor, USER_ROOT_SCOPE);
+            expect(fieldNames(query)).toContain('items.id');
+        });
+
         it('keeps the dependent keys when the hook accepts the relation', () => {
             const validate = vi.fn(() => true);
             const parser = new SimpleParser(buildRegistry(validate));
@@ -340,6 +373,16 @@ describe('relations.validate for traversed relation paths (#815)', () => {
             const registry = buildRegistry((name: string) => name !== 'items');
             const output = new SimpleFieldsParser(registry).parse(
                 { items: ['id'] },
+                { schema: 'user', context: actor },
+            );
+
+            expect(output.value.map((field) => field.name)).not.toContain('items.id');
+        });
+
+        it('prunes the projection of a field group traversing a rejected relation', () => {
+            const registry = buildRegistry((name: string) => name !== 'items');
+            const output = new SimpleFieldsParser(registry).parse(
+                { items: { nope: ['id'] } },
                 { schema: 'user', context: actor },
             );
 

@@ -610,6 +610,27 @@ export class ResolutionScope<
     }
 
     /**
+     * Record the relation-authorization obligations of entering this scope
+     * (every relation on its absolute path), for a caller that projects
+     * names of this scope without resolving a key in it: the fields parser
+     * expands the related schema's `default` / `allowed` names below a
+     * relation group the client named, even when no name of the group
+     * resolves. Those names auto-join the relation like a resolved key
+     * would, so the relation clears the same gate.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
+     */
+    recordTraversal() : void {
+        if (this.obligationSink) {
+            this.obligationSink.push(...this.relationObligations([]));
+        }
+    }
+
+    /**
      * A group key whose alias lands inside a key-value relation of this scope
      * (`custom` mapped to `attributes.app`): the key-value scope, entered like
      * through {@link descend}, and the key prefix (`app`) the keys of the
