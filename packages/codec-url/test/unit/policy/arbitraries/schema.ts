@@ -28,8 +28,12 @@ type Skeleton = {
     keyValue: string[],
 };
 
-function optional<T>(arbitrary: fc.Arbitrary<T>) : fc.Arbitrary<T | undefined> {
-    return fc.option(arbitrary, { nil: undefined });
+/**
+ * `arbitrary` or undefined, drawn once in `freq` (fast-check's
+ * default 5).
+ */
+function optional<T>(arbitrary: fc.Arbitrary<T>, freq = 5) : fc.Arbitrary<T | undefined> {
+    return fc.option(arbitrary, { nil: undefined, freq });
 }
 
 function skeletons() : fc.Arbitrary<Skeleton[]> {
@@ -143,11 +147,14 @@ function schemaModel(
         strict: fc.boolean(),
         batched: fc.boolean(),
         allowed: fc.record({
-            fields: optional(fc.subarray(skeleton.columns)),
+            // an open fields level (no allow-list, no default) is drawn
+            // once in four, so the names only an open level lets through
+            // (a bare key-value name) reach a default run.
+            fields: optional(fc.subarray(skeleton.columns), 2),
             filters: optional(fc.subarray(skeleton.columns)),
             sorts: optional(fc.subarray(skeleton.columns)),
         }),
-        fieldsDefault: optional(fc.subarray(skeleton.columns)),
+        fieldsDefault: optional(fc.subarray(skeleton.columns), 2),
         relationsAllowed: optional(fc.subarray(relationLike)),
         relationsDefault: optional(fc.subarray(relationLike)),
         filtersRelations: optional(fc.subarray(relationLike)),

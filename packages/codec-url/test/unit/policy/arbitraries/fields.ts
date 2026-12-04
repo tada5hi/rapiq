@@ -181,19 +181,42 @@ function groupCandidates(model: GraphModel) : string[][] {
     return output;
 }
 
+/**
+ * The root's declared key-value names, bare and with each key: drawn
+ * on their own at the root, since among the full candidate pool a bare
+ * declared name is too rare for a default run to reach.
+ */
+function keyValueCandidates(model: GraphModel) : string[] {
+    const root = model.schemas[model.root] as SchemaModel;
+
+    return root.keyValue.flatMap((relation) => [
+        relation,
+        ...KEY_VALUE_KEY_POOL.map((key) => `${relation}.${key}`),
+    ]);
+}
+
 function entry(model: GraphModel) : fc.Arbitrary<Entry> {
+    const keyValue = keyValueCandidates(model);
+
     return fc.constantFrom(...groupCandidates(model)).chain((group) => {
         const schema = schemaOf(model, group);
         const all = group.length === 0 ?
             nameCandidates(schema, true) :
             nameCandidates(schema, false);
         const good = preferred(schema);
-        const name = good.length > 0 ?
-            fc.oneof(
-                { arbitrary: fc.constantFrom(...good), weight: 3 },
-                { arbitrary: fc.constantFrom(...all), weight: 2 },
-            ) :
-            fc.constantFrom(...all);
+        const branches : fc.WeightedArbitrary<string>[] = [];
+
+        if (good.length > 0) {
+            branches.push({ arbitrary: fc.constantFrom(...good), weight: 3 });
+        }
+
+        branches.push({ arbitrary: fc.constantFrom(...all), weight: 2 });
+
+        if (group.length === 0 && keyValue.length > 0) {
+            branches.push({ arbitrary: fc.constantFrom(...keyValue), weight: 1 });
+        }
+
+        const name = fc.oneof(...branches);
 
         return fc.record({
             group: fc.constant(group),
