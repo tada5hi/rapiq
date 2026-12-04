@@ -51,6 +51,7 @@ import {
 import { BaseParser } from './base';
 import { applyFiltersIndexPolicy, applySortsIndexPolicy } from './index-policy';
 import type { IIssueCollector } from './issue';
+import { FiltersResiduals } from './parameter/filters/residual';
 import { RelationsParseError } from './parameter/relations/error';
 import {
     applyKeySchemaValidation,
@@ -119,6 +120,9 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         // the whole query (see plan 022 / #815). The ledger is an explicit driver
         // argument, never part of the public parse options.
         const ledger : RelationLedger = [];
+        // the owner residuals the filters validation records, for the
+        // relation pruning below: state of this parse, like the ledger.
+        const residuals = new FiltersResiduals();
 
         // read once: the grouped check below must judge the include the
         // relations parser saw, not a later read of the caller's object.
@@ -184,11 +188,12 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
 
         if (!this.skipParameter(options, Parameter.FILTERS)) {
             const empty = new Filters(FilterCompoundOperator.AND, []);
+            const filtersOptions = { ...this.withoutIncludes(parameterOptions), residuals };
 
             output.filters = this.parseOne(issueCollector, Parameter.FILTERS, empty, () => this.filtersParser
                 .parseParameter(
                     this.readParameter(data, Parameter.FILTERS),
-                    this.withoutIncludes(parameterOptions),
+                    filtersOptions,
                     ledger,
                     issueCollector,
                 ));
@@ -232,7 +237,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         this.recordFailure(trace, () => {
             const rejected = this.applyRelationValidations(ledger, options, issueCollector);
 
-            this.pruneByRelations(output, rejected, options, issueCollector);
+            this.pruneByRelations(output, rejected, options, issueCollector, residuals);
             this.rejectGroupedRelations(output, options, issueCollector, relationsDefaulted);
             this.applyIndexPolicies(output, options, issueCollector);
         });
@@ -258,6 +263,9 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         const issueCollector = trace.collector;
 
         const ledger : RelationLedger = [];
+        // the owner residuals the filters validation records, for the
+        // relation pruning below: state of this parse, like the ledger.
+        const residuals = new FiltersResiduals();
 
         // read once: the grouped check below must judge the include the
         // relations parser saw, not a later read of the caller's object.
@@ -326,11 +334,12 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
 
         if (!this.skipParameter(options, Parameter.FILTERS)) {
             const empty = new Filters(FilterCompoundOperator.AND, []);
+            const filtersOptions = { ...this.withoutIncludes(parameterOptions), residuals };
 
             output.filters = await this.parseOneAsync(issueCollector, Parameter.FILTERS, empty, () => this.filtersParser
                 .parseParameterAsync(
                     this.readParameter(data, Parameter.FILTERS),
-                    this.withoutIncludes(parameterOptions),
+                    filtersOptions,
                     ledger,
                     issueCollector,
                 ));
@@ -375,7 +384,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         await this.recordFailureAsync(trace, async () => {
             const rejected = await this.applyRelationValidationsAsync(ledger, options, issueCollector);
 
-            this.pruneByRelations(output, rejected, options, issueCollector);
+            this.pruneByRelations(output, rejected, options, issueCollector, residuals);
             this.rejectGroupedRelations(output, options, issueCollector, relationsDefaulted);
             this.applyIndexPolicies(output, options, issueCollector);
         });
@@ -676,6 +685,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         rejected: string[],
         options: ParseQueryOptions<RECORD>,
         issueCollector?: IIssueCollector,
+        residuals?: FiltersResiduals,
     ) : void {
         if (rejected.length === 0) {
             return;
@@ -700,7 +710,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
         }
 
         if (output.filters) {
-            output.filters = pruneFiltersByRelations(output.filters, rejected, schema?.filters, issueCollector);
+            output.filters = pruneFiltersByRelations(output.filters, rejected, schema?.filters, issueCollector, residuals);
         }
     }
 

@@ -6,6 +6,7 @@
  */
 
 export * from './error';
+export * from './residual';
 export * from './types';
 export * from './validate';
 export type { FiltersValidationOptions } from './types';

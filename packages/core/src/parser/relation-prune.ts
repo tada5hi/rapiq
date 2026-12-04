@@ -38,7 +38,7 @@ import { parseKey, toIssuePath } from '../utils';
 import { Parameter } from '../constants';
 import type { IIssueCollector } from './issue';
 import { FiltersParseError } from './parameter/filters/error';
-import { carryOwnerResidual, isOwnerResidual } from './parameter/filters/residual';
+import type { FiltersResiduals } from './parameter/filters/residual';
 import { buildFiltersDefaults } from './parameter/filters/validate';
 
 /**
@@ -172,13 +172,16 @@ export function pruneRelationsByRelations(
  * the client chose to traverse it: the leaf that brought it is refused as
  * client input with `KEY_PATH_NOT_ALLOWED` (unless the trace already failed,
  * e.g. on the relation rejection itself under a throwing policy), and
- * nothing is dropped silently (see ./parameter/filters/residual.ts).
+ * nothing is dropped silently. Which residuals an owner hook attached is
+ * the record `residuals` the filters validation of the same parse kept
+ * ({@link FiltersResiduals}); without it every residual is a root one.
  */
 export function pruneFiltersByRelations(
     filters: IFilters,
     rejected: string[],
     schema?: FiltersSchema,
     issueCollector?: IIssueCollector,
+    residuals?: FiltersResiduals,
 ) : IFilters {
     if (rejected.length === 0) {
         return filters;
@@ -192,6 +195,7 @@ export function pruneFiltersByRelations(
         rejected,
         refuse,
         issueCollector,
+        residuals,
     }, '', undefined);
 
     if (pruned && isFilters(pruned)) {
@@ -240,6 +244,7 @@ type PruneContext = {
     rejected: string[],
     refuse: boolean,
     issueCollector?: IIssueCollector,
+    residuals?: FiltersResiduals,
 };
 
 function mergeOrigin(
@@ -253,12 +258,16 @@ function mergeOrigin(
     return a ?? b;
 }
 
-function originAtRoot(node: ICondition) : PreservedOrigin | undefined {
+function originAtRoot(node: ICondition, context: PruneContext) : PreservedOrigin | undefined {
     if (!isConditionPreservedAtRoot(node)) {
         return undefined;
     }
 
-    return isOwnerResidual(node) ? 'owner' : 'root';
+    return context.residuals?.has(node) ? 'owner' : 'root';
+}
+
+function carry<T extends ICondition>(from: ICondition, to: T, context: PruneContext) : T {
+    return context.residuals ? context.residuals.carry(from, to) : to;
 }
 
 /**
@@ -309,7 +318,7 @@ function pruneCondition(
     // The marker protects the whole subtree it heads. `preserve()` sets it on
     // the built-in nodes and wraps anything else, but the marker itself is
     // part of ICondition, so a custom condition setting it is honoured too.
-    const preserved2 = mergeOrigin(preserved, originAtRoot(node));
+    const preserved2 = mergeOrigin(preserved, originAtRoot(node, context));
 
     if (isFilter(node)) {
         const field = joinPath(prefix, node.field);
@@ -323,7 +332,7 @@ function pruneCondition(
             return dropUnlessPreserved(
                 rejectedBy,
                 field,
-                mergeOrigin(preserved2, preservedOrigin(node)),
+                mergeOrigin(preserved2, preservedOrigin(node, context)),
                 context,
             );
         }
@@ -342,9 +351,10 @@ function pruneCondition(
             }
 
             if (interior !== node.value) {
-                return carryOwnerResidual(
+                return carry(
                     node,
                     new Filter(node.operator, node.field, interior, { preserved: node.preserved }),
+                    context,
                 );
             }
         }
@@ -370,7 +380,7 @@ function pruneCondition(
         return undefined;
     }
 
-    return carryOwnerResidual(node, new Filters(node.operator, conditions, { preserved: node.preserved }));
+    return carry(node, new Filters(node.operator, conditions, { preserved: node.preserved }), context);
 }
 
 function isConditionPreservedAtRoot(node: ICondition) : boolean {
@@ -380,8 +390,8 @@ function isConditionPreservedAtRoot(node: ICondition) : boolean {
 /**
  * The origin of every preserved node in the subtree (a root one wins).
  */
-function preservedOrigin(node: ICondition) : PreservedOrigin | undefined {
-    let output = originAtRoot(node);
+function preservedOrigin(node: ICondition, context: PruneContext) : PreservedOrigin | undefined {
+    let output = originAtRoot(node, context);
 
     if (output === 'root') {
         return output;
@@ -389,7 +399,7 @@ function preservedOrigin(node: ICondition) : PreservedOrigin | undefined {
 
     if (isFilters(node)) {
         for (const child of node.value) {
-            output = mergeOrigin(output, preservedOrigin(child));
+            output = mergeOrigin(output, preservedOrigin(child, context));
 
             if (output === 'root') {
                 return output;
@@ -403,7 +413,7 @@ function preservedOrigin(node: ICondition) : PreservedOrigin | undefined {
     // the leaf. The addressing convention does not matter here: the question
     // is only whether anything below is marked.
     if (isFilter(node) && isCondition(node.value)) {
-        return mergeOrigin(output, preservedOrigin(node.value));
+        return mergeOrigin(output, preservedOrigin(node.value, context));
     }
 
     return output;

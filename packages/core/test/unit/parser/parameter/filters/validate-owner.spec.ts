@@ -8,6 +8,7 @@
 import {
     ErrorCode,
     FilterFieldOperator,
+    FiltersResiduals,
     ITSELF,
     IssueCollector,
     Parameter,
@@ -232,20 +233,30 @@ describe('src/parser/parameter/filters/validate.ts (owner and root hooks)', () =
 
     describe('a preserved residual under a rejected relation', () => {
         it.each([and(eq('realm.name', 'x')), and(elemMatch('realm', eq('name', 'x')))])('should refuse the client leaf an owner residual came with (%j)', (input) => {
-            const validated = validate(buildScope(undefined, append(preserve(eq('tenant', 't1')))), input) as IFilters;
+            const residuals = new FiltersResiduals();
+            const validated = validate(buildScope(undefined, append(preserve(eq('tenant', 't1')))), input, { residuals }) as IFilters;
             const collector = new IssueCollector();
             let thrown : unknown;
 
             // without a trace it is thrown as a client error, with one it is recorded.
             try {
-                pruneFiltersByRelations(validated, ['realm']);
+                pruneFiltersByRelations(validated, ['realm'], undefined, undefined, residuals);
             } catch (error) {
                 thrown = error;
             }
 
             expect(isParseError(thrown) && thrown.code).toBe(ErrorCode.KEY_PATH_NOT_ALLOWED);
-            expect(pruneFiltersByRelations(validated, ['realm'], undefined, collector).value).toEqual([]);
+            expect(pruneFiltersByRelations(validated, ['realm'], undefined, collector, residuals).value).toEqual([]);
             expect(collector.failed).toBe(true);
+        });
+
+        // the record belongs to one parse: no module state carries it into another.
+        it.each([undefined, new FiltersResiduals()])('should judge an owner residual by the root verdict without its parse\'s record (%#)', (other) => {
+            const scope = buildScope(undefined, append(preserve(eq('tenant', 't1'))));
+            const validated = validate(scope, and(eq('realm.name', 'x')), { residuals: new FiltersResiduals() }) as IFilters;
+
+            expect(() => pruneFiltersByRelations(validated, ['realm'], undefined, undefined, other))
+                .toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_PRESERVED_CONDITION_PRUNED }));
         });
 
         it.each<[string, IFilters, Hook | undefined, Hook | undefined]>([

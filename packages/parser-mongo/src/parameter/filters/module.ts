@@ -22,6 +22,7 @@ import {
     FilterFieldOperator,
     Filters,
     FiltersParseError,
+    FiltersResiduals,
     ITSELF,
     MAX_TRAVERSAL_DEPTH,
     Parameter,
@@ -56,7 +57,7 @@ type FiltersScope = ResolutionScope<`${Parameter.FILTERS}`>;
  * the sub-schema's own setting backs when it is absent.
  */
 function validation(
-    options: { throwOnFailure?: boolean },
+    options: { throwOnFailure?: boolean, residuals?: FiltersResiduals },
     issueCollector: IIssueCollector,
     scope: FiltersScope,
 ) : FiltersValidationOptions {
@@ -64,6 +65,7 @@ function validation(
         issueCollector,
         throwOnFailure: options.throwOnFailure,
         scope,
+        residuals: options.residuals,
     };
 }
 
@@ -101,6 +103,7 @@ export class MongoFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD> = {},
     ) : IFilters {
         const ledger : RelationLedger = [];
+        const residuals = new FiltersResiduals();
 
         return this.withTrace({ parameter: Parameter.FILTERS }, (issueCollector) => {
             const {
@@ -113,7 +116,7 @@ export class MongoFiltersParser extends BaseParser<
                     parsed,
                     scope.schema,
                     options.context,
-                    validation(options, issueCollector, scope),
+                    validation({ ...options, residuals }, issueCollector, scope),
                 ) as IFilters | undefined ?? this.buildDefaultOutput(scope));
 
             return applyFiltersIndexPolicy(
@@ -121,7 +124,7 @@ export class MongoFiltersParser extends BaseParser<
                     throwOnFailure: scope.relationsThrowOnFailure,
                     errors: RelationsParseError,
                     issueCollector,
-                }), scope.schema as FiltersSchema<RECORD>, issueCollector),
+                }), scope.schema as FiltersSchema<RECORD>, issueCollector, residuals),
                 this.registry,
                 options.schema,
                 { throwOnFailure: options.throwOnFailure, issueCollector },
@@ -134,6 +137,7 @@ export class MongoFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD> = {},
     ) : Promise<IFilters> {
         const ledger : RelationLedger = [];
+        const residuals = new FiltersResiduals();
 
         return this.withTraceAsync({ parameter: Parameter.FILTERS }, async (issueCollector) => {
             const {
@@ -142,15 +146,19 @@ export class MongoFiltersParser extends BaseParser<
             } = this.prepare(input, options, ledger, issueCollector);
             const output = !parsed ?
                 this.buildDefaultOutput(scope) :
-                (await applyFiltersSchemaValidationAsync(parsed, scope.schema, options.context, validation(options, issueCollector, scope)) as
-                    IFilters | undefined ?? this.buildDefaultOutput(scope));
+                (await applyFiltersSchemaValidationAsync(
+                    parsed,
+                    scope.schema,
+                    options.context,
+                    validation({ ...options, residuals }, issueCollector, scope),
+                ) as IFilters | undefined ?? this.buildDefaultOutput(scope));
 
             return applyFiltersIndexPolicy(
                 pruneFiltersByRelations(output, await applyKeySchemaValidationAsync(ledger, options.context, {
                     throwOnFailure: scope.relationsThrowOnFailure,
                     errors: RelationsParseError,
                     issueCollector,
-                }), scope.schema as FiltersSchema<RECORD>, issueCollector),
+                }), scope.schema as FiltersSchema<RECORD>, issueCollector, residuals),
                 this.registry,
                 options.schema,
                 { throwOnFailure: options.throwOnFailure, issueCollector },

@@ -10,6 +10,7 @@ import type { FiltersSchema, ResolutionScope, Schema } from '../../../schema';
 import type { ObjectLiteral } from '../../../types';
 
 import type { IIssueCollector } from '../../issue';
+import type { FiltersResiduals } from './residual';
 
 export type FiltersParseOptions<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -26,6 +27,13 @@ export type FiltersParseOptions<
     throwOnFailure?: boolean,
     strict?: boolean,
     context?: unknown,
+    /**
+     * The owner residuals of the parse this call belongs to. The query
+     * parser hands one to its filters parser so its own relation pruning
+     * tells them apart; a standalone parse records into its own. Not
+     * meant to be set by an application.
+     */
+    residuals?: FiltersResiduals,
 };
 
 export type FiltersValidationOptions = {
@@ -62,4 +70,11 @@ export type FiltersValidationOptions = {
      * `schema` argument's hook judges every leaf as written.
      */
     scope?: ResolutionScope<'filters', any>,
+    /**
+     * Where the preserved residuals an owner schema's hook attached are
+     * recorded, for the relation pruning of the same parse
+     * ({@link FiltersResiduals}). Without it they are not told apart from
+     * a root hook's residual.
+     */
+    residuals?: FiltersResiduals,
 };

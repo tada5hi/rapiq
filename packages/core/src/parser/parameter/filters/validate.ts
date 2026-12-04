@@ -29,7 +29,7 @@ import {
 import type { IssueInput } from '../../../errors';
 
 import { FiltersParseError } from './error';
-import { markOwnerResidual } from './residual';
+import type { FiltersResiduals } from './residual';
 import type { FiltersValidationOptions } from './types';
 
 function appendFilterPath(path: string[], field: string) : string[] {
@@ -143,7 +143,7 @@ type View = {
     origin: string,
     /**
      * The hook belongs to an owner schema reached through a relation,
-     * not to the parse's root: its preserved residual is marked, so
+     * not to the parse's root: its preserved residual is recorded, so
      * relation pruning refuses the client leaf instead of raising a
      * server contradiction (see ./residual.ts).
      */
@@ -558,6 +558,7 @@ function settle(
     position: Position,
     views: View[],
     outputs: ICondition[],
+    residuals?: FiltersResiduals,
 ) : Settled {
     let condition : ICondition = leaf;
     const hoisted : Hoisted[] = [];
@@ -573,11 +574,11 @@ function settle(
 
         // only nodes the hook introduced are its residual: neither the leaf
         // itself nor the preserve() wrap a server-preserved leaf passes on.
-        if (view.owned) {
-            markOwnerResidual(replacement, leaf);
+        if (view.owned && residuals) {
+            residuals.mark(replacement, leaf);
 
             for (const item of placed.hoisted) {
-                markOwnerResidual(item.condition);
+                residuals.mark(item.condition);
             }
         }
 
@@ -730,7 +731,7 @@ function validateSync(
             outputs.push(output);
         }
 
-        const settled = settle(leaf, position, views, outputs);
+        const settled = settle(leaf, position, views, outputs, options.residuals);
 
         if ('rejected' in settled) {
             rejectLeaf(leaf, settled.rejected.schema, options);
@@ -803,7 +804,7 @@ async function validateAsync(
             outputs.push(output);
         }
 
-        const settled = settle(leaf, position, views, outputs);
+        const settled = settle(leaf, position, views, outputs, options.residuals);
 
         if ('rejected' in settled) {
             rejectLeaf(leaf, settled.rejected.schema, options);

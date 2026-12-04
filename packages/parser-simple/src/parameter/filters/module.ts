@@ -13,6 +13,7 @@ import {
     Filter,
     FilterCompoundOperator,
     Filters,
+    FiltersResiduals,
     MAX_TRAVERSAL_DEPTH,
     Parameter,
     ParseError,
@@ -59,16 +60,17 @@ export class SimpleFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD> = {},
     ) : IFilters {
         const ledger : RelationLedger = [];
+        const residuals = new FiltersResiduals();
 
         return this.withTrace({ parameter: Parameter.FILTERS }, (issueCollector) => {
-            const { output, scope } = this.build(input, options, ledger, issueCollector);
+            const { output, scope } = this.build(input, { ...options, residuals }, ledger, issueCollector);
 
             return applyFiltersIndexPolicy(
                 pruneFiltersByRelations(output, applyKeySchemaValidation(ledger, options.context, {
                     throwOnFailure: scope.relationsThrowOnFailure,
                     errors: RelationsParseError,
                     issueCollector,
-                }), scope.schema as FiltersSchema<RECORD>, issueCollector),
+                }), scope.schema as FiltersSchema<RECORD>, issueCollector, residuals),
                 this.registry,
                 options.schema,
                 { throwOnFailure: options.throwOnFailure, issueCollector },
@@ -81,16 +83,17 @@ export class SimpleFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD> = {},
     ) : Promise<IFilters> {
         const ledger : RelationLedger = [];
+        const residuals = new FiltersResiduals();
 
         return this.withTraceAsync({ parameter: Parameter.FILTERS }, async (issueCollector) => {
-            const { output, scope } = await this.buildAsync(input, options, ledger, issueCollector);
+            const { output, scope } = await this.buildAsync(input, { ...options, residuals }, ledger, issueCollector);
 
             return applyFiltersIndexPolicy(
                 pruneFiltersByRelations(output, await applyKeySchemaValidationAsync(ledger, options.context, {
                     throwOnFailure: scope.relationsThrowOnFailure,
                     errors: RelationsParseError,
                     issueCollector,
-                }), scope.schema as FiltersSchema<RECORD>, issueCollector),
+                }), scope.schema as FiltersSchema<RECORD>, issueCollector, residuals),
                 this.registry,
                 options.schema,
                 { throwOnFailure: options.throwOnFailure, issueCollector },
@@ -143,6 +146,7 @@ export class SimpleFiltersParser extends BaseParser<
                     issueCollector,
                     throwOnFailure: options.throwOnFailure,
                     scope,
+                    residuals: options.residuals,
                 }))
                 .filter((item): item is ICondition => typeof item !== 'undefined');
         }
@@ -177,6 +181,7 @@ export class SimpleFiltersParser extends BaseParser<
                 issueCollector,
                 throwOnFailure: options.throwOnFailure,
                 scope,
+                residuals: options.residuals,
             });
 
             if (validated) {
