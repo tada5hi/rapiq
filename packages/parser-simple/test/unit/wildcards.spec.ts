@@ -220,6 +220,29 @@ describe('wildcard allow-list entries', () => {
             expect(seen.flat()).toEqual(['id', 'attributes.department', 'attributes.salary']);
         });
 
+        it('never hands a whole-prefix read named like a registered schema to the relations hook', () => {
+            const seen : string[] = [];
+            const registry = buildRegistry();
+
+            registry.add(defineSchema({ name: 'attributes', fields: { allowed: ['id'] } }));
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'name', 'attributes.*'] },
+                relations: {
+                    allowed: ['realm'],
+                    validate: (name: string) => {
+                        seen.push(name);
+
+                        return false;
+                    },
+                },
+            }), { force: true } as any);
+
+            expect(names(new SimpleFieldsParser(registry).parse('id,attributes', { schema: 'user', throwOnFailure: true })))
+                .toEqual(['id', 'attributes']);
+            expect(seen).toEqual([]);
+        });
+
         it('applies below a relation through schemaMapping', () => {
             const parser = new SimpleParser(buildRegistry());
 

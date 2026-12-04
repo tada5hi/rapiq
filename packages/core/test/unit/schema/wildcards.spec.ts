@@ -189,6 +189,23 @@ describe('wildcard allow-list entries', () => {
             expect(sink.map((entry) => entry.path)).toEqual(['user']);
         });
 
+        it('records no relation obligation for a whole-prefix read named like a registered schema', () => {
+            const registry = buildRegistry();
+
+            registry.add(defineSchema({ name: 'attributes', fields: { allowed: ['id'] } }));
+
+            const root : { path: string }[] = [];
+            const nested : { path: string }[] = [];
+
+            expect(ResolutionScope.for(registry, Parameter.FIELDS, 'user', { obligationSink: root as any })
+                .resolveKey('attributes')).toMatchObject({ success: true, name: 'attributes' });
+            expect(ResolutionScope.for(registry, Parameter.FIELDS, 'user_role', { obligationSink: nested as any })
+                .resolveKey('user.attributes')).toMatchObject({ success: true, name: 'attributes', path: ['user'] });
+
+            expect(root).toEqual([]);
+            expect(nested.map((entry) => entry.path)).toEqual(['user']);
+        });
+
         it('owns the full name for the filters hook and never descends into the prefix', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user_role');
 

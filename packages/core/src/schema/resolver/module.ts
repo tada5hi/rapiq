@@ -1472,6 +1472,10 @@ export class ResolutionScope<
      * this scope's absolute {@link path}, plus `name` itself when it is a relation
      * an operator targets directly. Invoked from the {@link resolveKey} leaf case,
      * so it fires exactly once per resolved key across every dialect.
+     *
+     * A whole-prefix read (`attributes`, with `'attributes.*'` allowed) is
+     * no relation, even when a schema of the registry carries its name:
+     * only the relations it was entered through are recorded.
      */
     protected recordObligations(name: string) : void {
         if (!this.obligationSink) {
@@ -1479,7 +1483,10 @@ export class ResolutionScope<
         }
 
         this.obligationSink.push(...this.relationObligations([]));
-        this.obligationSink.push(...this.relationObligationForTerminal(name));
+
+        if (!this.isWildcardPrefix(name)) {
+            this.obligationSink.push(...this.relationObligationForTerminal(name));
+        }
     }
 
     /**
