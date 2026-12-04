@@ -18,7 +18,7 @@ import {
 import type { ICondition, IFilter, IFilters } from '../../../parameter';
 import { FilterCompoundOperator, FilterFieldOperator } from '../../../schema';
 import type { FiltersSchema, ResolutionScope } from '../../../schema';
-import { toIssuePath } from '../../../utils';
+import { isPromiseLike, toIssuePath } from '../../../utils';
 import { Parameter } from '../../../constants';
 import {
     ErrorCode,
@@ -88,15 +88,6 @@ function rejectLeaf(
     }
 
     throw FiltersParseError.keyValidateRejected(leaf.field, [buildIssue(issue)]);
-}
-
-function isPromiseLike(input: unknown) : input is PromiseLike<unknown> {
-    return (
-        input !== null &&
-        (typeof input === 'object' || typeof input === 'function') &&
-        'then' in input &&
-        typeof input.then === 'function'
-    );
 }
 
 type FiltersScope = ResolutionScope<'filters', any>;

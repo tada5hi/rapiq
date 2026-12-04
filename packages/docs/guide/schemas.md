@@ -78,6 +78,33 @@ Standalone factories exist for each parameter (`defineFieldsSchema`, `defineFilt
 `allowed: []` blocks the parameter entirely; **omitting** `allowed` permits everything, unless [strict mode](#strict-mode) is on. Be deliberate about which one you mean.
 :::
 
+### Wildcard entries {#wildcards}
+
+An open key set (keys created at runtime, such as custom attributes or the keys of a JSON column) cannot be listed name by name. A wildcard entry `'<prefix>.*'` in the `allowed` list of `fields`, `filters` or `sorts` admits every key below `<prefix>`:
+
+```typescript
+defineSchema<User>({
+    name: 'user',
+    fields: {
+        allowed: ['id', 'name', 'attributes.*'],
+        default: ['id', 'name'],
+    },
+    filters: { allowed: ['id', 'attributes.*'] },
+    sorts: { allowed: ['id', 'name'] }, // no wildcard: sort=attributes.x is refused
+});
+```
+
+- **One key.** Everything after `<prefix>.` is one key, dots included: `attributes.app.theme` is the key `app.theme` below `attributes`, never a relation path.
+- **Free-form grammar.** A key is data, not a column name, so its segments take a wider grammar: letters, digits and `_`, plus `-` and `:` anywhere but the first or last character (`[A-Za-z0-9_](?:[A-Za-z0-9_:-]*[A-Za-z0-9_])?`). `app-theme`, `2fa`, `oidc:sub` and `tags.0` are addressable in all three dialects; a segment named `__proto__`, `constructor` or `prototype`, an empty segment (`attributes..x`, `attributes.`) and any other character are refused with `keyInvalid`. In the expression dialect a segment spelled like a keyword of the grammar (`eq`, `in`, `size`, `null`, ...) reads as that keyword, so such a key can only be filtered in the simple or mongo dialect.
+- **Wherever the schema applies.** A wildcard is part of its schema, so it applies below a relation too: on a `user_role` root, `include=user&fields[user]=attributes.department` and `filter[user.attributes.department]=sales` resolve against the `user` schema through `schemaMapping`.
+- **Hooks see the full name.** The `validate` / `validateMany` hooks receive `attributes.department`, the filters hook a leaf with `field: 'attributes.department'` (relative to the schema owning it).
+- **Per parameter.** Each allow-list declares its own wildcards. `groups` and `aggregates` take none: a grouping or a measure needs a known column.
+- **Checked at definition time.** `defineSchema()` throws a `SchemaError` (`ErrorCode.SCHEMA_WILDCARD_INVALID`) for a malformed entry (`'*'`, `'.*'`, `'attributes.**'`, `'attributes.*.x'`), a prefix that is not one valid property name (`'a.b.*'`, `'__proto__.*'`), a wildcard in a `default` (`fields.default`, `sorts.default`: a default names keys rather than admitting them), and a prefix the schema also declares a relation (`relations.allowed`, `relations.default`, `relations.keyValue` or `schemaMapping`).
+
+In a typed schema, a wildcard entry is admitted for a property typed as a string-indexed map (`attributes?: Record<string, unknown>`), and `defineQuery<User>({ fields: ['attributes.department'] })` types the keys below it.
+
+Where the keys are stored is the adapter's business. See [fields](/guide/fields#wildcards) for the whole-prefix read.
+
 ### Reserved names {#reserved-names}
 
 A key segment named `__proto__`, `constructor` or `prototype` is never a key: as a column or a relation segment it is refused with `keyInvalid` in fields, filters, sorts and relations, in every dialect and whatever the allow-list says, under the usual [drop-vs-throw policy](#failure-behavior-drop-vs-throw) (an object nested below such a name in legacy simple filter input is hostile input and fails the parse with `inputInvalid`).

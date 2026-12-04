@@ -8,6 +8,7 @@
 import type { FieldOperator } from '../../../schema';
 import type {
     KeyWithOptionalPrefix,
+    MapEntryKeys,
     NestedKeys,
     ObjectLiteral,
     PrevIndex,
@@ -21,16 +22,18 @@ type FieldWithOperator<T extends string> = KeyWithOptionalPrefix<T, FieldOperato
 // columns (e.g. `{ k: string }[]`), which are single columns at the database
 // level but which `SimpleKeys`/`NestedKeys` treat as recursable resources.
 // Listing the bare key selects the whole column, mirroring `defineSchema`
-// `fields` (FieldKeys). Relation keys are admitted too (structurally identical
+// `fields` (FieldKeys). A key below a string-indexed map property
+// (`attributes.department`, `MapEntryKeys`) is what a wildcard allow-list
+// entry admits. Relation keys are admitted too (structurally identical
 // at the type level) — list only column-backed keys; relations use `include`.
 export type FieldsBuildSimpleKeyInput<
     T extends ObjectLiteral = ObjectLiteral,
-> = FieldWithOperator<SimpleKeys<T> | SimpleResourceKeys<T>>;
+> = FieldWithOperator<SimpleKeys<T> | SimpleResourceKeys<T> | MapEntryKeys<T>>;
 
 export type FieldsBuildNestedKeyInput<
     T extends ObjectLiteral = ObjectLiteral,
     DEPTH extends number = 5,
-> = FieldWithOperator<NestedKeys<T, DEPTH> | SimpleResourceKeys<T>>;
+> = FieldWithOperator<NestedKeys<T, DEPTH> | SimpleResourceKeys<T> | MapEntryKeys<T>>;
 
 export type FieldsBuildRecordInput<
     T extends Record<PropertyKey, any>,

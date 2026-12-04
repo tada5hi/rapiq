@@ -17,6 +17,7 @@ export {
     isEmptyParameterInput,
     isObject,
     isPropertySet,
+    isWildcardKey,
     normalizeParameter,
     parseKey,
     resolveAliasedKey,

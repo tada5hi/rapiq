@@ -114,6 +114,18 @@ The gate never removes a row; it only blanks a column on the rows that fail it. 
 
 A gate also resists composition: a [merge](/guide/merging-queries) collision that would replace a gated field with an ungated one (or with a different gate) throws a `MergeError` (`ErrorCode.FIELDS_CONDITION_DISCARDED`) instead of silently widening disclosure.
 
+## Wildcards {#wildcards}
+
+A [wildcard entry](/guide/schemas#wildcards) (`allowed: ['id', 'attributes.*']`) admits every key below its prefix: `fields=id,attributes.department,attributes.app.theme` (or `fields[attributes]=department,app.theme`) selects those keys, each judged by the hooks under its full name.
+
+A wildcard names no key, so it never expands into the projection: without a `fields` input the schema projects its `default`, or the `allowed` entries other than the wildcard. To read the keys by default, list the prefix itself in `default` (`default: ['id', 'attributes']`).
+
+The prefix alone is a **whole-prefix read**: `fields=attributes` reads every key below it. Only `fields` names one: the prefix is no relation, so `include=attributes` reads none of its keys. Its keys are only known once loaded, so the parse-time hooks never judge the prefix itself. Instead the parser binds the governing schema's `fields.validate` / `validateMany` hook, with the parse context, onto the parsed `Field` as its deferred gate (`Field.gate`). An adapter calls it with the loaded keys (`['department', 'salary']`); the hook judges each as `attributes.<key>`, and the gate answers with the keys to keep. A truthy verdict keeps a key; a condition, a falsy verdict or a key the record omits drops it. The gate is synchronous whenever the hook is: behind `parseAsync()` / `decodeAsync()` an async hook makes it answer with a Promise, behind a synchronous `parse()` it throws `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` when called. Without a hook no gate is bound.
+
+An exclusion below a whole-prefix read (`fields=attributes,-attributes.salary`) stays on the parsed fields as an exclusion, so the read can subtract it; without the whole-prefix read an exclusion of a key subtracts nothing.
+
+The gate never reaches the wire, and the closure captures the request context, so a parsed `Query` carrying one is request-bound. [`mergeQueries`](/guide/merging-queries) keeps a gate from either side; when both sides carry one, a key survives only if both keep it.
+
 ## Key-value table fields
 
 Names stored as `(name, value)` rows of a side table can be served as ordinary root keys, selected through a follow-up load and filtered with `eq`, `ne`, `in`, `nin` and null checks. See [Key-value table fields](/packages/adapter-typeorm#key-value-table-fields) (TypeORM) and [Key-value tables](/packages/adapter-sql#key-value-tables) (plain SQL).

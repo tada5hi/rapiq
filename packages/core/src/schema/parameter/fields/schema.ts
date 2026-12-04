@@ -6,12 +6,14 @@
  */
 
 import { Parameter } from '../../../constants';
-import type { FieldKeys, ObjectLiteral } from '../../../types';
+import type { FieldKeys, ObjectLiteral, WildcardKeys } from '../../../types';
 import {
     isPropertyNameValid,
+    isWildcardPrefixOf,
 } from '../../../utils';
 import type { FieldsOptions, FieldsSchemaDescription } from './types';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
+import { assertWildcardEntries } from '../../wildcard';
 
 export class FieldsSchema<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -42,6 +44,9 @@ export class FieldsSchema<
 
         this.setDefault(this.options.default);
         this.setAllowed(this.options.allowed);
+
+        assertWildcardEntries(this.allowed);
+        assertWildcardEntries(this.default, { forbidden: 'fields.default names what is read; list the prefix itself' });
 
         this.initReverseMapping();
     }
@@ -76,7 +81,7 @@ export class FieldsSchema<
         this.defaultIsUndefined = false;
     }
 
-    setAllowed(input?: FieldKeys<RECORD>[]) {
+    setAllowed(input?: (FieldKeys<RECORD> | WildcardKeys<RECORD>)[]) {
         if (typeof input === 'undefined') {
             this.allowed = [];
             this.allowedIsUndefined = true;
@@ -92,6 +97,15 @@ export class FieldsSchema<
 
     hasDefaults() {
         return !this.defaultIsUndefined && this.default.length > 0;
+    }
+
+    /**
+     * Whether `name` is declared as a wildcard prefix (`'attributes.*'` in
+     * `allowed` for `attributes`): `name` alone is then a whole-prefix
+     * read, whose keys are only known once loaded.
+     */
+    isWildcardPrefix(name: string) : boolean {
+        return isWildcardPrefixOf(this.allowed, name);
     }
 
     // ---------------------------------------------------------
@@ -120,7 +134,7 @@ export class FieldsSchema<
         if (!this.allowedIsUndefined) {
             const index = this.allowed.indexOf(name);
 
-            if (index !== -1) {
+            if (index !== -1 || this.isWildcardPrefix(name)) {
                 return true;
             }
         }

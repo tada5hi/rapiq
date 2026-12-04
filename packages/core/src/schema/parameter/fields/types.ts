@@ -6,14 +6,19 @@
  */
 
 import type { KeyValidatableSchemaOptions, KeyValidator, KeyValidatorMany } from '../../types';
-import type { FieldKeys } from '../../../types';
+import type { FieldKeys, WildcardKeys } from '../../../types';
 
 export type FieldsOptions<
     T extends Record<string, any> = Record<string, any>,
     CONTEXT = any,
 > = KeyValidatableSchemaOptions<CONTEXT> & {
     mapping?: Record<string, string>,
-    allowed?: FieldKeys<T>[],
+    /**
+     * The names a client may request. A wildcard entry (`'attributes.*'`)
+     * admits every key below its prefix, dots included, and the prefix
+     * itself as a whole-prefix read (`fields=attributes`).
+     */
+    allowed?: (FieldKeys<T> | WildcardKeys<T>)[],
     default?: FieldKeys<T>[],
     /**
      * Dynamic per-field gate, e.g. an actor permission check.

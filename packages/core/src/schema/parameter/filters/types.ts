@@ -14,6 +14,7 @@ import type {
     SimpleArrayLeafKeys,
     SimpleKeys,
     SimpleResourceKeys,
+    WildcardKeys,
 } from '../../../types';
 import type { IndexedMode } from '../../indexes';
 import type { BaseSchemaOptions } from '../../types';
@@ -44,7 +45,11 @@ export type FiltersOptions<
     CONTEXT = any,
 > = BaseSchemaOptions & {
     mapping?: Record<string, string>,
-    allowed?: SimpleKeys<T>[],
+    /**
+     * The keys a client may filter by. A wildcard entry (`'attributes.*'`)
+     * admits every key below its prefix, dots included.
+     */
+    allowed?: (SimpleKeys<T> | WildcardKeys<T>)[],
     default?: ICondition,
     validate?: Validator<CONTEXT>,
     /**

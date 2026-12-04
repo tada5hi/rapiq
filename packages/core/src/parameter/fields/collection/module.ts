@@ -7,8 +7,13 @@
 
 import { MergeError } from '../../../errors';
 import type { IField } from '../record';
-import { Field } from '../record';
+import { Field, composeDeferredGates } from '../record';
 import { FieldOperator } from '../../../schema';
+import {
+    isWildcardKey,
+    isWildcardPrefixOf,
+    matchWildcard,
+} from '../../../utils';
 import type { IFields, IFieldsVisitor } from './types';
 
 type FieldsExecuteOptions = {
@@ -39,16 +44,21 @@ export class Fields implements IFields {
      * the same protection differently: a preserved condition stays atomic
      * through `Filters.merge()` because a filter can be combined as a
      * conjunct while a field is either gated or not.
+     *
+     * A deferred gate (`IField.gate`) survives from either side: when both
+     * occurrences carry one, a loaded key passes only if both keep it.
      */
     merge(other: IFields) : IFields {
         const output : IField[] = [];
 
-        const seen = new Map<string, IField>();
+        const seen = new Map<string, number>();
 
         for (const item of [...this.value, ...other.value]) {
-            const survivor = seen.get(item.name);
+            const position = seen.get(item.name);
 
-            if (survivor) {
+            if (typeof position !== 'undefined') {
+                const survivor = output[position] as IField;
+
                 if (
                     typeof item.condition !== 'undefined' &&
                     item.condition !== survivor.condition
@@ -56,10 +66,19 @@ export class Fields implements IFields {
                     throw MergeError.fieldsConditionDiscarded(item.name);
                 }
 
+                if (item.gate && item.gate !== survivor.gate) {
+                    output[position] = new Field(
+                        survivor.name,
+                        survivor.operator,
+                        survivor.condition,
+                        composeDeferredGates(survivor.gate, item.gate),
+                    );
+                }
+
                 continue;
             }
 
-            seen.set(item.name, item);
+            seen.set(item.name, output.length);
             output.push(item);
         }
 
@@ -68,6 +87,12 @@ export class Fields implements IFields {
 
     /**
      * Extract field set, with includes and excludes.
+     *
+     * A wildcard entry of `allowed` (`'attributes.*'`) admits every name
+     * below its prefix and the prefix itself (a whole-prefix read), but
+     * names no key, so it never expands into the projection. An excluded
+     * key below a whole-prefix read of the result is kept as an exclusion
+     * (`-attributes.salary`): it subtracts from the keys the read loads.
      *
      * @param options
      */
@@ -108,15 +133,35 @@ export class Fields implements IFields {
         this.applyIncludes(output, includes, options);
 
         if (output.length === 0) {
-            output.push(...options.allowed);
+            output.push(...options.allowed.filter((name) => !isWildcardKey(name)));
         }
 
-        return new Fields(
-            this.applyExcludes(
-                this.toUnique(output),
-                excludes,
-            ).map((el) => this.rebuild(el)),
+        const projected = this.applyExcludes(
+            this.toUnique(output),
+            excludes,
         );
+
+        return new Fields([
+            ...projected.map((el) => this.rebuild(el)),
+            ...this.toUnique(excludes)
+                .filter((name) => {
+                    const match = matchWildcard(options.allowed, name);
+
+                    return !!match && projected.includes(match.prefix);
+                })
+                .map((name) => new Field(name, FieldOperator.EXCLUDE)),
+        ]);
+    }
+
+    /**
+     * Whether the schema lists `name`: in `default` or `allowed`, or below
+     * (or as the prefix of) a wildcard entry of `allowed`.
+     */
+    protected isListed(name: string, options: FieldsExecuteOptions) : boolean {
+        return options.default.includes(name) ||
+            options.allowed.includes(name) ||
+            isWildcardPrefixOf(options.allowed, name) ||
+            !!matchWildcard(options.allowed, name);
     }
 
     /**
@@ -128,7 +173,7 @@ export class Fields implements IFields {
     protected rebuild(name: string) : IField {
         const source = this.value.find((item) => item.name === name);
 
-        return new Field(name, undefined, source?.condition);
+        return new Field(name, undefined, source?.condition, source?.gate);
     }
 
     protected toUnique(input: string[]) : string[] {
@@ -141,17 +186,7 @@ export class Fields implements IFields {
         options: FieldsExecuteOptions,
     ) {
         for (const explicate of explicates) {
-            let index = options.default.findIndex((item) => item === explicate);
-
-            if (index !== -1) {
-                input.push(explicate);
-
-                continue;
-            }
-
-            index = options.allowed.findIndex((item) => item === explicate);
-
-            if (index !== -1) {
+            if (this.isListed(explicate, options)) {
                 input.push(explicate);
             }
         }
@@ -163,17 +198,7 @@ export class Fields implements IFields {
         options: FieldsExecuteOptions,
     ) {
         for (const include of includes) {
-            let index = options.default.findIndex((item) => item === include);
-
-            if (index !== -1) {
-                input.push(include);
-
-                continue;
-            }
-
-            index = options.allowed.findIndex((item) => item === include);
-
-            if (index !== -1) {
+            if (this.isListed(include, options)) {
                 input.push(include);
             }
         }

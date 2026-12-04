@@ -12,6 +12,7 @@ import type {
     SortsSchemaDescription,
 } from './types';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
+import { assertWildcardEntries } from '../../wildcard';
 
 export class SortsSchema<
     T extends ObjectLiteral = ObjectLiteral,
@@ -112,6 +113,8 @@ export class SortsSchema<
         this.default = this.options.default;
         this.defaultKeys = Object.keys(this.default);
         this.defaultIsUndefined = false;
+
+        assertWildcardEntries(this.defaultKeys, { forbidden: 'sorts.default names the keys sorted by' });
     }
 
     protected buildAllowed() {
@@ -136,5 +139,7 @@ export class SortsSchema<
 
         this.allowed = this.options.allowed;
         this.allowedIsUndefined = false;
+
+        assertWildcardEntries(this.allowed);
     }
 }

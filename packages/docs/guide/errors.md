@@ -113,6 +113,7 @@ try {
 | `KEY_UNKNOWN` | `defineSchema()` with a top-level option key it doesn't recognize |
 | `KEY_AMBIGUOUS` | `defineSchema()` with both `sorts` and its deprecated alias `sort` |
 | `KEY_INVALID` | `defineSchema()` with an invalid `groups` / `aggregates` function declaration (`SchemaError.functionInvalid`), see [named functions](/guide/grouping#named-functions) |
+| `SCHEMA_WILDCARD_INVALID` | `defineSchema()` with a malformed [wildcard entry](/guide/schemas#wildcards), a wildcard in a `default`, or a wildcard prefix the schema also declares a relation |
 | `SCHEMA_KEY_VALIDATOR_CONFLICT` | a `fields`/`relations`/`sorts` sub-schema declares both [`validate` and `validateMany`](/guide/schemas#batched-validation-with-validatemany); thrown while the schema is constructed, since there is no sensible precedence between them |
 | `SCHEMA_PRESERVED_CONDITION_PRUNED` | the [relations gate](/guide/relations#validate-hooks) rejected a relation that a [`preserve()`](/guide/merging-queries#preservation-is-for-relation-pruning) filter condition needs; the two validators contradict each other, see [scoping a filterable field](/guide/recipes/authorization#scoping-server-conditions) |
 | `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER` | `parse()` (or a synchronous codec method) encountered an async validator (a filter validator, a key validation hook or a groups / aggregates hook); use the corresponding `Async` method |

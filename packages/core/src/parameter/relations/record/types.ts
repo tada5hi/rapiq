@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { MaybeAsync } from '../../../types';
+import type { DeferredGate } from '../../fields';
 
 /**
  * A request-bound gate over the keys of a key-value relation that only become
@@ -21,7 +21,7 @@ import type { MaybeAsync } from '../../../types';
  * actor, typically), so a parsed `Query` carrying one belongs to that
  * request: never reuse it, or cache it, across requests.
  */
-export type KeyValueGate = (keys: string[]) => MaybeAsync<string[]>;
+export type KeyValueGate = DeferredGate;
 
 export interface IRelationVisitor<R> {
     visitRelation(expr: IRelation): R;

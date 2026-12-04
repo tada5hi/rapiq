@@ -144,6 +144,10 @@ negation **null-inclusively** (a `CASE` wrapper collapses SQL's three-valued `UN
 false), so a record with `age = NULL` matches `not(gt('age', 65))` on every backend, the
 same verdict `@rapiq/adapter-memory` produces.
 
+## Wildcards {#wildcards}
+
+A [wildcard entry](/guide/schemas#wildcards) (`filters: { allowed: ['id', 'attributes.*'] }`) admits every key below its prefix: `filter[attributes.app.theme]=dark` (or the nested `filter[attributes][app][theme]=dark`) filters on the key `app.theme`, dots included, in all three dialects. The filters `validate` hook sees `field: 'attributes.app.theme'`. The prefix alone (`filter[attributes]=x`) is refused with `keyNotAllowed`, and an array operator on a key below it (`size`, `elemMatch`, `all`) with `keyNotAllowed` too.
+
 ## Key-value relations
 
 `filter[attributes.department]=sales` filters on one key of a [key-value relation](/guide/relations#key-value-relations). Everything after `attributes.` is the key, dots included, and the filters `validate` hook sees `field: 'attributes.department'` on the parent schema. Two key-value filters match independently, each on its own row.

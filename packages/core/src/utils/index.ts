@@ -15,3 +15,5 @@ export * from './object';
 export * from './visitor';
 export * from './property-name';
 export * from './parameter';
+export * from './promise';
+export * from './wildcard';

@@ -5,8 +5,26 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { MaybeAsync } from '../../../types';
 import type { ICondition } from '../../filters';
 import type { Field } from './module';
+
+/**
+ * A request-bound gate over names that only become known once loaded:
+ * the keys a whole-prefix read (`fields=attributes`, with
+ * `'attributes.*'` allowed) returns. Given the loaded keys below the
+ * prefix (`department`, `app.theme`), it answers with the keys to keep.
+ * Bound by the parser from the governing schema's fields hook, with the
+ * parse context; never client-supplied, and never encoded onto the wire.
+ *
+ * The answer is synchronous whenever the bound hook is: only a hook
+ * answering with a Promise yields a Promise here.
+ *
+ * The closure captures the context of the request that parsed it (the
+ * actor, typically), so a parsed `Query` carrying one belongs to that
+ * request: never reuse it, or cache it, across requests.
+ */
+export type DeferredGate = (names: string[]) => MaybeAsync<string[]>;
 
 export interface IFieldVisitor<R> {
     visitField(expr: Field): R;
@@ -31,6 +49,17 @@ export interface IField {
      * it while projecting.
      */
     readonly condition: ICondition | undefined;
+
+    /**
+     * Deferred gate of a whole-prefix read (see {@link DeferredGate}).
+     * Set by the parser on a field naming a wildcard prefix
+     * (`attributes`, with `'attributes.*'` allowed) when the governing
+     * schema declares a fields `validate` / `validateMany` hook;
+     * undefined otherwise. A backend calls it on the keys it loaded
+     * below the prefix before exposing them; keys the request named were
+     * gated at parse time.
+     */
+    readonly gate?: DeferredGate | undefined;
 
     accept<R>(visitor: IFieldVisitor<R>): R;
 }

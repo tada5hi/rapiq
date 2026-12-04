@@ -67,6 +67,8 @@ export const ErrorMessage = {
 
     relationDefaultInvalid: (name: string, reason: string) => `The default relation ${name} is invalid: ${reason}.`,
 
+    wildcardInvalid: (entry: string, reason: string) => `The wildcard entry ${entry} is invalid: ${reason}.`,
+
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +
         `relation by ${declaration}: an array column is never a relation, so a relation must not be listed in arrays.`,
 } as const;

@@ -81,10 +81,11 @@ packages/core/src/
 ├── schema/               # Schema, defineSchema(), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
-│   └── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution)
+│   ├── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution, wildcard keys)
+│   └── wildcard.ts       # definition-time checks of wildcard allow-list entries ('<prefix>.*')
 ├── parser/               # BaseParser + per-parameter parse-option types & error classes
 ├── errors/               # BaseError + ParseError/FiltersParseError/BuildError/MergeError + error codes
-└── utils/                # key path parsing (public), mapping/allow-list helpers (internal)
+└── utils/                # key path parsing (public), mapping/allow-list helpers (internal); wildcard.ts: wildcard entry and free-form key grammar
 ```
 
 Parser packages mirror core's parameter split:

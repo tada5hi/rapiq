@@ -11,7 +11,7 @@ import type {
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { toIssuePath } from '../../utils';
+import { isPromiseLike, toIssuePath } from '../../utils';
 import { Parameter } from '../../constants';
 import {
     ErrorCode,
@@ -22,7 +22,7 @@ import {
 import type { IssueInput } from '../../errors';
 
 import { isCondition } from '../../parameter';
-import type { KeyValueGate } from '../../parameter';
+import type { DeferredGate, KeyValueGate } from '../../parameter';
 
 import type { KeyValidationVerdict, KeyValidationVerdictRecord } from '../../schema';
 import type { MaybeAsync } from '../../types';
@@ -121,11 +121,14 @@ export async function applyKeySchemaValidationAsync(
 }
 
 /**
- * Bind a fields `validate` / `validateMany` hook of a parent schema into
- * the deferred key gate of one of its key-value relations
- * ({@link KeyValueGate}), with the context of the parse that
- * bound it and the root scope (`''`), as at parse time. Undefined when
- * the schema declares no hook.
+ * Bind a fields `validate` / `validateMany` hook into a deferred gate
+ * ({@link DeferredGate}) for the whole-prefix read of `prefix`, with the
+ * context of the parse that bound it. The hook judges each loaded key
+ * under its full name (`<prefix>.<key>`) and the relation path of the
+ * governing schema (`path`, `''` for the root), as it judges a named key
+ * at parse time; the gate answers with the kept keys below the prefix.
+ * Without `prefix` the names are judged as given. Undefined when the
+ * schema declares no hook.
  *
  * The gate keeps a key under the parse-time rule: a truthy verdict
  * accepts it. A condition verdict gates the value of a requested field
@@ -139,27 +142,32 @@ export async function applyKeySchemaValidationAsync(
  * Promise is refused with `SCHEMA_VALIDATOR_ASYNC_REQUIRES_ASYNC_PARSER`,
  * as for named keys; otherwise such a hook makes the gate answer with a
  * Promise, the per-key hook then awaited sequentially.
+ *
+ * For the dialect fields parsers, which bind it onto a whole-prefix
+ * read; not a stable API.
+ *
+ * @experimental
  */
-export function bindKeyValueGate(
+export function bindDeferredGate(
     schema: KeyValidatableSchema,
     context: unknown,
-    options: { sync?: boolean } = {},
-) : KeyValueGate | undefined {
+    options: {
+        sync?: boolean, 
+        prefix?: string, 
+        path?: string 
+    } = {},
+) : DeferredGate | undefined {
     if (!schema.hasValidator()) {
         return undefined;
     }
 
     const sync = options.sync ?? false;
+    const path = options.path ?? '';
+    const { prefix } = options;
 
-    return (input) => {
-        const keys = [...new Set(input)];
-
-        if (keys.length === 0) {
-            return [];
-        }
-
+    const gate = (keys: string[]) : MaybeAsync<string[]> => {
         if (schema.hasManyValidator?.() && schema.validateMany) {
-            const record = schema.validateMany(keys, context, '');
+            const record = schema.validateMany(keys, context, path);
 
             if (isPromiseLike(record)) {
                 if (sync) {
@@ -176,14 +184,14 @@ export function bindKeyValueGate(
 
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i] as string;
-            const verdict = schema.validate(key, context, '');
+            const verdict = schema.validate(key, context, path);
 
             if (isPromiseLike(verdict)) {
                 if (sync) {
                     refuseAsync(verdict);
                 }
 
-                return settleKeysAsync(schema, context, keys.slice(i + 1), output, key, verdict);
+                return settleKeysAsync(schema, context, path, keys.slice(i + 1), output, key, verdict);
             }
 
             if (isAccepted(verdict)) {
@@ -193,6 +201,47 @@ export function bindKeyValueGate(
 
         return output;
     };
+
+    return (input) => {
+        const names = [...new Set(input)];
+
+        if (names.length === 0) {
+            return [];
+        }
+
+        if (typeof prefix === 'undefined') {
+            return gate(names);
+        }
+
+        const head = `${prefix}.`;
+        const strip = (kept: string[]) => kept
+            .filter((key) => key.startsWith(head))
+            .map((key) => key.substring(head.length));
+        const kept = gate(names.map((name) => head + name));
+
+        if (isPromiseLike(kept)) {
+            return Promise.resolve(kept).then(strip);
+        }
+
+        return strip(kept);
+    };
+}
+
+/**
+ * Bind a fields `validate` / `validateMany` hook of a parent schema into
+ * the deferred key gate of one of its key-value relations
+ * ({@link KeyValueGate}), with the context of the parse that
+ * bound it and the root scope (`''`), as at parse time. The gate takes
+ * and answers query keys (`<relation>.<key>`); see
+ * {@link bindDeferredGate} for the verdict rules. Undefined when the
+ * schema declares no hook.
+ */
+export function bindKeyValueGate(
+    schema: KeyValidatableSchema,
+    context: unknown,
+    options: { sync?: boolean } = {},
+) : KeyValueGate | undefined {
+    return bindDeferredGate(schema, context, { sync: options.sync });
 }
 
 /**
@@ -214,6 +263,7 @@ function keepAccepted(keys: string[], record: KeyValidationVerdictRecord) : stri
 async function settleKeysAsync(
     schema: KeyValidatableSchema,
     context: unknown,
+    path: string,
     rest: string[],
     output: string[],
     key: string,
@@ -224,7 +274,7 @@ async function settleKeysAsync(
     }
 
     for (const next of rest) {
-        if (isAccepted(await schema.validate(next, context, ''))) {
+        if (isAccepted(await schema.validate(next, context, path))) {
             output.push(next);
         }
     }
@@ -553,13 +603,4 @@ function refuseAsync<T>(input: MaybeAsync<T>) : T {
     }
 
     return input;
-}
-
-function isPromiseLike(input: unknown) : input is PromiseLike<unknown> {
-    return (
-        input !== null &&
-        (typeof input === 'object' || typeof input === 'function') &&
-        'then' in input &&
-        typeof input.then === 'function'
-    );
 }
