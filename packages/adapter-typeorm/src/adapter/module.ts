@@ -16,6 +16,10 @@ import {
     normalizeGroupedRows,
 } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
+// not re-exported from the typeorm root; the column alias of TypeORM's
+// paging query must match its own computation (long names are hashed)
+import { DriverUtils } from 'typeorm/driver/DriverUtils.js';
+import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import { resolveQueryDialect } from '../dialect';
 import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
@@ -220,6 +224,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         this.pagination.execute();
         this.sorts.execute();
         this.relations.execute();
+        this.projectPagingColumns();
 
         return {
             pagination: {
@@ -374,6 +379,81 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * options. Undefined for a tree without to-many traversal: a to-one
      * join repeats no row, so it stays a plain join on the bound builder.
      */
+    /**
+     * TypeORM pages a joined read (`take`/`skip` plus a join) in two
+     * queries; the first selects the root primary key and every ORDER BY
+     * column from the original query as a derived table, so each must be
+     * projected there even when the fieldset leaves it out (rapiq#1038).
+     * They are added as raw selections under TypeORM's own column alias:
+     * the paging query finds them, while entity hydration (which only
+     * maps `alias` and `alias.property` selections) never serves them.
+     *
+     * @internal
+     */
+    protected projectPagingColumns() : void {
+        const { expressionMap } = this.queryBuilder;
+
+        // the same condition TypeORM's executeEntitiesAndRawResults() uses
+        if ((!expressionMap.skip && !expressionMap.take) || expressionMap.joinAttributes.length === 0) {
+            return;
+        }
+
+        const { mainAlias } = expressionMap;
+
+        if (!mainAlias || !mainAlias.hasMetadata) {
+            return;
+        }
+
+        const columns : [string, ColumnMetadata][] = mainAlias.metadata.primaryColumns
+            .map((column) => [mainAlias.name, column]);
+
+        for (const key of Object.keys(expressionMap.allOrderBys)) {
+            const index = key.indexOf('.');
+            const alias = index === -1 ?
+                undefined :
+                expressionMap.aliases.find((item) => item.name === key.substring(0, index));
+
+            if (!alias || !alias.hasMetadata) {
+                continue;
+            }
+
+            const path = key.substring(index + 1);
+            const column = alias.metadata.findColumnWithPropertyPath(path) ??
+                alias.metadata.findColumnWithDatabaseName(path);
+
+            if (column) {
+                columns.push([alias.name, column]);
+            }
+        }
+
+        const selections = new Set(expressionMap.selects.map((select) => select.selection));
+        const projected = new Set(expressionMap.selects.map((select) => select.aliasName));
+
+        for (const [aliasName, column] of columns) {
+            if (selections.has(aliasName) || selections.has(`${aliasName}.${column.propertyPath}`)) {
+                continue;
+            }
+
+            const columnAlias = DriverUtils.buildAlias(
+                this.queryBuilder.connection.driver,
+                undefined,
+                aliasName,
+                column.databaseName,
+            );
+
+            if (projected.has(columnAlias)) {
+                continue;
+            }
+
+            projected.add(columnAlias);
+
+            this.queryBuilder.addSelect(
+                `${this.queryBuilder.escape(aliasName)}.${this.queryBuilder.escape(column.databaseName)}`,
+                columnAlias,
+            );
+        }
+    }
+
     protected buildExistsFilter(query: IQuery, options: ExecuteOptions) : SelectQueryBuilder<any> | undefined {
         const { expressionMap } = this.queryBuilder;
 

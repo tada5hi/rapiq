@@ -68,6 +68,8 @@ new TypeormAdapter({
 
 A hydrated relation is selected as a complete subtree only while the query carries no direct fieldset for it: a per-relation fieldset (a client-sent `fields[child]=...` or the child schema's `fields.default`/`allowed`) narrows the selection to exactly those columns plus the relation's primary key, so the relation object hydrates reliably even when every listed column is NULL. Picks belonging to a deeper relation never narrow the traversed prefix.
 
+A paged read with a join (`take`/`skip` plus any joined relation) runs as TypeORM's two-query pagination, which needs the root primary key and every `ORDER BY` column in the selection. When the fieldset leaves one out (`fields=name&sort=-age`, say), the adapter projects it as a raw column under TypeORM's own alias: the paging query finds it, but it is never mapped onto the entities, so the response still carries only the requested fields.
+
 Relations are validated against the entity metadata of the attached query builder: a requested relation that doesn't exist on the entity is ignored. Joins are applied idempotently: relations already joined on the query builder (by the adapter or by your own code, matched by alias) are skipped, so applying a query twice does not duplicate joins.
 
 ::: warning Alias convention
