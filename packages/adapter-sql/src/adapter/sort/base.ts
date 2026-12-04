@@ -6,10 +6,10 @@ import type { ISortsAdapter } from './types';
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyResolverSet } from '@rapiq/adapter-kit';
 import type { SortDirection } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
 import { parseField } from '../../helpers';
-import type { IKeyValueTableRegistry } from '../key-value';
 import type { RelationsBaseAdapter } from '../relations';
 
 export abstract class SortsBaseAdapter implements ISortsAdapter {
@@ -17,7 +17,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     protected value : Record<string, `${SortDirection}`>;
 
-    protected keyValueTableRegistry : IKeyValueTableRegistry | undefined;
+    protected keyResolvers : KeyResolverSet<any, any> | undefined;
 
     // -----------------------------------------------------------
 
@@ -62,21 +62,22 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
     // -----------------------------------------------------------
 
     /**
+     * Share the key resolvers of the root adapter.
+     *
      * @experimental
      */
-    setKeyValueTableRegistry(registry: IKeyValueTableRegistry | undefined) {
-        this.keyValueTableRegistry = registry;
+    setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
+        this.keyResolvers = keys;
     }
 
     /**
-     * A key served by a key-value table has no column to order by and
-     * is refused (`featureUnsupported('sorts:key-value')`): a schema
-     * permitting the sort is a configuration fault, which
-     * `assertSchemaMatchesEntity` reports at boot.
+     * A key a key resolver claims has no column to order by and is
+     * refused (`featureUnsupported('sorts:key-resolver')`), as
+     * `execute()` refuses it before the walk.
      */
     add(input: string, value: `${SortDirection}`) {
-        if (this.keyValueTableRegistry && this.keyValueTableRegistry.resolve(input)) {
-            throw AdapterError.featureUnsupported('sorts:key-value');
+        if (this.keyResolvers && this.keyResolvers.resolve(input).resolver) {
+            throw AdapterError.featureUnsupported('sorts:key-resolver');
         }
 
         const name = this.normalizeField(input);

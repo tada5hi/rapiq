@@ -10,6 +10,7 @@ import { RelationsVisitor } from '@rapiq/adapter-sql';
 import type { DataSource, SelectQueryBuilder } from 'typeorm';
 import type { RelationsAdapterOptions } from '../../../src';
 import { TypeormAdapter } from '../../../src';
+import { findRelationPathMetadata } from '../../../src/adapter/metadata';
 import { User } from '../../data/entity/user';
 import { createUnconnectedDataSource } from '../../data/factory';
 
@@ -151,6 +152,28 @@ describe('src/adapter/relations.ts', () => {
         adapter.relations.execute();
 
         expect(queryBuilder.expressionMap.joinAttributes).toHaveLength(0);
+    });
+
+    it('should resolve a key scope exactly where it joins a relation path', () => {
+        const { queryBuilder, adapter } = setup();
+        const root = queryBuilder.expressionMap.mainAlias!.metadata;
+
+        const paths : [string, string | undefined][] = [
+            ['realm', 'Realm'],
+            ['role.realm', 'Realm'],
+            ['role.nonexistent', undefined],
+            ['attributes', 'UserAttribute'],
+            ['profile', undefined],
+            ['profile.firstName', undefined],
+            ['nonexistent', undefined],
+        ];
+
+        for (const [path, target] of paths) {
+            const metadata = findRelationPathMetadata(root, path);
+
+            expect(metadata?.name).toEqual(target);
+            expect(adapter.relations.isRelationPath(path)).toEqual(typeof target !== 'undefined');
+        }
     });
 
     it('should invoke the onJoin hook per applied join', () => {

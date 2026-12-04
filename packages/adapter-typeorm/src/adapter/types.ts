@@ -8,7 +8,7 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
-import type { TypeormKeyValueTable } from './key-value';
+import type { TypeormKeyResolver } from './keys';
 
 
 
@@ -61,12 +61,17 @@ export type TypeormAdapterOptions = {
     queryBuilder: SelectQueryBuilder<any>,
     relations?: RelationsAdapterOptions,
     /**
-     * Tables serving undotted root keys from (name, value) rows: a
-     * filter on a served key renders as a correlated `exists`, a sort
-     * on one is refused. A served key the root entity also stores as a
-     * column or relation is refused at construction.
+     * Serve keys that are no columns of the entity (`keyTableResolver()`
+     * for `(name, value)` rows of another entity), at the root and on
+     * every joined relation whose entity owns them: a filter on a
+     * claimed key renders the resolver's fragment (a correlated
+     * `exists`), a selected one is loaded by `hydrate`, a sort, group or
+     * aggregate on one is refused. A key table resolver of an owner the
+     * query never reaches is ignored; two serving one name of one owner,
+     * or one serving a name its owner stores itself, are refused at
+     * construction.
      */
-    keyValueTables?: TypeormKeyValueTable<any>[],
+    keyResolvers?: TypeormKeyResolver[],
 };
 
 export type TypeormAdapterOutput = {
@@ -79,19 +84,22 @@ export type TypeormAdapterOutput = {
         offset: number | undefined,
     },
     /**
-     * Load the requested key-value table names for the fetched
-     * entities and mount them (a requested name without a row mounts
-     * `null`): one query per table, on the bound builder's connection
-     * and query runner. A parent key added to the select only for this
-     * load is removed from each entity again. A no-op when nothing
-     * served was requested. A table mounted with `nestedKeyValueMount()`
-     * (a key-value relation) sets a map per entity: `{}` without rows, a requested key without a
-     * row absent. A whole-map read (an include, or a fieldset of
-     * exclusions only) runs the loaded names through the relation's key
-     * gate (`Relation.keyValueGate`, bound by the parser from the parent
-     * schema's fields hook) and mounts only the kept ones. A throwing
-     * gate propagates; the tables mounted before it stay mounted on the
-     * entities.
+     * Load the claimed keys of the fetched entities and mount them: one
+     * query per load, on the bound builder's connection and query
+     * runner, for the root entities and the entities of each joined
+     * relation the resolvers serve. A flat key without a row mounts
+     * `null`; a prefix mounts a map per entity, `{}` without rows and a
+     * requested key without a row absent. A parent key added to the
+     * select only for the loads is removed from each entity again. A
+     * no-op when nothing claimed was requested. A whole-prefix read
+     * mounts every key its load read: its name suffix condition may
+     * narrow the load, but hiding the keys failing it is the post-fetch
+     * pass, so run `applyFieldConditions` of `@rapiq/adapter-memory`
+     * after `hydrate()` whenever `hasFieldConditions(query)`. The whole
+     * read of an included key-value relation (`relations.keyValue`)
+     * runs its loaded keys through the relation's deferred check; a
+     * throwing check propagates, the loads mounted before it stay
+     * mounted on the entities.
      */
     hydrate: (entities: ObjectLiteral[]) => Promise<void>,
 };

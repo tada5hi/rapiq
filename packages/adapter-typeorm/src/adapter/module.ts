@@ -6,11 +6,16 @@
  */
 
 import type { IQuery } from '@rapiq/core';
-import { AdapterError, assertGroupedQuery, isGroupedQuery } from '@rapiq/core';
-import type { ExecuteOptions, IKeyValueTableRegistry, IRootAdapter } from '@rapiq/adapter-sql';
+import {
+    AdapterError,
+    assertGroupedQuery,
+    assertKeyUsage,
+    isGroupedQuery,
+} from '@rapiq/core';
+import { KeyLoadSet, KeyResolverSet } from '@rapiq/adapter-kit';
+import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
-    KeyValueTableRegistry,
     QueryVisitor,
     buildGroupedClauses,
     normalizeGroupedRows,
@@ -24,22 +29,10 @@ import { resolveQueryDialect } from '../dialect';
 import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
-import type { TypeormKeyValueTable } from './key-value';
-import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from './key-value/column';
-import { createKeyValueHydrate } from './key-value/hydrate';
+import type { TypeormKeyContext, TypeormKeyResolver } from './keys';
 import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
 import { PaginationAdapter } from './pagination';
-
-/**
- * Entities carry the parent id under the bare parent key, so a parent
- * key inside an embedded (`profile.code`) is refused.
- */
-function assertParentKey(parentKey: string | undefined) {
-    if (parentKey && parentKey.includes('.')) {
-        throw AdapterError.featureUnsupported('key-value:embedded-parent-key');
-    }
-}
 
 export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     public readonly relations : RelationsAdapter;
@@ -57,97 +50,40 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     protected readonly options : TypeormAdapterOptions;
 
     /**
-     * One registry per adapter, shared by every sub-adapter and by the
-     * filters of the to-many `EXISTS` subquery.
+     * The key resolvers, shared by every sub-adapter and by the filters
+     * of the to-many `EXISTS` subquery.
      */
-    protected readonly keyValueTableRegistry : IKeyValueTableRegistry<TypeormKeyValueTable> | undefined;
+    protected readonly keyResolvers : KeyResolverSet<TypeormKeyContext, TypeormKeyResolver> | undefined;
 
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
         this.queryBuilder = options.queryBuilder;
-        this.keyValueTableRegistry = this.buildKeyValueTableRegistry(options.keyValueTables);
 
         this.relations = new RelationsAdapter(options.queryBuilder, options.relations);
-        // a relation a key-value mount serves is loaded, never joined.
-        this.relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.fields = new FieldsAdapter(options.queryBuilder, this.relations);
-        this.fields.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.filters = new FiltersAdapter(options.queryBuilder, this.relations);
-        this.filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.pagination = new PaginationAdapter(options.queryBuilder);
         this.sorts = new SortsAdapter(options.queryBuilder, this.relations);
-        this.sorts.setKeyValueTableRegistry(this.keyValueTableRegistry);
-    }
 
-    /**
-     * Build the registry. A `foreignKey` must be a column property of
-     * the target, not a relation, and neither it nor `keyColumn` or
-     * `valueColumn` may be an embedded path. With root metadata, a table without
-     * `parentKey` correlates on the root's single primary column, and
-     * a served key the root stores itself (a column or a relation) is
-     * refused.
-     */
-    protected buildKeyValueTableRegistry(tables: TypeormKeyValueTable<any>[] | undefined) : IKeyValueTableRegistry<TypeormKeyValueTable> | undefined {
-        if (!tables) {
-            return undefined;
+        if (!options.keyResolvers) {
+            return;
         }
 
-        const { connection } = this.queryBuilder;
+        this.keyResolvers = new KeyResolverSet<TypeormKeyContext, TypeormKeyResolver>(options.keyResolvers, {
+            context: () => this.filters.keyContext(),
+            isRelationPath: (path) => this.relations.isRelationPath(path),
+        });
 
-        for (const table of tables) {
-            if (findKeyValueEmbeddedProperties(table).length > 0) {
-                throw AdapterError.featureUnsupported('key-value:embedded-column');
-            }
+        // a resolver checks its declaration against the builder's
+        // metadata and the others once: an owner it cannot resolve, or
+        // two key table resolvers serving one name of one owner, say.
+        this.keyResolvers.validate();
 
-            if (typeof table.target !== 'undefined' && connection.hasMetadata(table.target)) {
-                const target = connection.getMetadata(table.target);
-
-                if (isKeyValueRelationProperty(target, table.foreignKey)) {
-                    throw AdapterError.featureUnsupported('key-value:relation-foreign-key');
-                }
-
-                // the loads read the stored name off each row by its
-                // property, which a relation leaves unset.
-                if (isKeyValueRelationProperty(target, table.keyColumn || 'name')) {
-                    throw AdapterError.featureUnsupported('key-value:relation-key-column');
-                }
-            }
-        }
-
-        const { mainAlias } = this.queryBuilder.expressionMap;
-
-        if (!mainAlias || !mainAlias.hasMetadata) {
-            tables.forEach((table) => assertParentKey(table.parentKey));
-
-            return new KeyValueTableRegistry(tables);
-        }
-
-        const { metadata } = mainAlias;
-
-        const registry = new KeyValueTableRegistry(tables.map((table) => {
-            if (table.parentKey) {
-                assertParentKey(table.parentKey);
-
-                return table;
-            }
-
-            if (metadata.primaryColumns.length !== 1) {
-                throw AdapterError.featureUnsupported('key-value:composite-key');
-            }
-
-            const parentKey = metadata.primaryColumns[0]!.propertyPath;
-
-            assertParentKey(parentKey);
-
-            return { ...table, parentKey };
-        }));
-
-        registry.assertNoOverlap([
-            ...metadata.columns.map((column) => column.propertyPath),
-            ...metadata.relations.map((relation) => relation.propertyName),
-        ]);
-
-        return registry;
+        // a relation path a resolver claims is loaded, never joined.
+        this.relations.setKeyResolvers(this.keyResolvers);
+        this.fields.setKeyResolvers(this.keyResolvers);
+        this.filters.setKeyResolvers(this.keyResolvers);
+        this.sorts.setKeyResolvers(this.keyResolvers);
     }
 
     /**
@@ -184,6 +120,12 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         // builder exactly as the caller handed it over.
         if (isGroupedQuery(query)) {
             throw AdapterError.featureUnsupported('groups');
+        }
+
+        const { keyResolvers } = this;
+
+        if (keyResolvers) {
+            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
         }
 
         if (options.clear ?? true) {
@@ -224,6 +166,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         this.pagination.execute();
         this.sorts.execute();
         this.relations.execute();
+
+        // after the joins: an onJoin hook may select a parent key the
+        // key loads need.
+        this.fields.completeKeyLoadPlan();
         this.projectPagingColumns();
 
         return {
@@ -231,15 +177,24 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                 limit: this.pagination.limit,
                 offset: this.pagination.offset,
             },
-            hydrate: this.keyValueTableRegistry ?
-                createKeyValueHydrate({
-                    queryBuilder: this.queryBuilder,
-                    registry: this.keyValueTableRegistry,
-                    selections: this.fields.getKeyValueSelections(),
-                    added: this.fields.getKeyValueParentKeys(),
-                }) :
-                async () => {},
+            hydrate: this.buildHydrate(),
         };
+    }
+
+    /**
+     * Build `hydrate()`: the key loads of the last execute(), run one
+     * after the other on the bound builder's connection and query runner
+     * with the parent ids of the entities each scope reaches from the
+     * root entities, each mounted by its resolver.
+     */
+    protected buildHydrate() : TypeormAdapterOutput['hydrate'] {
+        if (!this.keyResolvers) {
+            return async () => {};
+        }
+
+        const set = new KeyLoadSet(this.fields.getKeyLoadPlan());
+
+        return (entities) => set.hydrate(entities, (item, parentIds) => item.load.fetch(parentIds));
     }
 
     /**
@@ -484,12 +439,12 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const relations = new RelationsAdapter(queryBuilder, this.options.relations);
 
-        relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        relations.setKeyResolvers(this.keyResolvers);
 
         const filters = new FiltersAdapter(queryBuilder, relations);
 
-        // served keys correlate with this builder's own alias.
-        filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        // claimed keys correlate with this builder's own alias.
+        filters.setKeyResolvers(this.keyResolvers);
 
         query.filters.accept(new FiltersVisitor(filters, { caseSensitive: options.caseSensitive }));
 

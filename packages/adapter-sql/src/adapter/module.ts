@@ -12,8 +12,9 @@ import type {
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { KeyLoadSet, KeyResolverSet } from '@rapiq/adapter-kit';
 import type { IQuery } from '@rapiq/core';
-import { AdapterError, isGroupedQuery } from '@rapiq/core';
+import { AdapterError, assertKeyUsage, isGroupedQuery } from '@rapiq/core';
 import { QueryVisitor } from '../visitor';
 
 
@@ -21,12 +22,11 @@ import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
 import { buildGroupedClauses } from './grouped';
 import type {
-    IKeyValueTableRegistry,
-    KeyValueStatement,
-    KeyValueTable,
-} from './key-value';
-import { KeyValueTableRegistry, createKeyValueLoaders } from './key-value';
-import { createKeyValueLoad } from './key-value/load/statement';
+    SqlKeyContext,
+    SqlKeyLoad,
+    SqlKeyResolver,
+    SqlLoadStatement,
+} from './keys';
 import { PaginationAdapter } from './pagination';
 import { RelationsAdapter } from './relations';
 import { SortsAdapter } from './sort';
@@ -45,36 +45,30 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     protected readonly options : AdapterOptions;
 
     /**
-     * One registry per adapter, shared by every sub-adapter.
+     * The key resolvers, shared by every sub-adapter.
      */
-    protected readonly keyValueTableRegistry : IKeyValueTableRegistry<KeyValueTable> | undefined;
+    protected readonly keyResolvers : KeyResolverSet<SqlKeyContext, SqlKeyResolver> | undefined;
 
     // -----------------------------------------------------------
 
     constructor(options: AdapterOptions) {
         this.options = options;
-        this.keyValueTableRegistry = options.keyValueTables ?
-            new KeyValueTableRegistry(options.keyValueTables) :
-            undefined;
 
         this.relations = new RelationsAdapter({
             join: () => true,
             relationAlias: options.relationAlias,
         });
-        this.relations.setKeyValueTableRegistry(this.keyValueTableRegistry);
         this.fields = new FieldsAdapter(this.relations, {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
-        this.fields.setKeyValueTableRegistry(this.keyValueTableRegistry);
 
         // forward the full DialectOptions rather than hand-picking known
         // members: FiltersContainerOptions is `{ rootAlias? } & DialectOptions`,
         // so a hand-picked subset silently drops any option added later
         // (this is how `mod` went missing here while `FiltersAdapter`
         // itself supported it all along).
-        this.filters = new FiltersAdapter(this.relations, { ...options, keyValueTables: undefined });
-        this.filters.setKeyValueTableRegistry(this.keyValueTableRegistry);
+        this.filters = new FiltersAdapter(this.relations, options);
 
         this.pagination = new PaginationAdapter();
 
@@ -82,7 +76,24 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
-        this.sorts.setKeyValueTableRegistry(this.keyValueTableRegistry);
+
+        if (!options.keyResolvers) {
+            return;
+        }
+
+        this.keyResolvers = new KeyResolverSet<SqlKeyContext, SqlKeyResolver>(options.keyResolvers, {
+            context: () => this.filters.keyContext(),
+            isRelationPath: (path) => this.relations.isRelationPath(path),
+        });
+
+        // a resolver checks its declaration against the others once:
+        // two key table resolvers serving one name of one path, say.
+        this.keyResolvers.validate();
+
+        this.relations.setKeyResolvers(this.keyResolvers);
+        this.fields.setKeyResolvers(this.keyResolvers);
+        this.filters.setKeyResolvers(this.keyResolvers);
+        this.sorts.setKeyResolvers(this.keyResolvers);
     }
 
     // -----------------------------------------------------------
@@ -125,6 +136,12 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             throw AdapterError.featureUnsupported('groups');
         }
 
+        const { keyResolvers } = this;
+
+        if (keyResolvers) {
+            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
+        }
+
         if (options.clear ?? true) {
             this.clear();
         }
@@ -134,7 +151,11 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         const [where, params] = this.filters.getQueryAndParameters();
         const columns = this.fields.getColumns();
 
-        const output : SqlFragments = {
+        // before the relations are read: a parent key appended for a
+        // relation's load registers that relation's join.
+        const loads = keyResolvers ? this.buildLoadStatements(columns) : undefined;
+
+        return {
             columns,
             where,
             params,
@@ -142,35 +163,24 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             limit: this.pagination.limit,
             offset: this.pagination.offset,
             relations: this.relations.getPaths(),
+            ...(loads ? { loads } : {}),
         };
-
-        if (this.keyValueTableRegistry) {
-            output.keyValueStatements = this.buildKeyValueStatements(this.keyValueTableRegistry, columns);
-        }
-
-        return output;
     }
 
     /**
-     * One load per key-value table with names to read (see
-     * `FieldsBaseAdapter.planKeyValueSelections`), its rows restricted on
-     * the table's bare columns.
+     * The follow-up loads the key resolvers need for the selection
+     * `columns` (see `FieldsBaseAdapter.planKeyLoads`), which may gain
+     * the parent keys the loads correlate on.
      */
-    protected buildKeyValueStatements(registry: IKeyValueTableRegistry<KeyValueTable>, columns: string[]) : KeyValueStatement[] {
-        const { items } = this.fields.planKeyValueSelections<KeyValueTable>(columns);
-        const loaders = createKeyValueLoaders(
-            registry,
-            items.map((item) => item.selection),
-            items.filter((item) => item.appended).map((item) => item.parentKey),
-        );
+    protected buildLoadStatements(columns: string[]) : SqlLoadStatement[] {
+        const set = new KeyLoadSet(this.fields.planKeyLoads<SqlKeyLoad, SqlKeyResolver>(columns));
 
-        return loaders.map((loader) => createKeyValueLoad(loader, {
-            escapeField: this.options.escapeField,
-            createScope: (table) => new FiltersAdapter(this.relations, {
-                ...this.options,
-                rootAlias: undefined,
-                keyValueTables: undefined,
-            }).createKeyValueTableAdapter(table),
+        return set.items.map((item) => ({
+            scope: item.load.scope,
+            names: item.load.names,
+            parentIds: (records) => set.parentIds(records, item),
+            build: (parentIds) => item.load.build(parentIds),
+            merge: (records, rows) => set.merge(records, item, rows),
         }));
     }
 

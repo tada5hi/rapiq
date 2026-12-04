@@ -5,8 +5,10 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { SortDirection } from '@rapiq/core';
 import { SortsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
+import { assertNoMapKey } from './metadata';
 import type { RelationsAdapter } from './relations';
 
 export class SortsAdapter extends SortsBaseAdapter {
@@ -20,6 +22,16 @@ export class SortsAdapter extends SortsBaseAdapter {
 
     rootAlias(): string | undefined {
         return this.queryBuilder.alias;
+    }
+
+    /**
+     * A key below a map column is refused (`sorts:map-key`): there is no
+     * column to order by.
+     */
+    override add(input: string, value: `${SortDirection}`) {
+        assertNoMapKey(this.queryBuilder, input, 'sorts');
+
+        super.add(input, value);
     }
 
     escapeField(field: string) {

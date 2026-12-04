@@ -9,14 +9,17 @@ import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
 import {
     ErrorCode,
     SchemaError,
+    collectConditionFields,
     isFilter,
     isFilters,
+    isWildcardKey,
 } from '@rapiq/core';
-import { collectKeyValueConditionFields } from '@rapiq/adapter-sql';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
-import type { TypeormKeyValueTable } from '../adapter';
+import { isTypeormKeyTableResolver } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
+import { isKeyValueOwnerOf } from '../adapter/key-value/owner';
+import { isMapColumn } from '../adapter/metadata';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
 import type { AssertSchemaMatchesEntityOptions } from './types';
 
@@ -34,13 +37,16 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * an index of the entity, so an index policy cannot outlive the
  * index it promises.
  *
- * Pass `keyValueTables` to accept the names those tables serve and to
- * verify the tables themselves (see {@link AssertSchemaMatchesEntityOptions}).
- * A key-value relation (`relations.keyValue`) must be served by a nested
- * mount of one of them, reported as `<schema>.relations.keyValue:<name>`
- * otherwise; a nested mount serving a relation the schema does not
- * declare as key-value is reported as `<Target>.mount:<relation>`. A served
- * key-value relation need not exist as an entity relation.
+ * Pass `keyResolvers` to accept the names the key table resolvers among
+ * them serve and to verify those resolvers (see
+ * {@link AssertSchemaMatchesEntityOptions}). A wildcard entry
+ * (`'attributes.*'`) must name a map column of the entity (`json`,
+ * `jsonb`, `simple-json` or `hstore`) or the prefix of one of them. A key-value relation (`relations.keyValue`)
+ * must be served by a prefix resolver, reported as
+ * `<schema>.relations.keyValue:<name>` otherwise; a prefix the schema
+ * neither declares as key-value nor admits by a wildcard entry is
+ * reported as `<Target>.mount:<prefix>`. A served prefix need not exist
+ * as an entity column or relation.
  *
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
@@ -102,17 +108,31 @@ export function assertSchemaMatchesEntity<
 
     const invalid = new Set<string>();
 
-    const tables : TypeormKeyValueTable<any>[] = options?.keyValueTables || [];
-    // a nested mount serves its relation as a whole (`<relation>.<key>`
-    // keys); every other mount serves undotted root names only.
+    // a resolver owned by another entity serves that entity (and the
+    // entities inheriting from it), not this one. One without a
+    // resolvable owner is a configuration fault, thrown here as by the
+    // adapter (`key-value:owner`).
+    const connection = dataSource || metadata.connection;
+    const tables = (options?.keyResolvers || [])
+        .filter(isTypeormKeyTableResolver)
+        .filter((table) => isKeyValueOwnerOf(metadata, table.ownerOf(connection)));
+    // a prefix resolver serves its prefix as a whole (`<prefix>.<key>`
+    // keys); every other one serves undotted root names only.
     const isServedRelation = (name: string) => tables.some(
-        (table) => !!table.mount && table.mount.relation === name,
+        (table) => table.source.mount.prefix === name,
     );
     const isServed = (key: string) => tables.some(
-        (table) => !!table.mount &&
-            (typeof table.mount.relation !== 'undefined' || !key.includes('.')) &&
-            table.mount.resolve(key) !== undefined,
+        (table) => (typeof table.source.mount.prefix !== 'undefined' || !key.includes('.')) &&
+            table.source.mount.resolve(key) !== undefined,
     );
+    // a wildcard entry admits the keys of a map column (JSON or hstore)
+    // or of a served prefix; any other column holds no keys.
+    const isServedWildcard = (key: string) => {
+        const prefix = key.substring(0, key.length - 2);
+        const column = metadata.columns.find((item) => item.propertyPath === prefix);
+
+        return (!!column && isMapColumn(column)) || isServedRelation(prefix);
+    };
 
     const headOf = (key: string) => {
         const index = key.indexOf('.');
@@ -122,6 +142,14 @@ export function assertSchemaMatchesEntity<
 
     const checkColumnKey = (key: unknown) => {
         if (typeof key !== 'string' || columns.has(key) || isServed(key)) {
+            return;
+        }
+
+        if (isWildcardKey(key)) {
+            if (!isServedWildcard(key)) {
+                invalid.add(key);
+            }
+
             return;
         }
 
@@ -227,69 +255,64 @@ export function assertSchemaMatchesEntity<
     }
 
     if (tables.length > 0) {
-        const connection = dataSource || metadata.connection;
         const primary = metadata.primaryColumns.map((column) => column.propertyPath);
+        const wildcard = (prefix: string) => `${prefix}.*`;
 
         for (const table of tables) {
             const target = connection.getMetadata(table.target);
+            const { mount } = table.source;
 
-            if (!table.mount) {
-                invalid.add(`${target.name}.mount`);
-            } else {
-                // a nested mount serves a relation the schema must
-                // declare keyValue: its keys resolve only through it.
-                const { relation } = table.mount;
+            // a prefix the schema must declare: as a key-value
+            // relation, or by a wildcard entry.
+            const { prefix } = mount;
 
-                if (typeof relation !== 'undefined' && !keyValue.includes(relation)) {
-                    invalid.add(`${target.name}.mount:${relation}`);
+            if (
+                typeof prefix !== 'undefined' &&
+                !keyValue.includes(prefix) &&
+                !schema.fields.allowed.includes(wildcard(prefix)) &&
+                !schema.filters.allowed.includes(wildcard(prefix))
+            ) {
+                invalid.add(`${target.name}.mount:${prefix}`);
+            }
+
+            // the map is assigned to the entity under the prefix: it
+            // must not replace a column (`id`) or an embedded one
+            // (`profile`).
+            if (typeof prefix !== 'undefined') {
+                const shadowsColumn = [...columns].some(
+                    (column) => column === prefix || column.startsWith(`${prefix}.`),
+                );
+
+                if (shadowsColumn) {
+                    invalid.add(`${target.name}.mount:${prefix}`);
                 }
+            }
 
-                // the map is assigned to the entity under the relation's
-                // name: it must not replace a column (`id`) or an
-                // embedded one (`profile`).
-                if (typeof relation !== 'undefined') {
-                    const shadowsColumn = [...columns].some(
-                        (column) => column === relation || column.startsWith(`${relation}.`),
-                    );
-
-                    if (shadowsColumn) {
-                        invalid.add(`${target.name}.mount:${relation}`);
-                    }
+            // names served by a closed mount must be reachable
+            // through an allow-list (unless that list is unset), and
+            // never shadow a column or relation of the entity.
+            for (const name of mount.names || []) {
+                if (
+                    !schema.fields.allowedIsUndefined &&
+                    !schema.filters.allowedIsUndefined &&
+                    !schema.fields.allowed.includes(name) &&
+                    !schema.filters.allowed.includes(name)
+                ) {
+                    invalid.add(name);
                 }
+            }
 
-                // names served by a closed mount must be reachable
-                // through an allow-list (unless that list is unset), and
-                // never shadow a column or relation of the entity.
-                for (const name of table.mount.names || []) {
-                    // a dot means a relation path: never a served root key.
-                    if (name.includes('.')) {
-                        invalid.add(`${target.name}.mount:${name}`);
-
-                        continue;
-                    }
-
-                    if (
-                        !schema.fields.allowedIsUndefined &&
-                        !schema.filters.allowedIsUndefined &&
-                        !schema.fields.allowed.includes(name) &&
-                        !schema.filters.allowed.includes(name)
-                    ) {
-                        invalid.add(name);
-                    }
-                }
-
-                for (const key of [...columns, ...relations]) {
-                    if (table.mount.resolve(key) !== undefined) {
-                        invalid.add(key);
-                    }
+            for (const key of [...columns, ...relations]) {
+                if (mount.resolve(key) !== undefined) {
+                    invalid.add(key);
                 }
             }
 
             const properties = [
                 table.foreignKey,
-                table.keyColumn || 'name',
-                table.valueColumn || 'value',
-                ...collectKeyValueConditionFields(table.condition),
+                table.source.keyColumn,
+                table.source.valueColumn,
+                ...collectConditionFields(table.source.condition),
             ];
 
             for (const property of properties) {
@@ -300,13 +323,17 @@ export function assertSchemaMatchesEntity<
 
             // the loads read these off each row by name: an embedded
             // path is no own property of the row.
-            for (const property of findKeyValueEmbeddedProperties(table)) {
+            for (const property of findKeyValueEmbeddedProperties({
+                foreignKey: table.foreignKey,
+                keyColumn: table.source.keyColumn,
+                valueColumn: table.source.valueColumn,
+            })) {
                 invalid.add(`${target.name}.${property}`);
             }
 
             // the loads read the foreign key and the stored name off
             // each row by their property, which a relation leaves unset.
-            for (const property of [table.foreignKey, table.keyColumn || 'name']) {
+            for (const property of [table.foreignKey, table.source.keyColumn]) {
                 if (isKeyValueRelationProperty(target, property)) {
                     invalid.add(`${target.name}.${property}`);
                 }

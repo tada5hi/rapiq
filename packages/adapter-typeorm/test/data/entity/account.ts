@@ -179,6 +179,34 @@ export class Vault {
     label: string;
 }
 
+/**
+ * A root reaching a `Vault` through a relation: the relation's
+ * alias-wide selection leaves the vault's `code` out too. Its own
+ * `code` is a visible column of the same name.
+ */
+@Entity()
+export class VaultKey {
+    @PrimaryGeneratedColumn()
+    id: number;
+
+    @Column({ type: 'varchar', length: 64 })
+    label: string;
+
+    @Column({
+        type: 'varchar',
+        length: 32,
+        nullable: true,
+    })
+    code: string | null;
+
+    @Column({ type: 'int', nullable: true })
+    vault_id: number | null;
+
+    @ManyToOne(() => Vault, { nullable: true })
+    @JoinColumn({ name: 'vault_id' })
+    vault: Vault | null;
+}
+
 export class BadgeIdentity {
     @PrimaryColumn({ type: 'varchar', length: 32 })
     id: string;

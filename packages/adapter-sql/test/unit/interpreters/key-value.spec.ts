@@ -23,21 +23,22 @@ import {
     size,
     startsWith,
 } from '@rapiq/core';
-import type { KeyValueTable } from '../../../src';
+import type { KeyTableResolverOptions } from '../../../src';
+import { withKeyResolvers } from '../key-value/utils';
 import {
     Adapter,
     FiltersAdapter,
     FiltersVisitor,
     RelationsAdapter,
-    flatKeyValueMount,
+    keyTableResolver,
     pg,
 } from '../../../src';
 
-const table : KeyValueTable = {
+const table : KeyTableResolverOptions = {
     table: 'user_attributes',
     foreignKey: 'user_id',
     condition: eq('kind', 'internal'),
-    mount: flatKeyValueMount(['clientId', 'tokenUrl']),
+    keys: ['clientId', 'tokenUrl'],
     decode: (row) => row.value,
     encode: (v) => (typeof v === 'string' || typeof v === 'number' ?
         { value: String(v), condition: eq('value_type', typeof v) } :
@@ -104,11 +105,10 @@ describe('key-value table filters', () => {
     };
 
     beforeEach(() => {
-        adapter = new FiltersAdapter(new RelationsAdapter(), {
+        adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table],
-        });
+        }), [table].map((item) => keyTableResolver(item)));
     });
 
     it('renders eq as a correlated exists', () => {
@@ -123,15 +123,14 @@ describe('key-value table filters', () => {
     });
 
     it('renders a null descriptor or operand equality as is null', () => {
-        adapter = new FiltersAdapter(new RelationsAdapter(), {
+        adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{
-                ...table,
-                condition: and(eq('kind', 'internal'), eq('deleted_at', null)),
-                encode: (v) => ({ value: String(v), condition: eq('discriminator', null) }),
-            }],
-        });
+        }), [{
+            ...table,
+            condition: and(eq('kind', 'internal'), eq('deleted_at', null)),
+            encode: (v: unknown) => ({ value: String(v), condition: eq('discriminator', null) }),
+        }].map((item) => keyTableResolver(item)));
 
         expect(render(eq('clientId', 'a'), true)).toEqual([
             'exists (select 1 from "user_attributes" "user_kv1" ' +
@@ -258,15 +257,14 @@ describe('key-value table filters', () => {
     });
 
     it('folds per operand, not per subquery', () => {
-        adapter = new FiltersAdapter(new RelationsAdapter(), {
+        adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{
-                ...table,
-                condition: undefined,
-                encode: (v) => ({ value: typeof v === 'boolean' ? String(v).toUpperCase() : String(v) }),
-            }],
-        });
+        }), [{
+            ...table,
+            condition: undefined,
+            encode: (v: unknown) => ({ value: typeof v === 'boolean' ? String(v).toUpperCase() : String(v) }),
+        }].map((item) => keyTableResolver(item)));
 
         expect(render(inArray('clientId', ['a', true]))).toEqual([
             'exists (select 1 from "user_attributes" "user_kv1" ' +
@@ -278,10 +276,7 @@ describe('key-value table filters', () => {
     });
 
     it('refuses a served key without a root alias', () => {
-        adapter = new FiltersAdapter(new RelationsAdapter(), {
-            ...pg,
-            keyValueTables: [table],
-        });
+        adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), { ...pg }), [table].map((item) => keyTableResolver(item)));
 
         let error : unknown;
 
@@ -297,11 +292,10 @@ describe('key-value table filters', () => {
     });
 
     it('escapes a schema-qualified table per segment', () => {
-        adapter = new FiltersAdapter(new RelationsAdapter(), {
+        adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), {
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [{ ...table, table: 'public.user_attributes' }],
-        });
+        }), [{ ...table, table: 'public.user_attributes' }].map((item) => keyTableResolver(item)));
 
         const [sql] = render(eq('clientId', null));
 
@@ -328,7 +322,7 @@ describe('key-value table filters through the root adapter', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyValueTables: [table],
+            keyResolvers: [table].map((item) => keyTableResolver(item)),
         });
 
         const output = adapter.execute(defineQuery({ filters: eq('clientId', 'a') }));

@@ -33,6 +33,7 @@
     },
     "peerDependencies": {
         "@rapiq/core": "^2.6.0",
+        "@rapiq/adapter-kit": "^2.6.0",
         "@rapiq/adapter-memory": "^2.6.0",
         "@rapiq/adapter-sql": "^2.6.0",
         "typeorm": "^1.1.3"

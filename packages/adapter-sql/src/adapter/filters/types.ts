@@ -6,7 +6,8 @@
  */
 
 import type { DialectOptions, TemporalKind  } from '../../dialect';
-import type { KeyValueResolved, KeyValueTable, KeyValueTableBase } from '../key-value';
+import type { ResolvedKey } from '@rapiq/core';
+import type { SqlKeyContext, SqlKeyResolver } from '../keys';
 import type { ISubAdapter } from '../types';
 
 
@@ -63,26 +64,21 @@ export interface IFiltersAdapter extends ISubAdapter {
     isNumeric?(field: string) : boolean;
 
     /**
-     * The key-value table serving an undotted root field, or undefined
-     * when the field is an ordinary column (or sits under a prefix).
-     * Optional so an implementation predating key-value tables keeps
-     * compiling.
+     * The key resolver claiming a field and the scoped key it reads, or
+     * undefined for a column. Optional so an implementation predating
+     * key resolvers keeps compiling.
      *
      * @experimental
      */
-    resolveKeyValue?(field: string) : KeyValueResolved | undefined;
+    resolveKey?(field: string) : ResolvedKey<SqlKeyResolver> | undefined;
 
     /**
-     * The scope of a correlated `exists (...)` over the key-value table
-     * serving one name: an adapter whose fields are columns of that
-     * table (correlated to this adapter's root row already) and the
-     * `from` clause (`<table> <alias>`). The caller renders the
-     * table's `condition`, the key equality and the operands into the
-     * adapter. Placeholders continue this adapter's numbering.
+     * The context a key resolver renders a filter leaf of this adapter
+     * in; required with `resolveKey`.
      *
      * @experimental
      */
-    buildKeyValueSubquery?(resolved: KeyValueResolved) : KeyValueSubquery;
+    keyContext?() : SqlKeyContext;
 
     merge<
         T extends IFiltersAdapter,
@@ -99,30 +95,22 @@ export interface IFiltersAdapter extends ISubAdapter {
 
 export type FiltersContainerOptions = {
     rootAlias?: string,
-    /**
-     * Tables serving undotted root keys from (name, value) rows.
-     */
-    keyValueTables?: KeyValueTable<any>[],
 } & DialectOptions;
 
 /**
- * The key-value table an adapter renders conditions on: its fields are
- * columns of `table`, qualified by `alias` (bare without one).
+ * The columns of another table an adapter renders conditions on
+ * (`FiltersBaseAdapter.createForeignChild`).
  *
  * @experimental
  */
-export type KeyValueTableRef = {
-    table: KeyValueTableBase,
-    alias?: string,
-};
-
-/**
- * @experimental
- */
-export type KeyValueSubquery = {
-    adapter: IFiltersAdapter,
+export type ForeignColumns = {
     /**
-     * `<table> <alias>`, escaped.
+     * The escaped (and qualified) column a field names.
      */
-    from: string,
+    build: (name: string) => string,
+    /**
+     * Backend data about the table (an entity metadata, say), read by
+     * the backend's hooks.
+     */
+    target?: unknown,
 };

@@ -7,7 +7,6 @@ import type { FieldsInterpreterOptions } from './types';
  */
 
 import type {
-    ICondition,
     IField,
     IFieldVisitor,
     IFields,
@@ -16,30 +15,9 @@ import type {
 import {
     FieldOperator,
     ITSELF,
-    isFilter,
-    isFilters,
+    collectConditionFields,
 } from '@rapiq/core';
 import type { IFieldsAdapter } from '../adapter';
-
-
-/**
- * Collect the leaf fields a condition tree reads. An elemMatch leaf
- * contributes its own field (the array column) and is never descended
- * into: its interior operands are element-relative, not columns.
- */
-function collectConditionFields(condition: ICondition, output: string[]) : void {
-    if (isFilters(condition)) {
-        for (const child of condition.value) {
-            collectConditionFields(child, output);
-        }
-
-        return;
-    }
-
-    if (isFilter(condition)) {
-        output.push(condition.field);
-    }
-}
 
 export class FieldsVisitor implements IFieldsVisitor<IFieldsAdapter>,
 IFieldVisitor<IFieldsAdapter> {
@@ -56,7 +34,11 @@ IFieldVisitor<IFieldsAdapter> {
     }
 
     visitField(expr: IField): IFieldsAdapter {
-        this.adapter.add(expr.name, expr.operator as FieldOperator);
+        if (expr.nameSuffixCondition) {
+            this.adapter.add(expr.name, expr.operator as FieldOperator, { nameSuffixCondition: expr.nameSuffixCondition });
+        } else {
+            this.adapter.add(expr.name, expr.operator as FieldOperator);
+        }
 
         return this.adapter;
     }
@@ -105,27 +87,18 @@ IFieldVisitor<IFieldsAdapter> {
             // A gate is evaluated against the record its field is read
             // from: a gate on `items.secret` has operands relative to the
             // item record, so operand `kind` becomes column `items.kind`.
-            const prefix = item.name.split('.');
+            const scope = this.scopeOf(item.name);
 
-            prefix.pop();
-
-            const operands : string[] = [];
-
-            collectConditionFields(item.condition as ICondition, operands);
-
-            for (const operand of operands) {
+            for (const operand of collectConditionFields(item.condition)) {
                 // ITSELF addresses the record (or bound element) itself,
                 // never a projectable column.
                 if (operand === ITSELF) {
                     continue;
                 }
 
-                const column = [...prefix, operand].join('.');
+                const column = scope.length > 0 ? `${scope}.${operand}` : operand;
 
-                // a served operand is refused by `add` even when it is
-                // selected: the gate would run against the fetched row,
-                // which never carries it.
-                if (selected.has(column) && !this.adapter.isKeyValueField?.(column)) {
+                if (selected.has(column)) {
                     continue;
                 }
 
@@ -133,5 +106,19 @@ IFieldVisitor<IFieldsAdapter> {
                 this.adapter.add(column, undefined, { operand: true });
             }
         }
+    }
+
+    /**
+     * The relation path of the records a field is read from: the
+     * adapter's reading of the key, else everything before its last dot.
+     */
+    protected scopeOf(name: string) : string {
+        if (this.adapter.scopeOf) {
+            return this.adapter.scopeOf(name);
+        }
+
+        const index = name.lastIndexOf('.');
+
+        return index === -1 ? '' : name.substring(0, index);
     }
 }

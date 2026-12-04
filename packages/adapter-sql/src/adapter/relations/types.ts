@@ -29,9 +29,10 @@ export type RelationAddOptions = {
     projected?: boolean,
 
     /**
-     * The deferred key gate of an included key-value relation
-     * (`Relation.keyValueGate`). Kept for a relation a key-value mount
-     * serves: its whole-map load runs the loaded keys through it.
+     * The deferred check of an included key-value relation
+     * (`Relation.keyValueGate`, removed with `relations.keyValue`). Kept
+     * for a relation path a key resolver claims as a key: its whole read
+     * runs the loaded keys through it.
      */
     keyValueGate?: KeyValueGate,
 };
