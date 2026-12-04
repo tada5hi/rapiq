@@ -28,7 +28,7 @@ All publishable packages live in `packages/`; `packages/docs` is the VitePress d
 
 ## Documentation
 
-The `packages/docs` directory contains the VitePress documentation site (published at https://rapiq.tada5hi.net). When making changes that affect user-facing behavior or APIs, **update the corresponding docs pages** in `packages/docs/guide/`.
+The `packages/docs` directory contains the VitePress documentation site (published at https://rapiq.dev). When making changes that affect user-facing behavior or APIs, **update the corresponding docs pages** in `packages/docs/guide/`.
 
 ```bash
 npm run dev --workspace=packages/docs     # run the docs site locally

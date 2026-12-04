@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/core"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/core"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -102,7 +102,7 @@ Every node implements `accept(visitor)`. Backends implement the visitor interfac
 
 ## Documentation
 
-Full guide: [rapiq.tada5hi.net](https://rapiq.tada5hi.net). See [Building Queries](https://rapiq.tada5hi.net/guide/building-queries), [Schemas](https://rapiq.tada5hi.net/guide/schemas) and [Merging Queries](https://rapiq.tada5hi.net/guide/merging-queries).
+Full guide: [rapiq.dev](https://rapiq.dev). See [Building Queries](https://rapiq.dev/guide/building-queries), [Schemas](https://rapiq.dev/guide/schemas) and [Merging Queries](https://rapiq.dev/guide/merging-queries).
 
 ## License
 

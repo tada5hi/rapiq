@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/adapter-prisma"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/adapter-prisma"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -189,7 +189,7 @@ Conditions on one to-many path are factored into a single `some` scope, so they 
 
 ## Documentation
 
-To find out more, head over to the [documentation](https://rapiq.tada5hi.net/packages/adapter-prisma).
+To find out more, head over to the [documentation](https://rapiq.dev/packages/adapter-prisma).
 
 ## License
 

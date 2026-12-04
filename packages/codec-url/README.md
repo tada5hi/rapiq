@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/codec-url"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/codec-url"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -86,7 +86,7 @@ Use `encodeAsync()` and `decodeAsync()` when schema filter validators are asynch
 
 ## Documentation
 
-Full guide: [rapiq.tada5hi.net/packages/codec-url](https://rapiq.tada5hi.net/packages/codec-url)
+Full guide: [rapiq.dev/packages/codec-url](https://rapiq.dev/packages/codec-url)
 
 ## License
 

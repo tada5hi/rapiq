@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/parser-simple"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/parser-simple"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -91,7 +91,7 @@ Per-parameter parser classes (`SimpleFieldsParser`, `SimpleFiltersParser`, `Simp
 
 ## Documentation
 
-Full guide: [rapiq.tada5hi.net/packages/parser-simple](https://rapiq.tada5hi.net/packages/parser-simple). Per-parameter input shapes and operator syntax are on the [parameter pages](https://rapiq.tada5hi.net/guide/filters).
+Full guide: [rapiq.dev/packages/parser-simple](https://rapiq.dev/packages/parser-simple). Per-parameter input shapes and operator syntax are on the [parameter pages](https://rapiq.dev/guide/filters).
 
 ## License
 

@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/adapter-memory"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/adapter-memory"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -103,7 +103,7 @@ const slicer = compilePagination(query.pagination); // (data) => data page
 
 ## Documentation
 
-To find out more, head over to the [documentation](https://rapiq.tada5hi.net/packages/adapter-memory).
+To find out more, head over to the [documentation](https://rapiq.dev/packages/adapter-memory).
 
 ## License
 

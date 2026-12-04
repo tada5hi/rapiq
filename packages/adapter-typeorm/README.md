@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/adapter-typeorm"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/adapter-typeorm"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -163,7 +163,7 @@ adapter.filters.execute();                                 // flush to the build
 
 `execute()` also takes per-call options: `{ clear: false }` accumulates several queries onto the same builder, and `{ caseSensitive: ['token'] }` opts specific fields out of the case-insensitive string-matching default (equality and the anchored `contains` / `startsWith` / `endsWith` alike).
 
-Migrating from typeorm-extension's `applyQuery`? The defaults mirror its contract (`leftJoinAndSelect`, returned pagination). See the [migration guide](https://rapiq.tada5hi.net/guide/migration-typeorm-extension). For the complete walkthrough, follow the [end-to-end Express + TypeORM recipe](https://rapiq.tada5hi.net/guide/recipes/express-typeorm).
+Migrating from typeorm-extension's `applyQuery`? The defaults mirror its contract (`leftJoinAndSelect`, returned pagination). See the [migration guide](https://rapiq.dev/guide/migration-typeorm-extension). For the complete walkthrough, follow the [end-to-end Express + TypeORM recipe](https://rapiq.dev/guide/recipes/express-typeorm).
 
 ## The rapiq family
 
@@ -182,7 +182,7 @@ Migrating from typeorm-extension's `applyQuery`? The defaults mirror its contrac
 
 ## Documentation
 
-Full guide (options, dialect detection, alias convention): [rapiq.tada5hi.net/packages/adapter-typeorm](https://rapiq.tada5hi.net/packages/adapter-typeorm)
+Full guide (options, dialect detection, alias convention): [rapiq.dev/packages/adapter-typeorm](https://rapiq.dev/packages/adapter-typeorm)
 
 ## License
 

@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/adapter-sql"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/adapter-sql"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -99,7 +99,7 @@ The package deliberately stops at fragments: composing the final `SELECT`, in pa
 
 ## Documentation
 
-Full guide (dialects, null semantics, fragment API): [rapiq.tada5hi.net/packages/adapter-sql](https://rapiq.tada5hi.net/packages/adapter-sql)
+Full guide (dialects, null semantics, fragment API): [rapiq.dev/packages/adapter-sql](https://rapiq.dev/packages/adapter-sql)
 
 ## License
 

@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>The <a href="https://vitepress.dev">VitePress</a> documentation site for <a href="https://github.com/tada5hi/rapiq">rapiq</a>.</b><br>
-  Published at <a href="https://rapiq.tada5hi.net">rapiq.tada5hi.net</a> · private, not published to npm.
+  Published at <a href="https://rapiq.dev">rapiq.dev</a> · private, not published to npm.
 </p>
 
 ---

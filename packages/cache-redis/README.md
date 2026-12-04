@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/cache-redis"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/cache-redis"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -134,7 +134,7 @@ new RedisCacheDriver({ client: cluster, prefix: '{rapiq}' });
 
 ## Documentation
 
-To find out more, head over to the [documentation](https://rapiq.tada5hi.net/packages/cache-redis).
+To find out more, head over to the [documentation](https://rapiq.dev/packages/cache-redis).
 
 ## License
 

@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/parser-mongo"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/parser-mongo"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -65,7 +65,7 @@ const query = parser.parse({
 }, { schema: 'user' });
 ```
 
-Only the `filters` parameter uses the mongo dialect; fields, relations, pagination and sorts accept the same input as [@rapiq/parser-simple](https://www.npmjs.com/package/@rapiq/parser-simple), and the whole thing returns the same [`Query`](https://rapiq.tada5hi.net/guide/query-ast) AST.
+Only the `filters` parameter uses the mongo dialect; fields, relations, pagination and sorts accept the same input as [@rapiq/parser-simple](https://www.npmjs.com/package/@rapiq/parser-simple), and the whole thing returns the same [`Query`](https://rapiq.dev/guide/query-ast) AST.
 
 Grammar errors (unknown `$`-operators, misplaced operators, malformed operator arguments) always throw `FiltersParseError`; field keys that fail the schema allow-list are dropped by default and throw when `throwOnFailure` is set.
 
@@ -86,7 +86,7 @@ Grammar errors (unknown `$`-operators, misplaced operators, malformed operator a
 
 ## Documentation
 
-Full guide (operator table & deviations from MongoDB): [rapiq.tada5hi.net/packages/parser-mongo](https://rapiq.tada5hi.net/packages/parser-mongo)
+Full guide (operator table & deviations from MongoDB): [rapiq.dev/packages/parser-mongo](https://rapiq.dev/packages/parser-mongo)
 
 ## License
 

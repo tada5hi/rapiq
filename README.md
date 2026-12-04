@@ -19,13 +19,13 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net"><b>Documentation</b></a>
+  <a href="https://rapiq.dev"><b>Documentation</b></a>
   ·
-  <a href="https://rapiq.tada5hi.net/guide/">Getting Started</a>
+  <a href="https://rapiq.dev/guide/">Getting Started</a>
   ·
-  <a href="https://rapiq.tada5hi.net/guide/">Guide</a>
+  <a href="https://rapiq.dev/guide/">Guide</a>
   ·
-  <a href="https://rapiq.tada5hi.net/guide/migration-v1">Migration from v1</a>
+  <a href="https://rapiq.dev/guide/migration-v1">Migration from v1</a>
 </p>
 
 ---
@@ -60,8 +60,8 @@ type User = { id: number, name: string, email: string, age: number, realm: Realm
 
 ### 1. Build 🔧 <sub>calling application</sub>
 
-[`defineQuery`](https://rapiq.tada5hi.net/guide/building-queries) takes typed input and returns a
-[Query](https://rapiq.tada5hi.net/guide/query-ast) AST: no magic value strings, every path checked against `User`.
+[`defineQuery`](https://rapiq.dev/guide/building-queries) takes typed input and returns a
+[Query](https://rapiq.dev/guide/query-ast) AST: no magic value strings, every path checked against `User`.
 
 ```typescript
 import { defineQuery } from '@rapiq/core';
@@ -86,7 +86,7 @@ codec=url-expression&fields=id,name&filter=gte(age,'18')&page[limit]=20&include=
 
 ### 2. Validate 🛡️ <sub>receiving application</sub>
 
-A [Schema](https://rapiq.tada5hi.net/guide/schemas) is the allow-list: it decides what a caller may
+A [Schema](https://rapiq.dev/guide/schemas) is the allow-list: it decides what a caller may
 ask for, per parameter.
 
 ```typescript
@@ -198,7 +198,7 @@ No TypeORM? The same query runs through [@rapiq/adapter-prisma](packages/adapter
 [@rapiq/adapter-drizzle](packages/adapter-drizzle),
 [@rapiq/adapter-sql](packages/adapter-sql) (parameterized fragments for any driver) or
 [@rapiq/adapter-memory](packages/adapter-memory) (plain arrays). Full walkthrough in the
-[docs](https://rapiq.tada5hi.net).
+[docs](https://rapiq.dev).
 
 ## Installation
 
@@ -245,7 +245,7 @@ The query scheme is based on the [JSON-API](https://jsonapi.org/format/) specifi
 | `relations` | `include` | Include related resources of the primary resource. |
 | `pagination` | `page` | Limit the number of resources returned from the entire collection. |
 | `sorts` | `sort` | Sort the resources according to one or more keys in asc/desc direction. |
-| `groups` | `group` | Group the resources by columns or UTC time buckets (opt-in, [docs](https://rapiq.tada5hi.net/guide/grouping)). |
+| `groups` | `group` | Group the resources by columns or UTC time buckets (opt-in, [docs](https://rapiq.dev/guide/grouping)). |
 | `aggregates` | `aggregate` | Count or sum per group (opt-in). |
 
 ## License

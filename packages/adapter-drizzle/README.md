@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rapiq.tada5hi.net/packages/adapter-drizzle"><b>Documentation</b></a>
+  <a href="https://rapiq.dev/packages/adapter-drizzle"><b>Documentation</b></a>
   ·
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
@@ -130,7 +130,7 @@ The merge rules behind `base` are exported as `mergeConfig(base, override)` for 
 
 ## Documentation
 
-Full guide (dialect presets, table metadata, limitations): [rapiq.tada5hi.net/packages/adapter-drizzle](https://rapiq.tada5hi.net/packages/adapter-drizzle)
+Full guide (dialect presets, table metadata, limitations): [rapiq.dev/packages/adapter-drizzle](https://rapiq.dev/packages/adapter-drizzle)
 
 ## License
 

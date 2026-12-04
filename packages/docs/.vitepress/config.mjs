@@ -7,6 +7,10 @@ export default defineConfig({
     lastUpdated: true,
     srcExclude: ['README.md'],
 
+    sitemap: {
+        hostname: 'https://rapiq.dev',
+    },
+
     head: [
         ['link', {
             rel: 'icon',
@@ -17,7 +21,7 @@ export default defineConfig({
         ['meta', { property: 'og:type', content: 'website' }],
         ['meta', { property: 'og:title', content: 'rapiq' }],
         ['meta', { property: 'og:description', content: 'One query language between client & server.' }],
-        ['meta', { property: 'og:url', content: 'https://rapiq.tada5hi.net/' }],
+        ['meta', { property: 'og:url', content: 'https://rapiq.dev/' }],
     ],
 
     themeConfig: {

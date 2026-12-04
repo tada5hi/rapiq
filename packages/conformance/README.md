@@ -19,11 +19,11 @@
 <p align="center">
   <a href="https://github.com/tada5hi/rapiq">Monorepo</a>
   ·
-  <a href="https://rapiq.tada5hi.net/guide/schemas">Schemas guide</a>
+  <a href="https://rapiq.dev/guide/schemas">Schemas guide</a>
   ·
-  <a href="https://rapiq.tada5hi.net/guide/filters">Filters guide</a>
+  <a href="https://rapiq.dev/guide/filters">Filters guide</a>
   ·
-  <a href="https://rapiq.tada5hi.net/guide/fields">Fields guide</a>
+  <a href="https://rapiq.dev/guide/fields">Fields guide</a>
   ·
   <a href="#properties">Properties</a>
   ·

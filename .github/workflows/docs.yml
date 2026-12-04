@@ -64,9 +64,11 @@ jobs:
                     name: docs-dist
                     path: ./dist
 
+            -   name: CNAME
+                run: echo "rapiq.dev" > ./dist/CNAME
+
             -   name: Deploy
                 uses: peaceiris/actions-gh-pages@v4
                 with:
                     github_token: ${{ secrets.GITHUB_TOKEN }}
                     publish_dir: ./dist
-                    cname: rapiq.tada5hi.net
