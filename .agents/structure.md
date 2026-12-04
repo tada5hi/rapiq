@@ -16,6 +16,7 @@ npm-workspaces monorepo (`packages/*`, `examples/*`) orchestrated by Nx. Every p
 | [@rapiq/adapter-prisma](../packages/adapter-prisma)                       | Library  | Adapter serializing a parsed `Query` into a Prisma `findMany` args object (pure value, no prisma dependency) |
 | [@rapiq/adapter-drizzle](../packages/adapter-drizzle)                     | Library  | Adapter serializing a parsed `Query` into a drizzle relational-queries v2 `findMany` config (pure value, no drizzle dependency) |
 | [@rapiq/adapter-memory](../packages/adapter-memory)                       | Library  | Evaluates a parsed `Query` against in-memory objects/arrays: visitors compile the AST into plain functions (predicate/comparator/projector/slicer) |
+| [@rapiq/adapter-kit](../packages/adapter-kit)                             | Library  | Shared code for adapter authors used by two or more adapters, no backend imports; applications never import it. `src/keys/`: generic key loads (`KeyResolverSet`, the `KeyLoad`/`KeyLoaded` shape, `KeyLoadSet`, parent keys, scope walk); `src/key-value/`: the row-shaped half of a key-value `IKeyResolver` (sources, flat/prefix mounts, load selection, mount, overlap checks, `BaseKeyValueResolver`) |
 | [@rapiq/cache](../packages/cache)                         | Library  | Tag-invalidated result cache: `TaggedCache` over an `ICacheDriver` (tag versions on one logical clock), `MemoryCacheDriver`, query tag derivation (`collectQueryTags`, `isCacheable`, `rememberQuery`), the TypeORM write side (`CacheInvalidationSubscriber`, behind the `@rapiq/cache/typeorm` subpath; `typeorm` as an optional type-only peer), the shared driver contract suite |
 | [@rapiq/cache-redis](../packages/cache-redis)             | Library  | Redis `ICacheDriver` for `@rapiq/cache` over `ioredis`: `RedisCacheDriver`, the write/read/invalidate steps as three Lua scripts registered through `defineCommand`; an entry is a hash (`clock`, `tags`, `value` as JSON) so the read script decodes the tag list and never the value; keys `<prefix>:e:`, `<prefix>:t:`, `<prefix>:c`; the spec suite is `describe.runIf`-gated on a live Redis at `REDIS_URL` (db 15) and runs its files sequentially, since they share that database |
 | [@rapiq/docs](../packages/docs)                           | Docs app | VitePress documentation site (rapiq.dev); private, not published    |
@@ -32,6 +33,7 @@ Foundation (no internal deps):
 
 Layer 1 (depend on core):
   @rapiq/parser-simple
+  @rapiq/adapter-kit
   @rapiq/adapter-sql
   @rapiq/adapter-memory
   @rapiq/adapter-prisma
@@ -78,6 +80,7 @@ packages/core/src/
 │   └── module.ts         # Query, IQueryVisitor (queries are built via defineQuery or parsed)
 ├── build/                # typed build layer: defineQuery + per-parameter define* factories
 │   └── parameter/        # Build*Input types + defineFields/defineFilters/… (schema-free, direct-to-AST)
+├── key-resolver/         # the key resolver seam: ScopedKey, IKeyResolver (has/filter/load/mount), resolveKey (longest relation path first), assertKeyUsage
 ├── schema/               # Schema, defineSchema(), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
@@ -126,6 +129,10 @@ packages/adapter-memory/src/
 ├── grouped/              # compileGroupedQuery/applyGroupedQuery (group, aggregate, UTC bucket truncation): the grouped parity oracle
 ├── helpers/              # value semantics (normalize/equal/compare/resolve)
 └── module.ts             # QueryVisitor + compileQuery/applyQuery/compile* helpers
+
+packages/adapter-kit/src/
+├── keys/                 # resolver-set.ts (KeyResolverSet), load-set.ts (KeyLoadSet: parent ids, merge through each load's resolver, appended-key strip, hydrate loop), parent.ts, scope.ts, types.ts (KeyLoad, KeyLoaded, KeyLoadPlan)
+└── key-value/            # mount/ (flatKeyValueMount, prefixKeyValueMount), source.ts (defineKeyValueSource defaults, key grammar), select.ts (selectKeyValueReads: loads narrow by positive names only), apply.ts (mount rows: exact names, exclusions subtracted), overlap.ts, resolver.ts (BaseKeyValueResolver)
 
 packages/cache/src/
 ├── tag.ts                # the tag vocabulary: buildCollectionTag / buildRecordTag / buildScopedTag (shared by readers and writers)
@@ -181,4 +188,5 @@ The one deviation is `@rapiq/cache`, which adds a second entry, `@rapiq/cache/ty
 - **Turning the AST into URL transport format** → `@rapiq/codec-url` (expression-default encode; deprecated explicit simple encode)
 - **Turning the AST into backend queries** → `@rapiq/adapter-sql`, `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma`, `@rapiq/adapter-drizzle`
 - **Evaluating the AST against in-memory data** → `@rapiq/adapter-memory` (predicates/comparators/projectors compiled from the AST)
+- **Serving keys that are no columns** → the `IKeyResolver` seam in `@rapiq/core`, the shared key-value rules in `@rapiq/adapter-kit`, a factory per adapter
 - **Caching a result and knowing when it went stale** → `@rapiq/cache` (tags derived from the AST + schema, versioned by a driver), `@rapiq/cache-redis` (the shared-store driver)

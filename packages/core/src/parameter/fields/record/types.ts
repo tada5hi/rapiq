@@ -45,8 +45,12 @@ export interface IField {
      *
      * The answer of the governing schema's fields hook for the name
      * `'<prefix>.*'`; never client-supplied, and never encoded onto the
-     * wire. No adapter applies it yet, so the parsers refuse a
-     * whole-prefix read whose hook answers with one.
+     * wire. It hides the keys below the prefix that fail it: the
+     * consumer's post-fetch pass enforces it on the map at the field
+     * (`@rapiq/adapter-memory`'s `applyFieldConditions`), whether a key
+     * resolver mounted the map or it is a map column. A key resolver must
+     * not drop a key by it that the pass keeps (a case-insensitive
+     * collation would): the built-in ones load every key.
      */
     readonly nameSuffixCondition?: ICondition | undefined;
 

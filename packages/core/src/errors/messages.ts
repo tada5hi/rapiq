@@ -48,7 +48,6 @@ export const ErrorMessage = {
 
     featureUnsupported: (feature: string) => `The feature ${feature} is not supported.`,
 
-    nameSuffixConditionUnsupported: (key: string) => `The whole-prefix read ${key} is not supported: name the keys below it instead.`,
 
     mergeConflict: (parameter: string) => `Merging would combine two different ${parameter} definitions.`,
 

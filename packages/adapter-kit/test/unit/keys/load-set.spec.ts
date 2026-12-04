@@ -1,0 +1,339 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import type { ObjectLiteral } from '@rapiq/core';
+import { KeyLoadSet, collectScopeRecords, normalizeParentKey } from '../../../src';
+import type { KeyLoad, KeyLoadMounter, KeyLoadPlanItem } from '../../../src';
+import { readParentKey, stripParentKey } from '../../../src/keys/parent';
+import { expectFeature } from '../key-value/utils';
+
+type Item = KeyLoadPlanItem<KeyLoad, KeyLoadMounter>;
+
+/**
+ * A load of `scope` whose mount counts the rows of each record.
+ */
+function item(scope: string, parentKey: string, log: string[]) : Item {
+    return {
+        load: { scope, parentKey },
+        resolver: {
+            mount: (entities, { rows, parentOf }) => {
+                for (const entity of entities) {
+                    entity[`${scope || 'root'}Rows`] = rows.filter((row) => row.parent === parentOf(entity)).length;
+                }
+
+                log.push(scope);
+            },
+        },
+    };
+}
+
+describe('src/keys', () => {
+    describe('parent keys', () => {
+        it('strips a parent key and reads it back for a later load', () => {
+            const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
+            const record : ObjectLiteral = { id: 1, user_id: 7 };
+
+            stripParentKey(record, 'user_id', dropped);
+
+            expect(record).toEqual({ id: 1 });
+            expect(readParentKey(record, 'user_id', dropped)).toEqual(7);
+            expect(readParentKey({ user_id: undefined }, 'user_id', dropped)).toBeUndefined();
+        });
+
+        it('normalizes a parent id', () => {
+            expect(normalizeParentKey(7)).toEqual('7');
+            expect(normalizeParentKey(7n)).toEqual('7');
+            expect(normalizeParentKey(new Uint8Array([1, 171]))).toEqual('01ab');
+            expect(normalizeParentKey('x')).toEqual('x');
+        });
+    });
+
+    describe('collectScopeRecords', () => {
+        it('answers the root records for the root scope', () => {
+            const records = [{ id: 1 }, null as unknown as ObjectLiteral];
+
+            expect(collectScopeRecords(records, '')).toEqual([{ id: 1 }]);
+        });
+
+        it('walks to-one and to-many relations, skipping a missing one', () => {
+            const realm = { id: 9 };
+            const records : ObjectLiteral[] = [
+                {
+                    id: 1,
+                    user: { id: 7, realm },
+                    users: [{ id: 7 }, { id: 8 }, 'x'],
+                },
+                { id: 2, user: null },
+                { id: 3, user: { id: 8, realm } },
+            ];
+
+            expect(collectScopeRecords(records, 'user').map((record) => record.id)).toEqual([7, 8]);
+            expect(collectScopeRecords(records, 'users').map((record) => record.id)).toEqual([7, 8]);
+            expect(collectScopeRecords(records, 'user.realm')).toEqual([realm]);
+        });
+    });
+
+    describe('KeyLoadSet', () => {
+        it('reads the parent ids of each scope and strips appended keys after the last merge', () => {
+            const log : string[] = [];
+            const root = item('', 'id', log);
+            const user = item('user', 'uid', log);
+            const set = new KeyLoadSet({
+                items: [root, user],
+                appended: [{ scope: '', key: 'id' }, { scope: 'user', key: 'uid' }],
+            });
+            const [rootItem, userItem] = set.items as [Item, Item];
+            const records : ObjectLiteral[] = [{ id: 1, user: { uid: 7 } }, { id: 2, user: { uid: 7 } }, { id: null }];
+
+            expect(set.parentIds(records, rootItem)).toEqual([1, 2]);
+            expect(set.parentIds(records, userItem)).toEqual([7]);
+
+            set.merge(records, userItem, [{ parent: 7 }]);
+
+            expect(records[0]).toEqual({ id: 1, user: { uid: 7, userRows: 1 } });
+
+            set.merge(records, rootItem, [{ parent: 1 }]);
+
+            expect(records[0]).toEqual({ rootRows: 1, user: { userRows: 1 } });
+            // a repeated load still finds the parent ids.
+            expect(set.parentIds(records, rootItem)).toEqual([1, 2]);
+            expect(log).toEqual(['user', '']);
+        });
+
+        it('keeps an appended key on a record a scope reaches that selected it', async () => {
+            // `shared` is a root record (which selected `id`) and the
+            // user of another root record (whose selection appended it).
+            const shared : ObjectLiteral = { id: 2 };
+            const records : ObjectLiteral[] = [{ id: 1, user: { id: 3 } }, { id: 4, user: shared }, shared];
+            const set = new KeyLoadSet({
+                items: [item('', 'id', []), item('user', 'id', [])],
+                appended: [{ scope: 'user', key: 'id' }],
+            });
+
+            await set.hydrate(records, async () => []);
+
+            expect(shared.id).toEqual(2);
+            expect(records[0]).toEqual({
+                id: 1, 
+                rootRows: 0, 
+                user: { userRows: 0 }, 
+            });
+        });
+
+        it('keeps an appended key on a record a selecting scope without a load reaches', async () => {
+            // `shared` is the user (whose selection appended `id` for
+            // the load) and the actor (whose selection read `id` and
+            // needs no load) of one record.
+            const shared : ObjectLiteral = { id: 7 };
+            const records : ObjectLiteral[] = [{ user: shared, actor: shared }, { user: { id: 8 } }];
+            const set = new KeyLoadSet({
+                items: [item('user', 'id', [])],
+                appended: [{ scope: 'user', key: 'id' }],
+                selected: [{ scope: 'actor', key: 'id' }],
+            });
+
+            await set.hydrate(records, async () => []);
+
+            expect(records[0]!.actor).toEqual({ id: 7, userRows: 0 });
+            expect(records[1]).toEqual({ user: { userRows: 0 } });
+        });
+
+        it('counts only the scopes the plan names as selecting a key, once it names them', async () => {
+            // `shared` is a root record and the user of another one; the
+            // root selection lacks `id`, so the user's append is
+            // stripped from it too.
+            const shared : ObjectLiteral = { id: 2 };
+            const records : ObjectLiteral[] = [{ name: 'a', user: shared }, shared];
+            const set = new KeyLoadSet({
+                items: [item('user', 'id', [])],
+                appended: [{ scope: 'user', key: 'id' }],
+                selected: [],
+            });
+
+            await set.hydrate(records, async () => []);
+
+            expect(shared).toEqual({ userRows: 0 });
+        });
+
+        it('hydrates load by load, skipping a load without parent ids', async () => {
+            const log : string[] = [];
+            const set = new KeyLoadSet({
+                items: [item('', 'id', log), item('user', 'uid', log)],
+                appended: [{ scope: '', key: 'id' }],
+            });
+            const records : ObjectLiteral[] = [{ id: 1 }];
+            const fetched : unknown[][] = [];
+
+            await set.hydrate(records, async (_item, ids) => {
+                fetched.push(ids);
+
+                return [{ parent: 1 }];
+            });
+
+            expect(fetched).toEqual([[1]]);
+            expect(records).toEqual([{ rootRows: 1 }]);
+            expect(log).toEqual(['', 'user']);
+
+            await expect(new KeyLoadSet({ items: [item('', 'id', log)], appended: [] }).hydrate([], async () => [])).resolves.toBeUndefined();
+        });
+
+        it('merges an item of its plan, and refuses an item it does not hold', () => {
+            const log : string[] = [];
+            const root = item('', 'id', log);
+            const set = new KeyLoadSet({ items: [root], appended: [{ scope: '', key: 'id' }] });
+            const records : ObjectLiteral[] = [{ id: 1 }];
+
+            expect(set.items).toEqual([root]);
+
+            set.merge(records, root, [{ parent: 1 }]);
+
+            // the last merge stripped the appended key.
+            expect(records).toEqual([{ rootRows: 1 }]);
+
+            expectFeature(() => set.merge(records, item('', 'id', log), []), 'key-load:item');
+        });
+
+        it('keeps the appended keys of a later round until its last load merged', async () => {
+            const seen : unknown[] = [];
+            const watch : Item = {
+                load: { scope: '', parentKey: 'id' },
+                resolver: {
+                    mount: (entities) => {
+                        seen.push(entities.map((entity) => entity.id));
+                    },
+                },
+            };
+            const set = new KeyLoadSet({
+                items: [item('', 'id', []), watch],
+                appended: [{ scope: '', key: 'id' }],
+            });
+
+            await set.hydrate([{ id: 1 }], async () => []);
+
+            // the next page, read through the same plan.
+            const page : ObjectLiteral[] = [{ id: 2 }];
+
+            await set.hydrate(page, async () => []);
+
+            expect(seen).toEqual([[1], [2]]);
+            expect(page).toEqual([{ rootRows: 0 }]);
+        });
+
+        it('settles after an asynchronous mount', async () => {
+            const set = new KeyLoadSet({
+                items: [{ load: { scope: '', parentKey: 'id' }, resolver: { mount: async () => undefined } }],
+                appended: [{ scope: '', key: 'id' }],
+            });
+            const records : ObjectLiteral[] = [{ id: 1, name: 'a' }];
+            const output = set.merge(records, set.items[0]!, []);
+
+            expect(records).toEqual([{ id: 1, name: 'a' }]);
+            await output;
+            expect(records).toEqual([{ name: 'a' }]);
+        });
+
+        /**
+         * A load set of one root load whose mount records the `id` each
+         * record carries once `release()` lets it finish.
+         */
+        function deferred() {
+            const releases : (() => void)[] = [];
+            const seen : unknown[] = [];
+            const set = new KeyLoadSet({
+                items: [{
+                    load: { scope: '', parentKey: 'id' },
+                    resolver: {
+                        mount: (entities) => new Promise<void>((resolve) => {
+                            releases.push(() => {
+                                seen.push(entities.map((entity) => entity.id));
+                                resolve();
+                            });
+                        }),
+                    },
+                }],
+                appended: [{ scope: '', key: 'id' }],
+            });
+
+            return {
+                set,
+                seen,
+                release: (index: number) => releases[index]!(),
+            };
+        }
+
+        it('refuses a merge while an asynchronous mount of the set is unfinished', async () => {
+            const {
+                set,
+                seen,
+                release,
+            } = deferred();
+            const records : ObjectLiteral[] = [{ id: 1, name: 'a' }];
+
+            const first = set.merge(records, set.items[0]!, []);
+
+            expectFeature(() => set.merge(records, set.items[0]!, []), 'key-load:overlap');
+            // hydrate() is refused before it fetches.
+            await expect(set.hydrate(records, async () => expect.unreachable()))
+                .rejects.toMatchObject({ feature: 'key-load:overlap' });
+
+            release(0);
+            await first;
+
+            // the first mount still read the parent key, then stripped it.
+            expect(seen).toEqual([[1]]);
+            expect(records).toEqual([{ name: 'a' }]);
+        });
+
+        it('refuses a merge or a second hydrate while a hydrate of the set runs', async () => {
+            const set = new KeyLoadSet({
+                items: [{
+                    load: { scope: '', parentKey: 'id' },
+                    resolver: { mount: () => undefined },
+                }],
+                appended: [],
+            });
+            const records : ObjectLiteral[] = [{ id: 1 }];
+            const { promise: fetched, resolve: releaseFetch } = Promise.withResolvers<ObjectLiteral[]>();
+
+            const running = set.hydrate(records, () => fetched);
+
+            expectFeature(() => set.merge(records, set.items[0]!, []), 'key-load:overlap');
+            await expect(set.hydrate(records, async () => expect.unreachable()))
+                .rejects.toMatchObject({ feature: 'key-load:overlap' });
+
+            releaseFetch([]);
+            await running;
+
+            // the set is free again once the hydrate finished.
+            await expect(set.hydrate(records, async () => [])).resolves.toBeUndefined();
+        });
+
+        it('merges again in the next round once the asynchronous mount finished', async () => {
+            const {
+                set,
+                seen,
+                release,
+            } = deferred();
+            const page : ObjectLiteral[] = [{ id: 1 }];
+            const next : ObjectLiteral[] = [{ id: 2 }];
+
+            const first = set.merge(page, set.items[0]!, []);
+
+            release(0);
+            await first;
+
+            const second = set.merge(next, set.items[0]!, []);
+
+            release(1);
+            await second;
+
+            expect(seen).toEqual([[1], [2]]);
+            expect(page).toEqual([{}]);
+            expect(next).toEqual([{}]);
+        });
+    });
+});

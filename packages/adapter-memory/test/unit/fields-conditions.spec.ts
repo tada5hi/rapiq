@@ -10,9 +10,13 @@ import {
     Field,
     FieldOperator,
     Fields,
+    ITSELF,
     Query,
     and,
     eq,
+    not,
+    or,
+    startsWith,
 } from '@rapiq/core';
 import {
     applyFieldConditions,
@@ -253,6 +257,16 @@ describe('applyFieldConditions', () => {
         }
     });
 
+    it('should conjoin the conditions of two nodes of one field', () => {
+        const output = applyFieldConditions(new Fields([
+            new Field('id'),
+            new Field('secret', undefined, eq('kind', 'public')),
+            new Field('secret', undefined, eq('id', 2)),
+        ]), records);
+
+        expect(output.map((record) => Object.hasOwn(record, 'secret'))).toEqual([false, false]);
+    });
+
     it('should not project, only redact', () => {
         // the SQL backends project the columns themselves; the helper
         // only strips the values a gate hides.
@@ -386,5 +400,77 @@ describe('applyFieldConditions', () => {
         expect(redacted).toBeInstanceOf(UserEntity);
         expect(redacted).not.toHaveProperty('email');
         expect((redacted as UserEntity).display).toEqual('#1');
+    });
+});
+
+describe('name suffix conditions of whole-prefix reads', () => {
+    const users = [
+        {
+            id: 1,
+            attributes: {
+                department: 'sales',
+                salary: '100',
+                'app.theme': 'dark',
+                App: 'x',
+            },
+        },
+        { id: 2, attributes: null },
+        { id: 3, user: { attributes: { department: 'hr', salary: '90' } } },
+    ];
+
+    const nameSuffixCondition = or(startsWith(ITSELF, 'app.'), and(not(eq(ITSELF, 'salary')), not(eq(ITSELF, 'app'))));
+
+    it('should keep only the keys of the map the name suffix condition passes, case-sensitively', () => {
+        const output = applyFieldConditions(new Fields([new Field('id'), new Field('attributes', undefined, undefined, nameSuffixCondition)]), users);
+
+        expect(output[0]).toEqual({
+            id: 1,
+            attributes: {
+                department: 'sales', 
+                'app.theme': 'dark', 
+                App: 'x', 
+            }, 
+        });
+        expect(output[1]).toBe(users[1]);
+        expect(users[0]!.attributes).toHaveProperty('salary');
+    });
+
+    it('should conjoin the name suffix conditions of two reads of one map', () => {
+        const output = applyFieldConditions(new Fields([
+            new Field('id'),
+            new Field('attributes', undefined, undefined, not(eq(ITSELF, 'salary'))),
+            new Field('attributes', undefined, undefined, not(eq(ITSELF, 'app.theme'))),
+        ]), users);
+
+        expect(output[0]).toEqual({ id: 1, attributes: { department: 'sales', App: 'x' } });
+
+        const { data } = applyQuery(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('attributes', undefined, undefined, not(eq(ITSELF, 'salary'))),
+                new Field('attributes', undefined, undefined, not(eq(ITSELF, 'app.theme'))),
+            ]),
+        }), users.slice(0, 1));
+
+        expect(data).toEqual([{ id: 1, attributes: { department: 'sales', App: 'x' } }]);
+    });
+
+    it('should apply the name suffix condition of a read below a relation', () => {
+        const output = applyFieldConditions(new Fields([new Field('user.attributes', undefined, undefined, not(eq(ITSELF, 'salary')))]), users);
+
+        expect(output[2]).toEqual({ id: 3, user: { attributes: { department: 'hr' } } });
+    });
+
+    it('should apply the name suffix condition while projecting', () => {
+        const { data } = applyQuery(new Query({ fields: new Fields([new Field('id'), new Field('attributes', undefined, undefined, not(eq(ITSELF, 'salary')))]) }), users.slice(0, 1));
+
+        expect(data).toEqual([{
+            id: 1,
+            attributes: {
+                department: 'sales', 
+                'app.theme': 'dark', 
+                App: 'x', 
+            }, 
+        }]);
     });
 });

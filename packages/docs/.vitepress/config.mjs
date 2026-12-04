@@ -84,6 +84,7 @@ export default defineConfig({
                         { text: 'Merging & Composition', link: '/guide/merging-queries' },
                         { text: 'Error Handling', link: '/guide/errors' },
                         { text: 'The Query AST', link: '/guide/query-ast' },
+                        { text: 'Key Resolvers', link: '/guide/key-resolvers' },
                     ],
                 },
                 {
@@ -145,6 +146,7 @@ export default defineConfig({
                         { text: '@rapiq/adapter-prisma', link: '/packages/adapter-prisma' },
                         { text: '@rapiq/adapter-drizzle', link: '/packages/adapter-drizzle' },
                         { text: '@rapiq/adapter-memory', link: '/packages/adapter-memory' },
+                        { text: '@rapiq/adapter-kit', link: '/packages/adapter-kit' },
                     ],
                 },
                 {

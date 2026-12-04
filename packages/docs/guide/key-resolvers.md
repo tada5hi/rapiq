@@ -1,0 +1,73 @@
+# Key Resolvers
+
+A schema declares which keys a client may request; where a key is stored is the adapter's business. Most keys are columns of the record. Some are not: a user's `locale` stored as a row of a `user_settings` table, or every key below a [wildcard](/guide/schemas#wildcards) such as `attributes.*` stored as `(name, value)` rows. A **key resolver** is the seam through which an adapter serves such keys: you pass a list of them to the adapter as its `keyResolvers` option, built by the adapter's own factories for the storage it can read.
+
+## The contract
+
+`@rapiq/core` defines the contract; it knows nothing about rows or tables.
+
+```typescript
+import type { ConditionPlan, ICondition, MaybeAsync, ObjectLiteral } from '@rapiq/core';
+
+type ScopedKey = { scope: string, name: string }; // scope '' = root, 'user', 'role.users'
+
+type KeyRead = ScopedKey & {
+    exclude?: boolean,
+    // which keys below the prefix a whole-prefix read returns
+    nameSuffixCondition?: ICondition,
+};
+
+type KeyLoadRequest = {
+    keys: KeyRead[],   // the claimed keys of the fieldset, included and excluded
+    scopes: string[],  // the scopes the read returns without a fieldset
+};
+
+interface IKeyResolver<CONTEXT = unknown, FRAGMENT = unknown, LOAD = unknown, LOADED = unknown> {
+    // is this key mine? false: the adapter treats it as a column
+    has(key: ScopedKey, context: CONTEXT): boolean;
+    // a filter leaf on a claimed key: the backend fragment
+    filter(key: ScopedKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
+    // a record read: the batched loads it needs
+    load(request: KeyLoadRequest, context: CONTEXT): LOAD;
+    // write what one load read onto the records of its scope
+    mount(entities: ObjectLiteral[], loaded: LOADED): MaybeAsync<void>;
+    // optional: check the declaration once, when the adapter is constructed
+    validate?(resolvers: readonly IKeyResolver<CONTEXT>[], context: CONTEXT): void;
+}
+```
+
+Each backend fixes the generics once: the context it renders in, the fragment a filter leaf becomes, the loads a record read runs and what it hands to `mount` for one of them. The context reaches `has` too, so a resolver can tell which records a scope addresses (the entity a relation path of the query reaches, say).
+
+A `ScopedKey` reads a query key in the records it belongs to: `user.locale` is `{ scope: 'user', name: 'locale' }` when `user` is a relation of the root, `attributes.app.theme` is `{ scope: '', name: 'attributes.app.theme' }`. The adapter splits a key by the relation paths it knows, longest first, never at its last dot alone, and asks its resolvers about each reading in turn (`resolveKey()`); two resolvers claiming one reading are a configuration fault (`featureUnsupported('key-resolver:overlap')`). A resolver that can tell such a fault from its declaration alone implements `validate`, which the adapter runs once when it is constructed, so the fault surfaces at boot rather than on the first request reading the key.
+
+A claimed key is only known once loaded, after the record was read, so it is refused for a sort, a group and an aggregate (`assertKeyUsage()`: `featureUnsupported('sorts:key-resolver')`, `groups:key-resolver`, `aggregates:key-resolver`). A field's [condition](/guide/fields#row-scoped-fields), which hides the field's value on some rows, is refused only when one of its operands reads a claimed key (`fields:condition-key-resolver`). An operand is a key of the records the field is read from, so only a claim in their scope or a relation below it counts: a resolver serving the root key `user.locale` does not refuse a condition of `user.email` reading `locale`. An operand `ITSELF` addresses the record itself and is fine, and an excluded field's condition never runs.
+
+## What a record read loads
+
+The adapters agree on what a read loads and which keys it returns, so a query returns the same keys from every backend. A load may fetch more keys than the read returns; the mount and the post-fetch pass drop the rest:
+
+- A scope read **without a fieldset** (the root, or an included relation) loads every name a resolver serves there as a closed set.
+- A **fieldset** loads only the names it requests; a fieldset of columns only loads none.
+- **Exclusions** subtract from the keys a read returns. A read of a closed set requests fewer names; a whole-prefix load still fetches the excluded keys, and the mount skips them.
+- A relation **joined only for a filter** loads nothing.
+- A **whole-prefix read** (`fields=attributes`, with `'attributes.*'` allowed) fetches every key below the prefix. The map it returns omits the excluded names and, after the post-fetch pass, the keys failing its name suffix condition. A read without a fieldset never loads a prefix.
+
+## Hidden keys are hidden after the fetch
+
+A whole-prefix read may carry a [name suffix condition](/guide/fields#wildcards), which hides the keys below the prefix that fail it. A load never narrows by it, and never by an exclusion either: under a case-insensitive collation or `LIKE`, `not like 'app.%'` would drop a key `APP.secret` that the condition `not(startsWith(ITSELF, 'app.'))` keeps. A load narrows only by the names a read requests (`in (<names>)`), and the mount takes only the exact requested names. The keys are hidden by the same post-fetch pass that hides field values, `applyFieldConditions` of `@rapiq/adapter-memory`, which compares them case-sensitively. So whenever `hasFieldConditions(query)` is true, run it after the fetch and after the resolvers mounted their keys:
+
+```typescript
+import { hasFieldConditions } from '@rapiq/core';
+import { applyFieldConditions } from '@rapiq/adapter-memory';
+
+const { hydrate } = adapter.execute(query);
+const entities = await queryBuilder.getMany();
+
+await hydrate(entities);
+
+const data = hasFieldConditions(query) ?
+    applyFieldConditions(query.fields, entities) :
+    entities;
+```
+
+The shared, row-shaped half of these rules lives in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their key-value factories on.

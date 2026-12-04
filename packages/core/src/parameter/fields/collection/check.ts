@@ -19,18 +19,22 @@ export function isFields(input: unknown) : input is IFields {
 }
 
 /**
- * Whether any field of the selection carries a visibility condition
- * (see `IField.condition`). The condition is only applied while projecting
- * by `@rapiq/adapter-memory`; the SQL backends fetch the column for every row
- * and rely on the consumer running the fetched rows through
+ * Whether any field of the selection carries a per-row condition (see
+ * `IField.condition`, hiding its value on some rows), or a whole-prefix
+ * read a name suffix condition (`IField.nameSuffixCondition`, hiding some
+ * keys below the prefix). Both are only applied while projecting by
+ * `@rapiq/adapter-memory`; the other backends fetch the column for every
+ * row (and a map with every key, whatever a key resolver's load
+ * narrowed) and rely on the consumer running the fetched rows through
  * `applyFieldConditions` before serializing them. This is the check a
- * response path can assert on to guarantee no gated column ships
+ * response path can assert on to guarantee no hidden value or key ships
  * unredacted.
  */
 export function hasFieldConditions(input: IFields | { fields: IFields }) : boolean {
     const fields = isFields(input) ? input : input.fields;
 
     return fields.value.some(
-        (field) => typeof field.condition !== 'undefined',
+        (field) => typeof field.condition !== 'undefined' ||
+            typeof field.nameSuffixCondition !== 'undefined',
     );
 }

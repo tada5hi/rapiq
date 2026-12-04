@@ -55,7 +55,6 @@ Most parser parameters throw subclasses of `ParseError` when `throwOnFailure` is
 | `KEY_NOT_ALLOWED` | key outside the schema's allow-list |
 | `KEY_PATH_NOT_ALLOWED` | relation path rejected by an allow-list or the relations context |
 | `KEY_VALIDATE_REJECTED` | key rejected by a schema [`validate` hook](/guide/schemas#validate-hooks-parse-context) |
-| `FEATURE_UNSUPPORTED` | a requested [whole-prefix read](/guide/fields#wildcards) whose `fields` hook answers a name suffix condition (hiding some keys below the prefix), refused while no adapter applies one |
 | `KEY_COMBINATION_NOT_INDEXED` | `filters` or `sorts` combination an [`indexed` schema](/guide/schemas#indexes)'s declared indexes cannot serve |
 | `KEY_INVALID` | syntactically invalid key under an open schema |
 | `KEY_PATH_INVALID` | unresolvable relation path |
@@ -98,6 +97,8 @@ try {
 ```
 
 `error.feature` is `undefined` for every other `AdapterError` factory (`operatorUnsupported`, `conditionDetached`). Grouped queries add their own tags (`groups`, `groups:bucket`, `aggregates:fan-out`, ...), listed in [Grouping & Aggregates](/guide/grouping#errors).
+
+A [key resolver](/guide/key-resolvers) adds its own tags. A claimed key used where only a column works is refused by every adapter: `sorts:key-resolver`, `groups:key-resolver`, `aggregates:key-resolver`, and `fields:condition-key-resolver` for a field condition reading one as an operand. The rest are server configuration faults, raised when the adapter or the resolver is constructed or a key is resolved: `key-resolver:overlap` (two resolvers claim one key), and for the key-value factories `key-value:keys-or-prefix`, `key-value:key` (a flat key that is no undotted free-form key), `key-value:prefix` (no valid wildcard prefix), and `key-value:overlap` (two sources of one owner serve one name, or a source serves a name its owner stores itself). A load set of `@rapiq/adapter-kit` refuses an adapter's misuse with `key-load:item` (an item of another plan) and `key-load:overlap` (a merge while an asynchronous mount of the set is unfinished). Each is a **500**: none carries an issue trace.
 
 ### Codec dispatch
 

@@ -14,6 +14,7 @@
         "packages/adapter-prisma": { "component": "adapter-prisma" },
         "packages/adapter-drizzle": { "component": "adapter-drizzle" },
         "packages/adapter-memory": { "component": "adapter-memory" },
+        "packages/adapter-kit": { "component": "adapter-kit" },
         "packages/cache": { "component": "cache" },
         "packages/cache-redis": { "component": "cache-redis" }
     },
@@ -36,7 +37,8 @@
                 "adapter-typeorm",
                 "adapter-prisma",
                 "adapter-drizzle",
-                "adapter-memory"
+                "adapter-memory",
+                "adapter-kit"
             ]
         }
     ],

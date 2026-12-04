@@ -112,9 +112,14 @@ export class AdapterError extends BaseError {
         });
     }
 
-    static featureUnsupported(feature: string) {
+    /**
+     * A capability the adapter lacks (`feature`, a tag such as
+     * `sorts:key-resolver`), or a server configuration it refuses;
+     * `message` names the cause when the tag alone does not.
+     */
+    static featureUnsupported(feature: string, message?: string) {
         return new this({
-            message: `The feature ${feature} is not supported by this adapter.`,
+            message: message || `The feature ${feature} is not supported by this adapter.`,
             code: ErrorCode.FEATURE_UNSUPPORTED,
             feature,
         });

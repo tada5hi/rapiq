@@ -9,6 +9,7 @@
     "packages/adapter-prisma": "2.6.0",
     "packages/adapter-drizzle": "2.6.0",
     "packages/adapter-memory": "2.6.0",
+    "packages/adapter-kit": "2.6.0",
     "packages/cache": "0.2.2",
     "packages/cache-redis": "0.1.4"
 }
