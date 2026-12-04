@@ -6,7 +6,7 @@
  */
 
 import type { IQuery, ObjectLiteral } from '@rapiq/core';
-import { defineQuery } from '@rapiq/core';
+import { defineQuery, eq } from '@rapiq/core';
 import type { DataSource } from 'typeorm';
 import { TypeormAdapter } from '../../src';
 import { Activity, ActivityTag } from '../data/entity/activity';
@@ -102,5 +102,38 @@ describe('src/adapter/module.ts (joined pagination, rapiq#1038)', () => {
         for (const row of rows) {
             expect(row.amount).toBeUndefined();
         }
+    });
+
+    it('should page sorted by a column of a narrowed relation', async () => {
+        const [rows, total] = await read(defineQuery<ObjectLiteral>({
+            fields: ['id', 'name', 'realm.id'],
+            filters: eq('realm.name', 'master'),
+            relations: ['realm'],
+            sorts: ['realm.name', '-amount'],
+            pagination: { limit: 2 },
+        }));
+
+        expect(total).toBe(2);
+        expect(rows.map((row) => row.name)).toEqual(['third', 'first']);
+
+        for (const row of rows) {
+            expect(row.realm.id).toBeDefined();
+            expect(row.realm.name).toBeUndefined();
+        }
+    });
+
+    it('should leave a joined page that needs no projection untouched', async () => {
+        const queryBuilder = dataSource.getRepository(Activity).createQueryBuilder('activity');
+        const adapter = new TypeormAdapter({ queryBuilder });
+
+        adapter.execute(defineQuery<ObjectLiteral>({
+            relations: ['realm'],
+            sorts: ['-amount'],
+            pagination: { limit: 2 },
+        }));
+
+        // only raw projections carry an explicit output alias
+        expect(queryBuilder.expressionMap.selects.filter((select) => select.aliasName)).toEqual([]);
+        expect((await queryBuilder.getMany()).map((row) => row.name)).toEqual(['third', 'second']);
     });
 });
