@@ -74,7 +74,7 @@ assertSchemaMatchesTable(schema, datamodel, 'users');
 // throws SchemaTableMismatchError carrying EVERY offending key
 ```
 
-Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). Pass the adapter's `keyResolvers` as a fourth argument (`{ keyResolvers }`) to accept the keys they serve (see [Key resolvers](#key-resolvers)); a `relations.keyValue` declaration no resolver serves is reported.
+Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). Pass the adapter's `keyResolvers` as a fourth argument (`{ keyResolvers }`) to accept the keys they serve (see [Key resolvers](#key-resolvers)); a served prefix is no relation, so a `relations.allowed` entry naming one is reported.
 
 ## Parameter mapping
 
@@ -239,7 +239,7 @@ A requested key adds the relation of rows to `with`, restricted to the requested
 
 The relation of rows belongs to the load: a query that loads it itself (an include of it, a field below it, or a field condition reading it) or a `base` whose `with` loads it at the level of a load is refused with `featureUnsupported('key-value:relation-selected')`, since the load would replace that entry and `hydrate` remove it. A `base` loading the relation where no load reads it is left alone.
 
-A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`) and as an operand of a field condition (`fields:condition-key-resolver`). `assertSchemaMatchesTable(schema, datamodel, table, { keyResolvers })` accepts the names and wildcard entries the resolvers of the table serve (a wildcard entry must name a column or the prefix of one of them); a served name in `sorts` is a mismatch.
+A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`), as an operand of a field condition (`fields:condition-key-resolver`) and as an include (`relations:key-resolver`: a prefix is no relation, read it with `fields=attributes`). `assertSchemaMatchesTable(schema, datamodel, table, { keyResolvers })` accepts the names and wildcard entries the resolvers of the table serve (a wildcard entry must name a column or the prefix of one of them); a served name in `sorts` is a mismatch.
 
 ## Limitations
 
@@ -253,8 +253,6 @@ Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEA
 - **groups and aggregates**: `execute` refuses a [grouped query](/guide/grouping) with `featureUnsupported('groups')`; the relational query API has no grouping.
 
 `exists()` on a to-many relation is constantly true: it asks whether a *value is present*, and a collection is possibly empty, never absent. That matches [@rapiq/adapter-memory](/packages/adapter-memory).
-
-Until `relations.keyValue` is removed, a [key-value relation](/guide/relations#key-value-relations) is served by a [key resolver](#key-resolvers) with that `prefix`: an include of it reads the whole map, and `assertSchemaMatchesTable` reports one no resolver serves, since it would otherwise be read as an ordinary relation, its keys as columns of the side table. A relation carrying a parser-bound deferred check (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`. Prefer an `'attributes.*'` wildcard entry.
 
 ## Verification
 

@@ -215,11 +215,11 @@ The [`ITSELF` marker](/guide/filters#operators) (an `elemMatch` interior conditi
 
 The [`size` operator](/guide/filters#operators) has no SQL rendering either: an array-length check needs per-dialect JSON-array support (`json_array_length` on Postgres/SQLite, `JSON_LENGTH` on MySQL, `cardinality` for Postgres arrays). Both `@rapiq/adapter-sql` and `@rapiq/adapter-typeorm` throw a typed `AdapterError` (`ErrorCode.FEATURE_UNSUPPORTED`); evaluate such filters with [`@rapiq/adapter-memory`](/packages/adapter-memory) in the meantime.
 
-## Field visibility gates
+## Field conditions {#field-visibility-gates}
 
-A schema's `fields` [validate hook](/guide/schemas#condition-verdicts) may gate a column with a condition, meaning *visible only on rows satisfying it*. The rendered SQL cannot express that: a selection stays a bare escaped column, so the column is projected for **every** row and the gate has to be enforced on the fetched rows.
+A schema's `fields` [validate hook](/guide/schemas#condition-verdicts) may answer for a column with a condition, meaning *visible only on rows satisfying it*. The rendered SQL cannot express that: a selection stays a bare escaped column, so the column is projected for **every** row and the condition has to be applied to the fetched rows.
 
-The gate is compiled from the same AST the adapter walks, so the helper that applies it lives in [`@rapiq/adapter-memory`](/packages/adapter-memory), the package that evaluates conditions against plain objects. Install it alongside this one when a schema gates a field:
+The condition is compiled from the same AST the adapter walks, so the helper that applies it lives in [`@rapiq/adapter-memory`](/packages/adapter-memory), the package that evaluates conditions against plain objects. Install it alongside this one when a schema puts a condition on a field:
 
 ```typescript
 import { applyFieldConditions } from '@rapiq/adapter-memory';
@@ -230,7 +230,7 @@ const rows = await driver.query(assemble(fragments));
 const output = applyFieldConditions(query.fields, rows);
 ```
 
-`compileFieldConditions(query.fields)` is the single-record form: it compiles the gates once into a reusable `(record) => redacted` function. Skipping this step fails open: consumers receive the gated column unredacted.
+`compileFieldConditions(query.fields)` is the single-record form: it compiles the conditions once into a reusable `(record) => redacted` function. Skipping this step fails open: consumers receive the column unredacted on every row.
 
 ## Key resolvers {#key-value-tables}
 
@@ -275,7 +275,7 @@ A key reads in the records of the longest relation path it starts with (`user.lo
 A served key in `fields` is not a column of `columns`: it is read through `fragments.loads`, one follow-up read per resolver and scope:
 
 - A scope (the root, or an included relation) read without a fieldset loads every name of `keys`.
-- A fieldset loads only the names it requests; a fieldset of columns only loads none. A served name of a relation (`user.locale`) loads for that relation even without an include, while a relation joined only for a filter loads nothing. An include of a served key below a relation (`new Relation('user.attributes')` in a hand-built query) is refused with `featureUnsupported('relations:key-resolver')`: nothing joins the relation for its parent key.
+- A fieldset loads only the names it requests; a fieldset of columns only loads none. A served name of a relation (`user.locale`) loads for that relation even without an include, while a relation joined only for a filter loads nothing.
 - Exclusions subtract from the keys a read returns.
 - A whole-prefix read (`fields=attributes`, with `'attributes.*'` allowed) fetches every key below the prefix, and `merge` mounts every one but the excluded; a read without a fieldset never loads a prefix. The post-fetch pass hides the keys its [name suffix condition](/guide/fields#wildcards) fails: run `applyFieldConditions` of `@rapiq/adapter-memory` on the merged records whenever `hasFieldConditions(query)`, as for the field conditions.
 
@@ -292,7 +292,7 @@ for (const load of fragments.loads || []) {
 }
 ```
 
-`fragments.loads` exists only when `keyResolvers` is configured. Each `SqlLoadStatement` carries its `scope` (the relation path whose records it mounts onto, `''` for the root) and `names` (unset for every row). `parentIds(records)` reads the distinct parent ids of the scope's records reached from the root records: for a relation, the caller nests each related record under its relation property (`{ id, user: { id } }`, an array for a to-many relation), as an ORM hydrates them. `build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them (a requested flat name without a row mounts `null`; a prefix mounts a map, `{}` without rows, a requested key without a row absent). `merge` returns `void | Promise<void>`: a Promise only when the deferred check of a key-value relation (below) answers asynchronously, so await it before the next merge and before reading the records: a merge while an earlier one is still mounting is refused with `featureUnsupported('key-load:overlap')`. A parent key the adapter appended to `columns` only for the loads stays on the records until the last load of the execute has merged, in whatever order the loads run; that last merge removes it, except from a record that a scope selecting the key on its own also reaches (one object nested as both `user` and `actor`, the actor's fieldset picking `id`, keeps its `id`). `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
+`fragments.loads` exists only when `keyResolvers` is configured. Each `SqlLoadStatement` carries its `scope` (the relation path whose records it mounts onto, `''` for the root) and `names` (unset for every row). `parentIds(records)` reads the distinct parent ids of the scope's records reached from the root records: for a relation, the caller nests each related record under its relation property (`{ id, user: { id } }`, an array for a to-many relation), as an ORM hydrates them. `build(parentIds)` returns the statement and its parameters, `merge(records, rows)` decodes the rows and mounts them (a requested flat name without a row mounts `null`; a prefix mounts a map, `{}` without rows, a requested key without a row absent). `merge` returns `void | Promise<void>`: a Promise only when a custom resolver mounts asynchronously, so await it before the next merge and before reading the records: a merge while an earlier one is still mounting is refused with `featureUnsupported('key-load:overlap')`. A parent key the adapter appended to `columns` only for the loads stays on the records until the last load of the execute has merged, in whatever order the loads run; that last merge removes it, except from a record that a scope selecting the key on its own also reaches (one object nested as both `user` and `actor`, the actor's fieldset picking `id`, keeps its `id`). `build` binds every given parent id in one `IN` list: fine for a paginated read, while an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 
 The resolver's `condition` and the `condition` an `encode` result carries are ordinary rapiq conditions (`eq`, `inArray`, `and`, `eq(column, null)`, ...) whose fields are columns of the side table; they render through the same plan rules as a filter. The resolver's `condition` restricts its rows in the loads and in the filters alike. An `encode` result's `condition` qualifies only the row matching that one filter operand (`eq('valueType', 'boolean')` next to the stored `'true'`) and never restricts a load. Both are server-authored (a partition or a type tag), so they always compare case-sensitively, whatever the execute's `caseSensitive`: `"kind" = ?`, never `lower("kind")`, so the side table's `(kind, name, fk)` key can serve the correlation. Only the comparison of a served key's value follows the fold policy.
 
@@ -300,9 +300,9 @@ A wildcard over a column (`'prefs.*'` for a JSON column `prefs`) needs no resolv
 
 `SqlKeyContext`, `SqlKeyLoad`, `SqlKeyResolver`, `BaseKeyTableResolver`, `isKeyTableResolver` and the sub-adapter methods `setKeyResolvers`, `keyContext` and `planKeyLoads` are for adapter authors and may change in a minor release; the resolver set and the load set they use (`KeyResolverSet`, `KeyLoadSet`) live in [`@rapiq/adapter-kit`](/packages/adapter-kit). `keyTableResolver()` and `fragments.loads` are the stable surface.
 
-### Key-value relations {#key-value-relations}
+### A served prefix is no relation {#key-value-relations}
 
-Until `relations.keyValue` is removed, a key-value relation declared on a schema (`include=attributes`, `fields[attributes]=department`) is served by a resolver with that `prefix`: the relation is never joined, an include of it reads the whole map through the relation's deferred check (`Relation.keyValueGate`, bound by the parser from the parent schema's fields hook, called with `attributes.<key>`) unless the fieldset names keys of it, and one traversing it (`elemMatch('attributes', ...)`) is refused. Prefer an `'attributes.*'` wildcard entry: see [wildcards](/guide/schemas#wildcards).
+A prefix is read whole through the fieldset (`fields=attributes`), never through an include: an include naming a served key (`include=attributes`, `include=attributes.x`, or `user.attributes` below a relation) is refused with `featureUnsupported('relations:key-resolver')`, which the parsers never produce, since they refuse an include of a [wildcard prefix](/guide/schemas#wildcards) themselves. A traversal of one (`elemMatch('attributes', ...)` in a hand-built query) is refused too. The former `relations.keyValue` declaration is gone; see the [migration note](/guide/relations#key-value-relations).
 
 ## Grouped queries {#grouped-queries}
 

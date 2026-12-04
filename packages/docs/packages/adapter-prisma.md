@@ -136,7 +136,7 @@ Prisma 7 prunes every runtime datamodel to names and kinds (`Prisma.dmmf` includ
 
 Prisma rejects `select` and `include` on the same level, so the adapter emits exactly one of them per level: a level that picks fields is projected sparsely with `select`, a level that only widens with relations uses `include`. An explicitly included relation without direct picks is hydrated whole; a per-relation fieldset (direct `relation.field` picks) narrows the include to exactly those columns, matching the projection contract of [@rapiq/adapter-memory](/packages/adapter-memory) ([#847](https://github.com/tada5hi/rapiq/issues/847)). Picks belonging to a deeper relation never narrow the traversed prefix.
 
-Every column a [field visibility gate](/guide/schemas#condition-verdicts) reads is force-projected into the `select` (the gates themselves are enforced post-fetch via `@rapiq/adapter-memory`'s `applyFieldConditions`, exactly as with the SQL backends). Those operand entries never narrow an include: behind a pick-free whole relation the hydration covers them anyway.
+Every column a [field condition](/guide/schemas#condition-verdicts) reads is force-projected into the `select` (the conditions themselves are applied post-fetch via `@rapiq/adapter-memory`'s `applyFieldConditions`, exactly as with the SQL backends). Those operand entries never narrow an include: behind a pick-free whole relation the hydration covers them anyway.
 
 ```typescript
 // fields: ['id', 'realm.name']
@@ -347,7 +347,7 @@ A requested key adds the relation of rows to the selection, restricted to the re
 
 The relation of rows belongs to the load: a query that selects it itself (an include of it, a field below it, or a field condition reading it) or a `base` that selects it at the level of a load (`select` or `include`) is refused with `featureUnsupported('key-value:relation-selected')`, since the load would replace that selection and `hydrate` remove it. A `base` selecting the relation where no load reads it is left alone.
 
-A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`) and as an operand of a field condition (`fields:condition-key-resolver`). `assertSchemaMatchesModel(schema, datamodel, model, { keyResolvers })` accepts the names and wildcard entries the resolvers of the model serve (a wildcard entry must name a scalar field or the prefix of one of them); a served name in `sorts` is a mismatch.
+A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`), as an operand of a field condition (`fields:condition-key-resolver`) and as an include (`relations:key-resolver`: a prefix is no relation, read it with `fields=attributes`). `assertSchemaMatchesModel(schema, datamodel, model, { keyResolvers })` accepts the names and wildcard entries the resolvers of the model serve (a wildcard entry must name a scalar field or the prefix of one of them); a served name in `sorts` is a mismatch.
 
 ## Limitations
 
@@ -359,8 +359,6 @@ Operators without a Prisma equivalent raise a typed `AdapterError` (`FEATURE_UNS
 - the `$this` element marker: the element itself is not addressable
 - **sorting by a to-many relation path**: not expressible in Prisma (only `_count` is). The adapter checks `metadata.isToMany(...)` for every relation segment along a dotted sort name and raises `featureUnsupported('sorts:relation')` before building `orderBy`, instead of emitting the sort as written and letting Prisma reject it with a non-rapiq error; ordering by a to-one relation path is unaffected. This matches the typed refusal [@rapiq/adapter-drizzle](/packages/adapter-drizzle) throws for every relation-path sort.
 - **groups and aggregates**: `execute`, `findMany` and `count` refuse a [grouped query](/guide/grouping) with `featureUnsupported('groups')`. Prisma's `groupBy` cannot bucket a date column; run grouped reads through [@rapiq/adapter-sql](/packages/adapter-sql#grouped-queries) or [@rapiq/adapter-typeorm](/packages/adapter-typeorm#grouped-queries).
-
-- **key-value relations**: until `relations.keyValue` is removed, a [key-value relation](/guide/relations#key-value-relations) is served by a resolver with that `prefix` (an include of it reads the whole map, and `assertSchemaMatchesModel` reports one no resolver serves), but a relation carrying a parser-bound deferred check (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`. Prefer an `'attributes.*'` wildcard entry.
 
 One further deviation is worth knowing:
 

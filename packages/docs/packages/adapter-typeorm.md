@@ -124,11 +124,11 @@ The same entity metadata tells the adapter which columns are temporal, and a [da
 
 An equality or ordering operand on a `uuid` (or mssql `uniqueidentifier`) column must be a uuid. Every spelling Postgres accepts (any case, braced, hyphens after any group of four digits or none at all) is bound in the canonical lowercase hyphenated form Postgres outputs and TypeORM generates, so it matches on every dialect, including SQLite, whose text column compares case-sensitively. Anything else, including a number, is refused with an `AdapterError` carrying `ErrorCode.KEY_VALUE_INVALID` before the query runs. Without the check the dialects disagree: Postgres fails the whole query (`22P02`, invalid input syntax for type uuid), while SQLite and MySQL store the column as text and match nothing. `in`/`nin` lists are checked per member (`null` stays legal), and a `contains`/`startsWith`/`endsWith` pattern is not a uuid and passes through untouched.
 
-## Field visibility gates
+## Field conditions {#field-visibility-gates}
 
-A schema's `fields` [validate hook](/guide/schemas#condition-verdicts) may gate a column with a condition, meaning *visible only on rows satisfying it*. The adapter cannot express that: a selection has to stay a bare `alias.property` for entity hydration, so the column is projected for **every** row and the gate has to be enforced on the fetched entities.
+A schema's `fields` [validate hook](/guide/schemas#condition-verdicts) may answer for a column with a condition, meaning *visible only on rows satisfying it*. The adapter cannot express that: a selection has to stay a bare `alias.property` for entity hydration, so the column is projected for **every** row and the condition has to be applied to the fetched entities.
 
-The gate is compiled from the same AST the adapter walks, so the helper that applies it lives in [`@rapiq/adapter-memory`](/packages/adapter-memory), the package that evaluates conditions against plain objects. Install it alongside this one when a schema gates a field:
+The condition is compiled from the same AST the adapter walks, so the helper that applies it lives in [`@rapiq/adapter-memory`](/packages/adapter-memory), the package that evaluates conditions against plain objects. Install it alongside this one when a schema puts a condition on a field:
 
 ```typescript
 import { applyFieldConditions } from '@rapiq/adapter-memory';
@@ -139,9 +139,9 @@ const entities = await queryBuilder.getMany();
 const output = applyFieldConditions(query.fields, entities);
 ```
 
-The gate never removes a row; it omits the property from the entities that fail it, and a redacted entity keeps its class prototype. The adapter force-projects every column a gate reads, so the post-fetch pass always has its operands, even when the client requested a sparse fieldset that omits them. `hasFieldConditions(query)` (from `@rapiq/core`) tells a response path whether the post-fetch call is needed at all.
+A field condition never removes a row; it omits the property from the entities that fail it, and a redacted entity keeps its class prototype. The adapter force-projects every column a condition reads, so the post-fetch pass always has its operands, even when the client requested a sparse fieldset that omits them. `hasFieldConditions(query)` (from `@rapiq/core`) tells a response path whether the post-fetch call is needed at all.
 
-Skipping the post-fetch call ships the gated value to the client, so treat this as fail-open. Note that on this adapter a plain `return false` from the hook is weaker than a condition for *included* relations: an include is fully hydrated, so a boolean denial removes the field from the query while the column still arrives on the entity, with nothing left for the post-fetch pass to act on. A condition keeps the gate on the field, and `applyFieldConditions` strips the value wherever the row came from.
+Skipping the post-fetch call ships the value to the client on every row, so treat this as fail-open. Note that on this adapter a plain `return false` from the hook is weaker than a condition for *included* relations: an include is fully hydrated, so a boolean denial removes the field from the query while the column still arrives on the entity, with nothing left for the post-fetch pass to act on. A condition stays on the field, and `applyFieldConditions` strips the value wherever the row came from.
 
 ## Embedded columns
 
@@ -224,19 +224,19 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, c
 | A key below a column, such as a JSON map column (`fields=prefs.theme`, also in a filter or a sort) | `featureUnsupported('fields:map-key')` / `filters:map-key` / `sorts:map-key`, with an issue trace (a 400): read the column whole (`fields=prefs`) or serve its keys through a resolver |
 | A served key in `groups` or `aggregates` | `featureUnsupported('groups:key-resolver')` / `featureUnsupported('aggregates:key-resolver')` |
 | A [field condition](#field-visibility-gates) reading a served key as an operand, whether or not that key is selected too | `featureUnsupported('fields:condition-key-resolver')` |
+| An include naming a served key, of the root or below a relation (`include=attributes`, `user.attributes`; a prefix being no relation; read it with `fields=attributes`) | `featureUnsupported('relations:key-resolver')` |
 | A served key inside an `elemMatch` interior | `featureUnsupported('filters:key-resolver-elem-match')` |
-| An include of a served key below a relation (`new Relation('user.attributes')` in a hand-built query) | `featureUnsupported('relations:key-resolver')` |
 | A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
 | An operator outside the table above, or an array operator on a prefix | `operatorUnsupported` |
+
+### A served prefix is no relation {#key-value-relations}
+
+A prefix is read whole through the fieldset (`fields=attributes`), never through an include: `include=attributes` is refused by the parsers when the schema declares `'attributes.*'`, and by the adapter otherwise (`relations:key-resolver`, see above). That holds when `User.attributes` is a real `@OneToMany` to the rows too: the prefix reads those rows as a map, and the relation is no longer joined. The former `relations.keyValue` declaration is gone; see the [migration note](/guide/relations#key-value-relations).
 
 ### Limits
 
 - `hydrate` sends the ids of all given entities in one `IN` list. That suits a paginated read; an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 - A write to the side table must invalidate the parent in a [result cache](/packages/cache#key-value-tables); `@rapiq/cache` handles it when told about the table.
-
-### Key-value relations
-
-Until `relations.keyValue` is removed, a [key-value relation](/guide/relations#key-value-relations) declared on a schema is served by a resolver with that `prefix`: `include=attributes` reads the whole map through the relation's deferred check (`Relation.keyValueGate`, bound by the parser from the parent schema's fields hook, called with `attributes.<key>` and awaited when async), unless the fieldset names keys of it; the relation is never joined, even if it is a real `@OneToMany`. Prefer an `'attributes.*'` wildcard entry: it needs no relation.
 
 ## Deriving schemas from entities
 
@@ -325,7 +325,7 @@ try {
 
 Schemas produced by `defineSchemaWithEntity` don't need this: their structure comes from the metadata in the first place. The helper targets curated, hand-written schemas kept next to derived ones.
 
-### Key resolvers {#key-value-tables}
+### Served keys {#key-value-tables}
 
 A schema that exposes served names lists them in `allowed` (or a wildcard entry such as `'attributes.*'`), and none of them is a column. Pass the same resolvers so they are accepted as keys and checked against the entity:
 
@@ -335,9 +335,9 @@ assertSchemaMatchesEntity(userSchema, User, dataSource, {
 });
 ```
 
-Only the key table resolvers the entity owns (or inherits from its parent entity) are considered, so one global list serves every schema; other resolvers are not inspected, and one without a resolvable owner throws `featureUnsupported('key-value:owner')` as in the adapter. Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A wildcard entry must name a map column of the entity (`json`, `jsonb`, `simple-json` or `hstore`; `'id.*'` over a numeric `id` is reported) or the `prefix` of a resolver, and a `prefix` the schema neither admits by a wildcard entry nor declares as a key-value relation, or that names a column of the entity (the map would replace it), is reported as `<TargetName>.mount:<prefix>`. A problem with a resolver is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A served name is a single segment: a `keys` entry containing a dot is refused when the resolver is created.
+Only the key table resolvers the entity owns (or inherits from its parent entity) are considered, so one global list serves every schema; other resolvers are not inspected, and one without a resolvable owner throws `featureUnsupported('key-value:owner')` as in the adapter. Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A wildcard entry must name a map column of the entity (`json`, `jsonb`, `simple-json` or `hstore`; `'id.*'` over a numeric `id` is reported) or the `prefix` of a resolver, and a `prefix` the schema admits by no wildcard entry, or that names a column of the entity (the map would replace it), is reported as `<TargetName>.mount:<prefix>`. A problem with a resolver is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A served name is a single segment: a `keys` entry containing a dot is refused when the resolver is created.
 
-A key-value relation (`relations.keyValue`) must be served by a prefix resolver: one no resolver serves is reported as `<schema>.relations.keyValue:<name>`. A served key-value relation need not exist as an entity relation. Keys of a prefix in `sorts` or `indexes` are mismatches.
+A served prefix is no relation: `relations.allowed` and `relations.default` entries must be entity relations. Keys of a prefix in `sorts` or `indexes` are mismatches.
 
 ### Declared indexes
 
