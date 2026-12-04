@@ -23,8 +23,15 @@ export type {
     PrismaAdapterOptions,
     PrismaAdapterOutput,
     Selection,
+    SelectionKeyValue,
+    SelectionKeyValueLoad,
     Where,
 } from './adapter';
+export type {
+    PrismaKeyValueHydrate,
+    PrismaKeyValueRegistry,
+    PrismaKeyValueSource,
+} from './key-value';
 export * from './errors';
 export * from './metadata';
 export * from './provider';

@@ -105,6 +105,31 @@ export class Metadata implements IMetadata {
         return resolved.column.nullable;
     }
 
+    getTable(path?: string) : string | undefined {
+        if (!path) {
+            return this.root;
+        }
+
+        const resolved = this.resolve(path);
+
+        if (!resolved || resolved.kind !== 'relation') {
+            return undefined;
+        }
+
+        return resolved.relation.target;
+    }
+
+    hasField(table: string, name: string) : boolean {
+        const item = Object.hasOwn(this.tables, table) ? this.tables[table] : undefined;
+
+        if (!item) {
+            return false;
+        }
+
+        return (!!item.columns && Object.hasOwn(item.columns, name)) ||
+            (!!item.relations && Object.hasOwn(item.relations, name));
+    }
+
     // -----------------------------------------------------------
 
     /**

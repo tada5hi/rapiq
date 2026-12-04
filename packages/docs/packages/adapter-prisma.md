@@ -295,6 +295,39 @@ Custom `ProviderOptions` may supply `escapeMatch(input)` to encode a literal ope
 
 The MySQL preset requires backslash escaping in `LIKE` (the default SQL mode). If your connection enables `NO_BACKSLASH_ESCAPES`, override `escapeMatch` with `PROVIDERS.sqlite.escapeMatch` to refuse wildcard operands and keep backslashes literal. The serializer cannot inspect connection SQL modes.
 
+## Key-value sources
+
+`keyValueSources` serves keys from `(name, value)` rows held by a to-many relation of their owner model, with the semantics of the SQL adapters' [key-value tables](/packages/adapter-sql#key-value-tables) (and the same answers as [@rapiq/adapter-memory](/packages/adapter-memory#key-value-sources)). The descriptor is `PrismaKeyValueSource`: core's `KeyValueSource` (`mount`, `decode`, `encode`) plus `model` (the owner model), `relation` (its relation field holding the rows), `keyField` (default `name`), `valueField` (default `value`) and an optional row `condition`. One list serves every adapter: a source serves the root and every relation path of a query whose model is `model`, as `metadata.getModel(path)` answers.
+
+```typescript
+import { eq, flatKeyValueMount } from '@rapiq/core';
+import { PrismaAdapter, defineMetadata } from '@rapiq/adapter-prisma';
+
+const adapter = new PrismaAdapter({
+    provider: 'postgresql',
+    metadata: defineMetadata(datamodel, 'UserRole'),
+    keyValueSources: [{
+        model: 'User',
+        relation: 'settings',
+        condition: eq('kind', 'setting'),
+        mount: flatKeyValueMount(['locale']),
+        decode: (row) => row.value,
+        encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+    }],
+});
+
+const { args, hydrate } = adapter.execute(query);
+const records = await prisma.userRole.findMany(args);
+
+await hydrate(records);
+```
+
+- **Filters.** A served name renders as a relation filter on the scope's rows: `user.locale = 'de'` becomes `{ user: { is: { settings: { some: { AND: [<condition>, { name: 'locale' }, { value: { equals: 'de' } }] } } } } }`; its negation uses `none`, the null-inclusive complement (a missing to-one relation matches it, as with any column). A null check tests for a row with a non-null value. Operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; the value comparison follows the [case policy](#case-sensitivity) of a string column, the row `condition` and an operand's `condition` compare case-sensitively. An operand `encode` refuses throws `keyValueInvalid`, any other operator `operatorUnsupported`. Through a to-many relation the filter holds for any element.
+- **Fields.** The rows are selected under the scope (`settings: { where: { name: { in: [...] } } }`): on the root without a fieldset, on each included relation, and for each requested served name; a fieldset narrows a scope to its named names, an exclusion subtracts, and a relation joined only by a filter loads nothing. All scalar fields of a row are fetched, so `decode` may read any of them. `hydrate(records)` mounts the decoded values onto each entity of the scope (every element of a to-many relation, nothing for a missing relation; `null` for a requested name without a row) in place, and removes the raw relation property unless the query requests that relation itself. Pagination and the `where` are never touched by a load. `findMany()` hydrates for you.
+- **Key-value relations.** A `nestedKeyValueMount('attributes')` source serves the root relation `attributes` from its rows: an include selects every row (`notIn` the excluded keys), a fieldset naming keys selects those, and `hydrate` mounts the map and runs the relation's deferred key gate over the loaded keys. `hydrate` returns `undefined` synchronously unless such a gate answers with a Promise; then it returns a Promise, so `await` it when gates may be asynchronous. `assertSchemaMatchesModel(schema, datamodel, model, { keyValueSources })` accepts the names and key-value relations the model's sources serve, and reports a served name used as a sort key.
+- **Model resolution.** `defineMetadata` answers `getModel` and `hasField`, both optional on a custom `IMetadata`. Without `getModel` a source serves the root only: on an adapter bound to a model (`{ model }`) only the sources of that model do; otherwise the root model is unknown, and the sources must all belong to one model, taken to be the root's (sources of several models are refused with `featureUnsupported('key-value:owner-unresolved')`, since a source of another model would render a relation the root lacks); without `hasField` the overlap check against the model's own fields is skipped.
+- **Refusals.** A served name the owner model stores itself, or two sources of one model serving one name: `featureUnsupported('key-value:overlap')`; two sources of one model reading one relation field: `key-value:relation-shared` (prisma selects a relation once per level). A query requesting the source relation itself keeps it on the records, its rows as the query selects them: the key and value fields are selected for the mount in any case, and those the query did not pick are removed from the kept rows after mounting (a relation included without a fieldset keeps every field); with a source `condition` that is refused with `key-value:relation-selected`. As at the other adapters: a sort on a served name (`sorts:key-value`), a field visibility gate reading one (`fields:condition-key-value`), a served name inside an `elemMatch` interior (`filters:key-value-elem-match`), an `elemMatch` over a key-value relation (`relations:key-value-join`) and a relation below one (`relations:key-value-child`).
+
 ## Limitations
 
 Operators without a Prisma equivalent raise a typed `AdapterError` (`FEATURE_UNSUPPORTED`) instead of being approximated:
@@ -306,7 +339,7 @@ Operators without a Prisma equivalent raise a typed `AdapterError` (`FEATURE_UNS
 - **sorting by a to-many relation path**: not expressible in Prisma (only `_count` is). The adapter checks `metadata.isToMany(...)` for every relation segment along a dotted sort name and raises `featureUnsupported('sorts:relation')` before building `orderBy`, instead of emitting the sort as written and letting Prisma reject it with a non-rapiq error; ordering by a to-one relation path is unaffected. This matches the typed refusal [@rapiq/adapter-drizzle](/packages/adapter-drizzle) throws for every relation-path sort.
 - **groups and aggregates**: `execute`, `findMany` and `count` refuse a [grouped query](/guide/grouping) with `featureUnsupported('groups')`. Prisma's `groupBy` cannot bucket a date column; run grouped reads through [@rapiq/adapter-sql](/packages/adapter-sql#grouped-queries) or [@rapiq/adapter-typeorm](/packages/adapter-typeorm#grouped-queries).
 
-- **key-value relations**: `assertSchemaMatchesModel` refuses a schema that declares `relations.keyValue`, since [key-value relations](/guide/relations#key-value-relations) cannot be served by this adapter. A query whose relation carries a parser-bound key gate (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`.
+- **key-value relations without a source**: a [key-value relation](/guide/relations#key-value-relations) is served only by a `nestedKeyValueMount` source (see [Key-value sources](#key-value-sources)). Without one, `assertSchemaMatchesModel` reports a `relations.keyValue` declaration, and a query whose relation carries a parser-bound key gate (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`.
 
 One further deviation is worth knowing:
 

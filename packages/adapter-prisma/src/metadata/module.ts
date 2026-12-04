@@ -106,6 +106,26 @@ export class Metadata implements IMetadata {
         return !field.isRequired;
     }
 
+    getModel(path?: string) : string | undefined {
+        if (!path) {
+            return this.root;
+        }
+
+        const field = this.resolve(path);
+
+        if (!field || field.kind !== RELATION_KIND) {
+            return undefined;
+        }
+
+        return field.type;
+    }
+
+    hasField(model: string, name: string) : boolean {
+        const item = this.models.get(model);
+
+        return !!item && item.fields.some((field) => field.name === name);
+    }
+
     // -----------------------------------------------------------
 
     /**

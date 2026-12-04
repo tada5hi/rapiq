@@ -15,6 +15,7 @@ import {
 import { SchemaModelMismatchError } from '../errors';
 import type { DatamodelInput, ModelInput } from '../metadata';
 import { normalizeDatamodel, resolveModelName } from '../metadata';
+import type { AssertSchemaMatchesModelOptions } from './types';
 
 const RELATION_KIND = 'object';
 
@@ -28,6 +29,12 @@ const RELATION_KIND = 'object';
  * a renamed field) into a boot-time failure instead of a dead
  * allow-list entry or a runtime validation error.
  *
+ * Pass `keyValueSources` to accept the names the sources of the model
+ * serve (undotted names of a flat mount, `<relation>.<key>` of a nested
+ * one). A key-value relation (`relations.keyValue`) must be served by a
+ * nested mount of one of them, otherwise it is reported. A served name
+ * backs no sort.
+ *
  * @throws SchemaModelMismatchError carrying every offending key.
  */
 export function assertSchemaMatchesModel<
@@ -36,6 +43,7 @@ export function assertSchemaMatchesModel<
     schema: Schema<RECORD>,
     input: DatamodelInput,
     modelInput: ModelInput,
+    options: AssertSchemaMatchesModelOptions = {},
 ) : void {
     const model = resolveModelName(modelInput);
 
@@ -61,6 +69,14 @@ export function assertSchemaMatchesModel<
 
     const invalid = new Set<string>();
 
+    // a source of another model serves that model, not this one.
+    const sources = (options.keyValueSources || []).filter((source) => source.model === model);
+    const isServedRelation = (name: string) => sources.some((source) => source.mount.relation === name);
+    const isServed = (key: string) => sources.some(
+        (source) => (typeof source.mount.relation !== 'undefined' || !key.includes('.')) &&
+            typeof source.mount.resolve(key) !== 'undefined',
+    );
+
     const headOf = (key: string) => {
         const index = key.indexOf('.');
 
@@ -68,7 +84,7 @@ export function assertSchemaMatchesModel<
     };
 
     const checkColumnKey = (key: unknown) => {
-        if (typeof key !== 'string' || columns.has(key)) {
+        if (typeof key !== 'string' || columns.has(key) || isServed(key)) {
             return;
         }
 
@@ -132,22 +148,36 @@ export function assertSchemaMatchesModel<
         }
     }
 
-    checkColumnKeys(schema.sorts.allowed);
-    checkColumnKeys(schema.sorts.defaultKeys);
+    // a served name backs no sort: the adapter refuses it.
+    for (const key of [...schema.sorts.allowed || [], ...schema.sorts.defaultKeys].flat()) {
+        if (typeof key === 'string' && !columns.has(key) && isServed(key)) {
+            invalid.add(key);
+        } else {
+            checkColumnKey(key);
+        }
+    }
 
     // relation keys resolve against relations only (the allow-list
     // getter folds in every `relations.default` entry): the first
     // (or sole) segment must be a relation field name.
     for (const key of schema.relations.allowed || []) {
-        if (!relations.has(headOf(key))) {
+        const head = headOf(key);
+
+        // a served relation has no relation below it.
+        if (
+            (!relations.has(head) && !isServedRelation(key)) ||
+            (head !== key && isServedRelation(head))
+        ) {
             invalid.add(key);
         }
     }
 
-    // prisma has no key-value relation support: a keyValue declaration can
-    // never be served, whatever the model names it.
+    // a key-value relation is read from the rows of a nested mount's
+    // source: one without such a source can never be served.
     for (const key of schema.relations.keyValue || []) {
-        invalid.add(key);
+        if (!isServedRelation(key)) {
+            invalid.add(key);
+        }
     }
 
     if (invalid.size > 0) {

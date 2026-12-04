@@ -82,6 +82,27 @@ export interface IMetadata {
      * exist there.
      */
     isNullable(path: string): boolean | undefined;
+
+    /**
+     * The model a relation path targets, or the root model for no (or
+     * an empty) path; `undefined` when the path is no relation.
+     *
+     * Optional: key-value sources (`keyValueSources`) are matched to the
+     * scopes of a query through it. Without it a source serves the root
+     * only, and sources of several models are refused
+     * (`key-value:owner-unresolved`) unless the adapter knows its root
+     * model.
+     */
+    getModel?(path?: string): string | undefined;
+
+    /**
+     * Whether `model` has a field (scalar or relation) called `name`.
+     *
+     * Optional: refuses a key-value source serving a name its model
+     * stores itself (`key-value:overlap`). Without it that check is
+     * skipped.
+     */
+    hasField?(model: string, name: string): boolean;
 }
 
 /**

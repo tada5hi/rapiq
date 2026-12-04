@@ -15,6 +15,16 @@ import type {
     SchemaRegistry,
     SortsOptions,
 } from '@rapiq/core';
+import type { PrismaKeyValueSource } from '../key-value';
+
+export type AssertSchemaMatchesModelOptions = {
+    /**
+     * The key-value sources of the adapter: the names and key-value
+     * relations those of the model serve are accepted. One global
+     * list serves every schema; sources of other models are ignored.
+     */
+    keyValueSources?: PrismaKeyValueSource[],
+};
 
 /**
  * Marks an `allowed` list to be inherited from the model's scalar and

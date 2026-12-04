@@ -83,6 +83,7 @@ packages/core/src/
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
 │   └── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution)
 ├── parser/               # BaseParser + per-parameter parse-option types & error classes
+├── key-value/            # backend-neutral key-value sources: KeyValueSource, mounts (flatKeyValueMount(), nestedKeyValueMount()), KeyValueSourceRegistry (owner-scoped resolve/select/mount; a source may list several owners), load/ (selectKeyValueLoads(): the shared load rules; hydrateKeyValueSelections(): mount rows read off each entity), assertKeyValueUsage(), gate/parent helpers, collectScopeRecords
 ├── errors/               # BaseError + ParseError/FiltersParseError/BuildError/MergeError + error codes
 └── utils/                # key path parsing (public), mapping/allow-list helpers (internal)
 ```
@@ -100,29 +101,32 @@ Backend/codec packages:
 
 ```
 packages/adapter-sql/src/
-├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; key-value/ serves side-table (name, value) keys: table/ (descriptor), mount/ (flatKeyValueMount(), nestedKeyValueMount()), registry/, load/ (createKeyValueLoaders(): row restriction, gate, mount, parent-key strip; shared by `loads` and typeorm's hydrate()), condition/
+├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; key-value/ serves side-table (name, value) keys: table/ (descriptor = core's KeyValueSource + storage fields), load/ (createKeyValueLoaders(): row restriction, gate, mount, parent-key strip; shared by `loads` and typeorm's hydrate())
 ├── dialect/              # pg, mysql, sqlite, mssql, oracle DialectOptions presets; bucket.ts holds the mysql/sqlite bucket formats
 ├── visitor/              # QueryVisitor walking the AST into the adapter
 └── helpers/
 
 packages/adapter-typeorm/src/
 ├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; key-value/ is the target-based descriptor + hydrate() (runs the adapter-sql loaders as TypeORM queries)
-└── schema/               # defineSchemaWithEntity, assertSchemaMatchesEntity (incl. keyValueTables)
+└── schema/               # defineSchemaWithEntity, assertSchemaMatchesEntity (incl. keyValueSources)
 
 packages/adapter-prisma/src/
 ├── adapter/              # PrismaAdapter + per-parameter sub-adapters building the args object
-├── metadata/             # IMetadata + Metadata/defineMetadata over a prisma datamodel (DMMF-shaped)
+├── key-value/            # PrismaKeyValueSource (owner model + source relation over core's KeyValueSource), model-owned registry, hydrate over core's hydrateKeyValueSelections()
+├── metadata/             # IMetadata + Metadata/defineMetadata over a prisma datamodel (DMMF-shaped; getModel/hasField for key-value owners)
 └── provider/             # per-connector capability presets (mode: 'insensitive' support)
 
 packages/adapter-drizzle/src/
 ├── adapter/              # DrizzleAdapter + pure renderers (where/fields/sort/merge) for the RQBv2 findMany config
-├── metadata/             # IMetadata + defineMetadata over a hand-written drizzle-vocabulary datamodel
+├── key-value/            # DrizzleKeyValueSource (owner table + source relation over core's KeyValueSource), table-owned registry, hydrate over core's hydrateKeyValueSelections()
+├── metadata/             # IMetadata + defineMetadata over a hand-written drizzle-vocabulary datamodel (getTable/hasField for key-value owners)
 └── provider/             # per-dialect capability presets (ilike availability, LIKE escape)
 
 packages/adapter-memory/src/
 ├── parameter/{fields,filters,pagination,relations,sorts}/  # visitors compiling AST nodes into functions
 ├── query/                # CompiledQuery (matches/apply, pagination echo)
 ├── grouped/              # compileGroupedQuery/applyGroupedQuery (group, aggregate, UTC bucket truncation): the grouped parity oracle
+├── key-value/            # MemoryKeyValueSource (rows + storage fields over core's KeyValueSource), row index per parent, mounter (copy-on-write mount, deferred key gate, applyAsync)
 ├── helpers/              # value semantics (normalize/equal/compare/resolve)
 └── module.ts             # QueryVisitor + compileQuery/applyQuery/compile* helpers
 

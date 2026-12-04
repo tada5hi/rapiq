@@ -26,6 +26,8 @@ model User {
     realm_id   Int?
     realm      Realm?  @relation(fields: [realm_id], references: [id])
     items      Item[]
+    settings      UserSetting[]
+    attributeRows UserAttribute[]
 }
 
 model Realm {
@@ -44,4 +46,21 @@ model Item {
     user     User    @relation(fields: [user_id], references: [id])
     realm_id Int?
     realm    Realm?  @relation(fields: [realm_id], references: [id])
+}
+
+model UserSetting {
+    id      Int     @id
+    user_id Int
+    kind    String
+    name    String
+    value   String?
+    user    User    @relation(fields: [user_id], references: [id])
+}
+
+model UserAttribute {
+    id      Int     @id
+    user_id Int
+    name    String
+    value   String?
+    user    User    @relation(fields: [user_id], references: [id])
 }

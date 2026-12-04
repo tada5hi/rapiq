@@ -10,6 +10,8 @@ import type {
     ConditionPlan,
     ElemMatchPlan,
     ICondition,
+    KeyValueOperand,
+    KeyValueResolved,
     MatchPlan,
     NullCheckPlan,
     OneOfPlan,
@@ -21,6 +23,7 @@ import {
     planCondition,
     toDate,
 } from '@rapiq/core';
+import type { DrizzleKeyValueRegistry, DrizzleKeyValueSource } from '../key-value';
 import type { IMetadata } from '../metadata';
 import type { ProviderOptions } from '../provider';
 import type { FiltersAdapterOptions, Where } from './types';
@@ -48,7 +51,22 @@ type Context = {
      * dotted path; this prefix is removed before rendering.
      */
     strip: string,
+
+    /**
+     * Inside an elemMatch interior: leaves bind to one element.
+     */
+    interior?: boolean,
+
+    /**
+     * Rendering a key-value row condition: its fields are row columns,
+     * never served keys.
+     */
+    raw?: boolean,
 };
+
+type KeyValueLeaf = NullCheckPlan | ComparePlan | OneOfPlan;
+
+type Resolved = KeyValueResolved<DrizzleKeyValueSource>;
 
 type Atom = {
     plan: ConditionPlan,
@@ -62,6 +80,15 @@ type Atom = {
  * downgrade.
  */
 const EXPANSION_LIMIT = 64;
+
+/**
+ * The operator names of the anchored match modes, for typed refusals.
+ */
+const MATCH_OPERATORS = {
+    starts: 'startsWith',
+    ends: 'endsWith',
+    contains: 'contains',
+} as const;
 
 const LIKE_SPECIAL = /[\\%_]/g;
 
@@ -167,9 +194,18 @@ export class WhereRenderer {
 
     protected provider : ProviderOptions;
 
-    constructor(metadata: IMetadata, provider: ProviderOptions) {
+    protected keyValues : DrizzleKeyValueRegistry | undefined;
+
+    /**
+     * @param metadata the table metadata.
+     * @param provider the dialect capabilities.
+     * @param keyValues the key-value sources whose served keys render
+     * as relation filters on their rows.
+     */
+    constructor(metadata: IMetadata, provider: ProviderOptions, keyValues?: DrizzleKeyValueRegistry) {
         this.metadata = metadata;
         this.provider = provider;
+        this.keyValues = keyValues;
     }
 
     // -----------------------------------------------------------
@@ -200,6 +236,26 @@ export class WhereRenderer {
         }
 
         return { where: result, impossible: false };
+    }
+
+    /**
+     * Render a server-authored condition on the rows of the relation at
+     * `base` (a key-value source `condition`), case-sensitively.
+     */
+    buildRowCondition(condition: ICondition, base: string) : Where | boolean {
+        const plan = planCondition(condition, { caseSensitive: true });
+
+        if (!plan) {
+            return true;
+        }
+
+        return this.render(distributeNegation(plan), {
+            metadata: this.metadata,
+            provider: this.provider,
+            base,
+            strip: '',
+            raw: true,
+        });
     }
 
     // -----------------------------------------------------------
@@ -495,6 +551,15 @@ export class WhereRenderer {
             return this.factor(key, [plan], ctx);
         }
 
+        if (this.resolveKeyValue(absolute, ctx)) {
+            throw AdapterError.operatorUnsupported('elemMatch', plan.field);
+        }
+
+        // a key-value relation is never a list of elements.
+        if (this.keyValues && !ctx.raw && !ctx.interior && this.keyValues.isRelation(absolute)) {
+            throw AdapterError.featureUnsupported('relations:key-value-join');
+        }
+
         // elemMatch quantifies over the records of a to-many
         // relation; a to-one relation has no elements, and drizzle
         // offers no per-element filter for scalar arrays.
@@ -506,6 +571,7 @@ export class WhereRenderer {
             ...ctx,
             base: absolute,
             strip: '',
+            interior: true,
         };
 
         const interior = this.render(plan.condition, scoped);
@@ -541,6 +607,12 @@ export class WhereRenderer {
 
         if (key) {
             return this.factor(key, [leaf], ctx);
+        }
+
+        const resolved = this.resolveKeyValue(absolute, ctx);
+
+        if (resolved) {
+            return this.renderKeyValue(leaf, resolved, relative, ctx);
         }
 
         // a null check on the relation itself addresses the value as
@@ -591,6 +663,164 @@ export class WhereRenderer {
         }
 
         return node;
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * The key-value source serving the absolute key `absolute`. A served
+     * name of a flat mount inside an elemMatch interior is refused with
+     * `featureUnsupported('filters:key-value-elem-match')`: the interior
+     * binds every leaf to one element, which an existence check per name
+     * cannot express.
+     */
+    protected resolveKeyValue(absolute: string, ctx: Context) : Resolved | undefined {
+        if (!this.keyValues || ctx.raw) {
+            return undefined;
+        }
+
+        const resolved = this.keyValues.resolve(absolute);
+
+        if (!resolved) {
+            return undefined;
+        }
+
+        if (ctx.interior) {
+            if (typeof resolved.source.mount.relation === 'undefined') {
+                throw AdapterError.featureUnsupported('filters:key-value-elem-match');
+            }
+
+            return undefined;
+        }
+
+        return resolved;
+    }
+
+    /**
+     * A leaf on a served key: the existence of a row of the source
+     * relation of the scope's entity under the stored key, as the SQL
+     * `EXISTS`. An existence check is two-valued, so each negated form
+     * (`NOT` over the relation filter) is the exact complement of its
+     * positive twin; an absent to-one hop takes the absence arm like
+     * any leaf.
+     */
+    protected renderKeyValue(
+        plan: ConditionPlan,
+        resolved: Resolved,
+        relative: string,
+        ctx: Context,
+    ) : Result {
+        const { source } = resolved;
+
+        if (plan.kind === 'match') {
+            throw AdapterError.operatorUnsupported(
+                plan.pattern.mode === 'regex' ? 'regex' : MATCH_OPERATORS[plan.pattern.mode],
+                plan.field,
+            );
+        }
+
+        if (plan.kind === 'compare' && plan.op !== 'eq') {
+            throw AdapterError.operatorUnsupported(plan.op, plan.field);
+        }
+
+        if (plan.kind !== 'null-check' && plan.kind !== 'compare' && plan.kind !== 'one-of') {
+            throw AdapterError.operatorUnsupported(plan.kind, (plan as { field: string }).field);
+        }
+
+        const leaf = plan as KeyValueLeaf;
+
+        // the relation hops before the name; a nested mount serves the
+        // root itself.
+        const segments = typeof source.mount.relation === 'undefined' ?
+            relative.split('.').slice(0, -1) :
+            [];
+        const base = join(resolved.scope, source.relation);
+
+        const node = (operands?: [KeyValueOperand, boolean][], negated = false) : Result => {
+            const interior = this.buildKeyValueRow(resolved, base, operands);
+
+            if (interior === false) {
+                return negated;
+            }
+
+            const exists = { [source.relation]: interior === true ? true : interior };
+
+            return negated ? { NOT: exists } : exists;
+        };
+
+        let result : Result;
+
+        if (leaf.kind === 'null-check') {
+            result = node(undefined, !leaf.negated);
+        } else if (leaf.kind === 'compare') {
+            result = node([this.encodeKeyValue(resolved, leaf, leaf.value)], leaf.negated);
+        } else {
+            const operands = leaf.values.map((value) => this.encodeKeyValue(resolved, leaf, value));
+
+            if (!leaf.includesNull) {
+                result = node(operands, leaf.negated);
+            } else if (leaf.negated) {
+                result = andCombine([node(operands, true), node()]);
+            } else {
+                result = orCombine([node(operands), node(undefined, true)]);
+            }
+        }
+
+        return this.wrapToOne(segments, result, this.evalAtNull(leaf), ctx);
+    }
+
+    /**
+     * The row filter of a key-value existence check: the source
+     * condition, the stored key and one of the operands (each with its
+     * own condition) or, without operands, a non-null value.
+     */
+    protected buildKeyValueRow(
+        resolved: Resolved,
+        base: string,
+        operands?: [KeyValueOperand, boolean][],
+    ) : Result {
+        const { source } = resolved;
+        const valueField = source.valueField || 'value';
+        const absolute = join(base, valueField);
+        const parts : Result[] = [];
+
+        if (source.condition) {
+            parts.push(this.buildRowCondition(source.condition, base));
+        }
+
+        parts.push({ [source.keyField || 'name']: { eq: resolved.key } });
+
+        if (operands) {
+            parts.push(orCombine(operands.map(([operand, fold]) => andCombine([
+                this.foldable(absolute, fold) ?
+                    { [valueField]: { ilike: escapeLike(operand.value) } } :
+                    { [valueField]: { eq: operand.value } },
+                operand.condition ? this.buildRowCondition(operand.condition, base) : true,
+            ]))));
+        } else if (this.metadata.isNullable(absolute) !== false) {
+            parts.push({ [valueField]: { isNotNull: true } });
+        }
+
+        return andCombine(parts);
+    }
+
+    /**
+     * The stored form of an operand and whether it folds: only an
+     * original string compares case-insensitively; a custom encode may
+     * turn `true` into 'TRUE', which must still match exactly.
+     */
+    protected encodeKeyValue(
+        resolved: Resolved,
+        plan: ComparePlan | OneOfPlan,
+        value: unknown,
+    ) : [KeyValueOperand, boolean] {
+        const operand = resolved.source.encode(value, resolved.name);
+
+        if (typeof operand === 'undefined') {
+            throw AdapterError.keyValueInvalid(plan.field);
+        }
+
+        return [operand, plan.caseFold && typeof value === 'string'];
     }
 
     // -----------------------------------------------------------

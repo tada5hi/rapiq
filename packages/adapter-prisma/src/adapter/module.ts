@@ -5,13 +5,26 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery, IQueryVisitor, ISorts } from '@rapiq/core';
+import type {
+    IField,
+    IQuery,
+    IQueryVisitor,
+    ISorts,
+} from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    FieldOperator,
+    assertKeyValueUsage,
     hasFieldConditions,
     isGroupedQuery,
+    selectKeyValueLoads,
 } from '@rapiq/core';
+import type { PrismaKeyValueLoad, PrismaKeyValueRegistry } from '../key-value';
+import {
+    createKeyValueHydrate,
+    createKeyValueRegistry,
+} from '../key-value';
 import type { IMetadata } from '../metadata';
 import { defineMetadata, resolveDelegateClient, resolveModelName } from '../metadata';
 import type { ProviderOptions } from '../provider';
@@ -27,6 +40,9 @@ import type {
     PrismaAdapterClientOptions,
     PrismaAdapterOptions,
     PrismaAdapterOutput,
+    SelectionKeyValue,
+    SelectionKeyValueLoad,
+    Where,
 } from './types';
 
 /**
@@ -142,6 +158,8 @@ export class PrismaAdapter<
 
     protected model : Record<string, any> | undefined;
 
+    protected keyValues : PrismaKeyValueRegistry | undefined;
+
     constructor(options: PrismaAdapterOptions) {
         this.options = options;
 
@@ -149,9 +167,15 @@ export class PrismaAdapter<
             const resolved = resolveClientOptions(options);
 
             this.metadata = resolved.metadata;
+            this.keyValues = createKeyValueRegistry(
+                options.keyValueSources,
+                resolved.metadata,
+                resolveModelName(options.model),
+            );
             this.renderer = new WhereRenderer(
                 resolved.metadata,
                 resolved.provider,
+                this.keyValues,
             );
 
             this.model = resolveDelegate(
@@ -163,9 +187,11 @@ export class PrismaAdapter<
         }
 
         this.metadata = options.metadata;
+        this.keyValues = createKeyValueRegistry(options.keyValueSources, options.metadata);
         this.renderer = new WhereRenderer(
             options.metadata,
             resolveProviderOptions(options.provider),
+            this.keyValues,
         );
     }
 
@@ -182,6 +208,10 @@ export class PrismaAdapter<
             throw AdapterError.featureUnsupported('groups');
         }
 
+        if (this.keyValues) {
+            assertKeyValueUsage(this.keyValues, query);
+        }
+
         const base = options.base as Args | undefined;
 
         const filters = this.renderer.build(
@@ -195,9 +225,12 @@ export class PrismaAdapter<
             produced.where = filters.where;
         }
 
+        const relationPaths = collectRelationPaths(query.relations, this.keyValues);
+        const [keyValue, loads] = this.planKeyValueLoads(query, relationPaths);
+
         Object.assign(
             produced,
-            buildSelection(query.fields, collectRelationPaths(query.relations)),
+            buildSelection(query.fields, relationPaths, keyValue),
         );
 
         guardSortRelationPaths(query.sorts, this.metadata);
@@ -237,7 +270,130 @@ export class PrismaAdapter<
         return {
             args: args as ARGS,
             pagination: { limit, offset },
+            hydrate: createKeyValueHydrate(this.keyValues, loads),
         };
+    }
+
+    /**
+     * The source relations to select for the key-value loads of a query
+     * (see `keyValueSources`). The relation is kept on the records when
+     * the query requests it itself; its rows are then read as the query
+     * selects them, so a source `condition` cannot restrict them and is
+     * refused with `featureUnsupported('key-value:relation-selected')`.
+     *
+     * @internal
+     */
+    protected planKeyValueLoads(
+        query: IQuery,
+        relationPaths: string[],
+    ) : [SelectionKeyValue | undefined, PrismaKeyValueLoad[]] {
+        const registry = this.keyValues;
+
+        if (!registry) {
+            return [undefined, []];
+        }
+
+        const loads : PrismaKeyValueLoad[] = [];
+        const entries : SelectionKeyValueLoad[] = [];
+        const fields = query.fields.value as IField[];
+
+        const requests = (path: string) => relationPaths.some((item) => item === path || item.startsWith(`${path}.`)) ||
+            fields.some((field) => field.operator !== FieldOperator.EXCLUDE &&
+                (field.name === path || field.name.startsWith(`${path}.`)));
+
+        for (const selection of selectKeyValueLoads(registry, fields, { relations: query.relations.value })) {
+            const { source, scope } = selection;
+            const keyField = source.keyField || 'name';
+            const path = scope.length > 0 ? `${scope}.${source.relation}` : source.relation;
+            const keep = requests(path);
+
+            if (keep && source.condition) {
+                throw AdapterError.featureUnsupported('key-value:relation-selected');
+            }
+
+            const parts : (Where | boolean)[] = [];
+
+            if (source.condition) {
+                parts.push(this.renderer.buildRowCondition(source.condition, path));
+            }
+
+            if (selection.names) {
+                parts.push({ [keyField]: { in: selection.names } });
+            } else if (selection.excluded && selection.excluded.length > 0) {
+                parts.push({ [keyField]: { notIn: selection.excluded } });
+            }
+
+            const where = parts.filter((part) => part !== true);
+            let args : Record<string, any> | true = true;
+
+            if (where.includes(false)) {
+                // a nested empty `OR` is stripped by prisma, not false.
+                args = { where: { [keyField]: { in: [] } } };
+            } else if (where.length === 1) {
+                args = { where: where[0] };
+            } else if (where.length > 1) {
+                args = { where: { AND: where } };
+            }
+
+            const needed = [keyField, source.valueField || 'value'];
+
+            loads.push({
+                selection,
+                keep,
+                strip: keep ? this.findForcedKeyValueFields(path, needed, fields, relationPaths) : [],
+            });
+            entries.push({
+                scope,
+                relation: source.relation,
+                args,
+                fields: needed,
+            });
+        }
+
+        return [
+            {
+                scopeOf: (name) => registry.resolve(name)?.scope,
+                loads: entries,
+            },
+            loads,
+        ];
+    }
+
+    /**
+     * The fields of a source relation the query selects itself that
+     * the mount forces into its selection without the query picking
+     * them: hydrate strips them from the kept rows again. A relation
+     * included without direct picks is selected whole, so nothing is
+     * forced.
+     *
+     * @internal
+     */
+    protected findForcedKeyValueFields(
+        path: string,
+        needed: string[],
+        fields: IField[],
+        relationPaths: string[],
+    ) : string[] {
+        const prefix = `${path}.`;
+        const picks = new Set<string>();
+
+        for (const field of fields) {
+            if (field.operator === FieldOperator.EXCLUDE || !field.name.startsWith(prefix)) {
+                continue;
+            }
+
+            const rest = field.name.substring(prefix.length);
+
+            if (!rest.includes('.')) {
+                picks.add(rest);
+            }
+        }
+
+        if (picks.size === 0 && relationPaths.includes(path)) {
+            return [];
+        }
+
+        return needed.filter((name) => !picks.has(name));
     }
 
     visitQuery(expr: IQuery) : PrismaAdapterOutput<ARGS> {
@@ -271,9 +427,13 @@ export class PrismaAdapter<
             });
         }
 
-        const { args } = this.execute(query, options);
+        const { args, hydrate } = this.execute(query, options);
 
-        return this.delegate().findMany(args);
+        const records = await this.delegate().findMany(args);
+
+        await hydrate(records);
+
+        return records;
     }
 
     /**

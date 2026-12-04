@@ -21,8 +21,15 @@ export type {
     FiltersAdapterOptions,
     FindManyConfig,
     Selection,
+    SelectionKeyValue,
+    SelectionKeyValueLoad,
     Where,
 } from './adapter';
+export type {
+    DrizzleKeyValueHydrate,
+    DrizzleKeyValueRegistry,
+    DrizzleKeyValueSource,
+} from './key-value';
 export * from './errors';
 export * from './metadata';
 export * from './provider';

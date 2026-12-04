@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { DrizzleKeyValueHydrate, DrizzleKeyValueSource } from '../key-value';
 import type { IMetadata } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
 
@@ -73,6 +74,13 @@ export type DrizzleAdapterOptions = {
      * list.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key-value side tables serving keys of their owner table, at the
+     * root and at every relation path targeting it; one list serves
+     * every adapter. See `DrizzleKeyValueSource`.
+     */
+    keyValueSources?: DrizzleKeyValueSource[],
 };
 
 // -----------------------------------------------------------
@@ -109,6 +117,15 @@ export type DrizzleAdapterOutput<CONFIG extends FindManyConfig = FindManyConfig>
         limit: number | undefined,
         offset: number | undefined,
     },
+
+    /**
+     * Mount the key-value names and relations the query loads onto the
+     * records `findMany(config)` returned, in place. A no-op without
+     * `keyValueSources`; synchronous unless a key-value relation
+     * carries an asynchronous key gate, so `await` it when gates may be
+     * async.
+     */
+    hydrate: DrizzleKeyValueHydrate,
 };
 
 
@@ -138,10 +155,62 @@ export type SelectionNode = {
     whole : boolean,
 
     /**
+     * Served key-value names picked at this level: they narrow the
+     * level like picks, but are read from a source relation instead of
+     * being selected as columns.
+     */
+    served : Set<string>,
+
+    /**
+     * The config of a key-value source relation, emitted verbatim.
+     */
+    args? : Record<string, any>,
+
+    /**
      * A pick exists somewhere in this subtree, so the level is
      * projected sparsely (`columns`) instead of wholly.
      */
     refined : boolean,
+};
+
+/**
+ * A key-value source relation to load under a scope.
+ *
+ * @experimental the key-value input of `buildSelection`; may change in
+ * a minor release.
+ */
+export type SelectionKeyValueLoad = {
+    /**
+     * The scope (`''` = the root) whose entities own the rows.
+     */
+    scope: string,
+    /**
+     * The source relation.
+     */
+    relation: string,
+    /**
+     * Its `with` config (`where`), or `true`.
+     */
+    args: Record<string, any> | true,
+    /**
+     * Columns to force into a selection of the relation the query
+     * requests itself.
+     */
+    fields: string[],
+};
+
+/**
+ * The key-value sources a selection loads for (see `buildSelection`).
+ *
+ * @experimental may change in a minor release.
+ */
+export type SelectionKeyValue = {
+    /**
+     * The scope a served field key is read in (`''` = the root, also
+     * for a key of a key-value relation), undefined for any other key.
+     */
+    scopeOf: (name: string) => string | undefined,
+    loads: SelectionKeyValueLoad[],
 };
 
 export type Selection = {

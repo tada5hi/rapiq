@@ -14,6 +14,7 @@ import {
 } from '@rapiq/core';
 import { SchemaTableMismatchError } from '../errors';
 import type { Datamodel } from '../metadata';
+import type { AssertSchemaMatchesTableOptions } from './types';
 
 /**
  * Verify that every key referenced by the schema exists on the datamodel
@@ -21,10 +22,14 @@ import type { Datamodel } from '../metadata';
  * relation (the remainder belongs to the related table's own schema), and
  * `relations.allowed` and `relations.default` keys must be relation
  * names, and `filters.arrays` entries must be columns, not relations.
- * A `relations.keyValue` declaration is always reported: drizzle has
- * no key-value relation support, so such a relation would be served as an
- * ordinary one, its keys read as columns of the side table. Turns silent
- * schema/datamodel drift into a boot-time failure.
+ * Turns silent schema/datamodel drift into a boot-time failure.
+ *
+ * Pass `keyValueSources` to accept the names the sources of the table
+ * serve (undotted names of a flat mount, `<relation>.<key>` of a nested
+ * one). A key-value relation (`relations.keyValue`) must be served by a
+ * nested mount of one of them, otherwise it is reported: it would be
+ * read as an ordinary relation, its keys as columns of the side table.
+ * A served name backs no sort.
  *
  * @throws SchemaTableMismatchError carrying every offending key.
  */
@@ -34,6 +39,7 @@ export function assertSchemaMatchesTable<
     schema: Schema<RECORD>,
     datamodel: Datamodel,
     table: string,
+    options: AssertSchemaMatchesTableOptions = {},
 ) : void {
     const target = datamodel[table];
 
@@ -49,6 +55,14 @@ export function assertSchemaMatchesTable<
 
     const invalid = new Set<string>();
 
+    // a source of another table serves that table, not this one.
+    const sources = (options.keyValueSources || []).filter((source) => source.table === table);
+    const isServedRelation = (name: string) => sources.some((source) => source.mount.relation === name);
+    const isServed = (key: string) => sources.some(
+        (source) => (typeof source.mount.relation !== 'undefined' || !key.includes('.')) &&
+            typeof source.mount.resolve(key) !== 'undefined',
+    );
+
     const headOf = (key: string) => {
         const index = key.indexOf('.');
 
@@ -56,7 +70,7 @@ export function assertSchemaMatchesTable<
     };
 
     const checkColumnKey = (key: unknown) => {
-        if (typeof key !== 'string' || columns.has(key)) {
+        if (typeof key !== 'string' || columns.has(key) || isServed(key)) {
             return;
         }
 
@@ -116,18 +130,34 @@ export function assertSchemaMatchesTable<
         }
     }
 
-    checkColumnKeys(schema.sorts.allowed);
-    checkColumnKeys(schema.sorts.defaultKeys);
+    // a served name backs no sort: the adapter refuses it.
+    for (const key of [...schema.sorts.allowed || [], ...schema.sorts.defaultKeys].flat()) {
+        if (typeof key === 'string' && !columns.has(key) && isServed(key)) {
+            invalid.add(key);
+        } else {
+            checkColumnKey(key);
+        }
+    }
 
     // the allow-list getter folds in every `relations.default` entry.
     for (const key of schema.relations.allowed || []) {
-        if (!relations.has(headOf(key))) {
+        const head = headOf(key);
+
+        // a served relation has no relation below it.
+        if (
+            (!relations.has(head) && !isServedRelation(key)) ||
+            (head !== key && isServedRelation(head))
+        ) {
             invalid.add(key);
         }
     }
 
+    // a key-value relation is read from the rows of a nested mount's
+    // source: one without such a source can never be served.
     for (const key of schema.relations.keyValue || []) {
-        invalid.add(key);
+        if (!isServedRelation(key)) {
+            invalid.add(key);
+        }
     }
 
     if (invalid.size > 0) {

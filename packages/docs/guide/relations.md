@@ -102,7 +102,7 @@ defineSchema<User>({
 });
 ```
 
-A key-value relation is still a relation: it must be permitted like any other (`allowed`, or a filters `relations` list) and passes the relation hooks. It needs no registered schema. A relation a schema declares as key-value is key-value only where that schema is the root of the query; reached from another root (`include=user.attributes` on a `user_role` query) it is refused for every parameter, even when a registered schema is mapped to it. [`describe()`](/guide/schemas) lists it in `relations.keyValue` and not in `relations.schemas`.
+A key-value relation is still a relation: it must be permitted like any other (`allowed`, or a filters `relations` list) and passes the relation hooks. It needs no registered schema. A relation a schema declares as key-value is key-value only where that schema is the root of the query; reached from another root (`include=user.attributes` on a `user_role` query) it is refused for every parameter, even when a registered schema is mapped to it. [`describe()`](/guide/schemas) lists it in `relations.keyValue` and not in `relations.schemas`. Names a side table serves as ordinary fields (`locale`, not a map) are not bound to the root: they are served on joined relations too, see [key-value table fields](/guide/fields#key-value-table-fields).
 
 In a typed schema the property may be typed as the map it returns (`attributes?: Record<string, unknown>`) or as the rows it is stored in (`attributes: { name: string, value: string }[]`); both are accepted by `allowed`, `default`, `keyValue`, the filters `relations` list and `defineQuery({ relations: ['attributes'] })`. A JSON column typed as such a map is structurally the same, so listing one as key-value is not caught at the type level.
 

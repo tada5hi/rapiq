@@ -116,7 +116,7 @@ A gate also resists composition: a [merge](/guide/merging-queries) collision tha
 
 ## Key-value table fields
 
-Names stored as `(name, value)` rows of a side table can be served as ordinary root keys, selected through a follow-up load and filtered with `eq`, `ne`, `in`, `nin` and null checks. See [Key-value table fields](/packages/adapter-typeorm#key-value-table-fields) (TypeORM) and [Key-value tables](/packages/adapter-sql#key-value-tables) (plain SQL).
+Names stored as `(name, value)` rows of a side table can be served as ordinary keys of the schema of the entity the rows belong to, selected through a follow-up load and filtered with `eq`, `ne`, `in`, `nin` and null checks. They are served on the query root and on every joined relation whose entity owns the rows: a `user_role` query with `include=user` projects `user.locale` from the user schema's defaults, `fields[user]=locale` narrows to it and `filter[user.locale]=de` filters by it. A fieldset of the relation that picks only columns loads none of its served names, and neither does a relation joined only by a filter (also when an adapter option such as TypeORM's `joinAndSelect` hydrates it). Sorting by a served name is refused. Every adapter serves them: see [TypeORM](/packages/adapter-typeorm#key-value-table-fields), [plain SQL](/packages/adapter-sql#key-value-tables), [in-memory](/packages/adapter-memory#key-value-sources), [Prisma](/packages/adapter-prisma#key-value-sources) and [Drizzle](/packages/adapter-drizzle#key-value-sources).
 
 ## Key-value relations
 

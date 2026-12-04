@@ -23,7 +23,7 @@ const { config, pagination } = adapter.execute(query);
 const users = await db.query.users.findMany(config);
 ```
 
-`provider` names the dialect the config will execute against (see [Case sensitivity](#case-sensitivity)); `metadata` supplies the table facts the serializer needs (see [Table metadata](#table-metadata)). `pagination` echoes the limit/offset actually applied, e.g. for a response `meta` block.
+`provider` names the dialect the config will execute against (see [Case sensitivity](#case-sensitivity)); `metadata` supplies the table facts the serializer needs (see [Table metadata](#table-metadata)). `pagination` echoes the limit/offset actually applied, e.g. for a response `meta` block. The result also carries `hydrate(records)`, which mounts [key-value sources](#key-value-sources) onto the fetched records; it is a no-op without `keyValueSources`.
 
 Because the adapter produces a value instead of writing into a builder, it is **stateless**: construct one instance per table and share it across requests. To combine several queries, compose them *before* serializing with [`mergeQueries`](/guide/merging-queries) or `query.filters.and(...)`; the adapter deliberately has no accumulation API. `buildDrizzleConfig(query, options)` is the one-shot convenience form.
 
@@ -72,7 +72,7 @@ assertSchemaMatchesTable(schema, datamodel, 'users');
 // throws SchemaTableMismatchError carrying EVERY offending key
 ```
 
-Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). A `relations.keyValue` declaration is always reported (see [Limitations](#limitations)).
+Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). A `relations.keyValue` declaration is reported unless a key-value source serves it (see [Key-value sources](#key-value-sources)).
 
 ## Parameter mapping
 
@@ -189,6 +189,39 @@ const adapter = new DrizzleAdapter({
 adapter.execute(query, { caseSensitive: true });
 ```
 
+## Key-value sources
+
+`keyValueSources` serves keys from `(name, value)` rows held by a `many` relation of their owner table, with the semantics of the SQL adapters' [key-value tables](/packages/adapter-sql#key-value-tables) (and the same answers as [@rapiq/adapter-memory](/packages/adapter-memory#key-value-sources)). The descriptor is `DrizzleKeyValueSource`: core's `KeyValueSource` (`mount`, `decode`, `encode`) plus `table` (the owner table, keyed as in the datamodel), `relation` (its relation holding the rows), `keyField` (default `name`), `valueField` (default `value`) and an optional row `condition`. One list serves every adapter: a source serves the root and every relation path of a query whose table is `table`, as `metadata.getTable(path)` answers. The side table and its relation must be declared in the datamodel and in `defineRelations`.
+
+```typescript
+import { eq, flatKeyValueMount } from '@rapiq/core';
+import { DrizzleAdapter, defineMetadata } from '@rapiq/adapter-drizzle';
+
+const adapter = new DrizzleAdapter({
+    provider: 'pg',
+    metadata: defineMetadata(datamodel, 'user_roles'),
+    keyValueSources: [{
+        table: 'users',
+        relation: 'settings',
+        condition: eq('kind', 'setting'),
+        mount: flatKeyValueMount(['locale']),
+        decode: (row) => row.value,
+        encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
+    }],
+});
+
+const { config, hydrate } = adapter.execute(query);
+const records = await db.query.user_roles.findMany(config);
+
+await hydrate(records);
+```
+
+- **Filters.** A served name renders as a relation filter on the scope's rows: `user.locale = 'de'` becomes `{ user: { settings: { AND: [<condition>, { name: { eq: 'locale' } }, { value: { ilike: 'de' } }] } } }`; its negation wraps the relation filter in `NOT` (an existence test, two-valued, so the exact null-inclusive complement; a missing to-one relation matches it, as with any column). A null check tests for a row with a non-null value. Operators `eq`, `ne`, `in`, `nin`, `null`, `not-null`; the value comparison follows the [case policy](#case-sensitivity) of a string column (`ilike` on `pg`), the row `condition` and an operand's `condition` compare case-sensitively. An operand `encode` refuses throws `keyValueInvalid`, any other operator `operatorUnsupported`. Through a to-many relation the filter holds for any element, bound to the same element as the other conditions on that relation.
+- **Fields.** The rows are loaded under the scope (`with: { settings: { where: { name: { in: [...] } } } }`): on the root without a fieldset, on each included relation, and for each requested served name; a fieldset narrows a scope to its named names (a scope narrowed to columns only loads none), an exclusion subtracts, and a relation joined only by a filter loads nothing. All columns of a row are fetched, so `decode` may read any of them. `hydrate(records)` mounts the decoded values onto each entity of the scope (every element of a to-many relation, nothing for a missing relation; `null` for a requested name without a row) in place, and removes the raw relation property unless the query requests that relation itself. Pagination and the `where` are never touched by a load.
+- **Key-value relations.** A `nestedKeyValueMount('attributes')` source serves the root relation `attributes` from its rows: an include loads every row (`notIn` the excluded keys), a fieldset naming keys loads those, and `hydrate` mounts the map and runs the relation's deferred key gate over the loaded keys. `hydrate` returns `undefined` synchronously unless such a gate answers with a Promise; then it returns a Promise, so `await` it when gates may be asynchronous. `assertSchemaMatchesTable(schema, datamodel, table, { keyValueSources })` accepts the names and key-value relations the table's sources serve, and reports a served name used as a sort key.
+- **Table resolution.** `defineMetadata` answers `getTable` and `hasField`, both optional on a custom `IMetadata`. Without `getTable` the root table is unknown: the sources serve the root only and must then all belong to one table, taken to be the root's (sources of several tables are refused with `featureUnsupported('key-value:owner-unresolved')`, since a source of another table would render a relation the root lacks); without `hasField` the overlap check against the table's own columns and relations is skipped.
+- **Refusals.** A served name the owner table stores itself, or two sources of one table serving one name: `featureUnsupported('key-value:overlap')`; two sources of one table reading one relation: `key-value:relation-shared` (a `with` entry names a relation once per level). A query requesting the source relation itself keeps it on the records, its rows as the query selects them: the key and value columns are selected for the mount in any case, and those the query did not pick are removed from the kept rows after mounting (a relation included without a fieldset keeps every column); with a source `condition` that is refused with `key-value:relation-selected`. As at the other adapters: a sort on a served name (`sorts:key-value`), a field visibility gate reading one (`fields:condition-key-value`), a served name inside an `elemMatch` interior (`filters:key-value-elem-match`), an `elemMatch` over a key-value relation (`relations:key-value-join`) and a relation below one (`relations:key-value-child`).
+
 ## Limitations
 
 Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEATURE_UNSUPPORTED`) instead of being approximated:
@@ -202,7 +235,7 @@ Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEA
 
 `exists()` on a to-many relation is constantly true: it asks whether a *value is present*, and a collection is possibly empty, never absent. That matches [@rapiq/adapter-memory](/packages/adapter-memory).
 
-[Key-value relations](/guide/relations#key-value-relations) are not supported by this adapter. `assertSchemaMatchesTable` refuses a schema that declares `relations.keyValue`: without a fields hook the parser binds no key gate, so the relation would otherwise be served as an ordinary one, its keys read as columns of the side table. A query whose relation carries a parser-bound key gate (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`.
+A [key-value relation](/guide/relations#key-value-relations) is served only by a `nestedKeyValueMount` source (see [Key-value sources](#key-value-sources)). Without one, `assertSchemaMatchesTable` reports a `relations.keyValue` declaration (the relation would otherwise be served as an ordinary one, its keys read as columns of the side table), and a query whose relation carries a parser-bound key gate (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`.
 
 ## Verification
 

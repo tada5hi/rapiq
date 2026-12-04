@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { PrismaKeyValueHydrate, PrismaKeyValueSource } from '../key-value';
 import type { IMetadata, ModelInput } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
 
@@ -73,6 +74,13 @@ export type PrismaAdapterExplicitOptions = {
      * list.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key-value side tables serving keys of their owner model, at the
+     * root and at every relation path targeting it; one list serves
+     * every adapter. See `PrismaKeyValueSource`.
+     */
+    keyValueSources?: PrismaKeyValueSource[],
 };
 
 /**
@@ -108,6 +116,13 @@ export type PrismaAdapterClientOptions = {
      * `true` opts every field out.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key-value side tables serving keys of their owner model, at the
+     * root and at every relation path targeting it; one list serves
+     * every adapter. See `PrismaKeyValueSource`.
+     */
+    keyValueSources?: PrismaKeyValueSource[],
 };
 
 export type PrismaAdapterOptions =    PrismaAdapterExplicitOptions |
@@ -144,6 +159,15 @@ export type PrismaAdapterOutput<ARGS extends Args = Args> = {
         limit: number | undefined,
         offset: number | undefined,
     },
+
+    /**
+     * Mount the key-value names and relations the query loads onto the
+     * records `findMany(args)` returned, in place. A no-op without
+     * `keyValueSources`; synchronous unless a key-value relation
+     * carries an asynchronous key gate, so `await` it when gates may be
+     * async.
+     */
+    hydrate: PrismaKeyValueHydrate,
 };
 
 
@@ -173,10 +197,62 @@ export type SelectionNode = {
     whole : boolean,
 
     /**
+     * Served key-value names picked at this level: they narrow the
+     * level like picks, but are read from a source relation instead of
+     * being selected.
+     */
+    served : Set<string>,
+
+    /**
+     * The arguments of a key-value source relation, emitted verbatim.
+     */
+    args? : Record<string, any>,
+
+    /**
      * A pick exists somewhere in this subtree, so the level is
      * projected sparsely (`select`) instead of wholly (`include`).
      */
     refined : boolean,
+};
+
+/**
+ * A key-value source relation to select under a scope.
+ *
+ * @experimental the key-value input of `buildSelection`; may change in
+ * a minor release.
+ */
+export type SelectionKeyValueLoad = {
+    /**
+     * The scope (`''` = the root) whose entities own the rows.
+     */
+    scope: string,
+    /**
+     * The source relation field.
+     */
+    relation: string,
+    /**
+     * Its `findMany` arguments (`where`), or `true`.
+     */
+    args: Record<string, any> | true,
+    /**
+     * Fields to force into a selection of the relation the query
+     * requests itself.
+     */
+    fields: string[],
+};
+
+/**
+ * The key-value sources a selection loads for (see `buildSelection`).
+ *
+ * @experimental may change in a minor release.
+ */
+export type SelectionKeyValue = {
+    /**
+     * The scope a served field key is read in (`''` = the root, also
+     * for a key of a key-value relation), undefined for any other key.
+     */
+    scopeOf: (name: string) => string | undefined,
+    loads: SelectionKeyValueLoad[],
 };
 
 export type Selection = {

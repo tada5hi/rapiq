@@ -87,4 +87,24 @@ export interface IMetadata {
      * it, semantically identical, since no null can exist there.
      */
     isNullable(path: string): boolean | undefined;
+
+    /**
+     * The table a relation path targets, or the root table for no (or
+     * an empty) path; `undefined` when the path is no relation.
+     *
+     * Optional: key-value sources (`keyValueSources`) are matched to the
+     * scopes of a query through it. Without it a source serves the root
+     * only, and sources of several tables are refused
+     * (`key-value:owner-unresolved`).
+     */
+    getTable?(path?: string): string | undefined;
+
+    /**
+     * Whether `table` has a column or relation called `name`.
+     *
+     * Optional: refuses a key-value source serving a name its table
+     * stores itself (`key-value:overlap`). Without it that check is
+     * skipped.
+     */
+    hasField?(table: string, name: string): boolean;
 }
