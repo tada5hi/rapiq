@@ -16,6 +16,7 @@ import type {
 import {
     FieldOperator,
     ITSELF,
+    getValueGate,
     isFilter,
     isFilters,
 } from '@rapiq/core';
@@ -86,7 +87,7 @@ IFieldVisitor<IFieldsAdapter> {
         // fires post-fetch. Without any included gated field there is
         // nothing to do: an empty node selects everything anyway.
         const gated = expr.value.filter(
-            (item) => !!item.condition && item.operator !== FieldOperator.EXCLUDE,
+            (item) => !!getValueGate(item) && item.operator !== FieldOperator.EXCLUDE,
         );
 
         if (gated.length === 0) {
@@ -111,7 +112,7 @@ IFieldVisitor<IFieldsAdapter> {
 
             const operands : string[] = [];
 
-            collectConditionFields(item.condition as ICondition, operands);
+            collectConditionFields(getValueGate(item) as ICondition, operands);
 
             for (const operand of operands) {
                 // ITSELF addresses the record (or bound element) itself,

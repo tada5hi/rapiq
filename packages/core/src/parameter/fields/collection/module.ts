@@ -9,7 +9,7 @@ import { MergeError } from '../../../errors';
 import type { ICondition } from '../../filters';
 import { and } from '../../filters/helpers';
 import type { IField } from '../record';
-import { Field } from '../record';
+import { Field, getValueGate } from '../record';
 import { FieldOperator } from '../../../schema';
 import {
     isWildcardKey,
@@ -24,23 +24,15 @@ type FieldsExecuteOptions = {
 };
 
 /**
- * The value gate of `field`, read from the deprecated `condition` for an
- * `IField` implemented before `valueGate` existed.
- */
-function valueGateOf(field: IField) : ICondition | undefined {
-    return field.valueGate ?? field.condition;
-}
-
-/**
  * Refuse a collision of two occurrences of one name whose `survivor`
  * would discard the value gate of `item`: a gate is a server-authored
  * authorization decision, and dropping it silently would widen
  * disclosure. The identical condition instance on both is fine.
  */
 function assertValueGateKept(survivor: IField, item: IField) : void {
-    const valueGate = valueGateOf(item);
+    const valueGate = getValueGate(item);
 
-    if (typeof valueGate !== 'undefined' && valueGate !== valueGateOf(survivor)) {
+    if (typeof valueGate !== 'undefined' && valueGate !== getValueGate(survivor)) {
         throw MergeError.fieldsConditionDiscarded(item.name);
     }
 }
@@ -105,7 +97,7 @@ export class Fields implements IFields {
                     output[position] = new Field(
                         survivor.name,
                         survivor.operator,
-                        valueGateOf(survivor),
+                        getValueGate(survivor),
                         composeKeyGates(survivor.keyGate, item.keyGate),
                     );
                 }
@@ -225,7 +217,7 @@ export class Fields implements IFields {
             keyGate = composeKeyGates(keyGate, item.keyGate);
         }
 
-        return new Field(name, undefined, valueGateOf(source), keyGate);
+        return new Field(name, undefined, getValueGate(source), keyGate);
     }
 
     protected toUnique(input: string[]) : string[] {

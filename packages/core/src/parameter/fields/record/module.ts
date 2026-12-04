@@ -42,3 +42,12 @@ export class Field implements IField {
         return visitor.visitField(this);
     }
 }
+
+/**
+ * The value gate of `field`: `valueGate`, or the deprecated `condition`
+ * of an `IField` implemented before `valueGate` existed. Read a field's
+ * value gate through this rather than either property.
+ */
+export function getValueGate(field: IField) : ICondition | undefined {
+    return field.valueGate ?? field.condition;
+}
