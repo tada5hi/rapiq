@@ -533,7 +533,8 @@ describe('relations.validate for traversed relation paths (#815)', () => {
                 // the original scenario: a residual returned for the dotted
                 // realm.name leaf. The realm schema owns that leaf, so its hook
                 // returns the residual, which sits under the rejected relation:
-                // the leaf is refused as client input under either policy.
+                // the leaf is refused as client input (a throwing policy raises
+                // the relation rejection itself instead).
                 const registry = new SchemaRegistry();
 
                 registry.add(defineSchema<Record<string, any>, Actor>({
@@ -557,7 +558,7 @@ describe('relations.validate for traversed relation paths (#815)', () => {
                             context: actor, 
                             throwOnFailure, 
                         },
-                    ), { code: ErrorCode.KEY_PATH_NOT_ALLOWED });
+                    ), { code: throwOnFailure ? ErrorCode.KEY_VALIDATE_REJECTED : ErrorCode.KEY_PATH_NOT_ALLOWED });
                 }
             });
 

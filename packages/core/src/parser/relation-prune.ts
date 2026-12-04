@@ -170,7 +170,8 @@ export function pruneRelationsByRelations(
  * contradiction. A residual the filters hook of an owner schema (one reached
  * through a relation) attached to a client leaf sits under that relation, so
  * the client chose to traverse it: the leaf that brought it is refused as
- * client input with `KEY_PATH_NOT_ALLOWED`, under either failure policy, and
+ * client input with `KEY_PATH_NOT_ALLOWED` (unless the trace already failed,
+ * e.g. on the relation rejection itself under a throwing policy), and
  * nothing is dropped silently (see ./parameter/filters/residual.ts).
  */
 export function pruneFiltersByRelations(
@@ -265,7 +266,8 @@ function originAtRoot(node: ICondition) : PreservedOrigin | undefined {
  * subtree a root residual preserved is the one case pruning must refuse
  * rather than resolve. `refuse` false drops it anyway, for a parse that is
  * going to raise regardless. A subtree only an owner residual preserved
- * refuses the client leaf instead (a parse error, under either policy).
+ * refuses the client leaf instead (a parse error, under either policy),
+ * unless the parse is going to raise regardless.
  */
 function dropUnlessPreserved(
     relation: string,
@@ -277,7 +279,10 @@ function dropUnlessPreserved(
         throw SchemaError.preservedConditionPruned(relation, field);
     }
 
-    if (origin === 'owner') {
+    // a parse whose trace already failed (the relation rejection itself,
+    // under a throwing policy) raises that rejection: refusing the leaf
+    // again would report the same path twice.
+    if (origin === 'owner' && context.refuse) {
         const issue = {
             code: ErrorCode.KEY_PATH_NOT_ALLOWED,
             parameter: Parameter.FILTERS,

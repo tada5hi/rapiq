@@ -166,7 +166,12 @@ describe('owner residual under a rejected relation', () => {
                     }
 
                     expect(isParseError(thrown), `${JSON.stringify(filters)} ${throwOnFailure}`).toBe(true);
-                    expect(codes(thrown)).toContain(ErrorCode.KEY_PATH_NOT_ALLOWED);
+                    // a dropping policy refuses the leaf; a throwing one raises the
+                    // relation rejection itself, once, without a second issue.
+                    expect(codes(thrown)).toContain(throwOnFailure ?
+                        ErrorCode.KEY_VALIDATE_REJECTED :
+                        ErrorCode.KEY_PATH_NOT_ALLOWED);
+                    expect(codes(thrown).filter((code) => code !== ErrorCode.INPUT_REJECTED)).toHaveLength(1);
                 }
             }
         }
