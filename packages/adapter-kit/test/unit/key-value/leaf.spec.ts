@@ -1,0 +1,106 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import type { ConditionPlan } from '@rapiq/core';
+import {
+    ErrorCode,
+    eq,
+    gt,
+    inArray,
+    isBaseError,
+    not,
+    planCondition,
+    startsWith,
+} from '@rapiq/core';
+import type { KeyValueLeaf } from '../../../src';
+import {
+    createServedKeys,
+    defineKeyValueSource,
+    flatKeyValueMount,
+    planKeyValueLeaf,
+    prefixKeyValueMount,
+    renderKeyValueLeaf,
+} from '../../../src';
+import { expectFeature } from './utils';
+
+const settings = defineKeyValueSource({ keys: ['locale'] });
+const attributes = defineKeyValueSource({ prefix: 'attributes' });
+
+function plan(condition: Parameters<typeof planCondition>[0]) : ConditionPlan {
+    return planCondition(condition) as ConditionPlan;
+}
+
+// a leaf as a readable formula.
+const show = (leaf: KeyValueLeaf) => renderKeyValueLeaf<string>(leaf, {
+    exists: (operands, negated) => `${negated ? '!' : ''}E(${operands ? operands.map((item) => `${item.value}${item.fold ? '~' : ''}`).join(',') : '*'})`,
+    and: (left, right) => `(${left} & ${right})`,
+    or: (left, right) => `(${left} | ${right})`,
+});
+
+describe('src/key-value/leaf', () => {
+    it('plans equality, its negation and the null checks as existence checks', () => {
+        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(eq('locale', 'de'))))).toEqual('E(de~)');
+        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(not(eq('locale', 'de')))))).toEqual('!E(de~)');
+        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(eq('locale', null))))).toEqual('!E(*)');
+        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(not(eq('locale', null)))))).toEqual('E(*)');
+    });
+
+    it('joins the presence check of a set naming null', () => {
+        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(inArray('locale', ['de', null])))))
+            .toEqual('(E(de~) | !E(*))');
+        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(not(inArray('locale', ['de', null]))))))
+            .toEqual('(!E(de~) & E(*))');
+    });
+
+    it('folds only an operand that was a string, in its stored form', () => {
+        const leaf = planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(inArray('locale', ['de', 30, true])));
+
+        expect(leaf.operands).toEqual([
+            { value: 'de', fold: true },
+            { value: '30', fold: false },
+            { value: 'true', fold: false },
+        ]);
+    });
+
+    it('reads the stored name of a key below a prefix, dots kept', () => {
+        expect(planKeyValueLeaf(attributes, { scope: '', name: 'attributes.app.theme' }, plan(eq('attributes.app.theme', 'x'))).stored)
+            .toEqual('app.theme');
+    });
+
+    it('refuses an operator without a key-value form, the prefix itself and an operand it cannot encode', () => {
+        const refuse = (fn: () => unknown, code: string) => {
+            let error : unknown;
+
+            try {
+                fn();
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isBaseError(error)).toBe(true);
+            expect((error as { code?: string }).code).toEqual(code);
+        };
+
+        refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(gt('locale', 'a'))), ErrorCode.OPERATOR_UNSUPPORTED);
+        refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(startsWith('locale', 'a'))), ErrorCode.OPERATOR_UNSUPPORTED);
+        expectFeature(() => planKeyValueLeaf(attributes, { scope: '', name: 'attributes' }, plan(eq('attributes', 'a'))), 'filters:key-value-prefix');
+        refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(eq('locale', new Date()))), ErrorCode.KEY_VALUE_INVALID);
+    });
+});
+
+describe('src/key-value/served', () => {
+    it('serves the flat names and the keys below a prefix', () => {
+        const served = createServedKeys([flatKeyValueMount(['locale']), prefixKeyValueMount('attributes')]);
+
+        expect(served.has('locale')).toBe(true);
+        expect(served.has('attributes.app.theme')).toBe(true);
+        expect(served.has('attributes')).toBe(false);
+        expect(served.has('theme')).toBe(false);
+        expect(served.hasPrefix('attributes')).toBe(true);
+        expect(served.hasPrefix('locale')).toBe(false);
+    });
+});
