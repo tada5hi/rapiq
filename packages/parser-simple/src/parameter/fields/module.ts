@@ -20,8 +20,11 @@ import {
     ResolutionScope,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
+    bindDeferredGate,
     isObject,
+    isWildcardKey,
     pruneFieldsByRelations,
+    stringifyKey,
     toIssuePath,
 } from '@rapiq/core';
 import type {
@@ -42,8 +45,22 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
  * name the schema added to the projection (its `default` or `allowed`
  * expansion) rather than one the client requested. `keyValue` marks a key of
  * a key-value relation, whose level never fails closed (see `refuseEmptied`).
+ * `deferred` marks a whole-prefix read (a wildcard prefix, `attributes`):
+ * it is not judged at parse time, the hook is bound onto the field as its
+ * deferred gate instead (see `bindGates`).
  */
-type FieldObligation = PendingKeyValidation & { implicit?: boolean, keyValue?: boolean };
+type FieldObligation = PendingKeyValidation & {
+    implicit?: boolean,
+    keyValue?: boolean,
+    deferred?: boolean,
+};
+
+/**
+ * The obligations judged at parse time: every one but a whole-prefix read.
+ */
+function judged(pending: FieldObligation[]) : FieldObligation[] {
+    return pending.filter((entry) => !entry.deferred);
+}
 
 /**
  * The projection level a field name belongs to, as a comparable key: the
@@ -160,7 +177,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const output = this.parseWithScope(input, scope, pending, excluded);
         const conditions = new Map<string, ICondition>();
 
-        const rejected = applyKeySchemaValidation(pending, options.context, {
+        const rejected = applyKeySchemaValidation(judged(pending), options.context, {
             throwOnFailure: scope.throwOnFailure,
             errors: FieldsParseError,
             conditions,
@@ -173,7 +190,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         if (fallback) {
             const fallbackConditions = new Map<string, ICondition>();
-            const fallbackRejected = applyKeySchemaValidation(fallback.pending, options.context, {
+            const fallbackRejected = applyKeySchemaValidation(judged(fallback.pending), options.context, {
                 throwOnFailure: false,
                 errors: FieldsParseError,
                 conditions: fallbackConditions,
@@ -195,7 +212,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             options.relations,
         );
 
-        return { output: result, scope };
+        return { output: this.bindGates(result, pending, options, true), scope };
     }
 
     protected async buildAsync<
@@ -215,7 +232,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const output = this.parseWithScope(input, scope, pending, excluded);
         const conditions = new Map<string, ICondition>();
 
-        const rejected = await applyKeySchemaValidationAsync(pending, options.context, {
+        const rejected = await applyKeySchemaValidationAsync(judged(pending), options.context, {
             throwOnFailure: scope.throwOnFailure,
             errors: FieldsParseError,
             conditions,
@@ -228,7 +245,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         if (fallback) {
             const fallbackConditions = new Map<string, ICondition>();
-            const fallbackRejected = await applyKeySchemaValidationAsync(fallback.pending, options.context, {
+            const fallbackRejected = await applyKeySchemaValidationAsync(judged(fallback.pending), options.context, {
                 throwOnFailure: false,
                 errors: FieldsParseError,
                 conditions: fallbackConditions,
@@ -250,7 +267,61 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             options.relations,
         );
 
-        return { output: result, scope };
+        return { output: this.bindGates(result, pending, options, false), scope };
+    }
+
+    /**
+     * Bind the fields hook of the governing schema onto every whole-prefix
+     * read of the result (`attributes`, with `'attributes.*'` allowed) as
+     * its deferred gate (`IField.gate`), with this parse's context: the
+     * read loads keys nobody named, which the parse-time hook never saw.
+     * The hook judges each loaded key under its full name
+     * (`attributes.<key>`). No hook, no gate. A synchronous parse binds a
+     * gate refusing an async hook, like the parse-time hooks do.
+     *
+     * @internal
+     */
+    protected bindGates<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        fields: IFields,
+        pending: FieldObligation[],
+        options: SimpleFieldsParseOptions<RECORD>,
+        sync: boolean,
+    ) : IFields {
+        const deferred = pending.filter((entry) => entry.deferred);
+
+        if (deferred.length === 0) {
+            return fields;
+        }
+
+        let changed = false;
+
+        const value = fields.value.map((field) => {
+            const entry = deferred.find((item) => item.path === field.name);
+
+            if (!entry || field.operator === FieldOperator.EXCLUDE) {
+                return field;
+            }
+
+            const gate = bindDeferredGate(entry.schema, options.context, {
+                sync,
+                prefix: entry.key,
+                path: entry.path.length > entry.key.length ?
+                    entry.path.substring(0, entry.path.length - entry.key.length - 1) :
+                    '',
+            });
+
+            if (!gate) {
+                return field;
+            }
+
+            changed = true;
+
+            return new Field(field.name, field.operator, field.condition, gate);
+        });
+
+        return changed ? new Fields(value) : fields;
     }
 
     /**
@@ -551,6 +622,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                         // throwOnFailure applies to its validate rejections just
                         // as it already does to its allow-list failures.
                         throwOnFailure: resolved.scope.throwOnFailure,
+                        // a whole-prefix read names no key: its loaded keys
+                        // are judged by the deferred gate instead.
+                        ...(scope.isWildcardPrefix(resolved.name) ? { deferred: true } : {}),
                     });
                 }
             }
@@ -573,7 +647,20 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const requested = new Set(pending.map((entry) => entry.path));
 
         for (const field of output.value) {
-            if (requested.has(field.name)) {
+            if (requested.has(field.name) || field.operator === FieldOperator.EXCLUDE) {
+                continue;
+            }
+
+            if (scope.isWildcardPrefix(field.name)) {
+                pending.push({
+                    key: field.name,
+                    path: field.name,
+                    schema: scope.schema,
+                    throwOnFailure: false,
+                    implicit: true,
+                    deferred: true,
+                });
+
                 continue;
             }
 
@@ -744,7 +831,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         excluded: string[],
         scope: FieldsScope<RECORD>,
     ) : void {
-        const isDirect = (name: string) => toIssuePath(name).length === 1;
+        // a key below a wildcard prefix (`attributes.department`) is one
+        // key of this level, however many dots it holds.
+        const isDirect = (name: string) => toIssuePath(name).length === 1 ||
+            scope.isWildcardName(name);
 
         const projectsDirect = output.value.some((field) => isDirect(field.name));
 
@@ -752,7 +842,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             return;
         }
 
-        const projection = defaults.length > 0 ? defaults : allowed;
+        const projection = (defaults.length > 0 ? defaults : allowed)
+            .filter((name) => !isWildcardKey(name));
         const direct = projection.filter(isDirect);
 
         if (direct.length === 0) {
@@ -875,18 +966,29 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         return { value: input };
     }
 
+    /**
+     * Normalize the input into names grouped by their relation path
+     * (`{ [DEFAULT_ID]: ['id'], 'realm': ['name'] }`). A key below a
+     * wildcard prefix of `scope` (`attributes.app.theme`, or the group
+     * `fields[attributes]=app.theme`) is classified before the grouping:
+     * it is a key of this level, so it joins the own names whole, with its
+     * operator, instead of being grouped by its dotted path. Only the own
+     * names of `scope` (`level.own`) are classified; a group of another
+     * relation is classified once its own scope normalizes it.
+     */
     protected normalize<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
         input: unknown,
         scope: ResolutionScope<`${Parameter.FIELDS}`, RECORD>,
         path: string[] = [...scope.path],
+        level: { own?: boolean, wildcard?: string } = { own: true },
     ) : Record<string, string[]> {
         if (this.isTupleInput(input)) {
             return this.normalize({
                 [DEFAULT_ID]: input[0],
                 ...input[1],
-            }, scope, path);
+            }, scope, path, level);
         }
 
         if (
@@ -901,7 +1003,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 temp = input;
             }
 
-            const parts : string[] = [];
+            const output : Record<string, string[]> = Object.create(null);
 
             for (const element of temp) {
                 if (typeof element !== 'string') {
@@ -915,14 +1017,26 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     continue;
                 }
 
-                parts.push(element as string);
+                if (level.wildcard) {
+                    const { operator, value } = this.splitOperator(element);
+
+                    this.append(output, DEFAULT_ID, [`${operator ?? ''}${stringifyKey({ path: level.wildcard, name: value })}`]);
+
+                    continue;
+                }
+
+                if (level.own && scope.isWildcardPath(this.splitOperator(element).value)) {
+                    this.append(output, DEFAULT_ID, [element]);
+
+                    continue;
+                }
+
+                for (const [key, value] of Object.entries(this.groupArrayByKeyPath([element]))) {
+                    this.append(output, key, value);
+                }
             }
 
-            if (parts.length > 0) {
-                return this.groupArrayByKeyPath(parts);
-            }
-
-            return {};
+            return output;
         }
 
         if (isObject(input)) {
@@ -931,18 +1045,30 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             const keys = Object.keys(input);
 
             for (const key of keys) {
-                const temp = this.normalize(input[key], scope, [...path, ...toIssuePath(key)]);
+                let next : { own?: boolean, wildcard?: string };
+
+                if (level.wildcard) {
+                    next = { wildcard: stringifyKey({ path: level.wildcard, name: key }) };
+                } else if (key === DEFAULT_ID) {
+                    next = level;
+                } else if (level.own && scope.isWildcardPath(key)) {
+                    next = { wildcard: key };
+                } else {
+                    next = {};
+                }
+
+                const temp = this.normalize(input[key], scope, [...path, ...toIssuePath(key)], next);
 
                 for (const [tempKey, value] of Object.entries(temp)) {
                     let nextKey : string;
 
                     if (tempKey === DEFAULT_ID) {
-                        nextKey = key;
+                        nextKey = next.wildcard ? DEFAULT_ID : key;
                     } else {
                         nextKey = `${key}.${tempKey}`;
                     }
 
-                    output[nextKey] = value;
+                    this.append(output, nextKey, value);
                 }
             }
 
@@ -961,6 +1087,18 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         });
 
         return {};
+    }
+
+    /**
+     * Append `values` to the group `key` of `output`.
+     *
+     * @internal
+     */
+    protected append(output: Record<string, string[]>, key: string, values: string[]) : void {
+        const list = output[key] ?? [];
+
+        output[key] = list;
+        list.push(...values);
     }
 
     protected isTupleInput(input: unknown) : input is [string[], Record<string, any>] {

@@ -1,0 +1,97 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    ErrorCode,
+    SchemaRegistry,
+    defineSchema,
+    isFilter,
+} from '@rapiq/core';
+import type { IFilter, IFilters } from '@rapiq/core';
+import { MongoFiltersParser, MongoParser } from '../../src';
+
+function buildRegistry() : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        fields: { allowed: ['id', 'attributes.*'] },
+        filters: { allowed: ['id', 'attributes.*'] },
+        sorts: { allowed: ['id', 'attributes.*'] },
+    }));
+    registry.add(defineSchema({
+        name: 'user_role',
+        fields: { allowed: ['id'] },
+        filters: { allowed: ['id'] },
+        relations: { allowed: ['user'] },
+        schemaMapping: { user: 'user' },
+    }));
+    registry.add(defineSchema({
+        name: 'plain',
+        filters: { allowed: ['id'] },
+    }));
+
+    return registry;
+}
+
+function leaves(input: IFilters | IFilter | undefined) : IFilter[] {
+    if (!input) {
+        return [];
+    }
+
+    if (isFilter(input)) {
+        return [input];
+    }
+
+    return input.value.flatMap((child) => leaves(child as IFilters));
+}
+
+describe('wildcard allow-list entries (mongo)', () => {
+    it('resolves a dotted key below a wildcard prefix as one key', () => {
+        const parser = new MongoFiltersParser(buildRegistry());
+
+        const output = parser.parse({
+            'attributes.app.theme': 'dark', 
+            'attributes.oidc:sub': 'x', 
+            id: 1, 
+        }, { schema: 'user', throwOnFailure: true });
+
+        expect(leaves(output as IFilters).map((leaf) => leaf.field)).toEqual([
+            'attributes.app.theme',
+            'attributes.oidc:sub',
+            'id',
+        ]);
+    });
+
+    it('applies below a relation through schemaMapping', () => {
+        const parser = new MongoFiltersParser(buildRegistry());
+
+        const output = parser.parse({ 'user.attributes.department': 'sales' }, { schema: 'user_role', throwOnFailure: true });
+
+        expect(leaves(output as IFilters).map((leaf) => leaf.field)).toEqual(['user.attributes.department']);
+    });
+
+    it('refuses a reserved key segment and a prefix without a wildcard entry', () => {
+        const parser = new MongoFiltersParser(buildRegistry());
+
+        expect(() => parser.parse({ 'attributes.__proto__': 'x' }, { schema: 'user', throwOnFailure: true }))
+            .toThrow(expect.objectContaining({ code: ErrorCode.INPUT_REJECTED }));
+        expect(leaves(parser.parse({ 'attributes.x': 'y' }, { schema: 'plain' }) as IFilters)).toEqual([]);
+    });
+
+    it('parses wildcard fields and sorts in a whole query', () => {
+        const parser = new MongoParser(buildRegistry());
+
+        const query = parser.parse({
+            fields: 'id,attributes.app.theme',
+            sorts: '-attributes.app.theme',
+        }, { schema: 'user' });
+
+        expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'attributes.app.theme']);
+        expect(query.sorts.value.map((sort) => [sort.name, sort.operator])).toEqual([['attributes.app.theme', 'DESC']]);
+    });
+});
