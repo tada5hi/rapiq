@@ -15,6 +15,8 @@ import type {
 import {
     AdapterError,
     FieldOperator,
+    ITSELF,
+    collectConditionFields,
     isObject,
     isPromiseLike,
     toIssuePath,
@@ -60,10 +62,12 @@ function pickScope(name: string) : string {
  *   keys below it.
  *
  * The relation of rows of a load is the load's own: a query requesting
- * it itself (an include of it, or a field below it), or a `base`
- * selecting it (`isSelected(scope, relation)`), is refused with
- * `featureUnsupported('key-value:relation-selected')`, since the load
- * would replace the caller's selection and `hydrate` remove it.
+ * it itself (an include of it, a field below it, or a field condition
+ * reading it), or a `base` selecting it (`isSelected(scope, relation)`),
+ * is refused with `featureUnsupported('key-value:relation-selected')`,
+ * since the load would replace the caller's selection (a condition
+ * would see only the rows of the requested names) and `hydrate` remove
+ * it.
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
     keys: KeyResolverSet<CONTEXT, RESOLVER>,
@@ -74,10 +78,23 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
     const fields = query.fields.value as IField[];
     const reads : KeyResolverRead<RESOLVER>[] = [];
     const narrowed = new Set<string>();
+    // the paths a field condition reads, from the record its field is
+    // read from.
+    const operands : string[] = [];
 
     for (const field of fields) {
         const exclude = field.operator === FieldOperator.EXCLUDE;
         const { key, resolver } = keys.resolve(field.name);
+
+        if (field.condition && !exclude) {
+            const scope = resolver ? key.scope : pickScope(field.name);
+
+            for (const operand of collectConditionFields(field.condition)) {
+                if (operand !== ITSELF) {
+                    operands.push(join(scope, operand));
+                }
+            }
+        }
 
         if (resolver) {
             reads.push({
@@ -116,9 +133,10 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
     const scopes = ['', ...relationPaths].filter((scope) => !narrowed.has(scope));
 
-    const requests = (path: string) => relationPaths.some((item) => item === path || item.startsWith(`${path}.`)) ||
-        fields.some((field) => field.operator !== FieldOperator.EXCLUDE &&
-            (field.name === path || field.name.startsWith(`${path}.`)));
+    const covers = (path: string, item: string) => item === path || item.startsWith(`${path}.`);
+    const requests = (path: string) => relationPaths.some((item) => covers(path, item)) ||
+        operands.some((item) => covers(path, item)) ||
+        fields.some((field) => field.operator !== FieldOperator.EXCLUDE && covers(path, field.name));
 
     const items : KeyRelationLoadItem<RESOLVER>[] = [];
 

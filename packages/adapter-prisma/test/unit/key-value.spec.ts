@@ -547,6 +547,36 @@ describe('src/key-value (keyRelationResolver)', () => {
             })), 'fields:condition-key-resolver');
         });
 
+        it('should refuse a field condition reading the relation of rows of a load', () => {
+            // `email` is hidden on a user holding a blocked setting. The
+            // load of `locale` narrows `settings` to the locale row, so a
+            // blocked `theme` row would be invisible to the condition, and
+            // `hydrate` removes the relation before the post-fetch pass.
+            const blocked = new Field('email', undefined, not(eq('settings.value', 'blocked')));
+            const records : ObjectLiteral[] = [{
+                id: 1,
+                email: 'a@example.com',
+                settings: [{ name: 'locale', value: 'de' }, { name: 'theme', value: 'blocked' }],
+            }];
+
+            expectFeature(() => createAdapter('User').execute(buildQuery({ fields: ['id', 'locale', blocked] })), 'key-value:relation-selected');
+            expectFeature(() => createAdapter('Item').execute(buildQuery({
+                relations: ['user'],
+                fields: ['id', 'user.locale', new Field('user.email', undefined, elemMatch('settings', eq('value', 'blocked')))],
+            })), 'key-value:relation-selected');
+
+            // without a load of the relation the condition reads every row.
+            const { args, hydrate } = createAdapter('User').execute(buildQuery({ fields: ['id', blocked] }));
+
+            expect(args.select).toEqual({
+                id: true, 
+                email: true, 
+                settings: { select: { value: true } }, 
+            });
+            expect(hydrate(records)).toBeUndefined();
+            expect(records[0]!.settings).toHaveLength(2);
+        });
+
         it('should refuse a served name the owner model stores itself', () => {
             expectFeature(() => createAdapter('Item', [keyRelationResolver({ ...settings, keys: ['email'] })]), 'key-value:overlap');
             expectFeature(() => createAdapter('Item', [
