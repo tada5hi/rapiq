@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@rapiq/adapter-sql"><img src="https://img.shields.io/npm/v/@rapiq/adapter-sql?color=%235b47f5&label=npm" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/@rapiq/adapter-sql"><img src="https://img.shields.io/npm/types/@rapiq/adapter-sql?color=%23c4189f" alt="types"></a>
+  <a href="https://www.npmjs.com/package/@rapiq/adapter-sql"><img src="https://img.shields.io/npm/types/@rapiq/adapter-sql?color=%232563eb" alt="types"></a>
   <a href="https://github.com/tada5hi/rapiq/blob/master/LICENSE"><img src="https://img.shields.io/npm/l/@rapiq/adapter-sql?color=blue" alt="License: MIT"></a>
 </p>
 

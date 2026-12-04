@@ -10,8 +10,8 @@
     /*
      * brand: the flat violet of the rapiq ghost (#6d5cff). brand-1 is
      * one step darker so link text clears 4.5:1 on the page and soft
-     * backgrounds; the magenta accent pairs with it in hero gradients
-     * and sits 47deg from the error red.
+     * backgrounds; the accent is the cooler neighbour of that violet
+     * (blue, ~25deg away), so hero gradients stay inside the logo's hue.
      */
     --vp-c-brand-1: #5b47f5;
     --vp-c-brand-2: #6d5cff;
@@ -28,7 +28,7 @@
 
     --rq-color-primary: var(--vp-c-brand-1);
     --rq-color-primary-strong: #4330c4;
-    --rq-color-accent: #c4189f;
+    --rq-color-accent: #2563eb;
     --rq-color-success: #10b981;
     --rq-color-warning: #f59e0b;
     --rq-color-error: #ef4444;
@@ -42,5 +42,5 @@
 
     /* button fill under white text: keep it dark enough for 4.5:1 */
     --rq-color-primary-strong: #5b47f5;
-    --rq-color-accent: #ff6be0;
+    --rq-color-accent: #6b9bff;
 }

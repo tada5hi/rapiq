@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@rapiq/parser-expression"><img src="https://img.shields.io/npm/v/@rapiq/parser-expression?color=%235b47f5&label=npm" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/@rapiq/parser-expression"><img src="https://img.shields.io/npm/types/@rapiq/parser-expression?color=%23c4189f" alt="types"></a>
+  <a href="https://www.npmjs.com/package/@rapiq/parser-expression"><img src="https://img.shields.io/npm/types/@rapiq/parser-expression?color=%232563eb" alt="types"></a>
   <a href="https://github.com/tada5hi/rapiq/blob/master/LICENSE"><img src="https://img.shields.io/npm/l/@rapiq/parser-expression?color=blue" alt="License: MIT"></a>
 </p>
 
