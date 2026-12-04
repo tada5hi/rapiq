@@ -43,6 +43,8 @@ const rows = await adapter.findMany(query);
 const total = await adapter.count(query);
 ```
 
+`findMany` also mounts the keys of the [key resolvers](#key-resolvers) onto the rows it returns.
+
 `count` sees the query's filters (and any baseline `where`) but never the page window: the pre-pagination total a response meta block reports. The two compose however your endpoint needs them; there is deliberately no bundled rows-plus-total call, because it would hide a second query and, without a transaction, could pair mutually inconsistent results. On an adapter constructed with explicit `{ provider, metadata }` the runners reject with a typed error, since there is nothing to run against; `execute()` stays the pure serializer either way.
 
 ::: warning
@@ -75,6 +77,8 @@ The adapter needs four facts about your model that a `Query` cannot carry, and e
 Guessing any of them produces a runtime validation error rather than graceful degradation, so the adapter refuses to run without them.
 
 A fifth question, `isDate`, is **optional**: where it answers, a [date operand](/guide/filters#date-values) is bound as a `Date` and an unreadable one is refused; where it does not, operands pass through as they arrived, which is what the adapter did before the question existed. `defineMetadata` answers it for every `DateTime` field, so a hand-written `IMetadata` implementation keeps working unchanged. On Prisma 6 classic builds the client-bound form above derives all of it; on Prisma 7 the runtime datamodel no longer carries cardinality or nullability, so the binding takes `metadata` alongside the delegate. The fully explicit form takes the same facts by hand:
+
+Two further questions, `getModel(path?)` (the model a relation path reaches, the root model without one) and `hasField(model, name)`, are only read by [key resolvers](#key-resolvers), which require both: an adapter with `keyResolvers` and a metadata lacking either is refused when it is constructed (`featureUnsupported('key-resolver:metadata')`). `defineMetadata` answers both.
 
 ```typescript
 import { PrismaAdapter, defineMetadata } from '@rapiq/adapter-prisma';
@@ -295,6 +299,56 @@ Custom `ProviderOptions` may supply `escapeMatch(input)` to encode a literal ope
 
 The MySQL preset requires backslash escaping in `LIKE` (the default SQL mode). If your connection enables `NO_BACKSLASH_ESCAPES`, override `escapeMatch` with `PROVIDERS.sqlite.escapeMatch` to refuse wildcard operands and keep backslashes literal. The serializer cannot inspect connection SQL modes.
 
+## Key resolvers {#key-resolvers}
+
+A key that is no field of the model, such as a user's `locale` stored as a row of a `UserSetting` model, or every key below a [wildcard](/guide/schemas#wildcards) entry `'attributes.*'` stored as `(name, value)` rows, is served by a [key resolver](/guide/key-resolvers), passed as `keyResolvers`. `keyRelationResolver()` serves keys from the rows of a to-many relation of a model:
+
+```typescript
+import { eq } from '@rapiq/core';
+import { PrismaAdapter, defineMetadata, keyRelationResolver } from '@rapiq/adapter-prisma';
+
+const adapter = new PrismaAdapter({
+    model: prisma.user,
+    metadata: defineMetadata(datamodel, 'User'),
+    keyResolvers: [
+        keyRelationResolver({
+            owner: 'User',                    // the model owning the rows
+            relation: 'settings',             // User.settings: UserSetting[]
+            keys: ['locale', 'colorMode'],    // flat names
+            condition: eq('kind', 'ui'),      // condition every row satisfies
+        }),
+        keyRelationResolver({
+            owner: 'User',
+            relation: 'attributeRows',
+            prefix: 'attributes',             // every key below attributes.*
+        }),
+    ],
+});
+
+const { args, hydrate } = adapter.execute(query);
+const users = await prisma.user.findMany(args);
+
+await hydrate(users);
+```
+
+| Option | Meaning |
+|---|---|
+| `owner`, `relation` | The model owning the rows and its to-many relation holding them. |
+| `keys` / `prefix` | Exactly one: the flat names served (a requested name without a row mounts `null`), or the wildcard prefix whose keys are served as a map (`attributes.app.theme` is the key `app.theme`; a key without a row is absent, a record without rows gets `{}`). Anything else is refused when the resolver is created (`key-value:keys-or-prefix`, `key-value:key`, `key-value:prefix`). |
+| `keyField`, `valueField` | Fields of the rows holding the stored name (default `name`) and value (default `value`). |
+| `condition` | A condition every row satisfies, its fields fields of the rows, compared case-sensitively; rows outside it are invisible. |
+| `decode` / `encode` | The mounted value of a row (default: the value field), and the stored form of a filter operand (`{ value, condition? }`, `undefined` refusing it with `keyValueInvalid`; default: a string as it is, a finite number, a bigint or a boolean as its string form). |
+
+The keys are served on every record of the `owner` model a query reaches: the root and each relation path whose model it is, which the metadata answers through `getModel(path)`. A resolver whose model a query never reaches is ignored, so one global list serves every adapter. A name or a prefix the model has a field of (`hasField(model, name)`) is refused when the adapter is constructed (`key-value:overlap`), as are two resolvers of one model serving one name; two resolvers of one model reading one relation are refused with `key-value:relation-shared`, since a level selects a relation once.
+
+A filter on a served key renders as a relation filter on the rows of the record of its scope, the row conditions joined by `AND` (`eq('locale', 'de')` is `settings: { some: { AND: [{ name: 'locale' }, { value: { equals: 'de', mode: 'insensitive' } }] } }`, the resolver's `condition` leading the `AND` when it has one), behind the to-one hops to it and inside the `some` of a to-many relation together with the other conditions on the same element. Supported are `eq`, `ne`, `in`, `nin`, `null` and `not-null`; `not()` renders as `none`, the exact complement, and `null` matches a record without the row and one whose row holds `null`. The value comparison follows the [case policy](#case-sensitivity). Every other operator is refused with `operatorUnsupported`, a claimed key inside an `elemMatch` interior with `featureUnsupported('filters:key-resolver-elem-match')` and a filter on the prefix itself with `filters:key-value-prefix`.
+
+A requested key adds the relation of rows to the selection, restricted to the requested names (`where: { name: { in: [...] } }`), by the [rules every adapter shares](/guide/key-resolvers#what-a-record-read-loads); a claimed key narrows its level like a picked field. `hydrate(records)` mounts the values onto the records `findMany(args)` returned, in place, and removes the relation of rows again once every load has mounted; a record it hydrated before is left alone, so a second call mounts nothing twice. A named read mounts only the exact requested names, so a case variant a case-insensitive database returns for the `in` is not mounted. A whole-prefix read reads every row of the relation: neither its excluded names nor its [name suffix condition](/guide/fields#wildcards) narrow the selection, since a negation under a case-insensitive collation would drop a case variant (`APP.secret` for `not(startsWith($this, 'app.'))`). `hydrate` subtracts the excluded names, and `applyFieldConditions` hides the keys the condition fails, which is why `findMany` refuses such a query. `hydrate` is synchronous unless a custom resolver mounts asynchronously; `await` it.
+
+The relation of rows belongs to the load: a query that selects it itself (an include of it, or a field below it) or a `base` that selects it at the level of a load (`select` or `include`) is refused with `featureUnsupported('key-value:relation-selected')`, since the load would replace that selection and `hydrate` remove it. A `base` selecting the relation where no load reads it is left alone.
+
+A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`) and as an operand of a field condition (`fields:condition-key-resolver`). `assertSchemaMatchesModel(schema, datamodel, model, { keyResolvers })` accepts the names and wildcard entries the resolvers of the model serve (a wildcard entry must name a scalar field or the prefix of one of them); a served name in `sorts` is a mismatch.
+
 ## Limitations
 
 Operators without a Prisma equivalent raise a typed `AdapterError` (`FEATURE_UNSUPPORTED`) instead of being approximated:
@@ -306,7 +360,7 @@ Operators without a Prisma equivalent raise a typed `AdapterError` (`FEATURE_UNS
 - **sorting by a to-many relation path**: not expressible in Prisma (only `_count` is). The adapter checks `metadata.isToMany(...)` for every relation segment along a dotted sort name and raises `featureUnsupported('sorts:relation')` before building `orderBy`, instead of emitting the sort as written and letting Prisma reject it with a non-rapiq error; ordering by a to-one relation path is unaffected. This matches the typed refusal [@rapiq/adapter-drizzle](/packages/adapter-drizzle) throws for every relation-path sort.
 - **groups and aggregates**: `execute`, `findMany` and `count` refuse a [grouped query](/guide/grouping) with `featureUnsupported('groups')`. Prisma's `groupBy` cannot bucket a date column; run grouped reads through [@rapiq/adapter-sql](/packages/adapter-sql#grouped-queries) or [@rapiq/adapter-typeorm](/packages/adapter-typeorm#grouped-queries).
 
-- **key-value relations**: `assertSchemaMatchesModel` refuses a schema that declares `relations.keyValue`, since [key-value relations](/guide/relations#key-value-relations) cannot be served by this adapter. A query whose relation carries a parser-bound key gate (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`.
+- **key-value relations**: until `relations.keyValue` is removed, a [key-value relation](/guide/relations#key-value-relations) is served by a resolver with that `prefix` (an include of it reads the whole map, and `assertSchemaMatchesModel` reports one no resolver serves), but a relation carrying a parser-bound deferred check (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`. Prefer an `'attributes.*'` wildcard entry.
 
 One further deviation is worth knowing:
 

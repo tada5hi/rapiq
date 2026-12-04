@@ -16,7 +16,7 @@ npm-workspaces monorepo (`packages/*`, `examples/*`) orchestrated by Nx. Every p
 | [@rapiq/adapter-prisma](../packages/adapter-prisma)                       | Library  | Adapter serializing a parsed `Query` into a Prisma `findMany` args object (pure value, no prisma dependency) |
 | [@rapiq/adapter-drizzle](../packages/adapter-drizzle)                     | Library  | Adapter serializing a parsed `Query` into a drizzle relational-queries v2 `findMany` config (pure value, no drizzle dependency) |
 | [@rapiq/adapter-memory](../packages/adapter-memory)                       | Library  | Evaluates a parsed `Query` against in-memory objects/arrays: visitors compile the AST into plain functions (predicate/comparator/projector/slicer) |
-| [@rapiq/adapter-kit](../packages/adapter-kit)                             | Library  | Shared code for adapter authors used by two or more adapters, no backend imports; applications never import it. `src/keys/`: generic key loads (`KeyResolverSet`, the `KeyLoad`/`KeyLoaded` shape, `KeyLoadSet`, parent keys, scope walk); `src/key-value/`: the row-shaped half of a key-value `IKeyResolver` (sources, flat/prefix mounts, load selection, mount, overlap checks, `BaseKeyValueResolver`) |
+| [@rapiq/adapter-kit](../packages/adapter-kit)                             | Library  | Shared code for adapter authors used by two or more adapters, no backend imports; applications never import it. `src/keys/`: generic key loads (`KeyResolverSet`, the `KeyLoad`/`KeyLoaded` shape, `KeyLoadSet`, parent keys, scope walk); `src/key-value/`: the row-shaped half of a key-value `IKeyResolver` (sources, flat/prefix mounts, load selection, filter leaf planning, mount, overlap checks, served keys of a schema check, `BaseKeyValueResolver`); `src/key-relation/`: resolvers over a relation of rows nested in the records (prisma, drizzle): `BaseKeyRelationResolver`, the load planner and the `hydrate` step |
 | [@rapiq/cache](../packages/cache)                         | Library  | Tag-invalidated result cache: `TaggedCache` over an `ICacheDriver` (tag versions on one logical clock), `MemoryCacheDriver`, query tag derivation (`collectQueryTags`, `isCacheable`, `rememberQuery`), the TypeORM write side (`CacheInvalidationSubscriber`, behind the `@rapiq/cache/typeorm` subpath; `typeorm` as an optional type-only peer), the shared driver contract suite |
 | [@rapiq/cache-redis](../packages/cache-redis)             | Library  | Redis `ICacheDriver` for `@rapiq/cache` over `ioredis`: `RedisCacheDriver`, the write/read/invalidate steps as three Lua scripts registered through `defineCommand`; an entry is a hash (`clock`, `tags`, `value` as JSON) so the read script decodes the tag list and never the value; keys `<prefix>:e:`, `<prefix>:t:`, `<prefix>:c`; the spec suite is `describe.runIf`-gated on a live Redis at `REDIS_URL` (db 15) and runs its files sequentially, since they share that database |
 | [@rapiq/docs](../packages/docs)                           | Docs app | VitePress documentation site (rapiq.dev); private, not published    |
@@ -34,12 +34,12 @@ Foundation (no internal deps):
 Layer 1 (depend on core):
   @rapiq/parser-simple
   @rapiq/adapter-kit
-  @rapiq/adapter-memory
-  @rapiq/adapter-prisma
-  @rapiq/adapter-drizzle
   @rapiq/cache               (core; @ebec/core for the error brand; typeorm as an optional type-only peer)
 
 Layer 2:
+  @rapiq/adapter-memory      (core + adapter-kit)
+  @rapiq/adapter-prisma      (core + adapter-kit)
+  @rapiq/adapter-drizzle     (core + adapter-kit)
   @rapiq/adapter-sql         (core + adapter-kit)
   @rapiq/parser-expression   (core + parser-simple)
   @rapiq/parser-mongo        (core + parser-simple)
@@ -115,12 +115,16 @@ packages/adapter-typeorm/src/
 
 packages/adapter-prisma/src/
 ├── adapter/              # PrismaAdapter + per-parameter sub-adapters building the args object
-├── metadata/             # IMetadata + Metadata/defineMetadata over a prisma datamodel (DMMF-shaped)
+├── keys/                 # seam glue: PrismaKeyContext/Load/Resolver types, isRelationSelected (a `base` selecting a relation of rows is refused); planner and hydrate come from the kit
+├── key-value/            # keyRelationResolver({ owner, relation }): the kit's BaseKeyRelationResolver with prisma's render hooks (some/none)
+├── metadata/             # IMetadata + Metadata/defineMetadata over a prisma datamodel (DMMF-shaped); getModel/hasField, required with key resolvers
 └── provider/             # per-connector capability presets (mode: 'insensitive' support)
 
 packages/adapter-drizzle/src/
 ├── adapter/              # DrizzleAdapter + pure renderers (where/fields/sort/merge) for the RQBv2 findMany config
-├── metadata/             # IMetadata + defineMetadata over a hand-written drizzle-vocabulary datamodel
+├── keys/                 # seam glue mirroring adapter-prisma's (DrizzleKey* types, isRelationSelected over `with`)
+├── key-value/            # keyRelationResolver({ owner, relation }): the kit's BaseKeyRelationResolver with drizzle's render hooks (NOT)
+├── metadata/             # IMetadata + defineMetadata over a hand-written drizzle-vocabulary datamodel; getTable/hasField, required with key resolvers
 └── provider/             # per-dialect capability presets (ilike availability, LIKE escape)
 
 packages/adapter-memory/src/
@@ -128,11 +132,14 @@ packages/adapter-memory/src/
 ├── query/                # CompiledQuery (matches/apply, pagination echo)
 ├── grouped/              # compileGroupedQuery/applyGroupedQuery (group, aggregate, UTC bucket truncation): the grouped parity oracle
 ├── helpers/              # value semantics (normalize/equal/compare/resolve)
+├── keys/                 # seam glue: MemoryKey* types, createKeyResolverSet (per-apply evaluate/memo), planKeyLoads, createKeyMounter (loads mounted onto copies of the page)
+├── key-value/            # keyRowsResolver(): (name, value) rows held in memory, existence predicates per scope record
 └── module.ts             # QueryVisitor + compileQuery/applyQuery/compile* helpers
 
 packages/adapter-kit/src/
 ├── keys/                 # resolver-set.ts (KeyResolverSet), load-set.ts (KeyLoadSet: parent ids, merge through each load's resolver, appended-key strip, hydrate loop), parent.ts, scope.ts, types.ts (KeyLoad, KeyLoaded, KeyLoadPlan)
-└── key-value/            # mount/ (flatKeyValueMount, prefixKeyValueMount), source.ts (defineKeyValueSource defaults, key grammar), select.ts (selectKeyValueReads: loads narrow by positive names only), apply.ts (mount rows: exact names, exclusions subtracted), overlap.ts, resolver.ts (BaseKeyValueResolver)
+├── key-relation/         # resolver.ts (BaseKeyRelationResolver, isKeyRelationResolver brand), plan.ts (planKeyRelationLoads, createKeyRelationHydrate: one mount per record)
+└── key-value/            # mount/ (flatKeyValueMount, prefixKeyValueMount), source.ts (defineKeyValueSource defaults, key grammar), select.ts (selectKeyValueReads: loads narrow by positive names only), leaf.ts (planKeyValueLeaf, renderKeyValueLeaf), apply.ts (mount rows: exact names, exclusions subtracted), overlap.ts, served.ts (createServedKeys), resolver.ts (BaseKeyValueResolver)
 
 packages/cache/src/
 ├── tag.ts                # the tag vocabulary: buildCollectionTag / buildRecordTag / buildScopedTag (shared by readers and writers)

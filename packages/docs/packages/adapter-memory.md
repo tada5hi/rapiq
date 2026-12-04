@@ -180,9 +180,52 @@ Records with nothing to hide are passed through **by reference**; only affected 
 
 The same pass applies the name suffix condition of a [whole-prefix read](/guide/fields#wildcards) (`Field.nameSuffixCondition`, a condition over the suffix after the prefix): it keeps only the keys of the map at that field (`attributes: { ... }`) that satisfy it, compared case-sensitively since the condition is server-authored. This pass is where every backend enforces it, for a map column and for a map a [key resolver](/guide/key-resolvers) mounted alike. The projector applies it too, so a map read in memory and a map fetched by another backend expose the same keys.
 
-A [key-value relation](/guide/relations#key-value-relations) works when the objects carry the map (`attributes.department` resolves as a nested property), but a literal dotted key such as `app.theme` cannot be addressed, since a dotted key splits into path segments.
+A [key-value relation](/guide/relations#key-value-relations) works when the objects carry the map (`attributes.department` resolves as a nested property), but a literal dotted key such as `app.theme` cannot be addressed, since a dotted key splits into path segments. Serve such keys through a [key resolver](#key-resolvers) instead, which reads everything after the prefix as one key.
 
 A relation carrying a deferred key gate (`Relation.keyValueGate`, bound by the parser from the parent schema's fields hook, see [gating keys](/guide/relations#gating-keys)) keeps only the map keys the gate answers with, asked as `attributes.<key>`, unless the fieldset names keys of it (gated at parse time). `apply()` asks the gate once per call, over the keys of every returned record; the compiled `projector` used on its own asks once per record. The input is never mutated. The projection is synchronous, so the gate must be too: a gate answering with a Promise (an async fields hook) throws `featureUnsupported('relations:key-value-async-gate')`.
+
+## Key resolvers {#key-resolvers}
+
+A key that is no property of the records, such as a user's `locale` kept as a row of a `user_settings` list, or every key below a [wildcard](/guide/schemas#wildcards) entry `'attributes.*'` kept as `(name, value)` rows, is served by a [key resolver](/guide/key-resolvers), passed as `keyResolvers` to `applyQuery`, `compileQuery`, `applyGroupedQuery`, `compileGroupedQuery` or `compileFilters`. `keyRowsResolver()` serves keys from `(name, value)` rows held in memory:
+
+```typescript
+import { eq } from '@rapiq/core';
+import { applyQuery, keyRowsResolver } from '@rapiq/adapter-memory';
+
+const { data } = applyQuery(query, users, {
+    keyResolvers: [
+        keyRowsResolver({
+            rows: settings,                   // { userId, kind, name, value }[]
+            foreignKey: 'userId',
+            keys: ['locale', 'colorMode'],    // flat names
+            condition: eq('kind', 'ui'),      // condition every row satisfies
+        }),
+        // the root users and the users of `realm.users`
+        keyRowsResolver({
+            rows: attributes,
+            foreignKey: 'userId',
+            prefix: 'attributes',             // every key below attributes.*
+            paths: ['', 'realm.users'],
+        }),
+    ],
+});
+```
+
+| Option | Meaning |
+|---|---|
+| `rows` | The rows, read when the query runs, never when it is compiled: a compiled query's filters and its mounts both see a row added to the array before the next `apply` (filters index the rows once per `apply`, a standalone `compileFilters` predicate on every call). |
+| `keys` / `prefix` | Exactly one: the flat names served (a requested name without a row mounts `null`), or the wildcard prefix whose keys are served as a map (`attributes: { department: 'sales' }`; `attributes.app.theme` is the key `app.theme`; a key without a row is absent, a record without rows gets `{}`). Anything else is refused when the resolver is created (`key-value:keys-or-prefix`, `key-value:key`, `key-value:prefix`). |
+| `foreignKey`, `keyColumn`, `valueColumn` | Row properties: the one naming the parent record, the stored name (default `name`) and the stored value (default `value`). |
+| `parentKey` | The property of the parent records the foreign key references; default `id`. |
+| `paths` | The relation paths whose records own the rows: `''` for the root, `user`, `session.user`; default `['']`. |
+| `condition` | A condition every row satisfies (`eq('kind', 'ui')`), its fields row properties, compared case-sensitively; rows outside it are invisible. |
+| `decode` / `encode` | The mounted value of a row (default: the value property), and the stored form of a filter operand (`{ value, condition? }`, `undefined` refusing it with `keyValueInvalid`; default: a string as it is, a finite number, a bigint or a boolean as its string form). |
+
+A filter on a served key checks whether the record of the key's scope (the root record, or the element bound to the relation path, any element of a to-many relation) has a row of that name with a matching value: `eq`, `ne`, `in`, `nin`, `null` and `not-null`, with the semantics of the SQL adapters. `not()` is the exact complement, and `null` matches a record without the row and one whose row holds `null`. A row value is compared in the form a side table stores it, the form the default `encode` gives an operand: a row holding the number `30` matches `eq('age', 30)` and `eq('age', '30')` alike, as a text column holding `'30'` would. The comparison of a string follows the usual case policy. Every other operator is refused with `operatorUnsupported`, a claimed key inside an `elemMatch` interior with `featureUnsupported('filters:key-resolver-elem-match')` and a filter on the prefix itself with `filters:key-value-prefix`.
+
+A read loads by the [rules every adapter shares](/guide/key-resolvers#what-a-record-read-loads) and mounts the values onto copies of the returned records (the input is never mutated; a record two scopes reach is copied for each) before the projection; a named read mounts only the exact requested names, and exclusions subtract the exact excluded ones: a claimed key of the fieldset is projected as the property it is mounted under, the map for a key of a prefix. The name suffix condition of a whole-prefix read is applied by the projection, as described above. An include of a prefix (a key-value relation, until `relations.keyValue` is removed) reads the whole map without narrowing the record, and the relation's deferred check applies to the mounted map.
+
+A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`), a group or an aggregate (`groups:key-resolver`, `aggregates:key-resolver`) and as an operand of a field condition (`fields:condition-key-resolver`). Two key rows resolvers serving one name on one path are refused when the query is compiled (`key-value:overlap`). The projection is synchronous: a custom resolver whose `mount` answers with a Promise is refused with `featureUnsupported('key-resolver:async-mount')`.
 
 ## Sorting & pagination
 

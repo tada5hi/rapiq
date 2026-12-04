@@ -39,6 +39,8 @@ const source = defineKeyValueSource({ prefix: 'attributes' });
 | `selectKeyValueReads(mount, request, serves)` | which names a record read loads per scope (see below) |
 | `assertKeyValueOverlap(items)` / `assertKeyValueNames(mount, names)` | two sources of one owner serving one name, or a source serving a name (or named by a prefix) its owner stores itself: a configuration fault (`key-value:overlap`). Each item is one source, even when two items share a mount instance |
 | `BaseKeyValueResolver` | `has` / `load` / `mount` of an `IKeyResolver` over a source; a backend adds the scopes it serves, the filter fragment, its load form (a `KeyValueLoad`) and the parent id of a row |
+| `planKeyValueLeaf(source, key, plan)` / `renderKeyValueLeaf(leaf, render)` | a filter leaf on a served key as an existence check over the rows of its stored name: `eq`, `ne`, `in`, `nin` and the null checks, the operands in their stored form (`encode`; `keyValueInvalid` for one it refuses), folding only an operand that was a string; every other operator `operatorUnsupported`, the prefix itself `filters:key-value-prefix`. `render` composes the leaf from `exists(operands, negated)`, `and` and `or`, so every negated form is the exact complement of its twin |
+| `createServedKeys(mounts)` | the keys a set of mounts serves, for a check of a schema against an owner: `has(key)` (a flat name, `<prefix>.<key>`) and `hasPrefix(name)` |
 
 ### What a record read loads
 
@@ -51,3 +53,14 @@ const source = defineKeyValueSource({ prefix: 'attributes' });
 - A **whole-prefix read** (`fields=attributes`) fetches every key below the prefix; a read without a fieldset never loads a prefix. The mount mounts each fetched key under its own name, skipping the excluded names; hiding the keys its [name suffix condition](/guide/fields#wildcards) fails is the consumer's post-fetch pass, [`applyFieldConditions`](/guide/key-resolvers#hidden-keys-are-hidden-after-the-fetch).
 
 A load narrows only by the positive names of a selection (`in (<names>)`): under any collation that returns a superset of the rows the mount takes, since the mount takes only the exact requested names (a case-insensitive collation answering `in ('department')` with a `DEPARTMENT` row mounts nothing for it). Exclusions and a name suffix condition never narrow a load: under a case-insensitive collation or `LIKE`, `not in ('salary')` or `not like 'app.%'` would drop `SALARY` or `APP.secret`, which the case-sensitive mount and post-fetch pass keep. The selection carries the excluded names for the mount to skip.
+
+## Relations of rows
+
+A backend that nests relations in the records it returns (prisma `include`, drizzle `with`) reads `(name, value)` rows as a to-many relation of their owner, selected with the records.
+
+| Export | Rule |
+|---|---|
+| `BaseKeyRelationResolver` | the key resolver over the rows of a relation (`owner`, `relation`, `keyField`, `valueField` and the source options): serves the scopes whose owner `context.ownerOf(scope)` names, refuses in `validate` two resolvers of one owner reading one relation (`key-value:relation-shared`), an overlap and a name the owner has a field of (`key-value:overlap`), renders a filter leaf as a relation filter, loads the relation per selection (`{ where }` restricted to the row `condition` and the requested names) and mounts the rows read off each record. A backend adds four render hooks: the relation filter and its negation, the equality on the stored name, the equality on the value (with its case fold) and the non-null check; its `where` combines with `{ AND }` and `{ OR }` |
+| `isKeyRelationResolver(input)` | the brand of such a resolver, across copies of the package |
+| `planKeyRelationLoads(keys, query, relationPaths, isSelected)` | the loads of a record read by the shared rules; the relation of rows belongs to the load, so a query requesting it itself or a caller's base selecting it (`isSelected(scope, relation)`) is refused with `key-value:relation-selected` |
+| `createKeyRelationHydrate(items)` | the `hydrate` step: mounts every load onto the records of its scope, then removes the relations of rows; a record it hydrated before is skipped |
