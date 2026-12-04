@@ -312,7 +312,10 @@ export class SimpleFiltersParser extends BaseParser<
                 continue;
             }
 
-            this.mergeGrouped(output, this.groupObject(this.expandObject({ [path]: value })));
+            // an array value is an assignment of the whole array, which
+            // replaces an earlier one; only arrays the index segments of a
+            // path generate (`name.0` next to `name.1`) merge.
+            this.mergeGrouped(output, this.groupObject(this.expandObject({ [path]: value })), Array.isArray(value));
         }
 
         return output;
@@ -386,16 +389,19 @@ export class SimpleFiltersParser extends BaseParser<
 
     /**
      * Merge a grouped leaf into the grouped tree. A later value of the same
-     * field wins, as it does in one expanded object; two arrays (index
-     * segments, `tags.0` next to `tags.1`) merge by index, as they do there.
+     * field wins, as it does in one expanded object; an array the index
+     * segments of a path generate (`tags.1` after `tags.0`) merges into
+     * the existing one by index, as it does there. An `explicit` leaf
+     * assigns a whole array (`tags: ['a']`), which replaces the existing
+     * one.
      *
      * @internal
      */
-    protected mergeGrouped(target: TempType, source: TempType) {
+    protected mergeGrouped(target: TempType, source: TempType, explicit = false) {
         for (const [key, value] of Object.entries(source.attributes)) {
             const existing = target.attributes[key];
 
-            if (Array.isArray(existing) && Array.isArray(value)) {
+            if (!explicit && Array.isArray(existing) && Array.isArray(value)) {
                 // slice keeps the holes and leaves the input unmutated.
                 const merged = existing.slice();
 
@@ -413,7 +419,7 @@ export class SimpleFiltersParser extends BaseParser<
             const existing = target.relations[key];
 
             if (existing) {
-                this.mergeGrouped(existing, relation);
+                this.mergeGrouped(existing, relation, explicit);
             } else {
                 target.relations[key] = relation;
             }

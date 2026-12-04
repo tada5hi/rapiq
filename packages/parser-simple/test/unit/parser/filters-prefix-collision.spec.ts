@@ -53,4 +53,20 @@ describe('src/parameter/filters (leaf next to a dotted key)', () => {
 
         expect(issues.map((issue) => issue.code)).toEqual([ErrorCode.KEY_PATH_INVALID]);
     });
+
+    it.each([
+        ['let a later whole array replace indexed values', { 'name.1': 'b', name: ['a'] }, ['a']],
+        ['merge indexed values', { 'name.0': 'a', 'name.1': 'b' }, ['a', 'b']],
+        ['merge indexed values into an earlier whole array', { name: ['a'], 'name.1': 'b' }, ['a', 'b']],
+    ])('should %s (%j)', (_, filters, value) => {
+        const query = parser.parse({ filters }, { schema: 'user', parameters: ['filters'] });
+
+        expect(query.filters.value).toEqual([
+            expect.objectContaining({
+                field: 'name',
+                operator: 'in',
+                value,
+            }),
+        ]);
+    });
 });
