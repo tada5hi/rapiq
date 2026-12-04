@@ -191,17 +191,26 @@ function targetCandidates(context: Context) : string[] {
 
 /**
  * Prefer names the oracle permits, so a passing run parses real
- * conditions, and keep proposing all the others.
+ * conditions, and keep proposing all the others. The columns the oracle
+ * refuses here get their own share: a parser that judges a name against
+ * the wrong schema accepts exactly those.
  */
 function biased(all: string[], permitted: string[]) : fc.Arbitrary<string> {
     if (permitted.length === 0) {
         return fc.constantFrom(...all);
     }
 
-    return fc.oneof(
+    const refused = all.filter((name) => COLUMN_POOL.includes(name) && !permitted.includes(name));
+    const branches : fc.WeightedArbitrary<string>[] = [
         { arbitrary: fc.constantFrom(...permitted), weight: 5 },
         { arbitrary: fc.constantFrom(...all), weight: 1 },
-    );
+    ];
+
+    if (refused.length > 0) {
+        branches.push({ arbitrary: fc.constantFrom(...refused), weight: 1 });
+    }
+
+    return fc.oneof(...branches);
 }
 
 function fieldArbitrary(model: GraphModel, context: Context) : fc.Arbitrary<string> {
@@ -219,8 +228,18 @@ function targetArbitrary(model: GraphModel, context: Context) : fc.Arbitrary<str
         model,
         [...context.targets, canonicalTarget(context, target)],
     ).permitted);
+    const declared = context.scope.kind === 'schema' ? aliases(context.scope.schema) : [];
 
-    return biased(all, permitted);
+    if (declared.length === 0) {
+        return biased(all, permitted);
+    }
+
+    // an alias gets its own share: an array operator's interior is where a
+    // target mapped once too often binds the wrong schema.
+    return fc.oneof(
+        { arbitrary: biased(all, permitted), weight: 3 },
+        { arbitrary: fc.constantFrom(...declared), weight: 1 },
+    );
 }
 
 const VALUE = fc.constantFrom('a', '1');
