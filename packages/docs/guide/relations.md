@@ -23,7 +23,7 @@ Parser input shapes:
 { relations: ['items.realm'] }      // nested paths
 ```
 
-Nested paths automatically include their parents: requesting `items.realm` also includes `items`.
+Nested paths automatically include their parents: requesting `items.realm` includes `items` too, even when a `mapping` alias expands to the path.
 
 ## Building in code
 

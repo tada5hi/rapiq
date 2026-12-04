@@ -24,6 +24,7 @@ import {
 } from '@rapiq/core';
 import type {
     IIssueCollector,
+    IRelation,
     IRelations,
     ObjectLiteral,
     RelationLedger,
@@ -217,7 +218,39 @@ export class SimpleRelationsParser extends BaseParser<
             }
         }
 
-        return output;
+        return this.withParents(output);
+    }
+
+    /**
+     * Every include with the relations on its path in front of it. The raw
+     * input already names the parents of a dotted key, but an alias that
+     * expands to a dotted path (`mapping: { x: 'items.realm' }`) names none:
+     * its parents are only known once it is resolved. A parent is on a path
+     * the resolution traversed, so it passed the same gates.
+     *
+     * @internal
+     */
+    protected withParents(input: Relations) : Relations {
+        const output = new Map<string, IRelation>();
+
+        for (const relation of input.value) {
+            const parts = relation.name.split('.');
+
+            for (let index = 1; index < parts.length; index++) {
+                const name = parts.slice(0, index).join('.');
+
+                if (!output.has(name)) {
+                    output.set(name, new Relation(name));
+                }
+            }
+
+            // two aliases of one path name it twice: it is one include.
+            if (!output.has(relation.name)) {
+                output.set(relation.name, relation);
+            }
+        }
+
+        return new Relations(output.values().toArray());
     }
 
     /**

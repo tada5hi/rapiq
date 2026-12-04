@@ -93,7 +93,22 @@ describe('src/relations/index.ts', () => {
 
         const output = parser.parse(['abc'], { schema });
 
-        expect(interpreter.interpret(output)).toEqual(['items.realm']);
+        // a nested path includes its parents (relations.md), also when an
+        // alias names it: the input names no parent of its own.
+        expect(interpreter.interpret(output)).toEqual(['items', 'items.realm']);
+    });
+
+    it('should include a path two aliases expand to once', async () => {
+        const schema = defineSchema({
+            relations: {
+                allowed: ['items', 'items.realm'],
+                mapping: { abc: 'items.realm', def: 'items.realm' },
+            },
+        });
+
+        const output = parser.parse(['abc', 'def'], { schema });
+
+        expect(interpreter.interpret(output)).toEqual(['items', 'items.realm']);
     });
 
     it('should parse with array input', async () => {

@@ -181,7 +181,7 @@ describe('schema validate hooks with parse context', () => {
 
             const output = parser.parse(['abc'], { schema, context: actor });
 
-            expect(relationNames(output)).toEqual(['items.realm']);
+            expect(relationNames(output)).toEqual(['items', 'items.realm']);
             expect(validate).toHaveBeenCalledWith('items', actor, INLINE_ROOT_SCOPE);
         });
 
