@@ -24,6 +24,28 @@ type FieldsExecuteOptions = {
 };
 
 /**
+ * The value gate of `field`, read from the deprecated `condition` for an
+ * `IField` implemented before `valueGate` existed.
+ */
+function valueGateOf(field: IField) : ICondition | undefined {
+    return field.valueGate ?? field.condition;
+}
+
+/**
+ * Refuse a collision of two occurrences of one name whose `survivor`
+ * would discard the value gate of `item`: a gate is a server-authored
+ * authorization decision, and dropping it silently would widen
+ * disclosure. The identical condition instance on both is fine.
+ */
+function assertValueGateKept(survivor: IField, item: IField) : void {
+    const valueGate = valueGateOf(item);
+
+    if (typeof valueGate !== 'undefined' && valueGate !== valueGateOf(survivor)) {
+        throw MergeError.fieldsConditionDiscarded(item.name);
+    }
+}
+
+/**
  * Compose two key gates of one name: a key is exposed only if both keep
  * it. Either side absent (or both the same instance) yields the other.
  */
@@ -76,20 +98,14 @@ export class Fields implements IFields {
 
             if (typeof position !== 'undefined') {
                 const survivor = output[position] as IField;
-                const valueGate = item.valueGate ?? item.condition;
 
-                if (
-                    typeof valueGate !== 'undefined' &&
-                    valueGate !== (survivor.valueGate ?? survivor.condition)
-                ) {
-                    throw MergeError.fieldsConditionDiscarded(item.name);
-                }
+                assertValueGateKept(survivor, item);
 
                 if (item.keyGate && item.keyGate !== survivor.keyGate) {
                     output[position] = new Field(
                         survivor.name,
                         survivor.operator,
-                        survivor.valueGate ?? survivor.condition,
+                        valueGateOf(survivor),
                         composeKeyGates(survivor.keyGate, item.keyGate),
                     );
                 }
@@ -189,19 +205,27 @@ export class Fields implements IFields {
      * is orthogonal metadata and must survive, so a gated field cannot
      * lose its gate by being run through the projection resolver.
      *
-     * A name listed more than once keeps the key gate of every occurrence:
-     * they compose with `and()`, as on merge.
+     * A name listed more than once collapses like a merge collision: the
+     * first occurrence survives, a later one carrying a different value
+     * gate throws `FIELDS_CONDITION_DISCARDED` rather than lose it, and the
+     * key gates of every occurrence compose with `and()`.
      */
     protected rebuild(name: string) : IField {
-        const sources = this.value.filter((item) => item.name === name);
-        const source = sources[0];
+        const [source, ...others] = this.value.filter((item) => item.name === name);
 
-        const keyGate = sources.reduce<ICondition | undefined>(
-            (output, item) => composeKeyGates(output, item.keyGate),
-            undefined,
-        );
+        if (!source) {
+            return new Field(name);
+        }
 
-        return new Field(name, undefined, source?.valueGate ?? source?.condition, keyGate);
+        let { keyGate } = source;
+
+        for (const item of others) {
+            assertValueGateKept(source, item);
+
+            keyGate = composeKeyGates(keyGate, item.keyGate);
+        }
+
+        return new Field(name, undefined, valueGateOf(source), keyGate);
     }
 
     protected toUnique(input: string[]) : string[] {

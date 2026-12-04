@@ -189,6 +189,44 @@ describe('src/parameter/fields/*.ts', () => {
         });
     });
 
+    describe('execute with a name listed twice', () => {
+        // the occurrences of one name collapse like a merge collision: the
+        // first survives, and a later one may not discard a value gate.
+        const run = (fields: Fields) => [
+            fields.execute({ default: [], allowed: ['secret'] }),
+            fields.execute({ default: [], allowed: [] }),
+        ];
+
+        it('should keep the value gate of the first occurrence', () => {
+            const condition = eq('realm_id', 'a');
+
+            for (const fields of [
+                new Fields([new Field('secret', undefined, condition), new Field('secret')]),
+                new Fields([new Field('secret', undefined, condition), new Field('secret', FieldOperator.INCLUDE, condition)]),
+            ]) {
+                for (const output of run(fields)) {
+                    expect(names(output)).toEqual(['secret']);
+                    expect(output.value[0]!.valueGate).toBe(condition);
+                }
+            }
+        });
+
+        it('should refuse a later occurrence whose value gate would be discarded', () => {
+            for (const fields of [
+                new Fields([new Field('secret'), new Field('secret', undefined, eq('realm_id', 'a'))]),
+                new Fields([
+                    new Field('secret', undefined, eq('realm_id', 'a')),
+                    new Field('secret', FieldOperator.INCLUDE, eq('realm_id', 'b')),
+                ]),
+            ]) {
+                for (const options of [{ default: [], allowed: ['secret'] }, { default: [], allowed: [] }]) {
+                    expect(() => fields.execute(options)).toThrow(expect.objectContaining({ code: ErrorCode.FIELDS_CONDITION_DISCARDED }));
+                    expect(() => fields.execute(options)).toThrow(MergeError);
+                }
+            }
+        });
+    });
+
     describe('merge', () => {
         it('should refuse to discard a visibility gate on name collision', () => {
             const gated = new Fields([new Field('secret', undefined, eq('realm_id', 'a'))]);
