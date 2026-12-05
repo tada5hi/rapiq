@@ -6,11 +6,12 @@
  */
 
 import { expectTypeOf } from 'vitest';
-import { defineQuery, defineSchema } from '../../src';
+import { collectConditionFields, defineQuery, defineSchema } from '../../src';
 import type {
     ArrayKeys,
     FieldKeys,
-    KeyValueKeys,
+    MapEntryKeys,
+    MapKeys,
     NestedKeys,
     NestedResourceKeys,
     ParameterSchema,
@@ -18,6 +19,7 @@ import type {
     SimpleResourceKeys,
     SortsSchema,
     TypeFromNestedKeyPath,
+    WildcardKeys,
 } from '../../src';
 import type {
     BagUserPermission, 
@@ -116,7 +118,7 @@ describe('src/types.ts', () => {
         });
     });
 
-    describe('KeyValueKeys', () => {
+    describe('MapKeys', () => {
         it('should admit string-indexed map properties only (#1039)', () => {
             type Profile = {
                 id: string,
@@ -127,67 +129,100 @@ describe('src/types.ts', () => {
                 bag: BagUserPermission,
             };
 
-            const keys: KeyValueKeys<Profile>[] = ['attributes'];
+            const keys: MapKeys<Profile>[] = ['attributes'];
 
-            // @ts-expect-error a scalar column is not a key-value relation
-            const scalar: KeyValueKeys<Profile>[] = ['name'];
+            // @ts-expect-error a scalar column is no map
+            const scalar: MapKeys<Profile>[] = ['name'];
             // @ts-expect-error a record with declared keys is a resource
-            const record: KeyValueKeys<Profile>[] = ['realm'];
+            const record: MapKeys<Profile>[] = ['realm'];
             // @ts-expect-error an array of maps is a JSON array column
-            const array: KeyValueKeys<Profile>[] = ['settings'];
+            const array: MapKeys<Profile>[] = ['settings'];
             // @ts-expect-error an entity carrying an index signature is a resource (#789)
-            const bag: KeyValueKeys<Profile>[] = ['bag'];
+            const bag: MapKeys<Profile>[] = ['bag'];
 
-            expectTypeOf<KeyValueKeys<Profile>>().toEqualTypeOf<'attributes'>();
+            expectTypeOf<MapKeys<Profile>>().toEqualTypeOf<'attributes'>();
 
             expect(keys).toEqual(['attributes']);
             expect([scalar, record, array, bag]).toBeDefined();
         });
+    });
 
+    describe('WildcardKeys', () => {
         type Profile = {
             id: string,
-            attributes?: Record<string, unknown>,
+            name: string,
+            // a JSON column, or a map a key resolver mounts
+            attributes?: Record<string, unknown> | null,
+            // the rows of a side table (a TypeORM OneToMany), mounted as a map
+            settings: { name: string, value: unknown }[],
+            realm: { id: string, name: string },
+            labels: Record<string, string>[],
         };
 
-        it('should accept a map-typed key-value relation in a typed schema (#1039)', () => {
+        it('should admit a map-typed and a row-typed property (#1039)', () => {
+            const keys: WildcardKeys<Profile>[] = ['attributes.*', 'settings.*'];
+
+            expectTypeOf<WildcardKeys<Profile>>().toEqualTypeOf<'attributes.*' | 'settings.*'>();
+            expectTypeOf<MapEntryKeys<Profile>>().toEqualTypeOf<`attributes.${string}` | `settings.${string}`>();
+
             const schema = defineSchema<Profile>({
                 name: 'profile',
-                relations: {
-                    allowed: ['attributes'],
-                    keyValue: ['attributes'],
-                    default: ['attributes'],
+                fields: { allowed: ['id', 'attributes.*', 'settings.*'], default: ['id', 'attributes', 'settings'] },
+                filters: { allowed: ['id', 'attributes.*', 'settings.*'] },
+            });
+
+            const query = defineQuery<Profile>({ fields: ['id', 'attributes.department', 'settings.app.theme', '-settings.salary'] });
+
+            expect(keys).toBeDefined();
+            expect(schema.fields.allowed).toEqual(['id', 'attributes.*', 'settings.*']);
+            expect(query.fields.value.map((field) => field.name)).toEqual(['id', 'attributes.department', 'settings.app.theme', 'settings.salary']);
+        });
+
+        it('should refuse a scalar, a record with declared keys and an array of maps', () => {
+            // @ts-expect-error a scalar column has no keys
+            const scalar: WildcardKeys<Profile>[] = ['name.*'];
+            // @ts-expect-error a record with declared keys is a resource
+            const record: WildcardKeys<Profile>[] = ['realm.*'];
+            // @ts-expect-error an array of maps is a JSON array column
+            const array: WildcardKeys<Profile>[] = ['labels.*'];
+
+            // @ts-expect-error a scalar column has no keys
+            defineSchema<Profile>({ name: 'profile', fields: { allowed: ['name.*'] } });
+            // @ts-expect-error a record with declared keys is a resource
+            defineQuery<Profile>({ fields: ['realm.secret'] });
+            // @ts-expect-error the nested form still checks the fields of the rows
+            defineQuery<Profile>({ fields: { settings: ['nmae'] } });
+
+            expect([scalar, record, array]).toBeDefined();
+        });
+
+        it('should admit a filter on a key below a wildcard prefix in the flat arm', () => {
+            const query = defineQuery<Profile>({
+                filters: {
+                    'attributes.department': 'sales',
+                    'settings.app.theme': { $in: ['dark', null] },
+                    'realm.name': 'x',
                 },
-                filters: { relations: ['attributes'] },
             });
 
-            expect(schema.relations.keyValue).toEqual(['attributes']);
+            // @ts-expect-error a record with declared keys is a resource
+            defineQuery<Profile>({ filters: { 'realm.secret': 'x' } });
+            // @ts-expect-error a scalar column has no keys
+            defineQuery<Profile>({ filters: { 'name.first': 'x' } });
+            // @ts-expect-error a declared field keeps its value type
+            defineQuery<Profile>({ filters: { 'realm.name': 1 } });
+
+            expect(collectConditionFields(query.filters)).toEqual(['attributes.department', 'settings.app.theme', 'realm.name']);
         });
 
-        it('should keep accepting a row-typed key-value relation', () => {
-            const schema = defineSchema<{ id: string, attributes: { name: string, value: string }[] }>({
-                name: 'x',
-                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
-            });
+        it('should keep the declared value type of a row property below a wildcard prefix', () => {
+            // an undeclared key below the prefix takes any value
+            const query = defineQuery<Profile>({ filters: { 'settings.salary': 1, 'settings.name': 'x' } });
 
-            expect(schema.relations.keyValue).toEqual(['attributes']);
-        });
+            // @ts-expect-error a declared row property keeps its value type
+            defineQuery<Profile>({ filters: { 'settings.name': 1 } });
 
-        it('should refuse sorting by a map-typed key-value relation', () => {
-            const schema = defineSchema<Profile>({
-                name: 'profile',
-                // @ts-expect-error a key-value relation cannot be sorted by
-                sorts: { relations: ['attributes'] },
-            });
-
-            expect(schema).toBeDefined();
-        });
-
-        it('should accept a map-typed key-value relation in a typed query (#1039)', () => {
-            const many = defineQuery<Profile>({ relations: ['attributes'] });
-            const one = defineQuery<Profile>({ relations: 'attributes' });
-
-            expect(many).toBeDefined();
-            expect(one).toBeDefined();
+            expect(collectConditionFields(query.filters)).toEqual(['settings.salary', 'settings.name']);
         });
     });
 

@@ -17,8 +17,6 @@ export type SchemaModel = {
     columns: string[],
     /** relation name -> target schema name (schemaMapping) */
     relations: Record<string, string>,
-    /** relations.keyValue (root schema only) */
-    keyValue: string[],
     strict: boolean,
     /** the fields hook is a validateMany instead of a validate */
     batched: boolean,

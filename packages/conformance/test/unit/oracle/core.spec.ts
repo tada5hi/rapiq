@@ -45,13 +45,6 @@ const CASES : [string, GraphOverrides, Check, boolean][] = [
     ['refuses a name the parameter hook denies', { s0: { deny: { fields: ['secret'] } } }, field('secret'), false],
     ['leaves a name another parameter hook denies', { s0: { deny: { fields: ['secret'] } } }, filter('secret'), true],
     ['judges a dotted leaf by the related schema', { s1: { allowed: { filters: ['id'] } } }, filter('owner.name'), false],
-    ['permits a key-value key', {}, filter('attributes.app.theme'), true],
-    ['applies no column allow-list to a key-value key', { s0: { allowed: { fields: ['id'] } } }, field('attributes.theme'), true],
-    ['refuses a key-value key behind a refused relation', { s0: { relationsAllowed: ['owner'] } }, filter('attributes.theme'), false],
-    ['refuses a reserved key-value key segment', {}, field('attributes.app.__proto__'), false],
-    ['refuses a key-value key the root hook denies by full name', { s0: { deny: { filters: ['attributes.app.theme'] } } }, filter('attributes.app.theme'), false],
-    ['refuses the bare key-value name', {}, filter('attributes'), false],
-    ['refuses a key-value relation below the root', {}, field('parent.attributes.theme'), false],
 ];
 
 describe('policy/oracle (shared rules)', () => {

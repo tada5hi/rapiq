@@ -16,11 +16,13 @@ import {
     Parameter,
     Query,
     ResolutionScope,
+    SchemaError,
     SchemaRegistry,
     and,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
     defineQuery,
+    defineRelationsSchema,
     defineSchema,
     eq,
     mergeQueries,
@@ -111,11 +113,54 @@ describe('wildcard allow-list entries', () => {
             expect(schema.filters.allowed).toEqual(['id', 'attributes.*']);
         });
 
+        it('refuses a leftover relations.keyValue declaration with a migration hint', () => {
+            // from a variable, a spread or plain JS: the type no longer
+            // carries it, so only the runtime can tell.
+            const legacy : Record<string, any> = { allowed: ['attributes'], keyValue: ['attributes'] };
+
+            let error : unknown;
+
+            try {
+                defineSchema({ name: 'user', relations: legacy });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(error).toBeInstanceOf(SchemaError);
+            expect(error).toMatchObject({ code: ErrorCode.KEY_UNKNOWN });
+            expect((error as Error).message).toContain('attributes.*');
+            expect((error as Error).message).toContain('prefix');
+
+            expect(() => defineRelationsSchema({ ...legacy, keyValue: undefined } as Record<string, any>))
+                .toThrow(expect.objectContaining({ code: ErrorCode.KEY_UNKNOWN }));
+        });
+
+        it('refuses an unknown relations option', () => {
+            expect(() => defineSchema({ name: 'user', relations: { allowed: ['realm'], include: ['realm'] } as any }))
+                .toThrow(expect.objectContaining({ code: ErrorCode.KEY_UNKNOWN }));
+
+            expect(() => defineSchema({
+                name: 'user',
+                relations: {
+                    name: 'user',
+                    throwOnFailure: true,
+                    strict: true,
+                    schemaMapping: {},
+                    allowed: ['realm'],
+                    default: ['realm'],
+                    includeParents: true,
+                    mapping: { r: 'realm' },
+                    pathMapping: {},
+                    validate: () => true,
+                },
+            })).not.toThrow();
+        });
+
         it('refuses a wildcard prefix the schema also declares a relation', () => {
             expect(() => defineSchema({
                 name: 'x',
                 fields: { allowed: ['id', 'attributes.*'] },
-                relations: { keyValue: ['attributes'] } as any,
+                relations: { default: ['attributes'] },
             })).toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_WILDCARD_INVALID }));
             expect(() => defineSchema({
                 name: 'x',
@@ -176,14 +221,49 @@ describe('wildcard allow-list entries', () => {
             const fields = ResolutionScope.for(registry, Parameter.FIELDS, 'user');
 
             expect(fields.resolveKey('attributes')).toMatchObject({ success: true, name: 'attributes' });
-            expect(fields.isWildcardPrefix('attributes')).toBe(true);
-            expect(fields.isWildcardPrefix('id')).toBe(false);
+            expect(fields.isParameterWildcardPrefix('attributes')).toBe(true);
+            expect(fields.isParameterWildcardPrefix('id')).toBe(false);
         });
 
         it('refuses a key below a prefix the parameter declares no wildcard for', () => {
             const scope = ResolutionScope.for(buildRegistry(), Parameter.SORTS, 'user');
 
             expect(scope.resolveKey('attributes.x').success).toBe(false);
+        });
+
+        it('never descends through a wildcard prefix into a schema named like it, in any parameter', () => {
+            const registry = buildRegistry();
+
+            registry.add(defineSchema({
+                name: 'attributes',
+                fields: { allowed: ['salary'] },
+                filters: { allowed: ['salary'] },
+                sorts: { allowed: ['salary'] },
+            }));
+            registry.add(defineSchema({ name: 'profile', fields: { allowed: ['id', 'attributes.*'] } }));
+
+            const refused = { success: false, code: KeyResolutionErrorCode.PATH_NOT_PERMITTED };
+
+            // a parameter without the wildcard entry: the prefix is still no relation.
+            expect(ResolutionScope.for(registry, Parameter.SORTS, 'user').resolveKey('attributes.salary')).toMatchObject(refused);
+            expect(ResolutionScope.for(registry, Parameter.SORTS, 'user_role').resolveKey('user.attributes.salary')).toMatchObject(refused);
+            expect(ResolutionScope.for(registry, Parameter.SORTS, 'user').descend('attributes') instanceof ResolutionScope).toBe(false);
+
+            for (const parameter of [Parameter.FILTERS, Parameter.SORTS] as const) {
+                expect(ResolutionScope.for(registry, parameter, 'profile').resolveKey('attributes.salary')).toMatchObject(refused);
+            }
+
+            expect(() => ResolutionScope.for(registry, Parameter.SORTS, 'user', { throwOnFailure: true }).resolveKey('attributes.salary'))
+                .toThrow(expect.objectContaining({ code: ErrorCode.KEY_PATH_NOT_ALLOWED }));
+
+            // a parameter with the wildcard entry keeps the key under its full name.
+            for (const parameter of [Parameter.FIELDS, Parameter.FILTERS] as const) {
+                expect(ResolutionScope.for(registry, parameter, 'user').resolveKey('attributes.salary')).toMatchObject({
+                    success: true,
+                    name: 'attributes.salary',
+                    path: [],
+                });
+            }
         });
 
         it('applies below a relation, recording only the relation traversed', () => {
@@ -228,6 +308,96 @@ describe('wildcard allow-list entries', () => {
             });
             expect(ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user', { throwOnFailure: true })
                 .descend('attributes') instanceof ResolutionScope).toBe(false);
+        });
+    });
+
+    describe('mapping', () => {
+        function buildMappedRegistry() : SchemaRegistry {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'name', 'attributes.*'], mapping: { custom: 'attributes.app' } },
+                filters: {
+                    allowed: ['id', 'title', 'attributes.*'],
+                    mapping: {
+                        custom: 'attributes.app',
+                        theme: 'title',
+                        dept: 'attributes.department',
+                    },
+                },
+            }));
+            registry.add(defineSchema({
+                name: 'app',
+                fields: { allowed: ['salary'] },
+                filters: { allowed: ['salary'] },
+            }));
+
+            return registry;
+        }
+
+        it('never descends from an alias landing below a wildcard prefix into a registered schema', () => {
+            const registry = buildMappedRegistry();
+
+            for (const parameter of [Parameter.FIELDS, Parameter.FILTERS] as const) {
+                const scope = ResolutionScope.for(registry, parameter, 'user');
+
+                expect(scope.descend('custom') instanceof ResolutionScope).toBe(false);
+            }
+        });
+
+        it('keeps a key below a wildcard prefix literal while aliasing a root field', () => {
+            const scope = ResolutionScope.for(buildMappedRegistry(), Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('attributes.app.theme')).toMatchObject({
+                success: true,
+                path: [],
+                name: 'attributes.app.theme',
+            });
+            expect(scope.resolveKey('theme')).toMatchObject({
+                success: true,
+                path: [],
+                name: 'title',
+            });
+        });
+
+        it('resolves an alias whose target lies below a wildcard prefix', () => {
+            const scope = ResolutionScope.for(buildMappedRegistry(), Parameter.FILTERS, 'user');
+
+            expect(scope.resolveKey('dept')).toMatchObject({
+                success: true,
+                path: [],
+                name: 'attributes.department',
+            });
+            expect(scope.resolveKey('custom.theme')).toMatchObject({
+                success: true,
+                path: [],
+                name: 'attributes.app.theme',
+            });
+        });
+    });
+
+    describe('relations', () => {
+        it('refuses an include of a wildcard prefix like a relation the schema does not permit', () => {
+            const registry = buildRegistry();
+            const root = ResolutionScope.for(registry, Parameter.RELATIONS, 'user');
+
+            expect(root.resolveKey('attributes')).toMatchObject({ success: false, code: KeyResolutionErrorCode.KEY_NOT_PERMITTED });
+            expect(root.resolveKey('attributes.app')).toMatchObject({ success: false, code: KeyResolutionErrorCode.PATH_NOT_PERMITTED });
+            expect(root.resolveKey('realm')).toMatchObject({ success: true, name: 'realm' });
+        });
+
+        it('refuses an include of a wildcard prefix below a relation', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user_role');
+
+            expect(scope.resolveKey('user')).toMatchObject({ success: true, name: 'user' });
+            expect(scope.resolveKey('user.attributes')).toMatchObject({ success: false, code: KeyResolutionErrorCode.KEY_NOT_PERMITTED });
+        });
+
+        it('throws KEY_NOT_ALLOWED for an include of a wildcard prefix under a throwing policy', () => {
+            const scope = ResolutionScope.for(buildRegistry(), Parameter.RELATIONS, 'user', { throwOnFailure: true });
+
+            expect(() => scope.resolveKey('attributes')).toThrow(expect.objectContaining({ code: ErrorCode.KEY_NOT_ALLOWED }));
         });
     });
 

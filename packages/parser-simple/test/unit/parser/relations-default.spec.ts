@@ -33,8 +33,7 @@ function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
         filters: { allowed: ['id', 'name', 'realm.name'] },
         relations: {
             ...(hooks.allowed ? { allowed: hooks.allowed } : {}),
-            default: ['realm', 'attributes'],
-            keyValue: ['attributes'],
+            default: ['realm', 'roles'],
             ...(hooks.relations ? { validate: hooks.relations } : {}),
         },
         groups: { allowed: ['name'] },
@@ -65,14 +64,14 @@ describe('relations.default', () => {
         const parser = new SimpleParser(buildRegistry());
 
         for (const input of [{}, { relations: '' }, { relations: [] }, { relations: [''] }]) {
-            expect(names(parser.parse(input, { schema: 'user' }))).toEqual(['realm', 'attributes']);
+            expect(names(parser.parse(input, { schema: 'user' }))).toEqual(['realm', 'roles']);
         }
     });
 
     it('applies the default on the async path too', async () => {
         const parser = new SimpleParser(buildRegistry());
 
-        expect(names(await parser.parseAsync({}, { schema: 'user' }))).toEqual(['realm', 'attributes']);
+        expect(names(await parser.parseAsync({}, { schema: 'user' }))).toEqual(['realm', 'roles']);
     });
 
     it('is replaced by any explicit include, even of another relation', () => {
@@ -85,7 +84,7 @@ describe('relations.default', () => {
     it('counts as allowed, so the client may include a default explicitly', () => {
         const parser = new SimpleParser(buildRegistry({ allowed: ['items'] }));
 
-        expect(names(parser.parse({ relations: ['attributes', 'unknown'] }, { schema: 'user' }))).toEqual(['attributes']);
+        expect(names(parser.parse({ relations: ['roles', 'unknown'] }, { schema: 'user' }))).toEqual(['roles']);
     });
 
     it('never applies the default of a nested schema', () => {
@@ -98,10 +97,10 @@ describe('relations.default', () => {
         const validate = vi.fn(() => false);
         const parser = new SimpleParser(buildRegistry({ relations: validate }));
 
-        expect(names(parser.parse({}, { schema: 'user' }))).toEqual(['realm', 'attributes']);
+        expect(names(parser.parse({}, { schema: 'user' }))).toEqual(['realm', 'roles']);
         expect(validate).not.toHaveBeenCalled();
 
-        expect(names(parser.parse({ relations: ['attributes'] }, { schema: 'user' }))).toEqual([]);
+        expect(names(parser.parse({ relations: ['roles'] }, { schema: 'user' }))).toEqual([]);
         expect(validate).toHaveBeenCalled();
     });
 
@@ -111,27 +110,8 @@ describe('relations.default', () => {
         const fields = (input: Record<string, any>) => parser.parse(input, { schema: 'user' })
             .fields.value.map((field) => field.name);
 
-        expect(fields({})).toEqual(fields({ relations: ['realm', 'attributes'] }));
+        expect(fields({})).toEqual(fields({ relations: ['realm', 'roles'] }));
         expect(fields({})).toContain('realm.id');
-    });
-
-    it('does not duplicate a default key-value relation a fieldset also implies', () => {
-        const parser = new SimpleParser(buildRegistry({ fields: (keys) => Object.fromEntries(keys.map((key) => [key, true])) }));
-
-        const query = parser.parse({ fields: { attributes: 'salary' } }, { schema: 'user' });
-
-        expect(names(query)).toEqual(['realm', 'attributes']);
-    });
-
-    it('binds the key gate onto a default key-value relation', () => {
-        const parser = new SimpleParser(buildRegistry({ fields: (keys) => Object.fromEntries(keys.map((key) => [key, key !== 'attributes.salary'])) }));
-
-        const query = parser.parse({}, { schema: 'user' });
-        const relation = query.relations.value.find((item) => item.name === 'attributes');
-
-        expect(relation?.keyValueGate).toBeDefined();
-        expect(relation!.keyValueGate!(['attributes.salary', 'attributes.department']))
-            .toEqual(['attributes.department']);
     });
 
     it('drops the default includes of a grouped query silently, even under a throwing policy', () => {

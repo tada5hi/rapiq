@@ -104,7 +104,7 @@ Backend/codec packages:
 
 ```
 packages/adapter-sql/src/
-├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; keys/ holds the generic seam types (SqlKeyContext, SqlKeyLoad, SqlKeyResolver, SqlLoadStatement; the resolver and load sets come from @rapiq/adapter-kit); key-value/ is keyTableResolver() (BaseKeyTableResolver: correlated EXISTS per filter leaf, load statements, the `validate` overlap hook and `isKeyTableResolver` brand; KeyTableResolver: table name + paths; legacy.ts: the deferred check of `relations.keyValue`, removed with it)
+├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; keys/ holds the generic seam types (SqlKeyContext, SqlKeyLoad, SqlKeyResolver, SqlLoadStatement; the resolver and load sets come from @rapiq/adapter-kit); key-value/ is keyTableResolver() (BaseKeyTableResolver: correlated EXISTS per filter leaf, load statements, the `validate` overlap hook and `isKeyTableResolver` brand; KeyTableResolver: table name + paths)
 ├── dialect/              # pg, mysql, sqlite, mssql, oracle DialectOptions presets; bucket.ts holds the mysql/sqlite bucket formats
 ├── visitor/              # QueryVisitor walking the AST into the adapter
 └── helpers/

@@ -7,12 +7,9 @@
 
 import {
     Field,
-    FieldOperator,
     Fields,
     ITSELF,
     Query,
-    Relation,
-    Relations,
     SchemaRegistry,
     defineQuery,
     defineSchema,
@@ -103,43 +100,6 @@ describe('src/query/module.ts', () => {
 
             expect(isCacheable(query)).toBeFalsy();
         });
-
-        it('should refuse a query whose relation carries a key gate', () => {
-            const query = new Query({
-                relations: new Relations([
-                    new Relation('realm'),
-                    new Relation('attributes', (keys) => keys),
-                ]),
-            });
-
-            expect(isCacheable(query)).toBeFalsy();
-        });
-
-        it('should accept a gated key-value relation whose keys the fieldset names', () => {
-            // only the named keys load, judged at parse time: the gate never runs.
-            const query = new Query({
-                relations: new Relations([new Relation('attributes', (keys) => keys)]),
-                fields: new Fields([new Field('id'), new Field('attributes.department')]),
-            });
-
-            expect(isCacheable(query)).toBeTruthy();
-        });
-
-        it('should refuse a gated key-value relation with an exclusion-only fieldset', () => {
-            // a whole-map read minus the exclusions: the gate decides per request.
-            const query = new Query({
-                relations: new Relations([new Relation('attributes', (keys) => keys)]),
-                fields: new Fields([new Field('attributes.salary', FieldOperator.EXCLUDE)]),
-            });
-
-            expect(isCacheable(query)).toBeFalsy();
-        });
-
-        it('should accept a key-value relation without a key gate', () => {
-            const query = new Query({ relations: new Relations([new Relation('attributes')]) });
-
-            expect(isCacheable(query)).toBeTruthy();
-        });
     });
 
     describe('collectQueryTags', () => {
@@ -167,57 +127,55 @@ describe('src/query/module.ts', () => {
             expect(tags).toEqual(['role', 'realm', 'role:r1', 'role:r2', 'realm:x']);
         });
 
-        it('should skip a key-value relation: no collection tag, no throw', () => {
-            const keyValueRegistry = new SchemaRegistry();
+        it('should skip a wildcard prefix: no collection tag, no throw', () => {
+            const wildcardRegistry = new SchemaRegistry();
 
-            keyValueRegistry.add(defineSchema({
+            wildcardRegistry.add(defineSchema({
                 name: 'user',
-                fields: { allowed: ['id'] },
-                filters: { allowed: ['id', 'attributes.department'] },
-                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
+                fields: { allowed: ['id', 'attributes.*'] },
+                filters: { allowed: ['id', 'attributes.*'] },
             }));
 
             const tags = collectQueryTags({
                 query: defineQuery<any>({
-                    relations: ['attributes'],
                     fields: ['id', 'attributes.app.theme'],
                     filters: eq('attributes.department', 'sales'),
                 }),
                 schema: 'user',
-                registry: keyValueRegistry,
+                registry: wildcardRegistry,
                 value: [{ id: 'u1', attributes: { department: 'sales' } }],
             });
 
             expect(tags).toEqual(['user', 'user:u1']);
         });
 
-        it('should keep every ordinary relation tag next to a key-value relation', () => {
-            const keyValueRegistry = new SchemaRegistry();
+        it('should keep every relation tag next to a wildcard key, below a relation too', () => {
+            const wildcardRegistry = new SchemaRegistry();
 
-            keyValueRegistry.add(defineSchema({
+            wildcardRegistry.add(defineSchema<Record<string, any>>({
                 name: 'user',
-                fields: { allowed: ['id'] },
-                filters: { allowed: ['id', 'realm.name', 'attributes.department'] },
-                relations: { allowed: ['realm', 'attributes'], keyValue: ['attributes'] },
+                fields: { allowed: ['id', 'attributes.*'] },
+                filters: { allowed: ['id', 'realm.name', 'attributes.*'] },
+                relations: { allowed: ['realm'] },
             }));
-            keyValueRegistry.add(defineSchema({
+            wildcardRegistry.add(defineSchema({
                 name: 'realm',
-                fields: { allowed: ['id', 'name'] },
-                filters: { allowed: ['id', 'name'] },
+                fields: { allowed: ['id', 'name', 'attributes.*'] },
+                filters: { allowed: ['id', 'name', 'attributes.*'] },
             }));
 
             const tags = collectQueryTags({
                 query: defineQuery<any>({
-                    relations: ['attributes', 'realm'],
-                    fields: ['id', 'attributes.app.theme', 'realm.name'],
-                    filters: eq('realm.name', 'master'),
+                    relations: ['realm'],
+                    fields: ['id', 'attributes.app.theme', 'realm.name', 'realm.attributes.app.theme'],
+                    filters: eq('realm.attributes.region', 'eu'),
                 }),
                 schema: 'user',
-                registry: keyValueRegistry,
+                registry: wildcardRegistry,
                 value: [{
-                    id: 'u1', 
-                    realm: { id: 'r1', name: 'master' }, 
-                    attributes: { department: 'sales' }, 
+                    id: 'u1',
+                    realm: { id: 'r1', name: 'master' },
+                    attributes: { department: 'sales' },
                 }],
             });
 
@@ -790,49 +748,6 @@ describe('src/query/module.ts', () => {
             await rememberQuery(cache, input, read);
             await rememberQuery(cache, input, read);
             expect(reads).toEqual(2);
-        });
-
-        it('should bypass the cache for a key-value relation carrying a key gate only', async () => {
-            const keyValueRegistry = new SchemaRegistry();
-
-            keyValueRegistry.add(defineSchema({
-                name: 'user',
-                fields: { allowed: ['id'] },
-                relations: { allowed: ['realm', 'attributes'], keyValue: ['attributes'] },
-            }));
-            keyValueRegistry.add(defineSchema({ name: 'realm' }));
-
-            const cache = new TaggedCache({ driver: new MemoryCacheDriver() });
-            let reads = 0;
-            const read = async () => {
-                reads++;
-
-                return [];
-            };
-
-            const gated = {
-                key: 'users-gated',
-                query: new Query({ relations: new Relations([new Relation('attributes', (keys) => keys)]) }),
-                schema: 'user',
-                registry: keyValueRegistry,
-            };
-
-            await rememberQuery(cache, gated, read);
-            await rememberQuery(cache, gated, read);
-            expect(reads).toEqual(2);
-
-            reads = 0;
-
-            const ungated = {
-                key: 'users-keyed',
-                query: defineQuery<any>({ relations: ['realm', 'attributes'] }),
-                schema: 'user',
-                registry: keyValueRegistry,
-            };
-
-            await rememberQuery(cache, ungated, read);
-            await rememberQuery(cache, ungated, read);
-            expect(reads).toEqual(1);
         });
 
         it('should invalidate an elemMatch read through the relation collection tag', async () => {

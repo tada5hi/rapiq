@@ -7,8 +7,8 @@
 
 import type { KeyResolverSet } from '@rapiq/adapter-kit';
 import type { RelationAliasFn } from '../../helpers';
-import type { IKeyResolver, KeyValueGate } from '@rapiq/core';
-import { AdapterError, composeKeyValueGates, isPromiseLike } from '@rapiq/core';
+import type { IKeyResolver } from '@rapiq/core';
+import { AdapterError } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
 import type { KeyResolverRead } from '../keys';
 import type { IRelationsAdapter, RelationAddOptions, RelationsAdapterBaseOptions } from './types';
@@ -144,7 +144,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
                 throw AdapterError.featureUnsupported('relations:key-resolver');
             }
 
-            this.addKeyInclude(claimed.resolver, claimed.key, options.keyValueGate);
+            this.addKeyInclude(claimed.resolver, claimed.key);
 
             return true;
         }
@@ -218,59 +218,20 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
     }
 
     /**
-     * Record an include a key resolver claims. The deferred check of an
-     * included key-value relation (`Relation.keyValueGate`, removed with
-     * `relations.keyValue`) judges query keys below the relation
-     * (`<relation>.<key>`) and answers with them, so it is turned into
-     * one over the keys below the claimed name. An include accumulated
-     * over several queries (`clear: false`) keeps only the keys every
-     * check lets through.
+     * Record an include a key resolver claims, once per resolver and key.
      *
      * @internal
      */
     protected addKeyInclude(
         resolver: IKeyResolver<any, any, any>,
         key: { scope: string, name: string },
-        keyValueGate: KeyValueGate | undefined,
     ) : void {
-        const scoped = keyValueGate ?
-            scopeKeyValueGate(key.scope ? `${key.scope}.${key.name}` : key.name, keyValueGate) :
-            undefined;
-        const existing = this.keyIncludes.find((item) => item.resolver === resolver &&
+        const existing = this.keyIncludes.some((item) => item.resolver === resolver &&
             item.read.scope === key.scope &&
             item.read.name === key.name);
 
-        if (existing) {
-            existing.keyValueGate = composeKeyValueGates(existing.keyValueGate, scoped);
-
-            return;
+        if (!existing) {
+            this.keyIncludes.push({ resolver, read: { scope: key.scope, name: key.name } });
         }
-
-        this.keyIncludes.push({
-            resolver,
-            read: { scope: key.scope, name: key.name },
-            ...(scoped ? { keyValueGate: scoped } : {}),
-        });
     }
-}
-
-/**
- * Read a deferred check over query keys below `path` (`<path>.<key>`) as one
- * over the keys themselves.
- */
-function scopeKeyValueGate(path: string, keyValueGate: KeyValueGate) : KeyValueGate {
-    const head = `${path}.`;
-    const strip = (kept: string[]) => kept
-        .filter((name) => name.startsWith(head))
-        .map((name) => name.substring(head.length));
-
-    return (names) => {
-        const kept = keyValueGate(names.map((name) => head + name));
-
-        if (isPromiseLike<string[]>(kept)) {
-            return Promise.resolve(kept).then(strip);
-        }
-
-        return strip(kept);
-    };
 }

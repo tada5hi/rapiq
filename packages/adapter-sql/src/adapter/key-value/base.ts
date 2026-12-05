@@ -6,7 +6,6 @@
  */
 
 import type {
-    KeyLoaded,
     KeyValueLoad,
     KeyValueOperand,
     KeyValueSelection,
@@ -16,26 +15,21 @@ import {
     BaseKeyValueResolver,
     assertKeyValueNames,
     assertKeyValueOverlap,
-    selectKeyValueReads,
 } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     ConditionPlan,
     ICondition,
     IKeyResolver,
-    KeyLoadRequest,
-    MaybeAsync,
     NullCheckPlan,
     ObjectLiteral,
     OneOfPlan,
     ScopedKey,
 } from '@rapiq/core';
-import { AdapterError, isObject, isPromiseLike } from '@rapiq/core';
+import { AdapterError, isObject } from '@rapiq/core';
 import { FiltersVisitor } from '../../visitor';
 import type { FiltersBaseAdapter } from '../filters';
 import type { SqlKeyContext, SqlKeyFragment } from '../keys';
-import { attachKeyValueGate, narrowKeyValueSelection } from './legacy';
-import type { KeyValueRelationRead, KeyValueRelationSelection } from './types';
 
 const LEAF_OPERATORS : Partial<Record<ConditionPlan['kind'], string>> = {
     'mod': 'mod',
@@ -172,51 +166,6 @@ export abstract class BaseKeyTableResolver<
         }
     }
 
-    /**
-     * The loads of a record read (`selectKeyValueReads()`). The whole
-     * read of an included key-value relation keeps that relation's
-     * deferred check for the mount.
-     */
-    override load(request: KeyLoadRequest, context: CONTEXT) : LOAD[] {
-        const selections = selectKeyValueReads(
-            this.source.mount,
-            request,
-            (scope) => this.serves(scope, context),
-        ).map((selection) => attachKeyValueGate(
-            selection,
-            this.source.mount.prefix,
-            request.keys as KeyValueRelationRead[],
-        ));
-
-        return this.buildLoads(selections, context);
-    }
-
-    /**
-     * Mount the rows of a load. The whole read of an included key-value
-     * relation first narrows to the keys the relation's deferred check
-     * keeps: a Promise when that check answers with one.
-     */
-    override mount(entities: ObjectLiteral[], loaded: KeyLoaded<LOAD>) : MaybeAsync<void> {
-        const { keyColumn } = this.source;
-        const narrowed = narrowKeyValueSelection(
-            loaded.load.selection as KeyValueRelationSelection,
-            loaded.rows,
-            (row) => row[keyColumn],
-        );
-
-        const apply = (selection: KeyValueSelection) => super.mount(entities, {
-            ...loaded,
-            load: { ...loaded.load, selection },
-        });
-
-        if (isPromiseLike<KeyValueSelection>(narrowed)) {
-            return Promise.resolve(narrowed).then(apply);
-        }
-
-        return apply(narrowed);
-    }
-
-    // -----------------------------------------------------------
 
     /**
      * Render a filter leaf on a served key as correlated `exists`

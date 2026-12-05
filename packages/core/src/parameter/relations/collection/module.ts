@@ -6,7 +6,7 @@
  */
 
 import type { IRelation } from '../record';
-import { Relation, composeKeyValueGates } from '../record';
+import { Relation } from '../record';
 import type { IRelations, IRelationsVisitor } from './types';
 
 export class Relations implements IRelations {
@@ -44,33 +44,20 @@ export class Relations implements IRelations {
 
     /**
      * Keyed by name, left/receiver priority; order = first occurrence.
-     * A key gate (`keyValueGate`) survives from either side: when both
-     * occurrences carry one, a key passes only if both keep it.
-     * Immutable — returns a new collection.
+     * Immutable: returns a new collection.
      */
     merge(other: IRelations) : IRelations {
         const output : IRelation[] = [];
 
-        const index = new Map<string, number>();
+        const seen = new Set<string>();
 
         for (const item of [...this.value, ...other.value]) {
-            const position = index.get(item.name);
-
-            if (typeof position === 'undefined') {
-                index.set(item.name, output.length);
-                output.push(item);
-
+            if (seen.has(item.name)) {
                 continue;
             }
 
-            const existing = output[position] as IRelation;
-
-            if (item.keyValueGate && item.keyValueGate !== existing.keyValueGate) {
-                output[position] = new Relation(
-                    existing.name,
-                    composeKeyValueGates(existing.keyValueGate, item.keyValueGate),
-                );
-            }
+            seen.add(item.name);
+            output.push(item);
         }
 
         return new Relations(output);

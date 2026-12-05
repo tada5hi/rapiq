@@ -128,12 +128,6 @@ export function walk(
  * parameter is open to any identifier unless strict (schemas.md, Strict mode).
  */
 export function checkLeaf(schema: SchemaModel, parameter: 'fields' | 'filters', name: string, list: string[] | undefined) : Verdict {
-    // a key-value name is routed off at the root, so here it sits below
-    // another root (relations.md, Key-value relations).
-    if (schema.keyValue.includes(name)) {
-        return refuse(`key-value relation '${name}' of '${schema.name}' is not at the query root`);
-    }
-
     if (typeof list !== 'undefined' ? !list.includes(name) : schema.strict || !IDENTIFIER.test(name)) {
         return refuse(`'${name}' of '${schema.name}' is not allowed for ${parameter}`);
     }
@@ -143,35 +137,6 @@ export function checkLeaf(schema: SchemaModel, parameter: 'fields' | 'filters', 
     }
 
     return PERMIT;
-}
-
-/**
- * `<kv>.<key>` at the root (relations.md, Key-value relations): the
- * relation passes its gate, the key is identifiers, and the root hook
- * judges the full name. The bare name is no column.
- */
-function checkKeyValue(root: SchemaModel, parameter: 'fields' | 'filters', segments: string[]) : Verdict {
-    const [name, ...key] = segments as [string, ...string[]];
-
-    if (key.length === 0) {
-        return refuse(`the bare key-value relation '${name}' is no ${parameter} key`);
-    }
-
-    const gate = checkRelationGate(root, parameter, name);
-
-    if (!gate.permitted) {
-        return gate;
-    }
-
-    const grammar = checkIdentifiers(key);
-
-    if (!grammar.permitted) {
-        return grammar;
-    }
-
-    return root.deny[parameter].includes(segments.join('.')) ?
-        refuse(`'${segments.join('.')}' is denied by the ${parameter} hook of the root`) :
-        PERMIT;
 }
 
 /**
@@ -190,10 +155,6 @@ export function checkKey(
 
     if (!Array.isArray(segments)) {
         return segments;
-    }
-
-    if (root.keyValue.includes(segments[0] as string)) {
-        return checkKeyValue(root, parameter, segments);
     }
 
     const owner = walk(model, root, parameter, segments.slice(0, -1), firstHopHooked);

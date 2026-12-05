@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, KeyValueGate, ObjectLiteral } from '@rapiq/core';
+import type { ICondition, ObjectLiteral } from '@rapiq/core';
 import {
     ErrorCode,
     Field,
@@ -581,15 +581,6 @@ describe('src/key-value (keyRelationResolver)', () => {
 
             expect(records).toEqual([{ id: 1, locale: 'de!' }]);
         });
-
-        it('should still refuse a deferred check of an included relation', () => {
-            const gate : KeyValueGate = (keys) => keys;
-
-            expectFeature(
-                () => createAdapter('User').execute(buildQuery({ relations: [new Relation('attributes', gate)] })),
-                'relations:key-value-gate',
-            );
-        });
     });
 
     describe('refusals', () => {
@@ -689,20 +680,14 @@ describe('src/key-value (keyRelationResolver)', () => {
     });
 
     describe('assertSchemaMatchesModel', () => {
-        it('should accept served names, a served wildcard and a served key-value relation of the model', () => {
+        it('should accept served names and a served wildcard of the model', () => {
             const schema = defineSchema<any>({
                 name: 'user',
                 fields: { allowed: ['id', 'locale', 'attributes.*'] },
                 filters: { allowed: ['locale', 'attributes.*'] },
             });
-            const legacy = defineSchema<any>({
-                name: 'user',
-                fields: { allowed: ['id', 'locale', 'attributes.app.theme'] },
-                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
-            });
 
             expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: resolvers() })).not.toThrow();
-            expect(() => assertSchemaMatchesModel(legacy, keyValueDatamodel, 'User', { keyResolvers: resolvers() })).not.toThrow();
 
             // a resolver of another model serves nothing here.
             expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: [keyRelationResolver({ ...attributes, owner: 'Item' })] })).toThrow();

@@ -95,11 +95,7 @@ export type TypeormAdapterOutput = {
      * mounts every key its load read: its name suffix condition may
      * narrow the load, but hiding the keys failing it is the post-fetch
      * pass, so run `applyFieldConditions` of `@rapiq/adapter-memory`
-     * after `hydrate()` whenever `hasFieldConditions(query)`. The whole
-     * read of an included key-value relation (`relations.keyValue`)
-     * runs its loaded keys through the relation's deferred check; a
-     * throwing check propagates, the loads mounted before it stay
-     * mounted on the entities.
+     * after `hydrate()` whenever `hasFieldConditions(query)`.
      */
     hydrate: (entities: ObjectLiteral[]) => Promise<void>,
 };

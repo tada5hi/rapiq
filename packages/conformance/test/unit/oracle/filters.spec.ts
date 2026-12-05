@@ -43,8 +43,6 @@ const CASES : [string, GraphOverrides, Check, boolean][] = [
     ['refuses a relation target outside the filters relations', ITEMS, target('owner'), false],
     ['judges a relation interior in the target schema', ITEMS, interior(['items'], 'id'), true],
     ['refuses a relation interior outside the target allow-list', ITEMS, interior(['items'], 'name'), false],
-    ['reaches no key-value relation from a relation interior', {}, interior(['parent'], 'attributes.theme'), false],
-    ['refuses a key-value relation as a target', {}, target('attributes'), false],
     ['opens an element interior for an arrays column', TAGS, interior(['tags'], 'meta.kind'), true],
     ['refuses a reserved element segment', TAGS, interior(['tags'], 'meta.constructor'), false],
     ['opens a single-segment interior for another column', {}, interior(['meta'], 'kind'), true],

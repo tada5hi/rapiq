@@ -10,8 +10,6 @@ import { DEFAULT_ID } from '@rapiq/core';
 import {
     ALIAS_POOL,
     COLUMN_POOL,
-    KEY_VALUE_KEY_POOL,
-    KEY_VALUE_POOL,
     RELATION_POOL,
     UNKNOWN,
 } from '../model/arbitrary';
@@ -48,8 +46,7 @@ type Form = 'string' | 'array' | 'record' | 'named' | 'tuple' | 'nested';
 
 /**
  * The canonical full path of an entry: each segment mapped once through
- * the fields mapping of its level, a dotted target split into hops; all
- * that follows a root key-value relation is its free-form key.
+ * the fields mapping of its level, a dotted target split into hops.
  * Undefined when a hop binds no schema.
  */
 function canonical(model: GraphModel, entry: Entry) : string | undefined {
@@ -64,10 +61,6 @@ function canonical(model: GraphModel, entry: Entry) : string | undefined {
 
         const parts = (Object.hasOwn(schema.mapping.fields, segment) ? schema.mapping.fields[segment] as string : segment).split('.');
 
-        if (output.length === 0 && rootOf(model).keyValue.includes(parts[0] as string)) {
-            return [...parts, ...segments.slice(index + 1)].join('.');
-        }
-
         output.push(...parts);
         schema = index < segments.length - 1 ? schemaAt(model, output) : schema;
     }
@@ -77,14 +70,11 @@ function canonical(model: GraphModel, entry: Entry) : string | undefined {
 
 /**
  * Names proposed at a level: pool columns, an unknown and a reserved
- * name, aliases, one-hop dotted names, and at the root key-value keys.
- * The level's allowed (or, open, declared) columns are preferred, and
- * the root's declared key-value names drawn on their own, as they are
- * too rare among all others.
+ * name, aliases and one-hop dotted names. The level's allowed (or,
+ * open, declared) columns are preferred.
  */
 function name(model: GraphModel, group: string[]) : fc.Arbitrary<string> {
     const schema = schemaAt(model, group);
-    const root = group.length === 0;
     const all = [
         ...COLUMN_POOL,
         UNKNOWN,
@@ -92,20 +82,17 @@ function name(model: GraphModel, group: string[]) : fc.Arbitrary<string> {
         ...ALIAS_POOL,
         ...Object.keys(schema?.mapping.fields ?? {}),
         ...RELATION_POOL.flatMap((relation) => ['id', 'secret', UNKNOWN].map((leaf) => `${relation}.${leaf}`)),
-        ...(root ? KEY_VALUE_POOL.flatMap((relation) => [relation, `${relation}.${RESERVED_NAMES[0]}`, ...KEY_VALUE_KEY_POOL.map((key) => `${relation}.${key}`)]) : []),
     ];
     const open = schema && typeof schema.allowed.fields === 'undefined' && typeof schema.fieldsDefault === 'undefined';
     const good = open ? schema.columns : [...(schema?.allowed.fields ?? []), ...(schema?.fieldsDefault ?? [])];
-    const keyValue = root ? rootOf(model).keyValue.flatMap((relation) => [relation, ...KEY_VALUE_KEY_POOL.map((key) => `${relation}.${key}`)]) : [];
 
     return fc.oneof(
         { arbitrary: fc.constantFrom(...all), weight: 2 },
         ...(good.length > 0 ? [{ arbitrary: fc.constantFrom(...good), weight: 3 }] : []),
-        ...(keyValue.length > 0 ? [{ arbitrary: fc.constantFrom(...keyValue), weight: 1 }] : []),
     );
 }
 
-/** Groups: the root (weighted thrice), an unknown relation, relation paths, key-value names, root aliases. */
+/** Groups: the root (weighted thrice), an unknown relation, relation paths, root aliases. */
 function groups(model: GraphModel) : string[][] {
     return [
         [],
@@ -113,7 +100,6 @@ function groups(model: GraphModel) : string[][] {
         [],
         [UNKNOWN],
         ...RELATION_POOL.flatMap((relation) => [[relation], ...RELATION_POOL.map((nested) => [relation, nested])]),
-        ...KEY_VALUE_POOL.map((relation) => [relation]),
         ...Object.keys(rootOf(model).mapping.fields).map((alias) => [alias]),
     ];
 }
@@ -180,12 +166,12 @@ function render(model: GraphModel, entries: Entry[], form: Form) : unknown {
 
 /**
  * A fields parameter and the includes beside it: any wire form, `+`/`-`
- * modifiers, relation groups, aliases, key-value keys, unknown and
+ * modifiers, relation groups, aliases, unknown and
  * reserved names, sometimes no fields at all; the includes absent, or
  * the groups' paths plus random relation paths.
  */
 export function fieldsRequest(model: GraphModel) : fc.Arbitrary<FieldsRequest> {
-    const includes = [...RELATION_POOL, ...KEY_VALUE_POOL, UNKNOWN, ...RELATION_POOL.flatMap((relation) => RELATION_POOL.map((nested) => `${relation}.${nested}`))];
+    const includes = [...RELATION_POOL, UNKNOWN, ...RELATION_POOL.flatMap((relation) => RELATION_POOL.map((nested) => `${relation}.${nested}`))];
 
     return fc.record({
         entries: fc.option(fc.array(entry(model), { maxLength: 6 }), { nil: undefined, freq: 4 }),

@@ -9,7 +9,6 @@ import type { KeyLoad, KeyLoaded } from '@rapiq/adapter-kit';
 import type {
     IKeyResolver,
     KeyRead,
-    KeyValueGate,
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
@@ -97,10 +96,9 @@ export type SqlLoadStatement = {
      * `records`. The last merge of an execute()'s loads, in whatever
      * order they run, drops the parent keys the adapter appended to the
      * selection only for the loads; until then the records keep them for
-     * the next `build`. A whole read of a key-value relation first runs
-     * the loaded names through the relation's deferred check
-     * (`Relation.keyValueGate`): the merge answers with a Promise when
-     * that check does, and must be awaited before the records are read.
+     * the next `build`. The merge answers with a Promise when a
+     * resolver mounts asynchronously; await it before the records are
+     * read.
      */
     merge(records: ObjectLiteral[], rows: ObjectLiteral[]): MaybeAsync<void>,
 };
@@ -111,12 +109,4 @@ export type SqlLoadStatement = {
 export type KeyResolverRead<RESOLVER = IKeyResolver<any, any, any, any>> = {
     resolver: RESOLVER,
     read: KeyRead,
-    /**
-     * The deferred check of an included key-value relation
-     * (`Relation.keyValueGate`), judging the keys a whole read of it
-     * loaded.
-     *
-     * @deprecated removed with `relations.keyValue`.
-     */
-    keyValueGate?: KeyValueGate,
 };

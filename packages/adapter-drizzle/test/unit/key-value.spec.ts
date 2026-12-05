@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, KeyValueGate, ObjectLiteral } from '@rapiq/core';
+import type { ICondition, ObjectLiteral } from '@rapiq/core';
 import {
     ErrorCode,
     Field,
@@ -542,15 +542,6 @@ describe('src/key-value (keyRelationResolver)', () => {
             ]);
         });
 
-        it('should still refuse a deferred check of an included relation', () => {
-            const gate : KeyValueGate = (keys) => keys;
-
-            expectFeature(
-                () => createAdapter('users').execute(buildQuery({ relations: [new Relation('attributes', gate)] })),
-                'relations:key-value-gate',
-            );
-        });
-
         it('should be a no-op without key resolvers', () => {
             const adapter = new DrizzleAdapter({ provider: 'pg', metadata: defineMetadata(keyValueDatamodel, 'users') });
             const records : ObjectLiteral[] = [{ id: 1, settings: [] }];
@@ -640,20 +631,14 @@ describe('src/key-value (keyRelationResolver)', () => {
     });
 
     describe('assertSchemaMatchesTable', () => {
-        it('should accept served names, a served wildcard and a served key-value relation of the table', () => {
+        it('should accept served names and a served wildcard of the table', () => {
             const schema = defineSchema<any>({
                 name: 'user',
                 fields: { allowed: ['id', 'locale', 'attributes.*'] },
                 filters: { allowed: ['locale', 'attributes.*'] },
             });
-            const legacy = defineSchema<any>({
-                name: 'user',
-                fields: { allowed: ['id', 'locale', 'attributes.app.theme'] },
-                relations: { allowed: ['attributes'], keyValue: ['attributes'] },
-            });
 
             expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: resolvers() })).not.toThrow();
-            expect(() => assertSchemaMatchesTable(legacy, keyValueDatamodel, 'users', { keyResolvers: resolvers() })).not.toThrow();
 
             // a resolver of another table serves nothing here.
             expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: resolvers({ ...attributes, owner: 'items' }) })).toThrow();

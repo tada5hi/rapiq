@@ -35,7 +35,6 @@ import {
     createFieldConditionRedactor,
 } from './parameter';
 import { compileStrict } from './parameter/filters/strict';
-import { createKeyValueGateApplier } from './parameter/relations/gate';
 import { CompiledQuery } from './query';
 import type {
     ApplyOutput,
@@ -84,28 +83,18 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             }));
         }
 
-        // the loaded keys mount onto copies of the records first, then a
-        // whole map under a gated key-value relation keeps only the keys
-        // its gate lets through, before any projection.
+        // the loaded keys mount onto copies of the records before any
+        // projection.
         const mount = keys ?
             createKeyMounter<T>(planKeyLoads(keys, expr.fields.value, expr.relations.value)) :
             undefined;
-        const keyValueGateApplier = createKeyValueGateApplier<T>(expr.relations.value, expr.fields.value);
         const fieldsProjector = projector;
 
-        if (mount || keyValueGateApplier) {
+        if (mount) {
             projector = (input) => {
-                let output = [input];
+                const [output] = mount([input]);
 
-                if (mount) {
-                    output = mount(output);
-                }
-
-                if (keyValueGateApplier) {
-                    output = keyValueGateApplier.apply(output);
-                }
-
-                return fieldsProjector ? fieldsProjector(output[0] as T) : output[0] as T;
+                return fieldsProjector ? fieldsProjector(output as T) : output as T;
             };
         }
 
@@ -121,7 +110,6 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             projector,
             mount,
             ...(keys ? { evaluate: keys.evaluate } : {}),
-            keyValueGateApplier,
             fieldsProjector,
             slicer: expr.pagination.accept(new PaginationVisitor()),
             pagination: {

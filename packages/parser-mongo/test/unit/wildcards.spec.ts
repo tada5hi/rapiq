@@ -116,4 +116,36 @@ describe('wildcard allow-list entries (mongo)', () => {
         expect(new MongoParser(buildRegistry()).parse({ fields: 'id,attributes' }, { schema: 'user' }).fields.value
             .map((field) => [field.name, field.nameSuffixCondition])).toEqual([['id', undefined], ['attributes', undefined]]);
     });
+
+    it('refuses an empty key segment and an array operator on the prefix', () => {
+        const parser = new MongoFiltersParser(buildRegistry());
+
+        expect(() => parser.parse({ 'attributes.app.': 'dark' }, { schema: 'user', throwOnFailure: true })).toThrow();
+        expect(() => parser.parse({ attributes: { $size: 2 } }, { schema: 'user', throwOnFailure: true })).toThrow();
+    });
+
+    it('hands the full key to the filters validate hook', () => {
+        const seen : string[] = [];
+        const registry = buildRegistry();
+
+        registry.add(defineSchema({
+            name: 'user',
+            filters: {
+                allowed: ['id', 'attributes.*'],
+                validate: (leaf) => {
+                    seen.push(leaf.field);
+
+                    return leaf.field === 'attributes.secret' ? undefined : leaf;
+                },
+            },
+        }), { force: true } as any);
+
+        const output = new MongoFiltersParser(registry).parse(
+            { 'attributes.app.theme': 'dark', 'attributes.secret': 'x' },
+            { schema: 'user' },
+        );
+
+        expect(seen).toEqual(['attributes.app.theme', 'attributes.secret']);
+        expect(leaves(output).map((leaf) => leaf.field)).toEqual(['attributes.app.theme']);
+    });
 });

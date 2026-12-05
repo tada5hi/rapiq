@@ -512,6 +512,114 @@ describe('wildcard allow-list entries', () => {
         });
     });
 
+    describe('mapping', () => {
+        function buildMappedRegistry(validateMany?: Hook) : SchemaRegistry {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: {
+                    allowed: ['id', 'name', 'attributes.*'],
+                    mapping: { custom: 'attributes.app' },
+                    ...(validateMany ? { validateMany } : {}),
+                },
+                filters: {
+                    allowed: ['id', 'title', 'attributes.*'],
+                    mapping: {
+                        custom: 'attributes.app',
+                        theme: 'title',
+                        dept: 'attributes.department',
+                    },
+                },
+            }));
+            registry.add(defineSchema({
+                name: 'app',
+                fields: { allowed: ['salary'] },
+                filters: { allowed: ['salary'] },
+            }));
+
+            return registry;
+        }
+
+        it('resolves a fieldset group whose alias lands below a wildcard prefix, judged by the schema hook', () => {
+            const seen : string[] = [];
+            const parser = new SimpleParser(buildMappedRegistry((keys) => {
+                seen.push(...keys);
+
+                return Object.fromEntries(keys.map((key) => [key, key !== 'attributes.app.secret']));
+            }));
+
+            const query = parser.parse({ fields: { custom: ['salary', 'ui.theme', 'secret'] } }, { schema: 'user' });
+
+            expect(names(query.fields)).toEqual(['attributes.app.salary', 'attributes.app.ui.theme']);
+            expect([...seen].sort()).toEqual(['attributes.app.salary', 'attributes.app.secret', 'attributes.app.ui.theme']);
+        });
+
+        it('resolves filters whose alias lands below a wildcard prefix, never through a registered schema', () => {
+            const parser = new SimpleParser(buildMappedRegistry());
+
+            const query = parser.parse({
+                filters: {
+                    custom: { salary: '100' },
+                    'custom.ui.theme': 'dark',
+                    dept: 'sales',
+                    id: '1',
+                },
+            }, { schema: 'user' });
+
+            expect(leaves(query.filters).map((leaf) => [leaf.field, leaf.value])).toEqual(expect.arrayContaining([
+                ['id', 1],
+                ['attributes.app.salary', 100],
+                ['attributes.app.ui.theme', 'dark'],
+                ['attributes.department', 'sales'],
+            ]));
+            expect(leaves(query.filters)).toHaveLength(4);
+        });
+
+        it('keeps a key below a wildcard prefix literal while aliasing a root field', () => {
+            const parser = new SimpleParser(buildMappedRegistry());
+
+            const query = parser.parse({ filters: { 'attributes.app.theme': 'dark', theme: 'x' } }, { schema: 'user' });
+
+            expect(leaves(query.filters).map((leaf) => leaf.field).sort()).toEqual(['attributes.app.theme', 'title']);
+        });
+    });
+
+    describe('relations', () => {
+        function buildOpenRegistry() : SchemaRegistry {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'attributes.*'] },
+            }));
+
+            return registry;
+        }
+
+        it('drops an include of a wildcard prefix: the keys are read through fields', async () => {
+            const parser = new SimpleParser(buildOpenRegistry());
+
+            for (const input of [['attributes'], ['attributes.app'], 'attributes,realm']) {
+                expect(parser.parse({ relations: input }, { schema: 'user' }).relations.value
+                    .map((relation) => relation.name)
+                    .filter((name) => name.startsWith('attributes'))).toEqual([]);
+                expect((await parser.parseAsync({ relations: input }, { schema: 'user' })).relations.value
+                    .map((relation) => relation.name)
+                    .filter((name) => name.startsWith('attributes'))).toEqual([]);
+            }
+
+            expect(names(parser.parse({ fields: 'attributes' }, { schema: 'user' }).fields)).toEqual(['attributes']);
+        });
+
+        it('refuses an include of a wildcard prefix under a throwing policy', () => {
+            const parser = new SimpleParser(buildOpenRegistry());
+
+            expect(issueCodes(() => parser.parse({ relations: ['attributes'] }, { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_NOT_ALLOWED]);
+        });
+    });
+
     describe('sorts', () => {
         it('admits a wildcard key and refuses it without a wildcard entry', () => {
             const parser = new SimpleSortsParser(buildRegistry());
@@ -519,6 +627,24 @@ describe('wildcard allow-list entries', () => {
             expect(parser.parse('-attributes.app.theme,id', { schema: 'user' }).value.map((sort) => [sort.name, sort.operator]))
                 .toEqual([['attributes.app.theme', 'DESC'], ['id', 'ASC']]);
             expect(parser.parse('attributes.x,id', { schema: 'plain' }).value.map((sort) => sort.name)).toEqual(['id']);
+        });
+
+        it('never descends through a wildcard prefix of another parameter into a schema named like it', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'attributes.*'] },
+                filters: { allowed: ['id', 'attributes.*'] },
+                sorts: { allowed: ['id'] },
+            }));
+            registry.add(defineSchema({ name: 'attributes', sorts: { allowed: ['salary'] } }));
+
+            const parser = new SimpleSortsParser(registry);
+
+            expect(parser.parse('attributes.salary,id', { schema: 'user' }).value.map((sort) => sort.name)).toEqual(['id']);
+            expect(issueCodes(() => parser.parse('attributes.salary', { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
         });
 
         it('keeps the input order of wildcard keys among the keys of their level', () => {

@@ -5,7 +5,6 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueGate } from '@rapiq/core';
 import type { RelationAliasFn } from '../../helpers';
 import type { ISubAdapter } from '../types';
 
@@ -27,14 +26,6 @@ export type RelationAddOptions = {
      * to the traversed prefixes.
      */
     projected?: boolean,
-
-    /**
-     * The deferred check of an included key-value relation
-     * (`Relation.keyValueGate`, removed with `relations.keyValue`). Kept
-     * for a relation path a key resolver claims as a key: its whole read
-     * runs the loaded keys through it.
-     */
-    keyValueGate?: KeyValueGate,
 };
 
 export interface IRelationsAdapter extends ISubAdapter {

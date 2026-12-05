@@ -15,13 +15,11 @@ import type { GraphModel, SchemaModel } from './types';
  */
 export const COLUMN_POOL = ['id', 'name', 'secret', 'tags', 'meta'];
 export const RELATION_POOL = ['owner', 'items', 'parent'];
-export const KEY_VALUE_POOL = ['attributes', 'settings'];
-export const KEY_VALUE_KEY_POOL = ['theme', 'app.theme'];
 /** ordered: an alias only targets an alias before it, so chains stay acyclic */
 export const ALIAS_POOL = ['x', 'y', 'alias'];
 export const UNKNOWN = 'unknown';
 
-type Skeleton = Pick<SchemaModel, 'name' | 'columns' | 'relations' | 'keyValue'>;
+type Skeleton = Pick<SchemaModel, 'name' | 'columns' | 'relations'>;
 
 function optional<T>(arbitrary: fc.Arbitrary<T>, freq = 5) : fc.Arbitrary<T | undefined> {
     return fc.option(arbitrary, { nil: undefined, freq });
@@ -32,21 +30,18 @@ function skeletons() : fc.Arbitrary<Skeleton[]> {
     return fc.integer({ min: 2, max: 4 }).chain((count) => {
         const names = Array.from({ length: count }, (_, index) => `s${index}`);
 
-        return fc.tuple(...names.map((name, index) => fc.record({
+        return fc.tuple(...names.map((name) => fc.record({
             columns: fc.subarray(COLUMN_POOL.slice(1)),
             targets: fc.tuple(...RELATION_POOL.map(() => optional(fc.constantFrom(...names)))),
-            keyValue: index === 0 ? fc.subarray(KEY_VALUE_POOL) : fc.constant<string[]>([]),
         }).map(({
             columns,
             targets,
-            keyValue,
         }) : Skeleton => ({
             name,
             columns: ['id', ...columns],
             relations: Object.fromEntries(RELATION_POOL
                 .map((relation, position) => [relation, targets[position]])
                 .filter(([, target]) => typeof target !== 'undefined')),
-            keyValue,
         }))));
     });
 }
@@ -78,8 +73,8 @@ function mapping(targets: string[]) : fc.Arbitrary<Record<string, string>> {
 }
 
 /**
- * Alias targets: own columns, one-hop relation columns and key-value
- * keys; for filters also a bare relation (an array operator target),
+ * Alias targets: own columns and one-hop relation columns; for
+ * filters also a bare relation (an array operator target),
  * and a relation name may itself alias another relation, so a target
  * mapped twice binds the wrong schema.
  */
@@ -89,7 +84,6 @@ function mappings(skeleton: Skeleton, byName: Record<string, Skeleton>) {
         ...skeleton.columns,
         ...Object.entries(skeleton.relations)
             .flatMap(([relation, target]) => (byName[target]?.columns ?? []).map((column) => `${relation}.${column}`)),
-        ...skeleton.keyValue.flatMap((relation) => KEY_VALUE_KEY_POOL.map((key) => `${relation}.${key}`)),
     ];
     const shadow = relations.length < 2 ?
         fc.constant(undefined) :
@@ -114,8 +108,7 @@ function mappings(skeleton: Skeleton, byName: Record<string, Skeleton>) {
 }
 
 function schemaModel(skeleton: Skeleton, byName: Record<string, Skeleton>) : fc.Arbitrary<SchemaModel> {
-    const relationLike = [...Object.keys(skeleton.relations), ...skeleton.keyValue];
-    const keyValuePaths = skeleton.keyValue.flatMap((relation) => KEY_VALUE_KEY_POOL.map((key) => `${relation}.${key}`));
+    const relations = Object.keys(skeleton.relations);
     // the root's filters hook judges every leaf under its full path, so it
     // may deny a related column (`owner.secret`) the related hook accepts.
     const relatedPaths = skeleton.name !== 's0' ? [] : Object.entries(skeleton.relations)
@@ -131,39 +124,20 @@ function schemaModel(skeleton: Skeleton, byName: Record<string, Skeleton>) : fc.
             filters: optional(fc.subarray(skeleton.columns)),
         }),
         fieldsDefault: optional(fc.subarray(skeleton.columns), 2),
-        relationsAllowed: optional(fc.subarray(relationLike)),
-        relationsDefault: optional(fc.subarray(relationLike)),
-        filtersRelations: optional(fc.subarray(relationLike)),
+        relationsAllowed: optional(fc.subarray(relations)),
+        relationsDefault: optional(fc.subarray(relations)),
+        filtersRelations: optional(fc.subarray(relations)),
         arrays: optional(fc.subarray(skeleton.columns)),
         mapping: mappings(skeleton, byName),
         deny: fc.record({
-            fields: fc.subarray([...skeleton.columns, ...keyValuePaths]),
-            filters: fc.subarray([...skeleton.columns, ...keyValuePaths, ...relatedPaths]),
-            relations: fc.subarray(relationLike),
+            fields: fc.subarray(skeleton.columns),
+            filters: fc.subarray([...skeleton.columns, ...relatedPaths]),
+            relations: fc.subarray(relations),
         }),
-    }).map((raw) : SchemaModel => {
-        let { relationsAllowed, relationsDefault } = raw;
-
-        // a key-value relation must be permitted to be reachable at all.
-        for (const relation of skeleton.keyValue) {
-            if (relationsAllowed?.includes(relation) || relationsDefault?.includes(relation)) {
-                continue;
-            }
-
-            if (relationsAllowed) {
-                relationsAllowed = [...relationsAllowed, relation];
-            } else {
-                relationsDefault = [...(relationsDefault ?? []), relation];
-            }
-        }
-
-        return {
-            ...raw,
-            ...skeleton,
-            relationsAllowed,
-            relationsDefault,
-        };
-    });
+    }).map((raw) : SchemaModel => ({
+        ...raw,
+        ...skeleton,
+    }));
 }
 
 /**

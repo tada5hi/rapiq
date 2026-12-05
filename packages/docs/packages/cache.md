@@ -59,7 +59,7 @@ An attribute write bumps the parent's collection and record tags, and, when the 
 
 A criteria write names no row: a delete bumps the parent collection only, and an update bumps the new parent only when it sets the foreign key, never the old one.
 
-A [key-value relation](/guide/relations#key-value-relations) has no schema of its own, so tag derivation skips it; a write to its side table bumps the parent through the subscriber above. A query whose key-value relation carries a key gate (bound by the parser when the schema declares a fields hook) is not cacheable when it reads the whole map, since that read is gated per actor (see [What is not cached](/guide/cache#what-is-not-cached)); without a gate, or with a fieldset naming its keys, it caches like any other query.
+A key below a [wildcard prefix](/guide/schemas#wildcards) (`attributes.department`, `user.attributes.department`) belongs to the record the prefix sits on: tag derivation stops at the prefix, which has no schema or collection of its own, and a write to a key-value side table bumps the parent through the subscriber above. A whole-prefix read carrying a name suffix condition is not cacheable (see [What is not cached](/guide/cache#what-is-not-cached)).
 
 ## Shared stores
 

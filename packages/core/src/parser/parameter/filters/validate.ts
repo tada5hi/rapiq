@@ -188,8 +188,8 @@ function relocate(leaf: IFilter, field: string) : IFilter {
 /**
  * The hooks judging a leaf, in call order. First the hook of the schema
  * owning the leaf's field, under the field relative to that schema (a
- * JSON array element under the column-prefixed path, a key-value key
- * under the full name). Then, for a leaf the root does not own, the root
+ * JSON array element under the column-prefixed path, a key below a
+ * wildcard prefix under the full name). Then, for a leaf the root does not own, the root
  * schema's hook under the leaf's absolute path from the query root; the
  * element ITSELF there is the path of the position (the column of an
  * element, the relation of a relation interior).
@@ -891,7 +891,8 @@ async function validateAsync(
  * realm schema's hook as `secret`, a leaf of an `elemMatch(realm, ...)`
  * interior likewise, a leaf of a JSON array column's element the hook of
  * the schema owning the column as `<column>.<key>` (the element ITSELF as
- * `<column>`), a key-value key the record's hook under the full name.
+ * `<column>`), a key below a wildcard prefix the record's hook under the
+ * full name.
  * Then, for a leaf the root schema does not own, the root schema's hook
  * under the leaf's absolute path (`realm.secret`, also inside
  * `elemMatch(realm, ...)`; the element ITSELF of an interior as the path

@@ -52,7 +52,6 @@ export function buildRegistry(model: GraphModel) : SchemaRegistry {
             relations: {
                 allowed: schema.relationsAllowed,
                 default: schema.relationsDefault,
-                keyValue: schema.keyValue.length > 0 ? schema.keyValue : undefined,
                 validate: deny.relations.length > 0 ? (name: string) => !deny.relations.includes(name) : undefined,
             },
         }));

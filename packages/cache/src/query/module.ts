@@ -13,7 +13,6 @@ import type {
     SchemaRegistry,
 } from '@rapiq/core';
 import {
-    FieldOperator,
     FilterCompoundOperator,
     FilterFieldOperator,
     ITSELF,
@@ -41,12 +40,7 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
  * A `Field` carrying a `condition` (hiding its value on some rows), or a
  * whole-prefix read carrying a `nameSuffixCondition` (hiding some keys
  * below the prefix), is a per-actor visibility verdict: the projection
- * depends on who asked, which the cache key cannot carry. A
- * `Relation` carrying a key gate (`keyValueGate`, bound by the parser for
- * a key-value relation) decides per request which keys a whole-map read
- * exposes, so the same holds for it, unless the fieldset names keys of
- * the relation: only those load, judged at parse time, and the gate never
- * runs.
+ * depends on who asked, which the cache key cannot carry.
  */
 export function isCacheable(query: IQuery) : boolean {
     for (const field of query.fields.value) {
@@ -58,28 +52,7 @@ export function isCacheable(query: IQuery) : boolean {
         }
     }
 
-    for (const relation of query.relations.value) {
-        if (
-            typeof relation.keyValueGate !== 'undefined' &&
-            !namesRelationKeys(query, relation.name)
-        ) {
-            return false;
-        }
-    }
-
     return true;
-}
-
-/**
- * Whether the fieldset names keys of the relation `name` (not exclusions
- * only): every adapter then loads exactly those keys, which the parse
- * already judged, and never consults the relation's key gate.
- */
-function namesRelationKeys(query: IQuery, name: string) : boolean {
-    const prefix = `${name}.`;
-
-    return query.fields.value.some((field) => field.operator !== FieldOperator.EXCLUDE &&
-        field.name.startsWith(prefix));
 }
 
 /**
@@ -228,7 +201,11 @@ function resolveSchemaName(schema: Schema) : string {
 }
 
 /**
- * The schemas a relation path walks through, one per segment.
+ * The schemas a relation path walks through, one per segment. The walk
+ * stops at a wildcard prefix of the schema reached (`attributes` for
+ * `'attributes.*'`): its keys belong to that schema's records, whatever
+ * serves them (a map column, a key resolver), so it has no collection of
+ * its own, and nothing below it is a relation.
  */
 function resolveRelationChain(registry: SchemaRegistry, root: Schema, path: string) : Schema[] {
     const chain : Schema[] = [];
@@ -236,9 +213,7 @@ function resolveRelationChain(registry: SchemaRegistry, root: Schema, path: stri
     let current = root;
 
     for (const segment of toIssuePath(path)) {
-        // a key-value relation has no schema and no collection of its own;
-        // nothing below it is walked either.
-        if (current.relations.isKeyValue(segment)) {
+        if (current.isWildcardPrefix(segment)) {
             break;
         }
 

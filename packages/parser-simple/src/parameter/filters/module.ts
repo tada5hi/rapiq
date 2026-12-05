@@ -494,24 +494,6 @@ export class SimpleFiltersParser extends BaseParser<
         keys = Object.keys(data.relations);
 
         for (const key of keys) {
-            // an alias landing inside a key-value relation (`custom` mapped to
-            // `attributes.app`) continues its keys: `salary` reads
-            // `attributes.app.salary`.
-            const keyValuePrefix = scope.descendKeyValuePrefix(key);
-
-            if (keyValuePrefix) {
-                const relationData = data.relations[key];
-
-                if (keyValuePrefix.scope instanceof ResolutionScope && relationData !== undefined) {
-                    output.push(...this.runForKeyValue(
-                        this.flattenKeyValue(relationData, keyValuePrefix.prefix),
-                        keyValuePrefix.scope,
-                    ));
-                }
-
-                continue;
-            }
-
             const child = scope.descend(key);
 
             if (!(child instanceof ResolutionScope)) {
@@ -521,12 +503,6 @@ export class SimpleFiltersParser extends BaseParser<
             const relationData = data.relations[key];
 
             if (relationData === undefined) {
-                continue;
-            }
-
-            if (scope.isKeyValueRelation(child.segment as string)) {
-                output.push(...this.runForKeyValue(this.flattenKeyValue(relationData), child));
-
                 continue;
             }
 
@@ -545,26 +521,6 @@ export class SimpleFiltersParser extends BaseParser<
                     child.value,
                 )));
             }
-        }
-
-        return output;
-    }
-
-    /**
-     * Flatten the nested object below a key-value relation back into dotted
-     * keys: every key is one free-form name, dots included.
-     *
-     * @internal
-     */
-    protected flattenKeyValue(data: TempType, prefix?: string) : Record<string, unknown> {
-        const output : Record<string, unknown> = Object.create(null);
-
-        for (const [key, value] of Object.entries(data.attributes)) {
-            output[prefix ? `${prefix}.${key}` : key] = value;
-        }
-
-        for (const [key, relation] of Object.entries(data.relations)) {
-            Object.assign(output, this.flattenKeyValue(relation, prefix ? `${prefix}.${key}` : key));
         }
 
         return output;
@@ -622,48 +578,5 @@ export class SimpleFiltersParser extends BaseParser<
         }
 
         return undefined;
-    }
-
-    /**
-     * The filters of a key-value relation: each flattened key resolves against
-     * the key-value scope (recording the relation obligation) into one filter
-     * named `<relation>.<key>`, validated later by the PARENT schema.
-     *
-     * @internal
-     */
-    protected runForKeyValue<RECORD extends ObjectLiteral = ObjectLiteral>(
-        data: Record<string, unknown>,
-        scope: FiltersScope<RECORD>,
-    ) : IFilter[] {
-        const output : IFilter[] = [];
-
-        for (const [key, value] of Object.entries(data)) {
-            const resolved = scope.resolveKey(key);
-
-            if (!resolved.success) {
-                continue;
-            }
-
-            const name = `${scope.segment}.${resolved.name}`;
-            const decoded = decodeFilterWireValue(value);
-
-            if (!decoded.success) {
-                const path = [...scope.path, ...toIssuePath(resolved.name)];
-
-                scope.refuse({
-                    code: ErrorCode.KEY_VALUE_INVALID,
-                    message: ErrorMessage.keyValueInvalid(name),
-                    path,
-                    key,
-                    input: value,
-                });
-
-                continue;
-            }
-
-            output.push(new Filter(decoded.condition.operator, name, decoded.condition.value));
-        }
-
-        return output;
     }
 }

@@ -40,7 +40,7 @@ type Hook = (leaf: IFilter) => ICondition | undefined;
 
 /**
  * user -> realm -> owner (user). Both declare the array column `tags`,
- * user the key-value relation `attributes`.
+ * user the wildcard `attributes.*`.
  */
 function buildScope(user?: Hook, realm?: Hook, throwOnFailure?: { user?: boolean, realm?: boolean }) {
     const registry = new SchemaRegistry();
@@ -48,8 +48,9 @@ function buildScope(user?: Hook, realm?: Hook, throwOnFailure?: { user?: boolean
     registry.add(defineSchema({
         name: 'user',
         schemaMapping: { realm: 'realm' },
-        relations: { allowed: ['realm', 'attributes'], keyValue: ['attributes'] },
+        relations: { allowed: ['realm'] },
         filters: {
+            allowed: ['name', 'secret', 'tags', 'attributes.*'],
             arrays: ['tags'],
             validate: user,
             throwOnFailure: throwOnFailure?.user,
@@ -95,7 +96,7 @@ describe('src/parser/parameter/filters/validate.ts (owner and root hooks)', () =
             undefined,
             false,
         ],
-        ['drop a key-value key by the root hook under its full name', and(eq('attributes.app.theme', 'x')), deny('attributes.app.theme'), undefined, false],
+        ['drop a key below a wildcard by the root hook under its full name', and(eq('attributes.app.theme', 'x')), deny('attributes.app.theme'), undefined, false],
     ])('should %s', async (_, input, user, realm, kept) => {
         const scope = buildScope(user, realm);
 
