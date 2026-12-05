@@ -1,5 +1,32 @@
 # Changelog
 
+## [3.0.0](https://github.com/tada5hi/rapiq/compare/adapter-drizzle-v2.6.0...adapter-drizzle-v3.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* replace KeyRead with ScopedKey and exclude with excluded. Replace KeyResolverRead.read with KeyClaim.key and getKeyReads with getKeyClaims.
+
+### Features
+
+* **adapter-memory:** resolve keys through key resolvers in adapter-memory, adapter-prisma and adapter-drizzle ([#1058](https://github.com/tada5hi/rapiq/issues/1058)) ([34ef5ec](https://github.com/tada5hi/rapiq/commit/34ef5eca4980becbc3974213d3a90f5b507bd911))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+
+
+### Code Refactoring
+
+* clarify key resolver APIs and isolate TypeScript checks ([#1062](https://github.com/tada5hi/rapiq/issues/1062)) ([de28105](https://github.com/tada5hi/rapiq/commit/de281054328cae0133ee2504cdf9c675548191c1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^3.0.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^3.0.0
+    * @rapiq/adapter-kit bumped from ^2.6.0 to ^0.1.0
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/adapter-drizzle-v2.5.1...adapter-drizzle-v2.6.0) (2026-12-04)
 
 

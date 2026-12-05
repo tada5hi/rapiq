@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.2.0](https://github.com/tada5hi/rapiq/compare/cache-redis-v0.1.4...cache-redis-v0.2.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* replace KeyRead with ScopedKey and exclude with excluded. Replace KeyResolverRead.read with KeyClaim.key and getKeyReads with getKeyClaims.
+
+### Code Refactoring
+
+* clarify key resolver APIs and isolate TypeScript checks ([#1062](https://github.com/tada5hi/rapiq/issues/1062)) ([de28105](https://github.com/tada5hi/rapiq/commit/de281054328cae0133ee2504cdf9c675548191c1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/cache bumped from ^0.2.2 to ^0.3.0
+    * @rapiq/core bumped from ^2.6.0 to ^3.0.0
+  * peerDependencies
+    * @rapiq/cache bumped from ^0.2.2 to ^0.3.0
+
 ## [0.1.4](https://github.com/tada5hi/rapiq/compare/cache-redis-v0.1.3...cache-redis-v0.1.4) (2026-12-04)
 
 

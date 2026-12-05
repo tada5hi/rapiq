@@ -1,5 +1,36 @@
 # Changelog
 
+## [3.0.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.6.0...codec-url-v3.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* replace KeyRead with ScopedKey and exclude with excluded. Replace KeyResolverRead.read with KeyClaim.key and getKeyReads with getKeyClaims.
+
+### Features
+
+* **core:** add the key resolver seam and @rapiq/adapter-kit ([#1055](https://github.com/tada5hi/rapiq/issues/1055)) ([dbdaea6](https://github.com/tada5hi/rapiq/commit/dbdaea6969577e2d496def0674e89ebe21de1997))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+* **core:** give client-caused adapter and codec errors an issue trace ([#1045](https://github.com/tada5hi/rapiq/issues/1045)) ([4dc1655](https://github.com/tada5hi/rapiq/commit/4dc16558f2b80b84273a602c4bb4ec422c509979))
+
+
+### Code Refactoring
+
+* clarify key resolver APIs and isolate TypeScript checks ([#1062](https://github.com/tada5hi/rapiq/issues/1062)) ([de28105](https://github.com/tada5hi/rapiq/commit/de281054328cae0133ee2504cdf9c675548191c1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^3.0.0
+    * @rapiq/parser-expression bumped from ^2.6.0 to ^3.0.0
+    * @rapiq/parser-simple bumped from ^2.6.0 to ^3.0.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^3.0.0
+    * @rapiq/parser-expression bumped from ^2.6.0 to ^3.0.0
+    * @rapiq/parser-simple bumped from ^2.6.0 to ^3.0.0
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.5.1...codec-url-v2.6.0) (2026-12-04)
 
 
