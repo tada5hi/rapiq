@@ -14,9 +14,9 @@ import type {
     KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
 import { FieldOperator, resolveKey } from '@rapiq/core';
-import type { IKeyResolver, KeyRead } from '@rapiq/core';
+import type { IKeyResolver, ScopedKey } from '@rapiq/core';
 import { parseField } from '../../helpers';
-import type { KeyResolverRead } from '../keys';
+import type { KeyClaim } from '../keys';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 
@@ -36,7 +36,7 @@ export abstract class FieldsBaseAdapter<
      * Requested keys a key resolver claims, kept with their operator and
      * name suffix condition; they never reach the selection columns.
      */
-    protected keyReads : KeyResolverRead[];
+    protected keyClaims : KeyClaim[];
 
     protected keyResolverRegistry : KeyResolverRegistry<any, any> | undefined;
 
@@ -47,14 +47,14 @@ export abstract class FieldsBaseAdapter<
     ) {
         this.relations = relations;
         this.value = [];
-        this.keyReads = [];
+        this.keyClaims = [];
     }
 
     // -----------------------------------------------------------
 
     clear() {
         this.value = [];
-        this.keyReads = [];
+        this.keyClaims = [];
     }
 
     // -----------------------------------------------------------
@@ -90,8 +90,8 @@ export abstract class FieldsBaseAdapter<
      *
      * @internal
      */
-    getKeyReads() : KeyResolverRead[] {
-        return this.keyReads.map((item) => ({ ...item, read: { ...item.read } }));
+    getKeyClaims() : KeyClaim[] {
+        return this.keyClaims.map((keyClaim) => ({ ...keyClaim, key: { ...keyClaim.key } }));
     }
 
     /**
@@ -137,18 +137,18 @@ export abstract class FieldsBaseAdapter<
         }
 
         const loadsRelations = this.loadsRelationKeys();
-        const reads = this.getKeyReads();
+        const keyClaims = this.getKeyClaims();
 
         const included = new Set<string>();
         let rootIncluded = false;
 
-        for (const { read } of reads) {
-            if (read.exclude) {
+        for (const { key } of keyClaims) {
+            if (key.excluded) {
                 continue;
             }
 
-            if (read.scope.length > 0) {
-                included.add(read.scope);
+            if (key.scope.length > 0) {
+                included.add(key.scope);
             } else {
                 rootIncluded = true;
             }
@@ -181,10 +181,10 @@ export abstract class FieldsBaseAdapter<
         const items : KeyLoadPlan<LOAD, RESOLVER>['items'] = [];
 
         for (const resolver of this.keyResolverRegistry.resolvers as readonly RESOLVER[]) {
-            const keys : KeyRead[] = reads
-                .filter((item) => item.resolver === resolver)
-                .map((item) => item.read)
-                .filter((read) => loadsRelations || read.scope.length === 0);
+            const keys : ScopedKey[] = keyClaims
+                .filter((keyClaim) => keyClaim.resolver === resolver)
+                .map((keyClaim) => keyClaim.key)
+                .filter((key) => loadsRelations || key.scope.length === 0);
 
             const loads = resolver.load({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
 
@@ -293,11 +293,11 @@ export abstract class FieldsBaseAdapter<
         // operand of a field condition is refused before the walk
         // (`assertKeyUsage()`).
         if (key && resolver) {
-            this.keyReads.push({
+            this.keyClaims.push({
                 resolver,
-                read: {
+                key: {
                     ...key,
-                    ...(operator === FieldOperator.EXCLUDE ? { exclude: true } : {}),
+                    ...(operator === FieldOperator.EXCLUDE ? { excluded: true } : {}),
                     ...(options.nameSuffixCondition ? { nameSuffixCondition: options.nameSuffixCondition } : {}),
                 },
             });

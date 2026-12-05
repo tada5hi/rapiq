@@ -11,7 +11,6 @@ import type {
     ICondition,
     IField,
     IRelation,
-    KeyRead,
     ObjectLiteral,
     ScopedKey,
 } from '@rapiq/core';
@@ -110,9 +109,9 @@ export function claimKey(
     return resolved.resolver ? resolved.key : undefined;
 }
 
-type KeyResolverRead = {
+type KeyClaim = {
     resolver: MemoryKeyResolver,
-    read: KeyRead,
+    key: ScopedKey,
 };
 
 /**
@@ -146,7 +145,7 @@ export function planKeyLoads(
     fields: IField[],
     relations: IRelation[],
 ) : MemoryKeyLoadItem[] {
-    const reads : KeyResolverRead[] = [];
+    const keyClaims : KeyClaim[] = [];
     const narrowed = new Set<string>();
 
     for (const field of fields) {
@@ -154,11 +153,11 @@ export function planKeyLoads(
         const { key, resolver } = keyResolverRegistry.resolve(field.name);
 
         if (resolver) {
-            reads.push({
+            keyClaims.push({
                 resolver,
-                read: {
+                key: {
                     ...key,
-                    ...(exclude ? { exclude: true } : {}),
+                    ...(exclude ? { excluded: true } : {}),
                     ...(field.nameSuffixCondition ? { nameSuffixCondition: field.nameSuffixCondition } : {}),
                 },
             });
@@ -190,11 +189,11 @@ export function planKeyLoads(
     const items : MemoryKeyLoadItem[] = [];
 
     for (const resolver of keyResolverRegistry.resolvers) {
-        const request = reads
-            .filter((item) => item.resolver === resolver)
-            .map((item) => item.read);
+        const keys = keyClaims
+            .filter((keyClaim) => keyClaim.resolver === resolver)
+            .map((keyClaim) => keyClaim.key);
 
-        for (const load of resolver.load({ keys: request, scopes }, keyResolverRegistry.context())) {
+        for (const load of resolver.load({ keys, scopes }, keyResolverRegistry.context())) {
             items.push({ resolver, load });
         }
     }

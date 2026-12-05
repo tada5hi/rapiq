@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyRead } from '@rapiq/core';
+import type { ScopedKey } from '@rapiq/core';
 import {
     ITSELF,
     ne,
@@ -23,11 +23,11 @@ const attributes = prefixKeyValueMount('attributes');
 const paths = ['', 'user'];
 const serves = (scope: string) => paths.includes(scope);
 
-function read(name: string, scope = '', extra: Partial<KeyRead> = {}) : KeyRead {
+function read(name: string, scope = '', extra: Partial<ScopedKey> = {}) : ScopedKey {
     return {
-        scope, 
-        name, 
-        ...extra, 
+        scope,
+        name,
+        ...extra,
     };
 }
 
@@ -56,7 +56,7 @@ describe('src/key-value/select', () => {
 
         it('subtracts exclusions', () => {
             expect(selectKeyValueReads(settings, {
-                keys: [read('theme', '', { exclude: true }), read('locale', 'user', { exclude: true })],
+                keys: [read('theme', '', { excluded: true }), read('locale', 'user', { excluded: true })],
                 scopes: ['', 'user'],
             }, serves)).toEqual([
                 { scope: '', names: ['locale'] },
@@ -66,7 +66,7 @@ describe('src/key-value/select', () => {
 
         it('loads nothing when every served name is excluded', () => {
             expect(selectKeyValueReads(settings, {
-                keys: [read('theme', '', { exclude: true }), read('locale', '', { exclude: true })],
+                keys: [read('theme', '', { excluded: true }), read('locale', '', { excluded: true })],
                 scopes: [''],
             }, serves)).toEqual([]);
         });
@@ -89,7 +89,7 @@ describe('src/key-value/select', () => {
                 keys: [
                     read('attributes', '', { nameSuffixCondition: not(startsWith(ITSELF, 'app.')) }),
                     read('attributes', '', { nameSuffixCondition: ne(ITSELF, 'salary') }),
-                    read('attributes.salary', '', { exclude: true }),
+                    read('attributes.salary', '', { excluded: true }),
                 ],
                 scopes: [],
             }, serves)).toEqual([{

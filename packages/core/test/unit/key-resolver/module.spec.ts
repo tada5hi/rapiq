@@ -83,20 +83,20 @@ const isRelationPath = (path: string) => relations.includes(path);
 describe('src/key-resolver', () => {
     describe('toScopedKeys', () => {
         it('reads an undotted key at the root', () => {
-            expect(toScopedKeys('locale', isRelationPath)).toEqual([{ scope: '', name: 'locale' }]);
+            expect(toScopedKeys('locale', { isRelationPath })).toEqual([{ scope: '', name: 'locale' }]);
         });
 
         it('reads a dotted key at the root without a relation path', () => {
             expect(toScopedKeys('attributes.app.theme')).toEqual([
                 { scope: '', name: 'attributes.app.theme' },
             ]);
-            expect(toScopedKeys('attributes.app.theme', isRelationPath)).toEqual([
+            expect(toScopedKeys('attributes.app.theme', { isRelationPath })).toEqual([
                 { scope: '', name: 'attributes.app.theme' },
             ]);
         });
 
         it('reads the longest relation path first', () => {
-            expect(toScopedKeys('user.realm.attributes.app', isRelationPath)).toEqual([
+            expect(toScopedKeys('user.realm.attributes.app', { isRelationPath })).toEqual([
                 { scope: 'user.realm', name: 'attributes.app' },
                 { scope: 'user', name: 'realm.attributes.app' },
                 { scope: '', name: 'user.realm.attributes.app' },
@@ -105,14 +105,14 @@ describe('src/key-resolver', () => {
 
         it('stops at the first head that is no relation path', () => {
             // `realm` alone is no relation path of the root.
-            expect(toScopedKeys('realm.user.name', isRelationPath)).toEqual([
+            expect(toScopedKeys('realm.user.name', { isRelationPath })).toEqual([
                 { scope: '', name: 'realm.user.name' },
             ]);
         });
 
         it('never splits at an empty segment', () => {
-            expect(toScopedKeys('user.', () => true)).toEqual([{ scope: '', name: 'user.' }]);
-            expect(toScopedKeys('.user', () => true)).toEqual([{ scope: '', name: '.user' }]);
+            expect(toScopedKeys('user.', { isRelationPath: () => true })).toEqual([{ scope: '', name: 'user.' }]);
+            expect(toScopedKeys('.user', { isRelationPath: () => true })).toEqual([{ scope: '', name: '.user' }]);
         });
     });
 

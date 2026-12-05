@@ -5,14 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoadRequest, KeyRead } from '@rapiq/core';
+import type { KeyLoadRequest, ScopedKey } from '@rapiq/core';
 import type { KeyValueMount } from './mount';
 import type { KeyValueSelection } from './types';
 
 /**
  * The distinct stored names `mount` serves among `keys`.
  */
-function resolveNames(mount: KeyValueMount, keys: KeyRead[]) : string[] {
+function resolveNames(mount: KeyValueMount, keys: ScopedKey[]) : string[] {
     const names : string[] = [];
 
     for (const key of keys) {
@@ -85,10 +85,10 @@ function selectFlat(
     mount: KeyValueMount,
     served: string[],
     scope: string,
-    keys: KeyRead[],
+    keys: ScopedKey[],
     whole: boolean,
 ) : KeyValueSelection | undefined {
-    const includes = keys.filter((key) => !key.exclude);
+    const includes = keys.filter((key) => !key.excluded);
 
     if (includes.length > 0) {
         const names = resolveNames(mount, includes);
@@ -112,14 +112,14 @@ function selectPrefix(
     mount: KeyValueMount,
     prefix: string,
     scope: string,
-    keys: KeyRead[],
+    keys: ScopedKey[],
 ) : KeyValueSelection | undefined {
-    const includes = keys.filter((key) => !key.exclude);
+    const includes = keys.filter((key) => !key.excluded);
 
     const whole = includes.some((key) => key.name === prefix);
 
     if (whole) {
-        const excluded = resolveNames(mount, keys.filter((key) => key.exclude));
+        const excluded = resolveNames(mount, keys.filter((key) => key.excluded));
 
         return {
             scope,

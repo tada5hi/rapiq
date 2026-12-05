@@ -300,6 +300,8 @@ A wildcard over a column (`'prefs.*'` for a JSON column `prefs`) needs no resolv
 
 `SqlKeyContext`, `SqlKeyLoad`, `SqlKeyResolver`, `BaseKeyTableResolver`, `isKeyTableResolver` and the sub-adapter methods `setKeyResolverRegistry`, `keyContext` and `planKeyLoads` are for adapter authors and may change in a minor release; the resolver registry and the load set they use (`KeyResolverRegistry`, `KeyLoadSet`) live in [`@rapiq/adapter-kit`](/packages/adapter-kit). `keyTableResolver()` and `fragments.loads` are the stable surface.
 
+`KeyClaim` pairs a requested `ScopedKey` with the resolver serving it as `{ key, resolver }`.
+
 ### A served prefix is no relation {#key-value-relations}
 
 A prefix is read whole through the fieldset, never through an include: `fields=+attributes` adds the map to the default projection, `fields=attributes` reads it alone. An include naming a served key (`include=attributes`, `include=attributes.x`, or `user.attributes` below a relation) is refused with `featureUnsupported('relations:key-resolver')`, traced at the include (a 400). The parsers refuse an include of a [wildcard prefix](/guide/schemas#wildcards) the schema declares, but on a schema without a relations allow-list an include of a flat served name (`include=clientId`), or of a prefix the schema declares no wildcard for, reaches the adapter. A traversal of one (`elemMatch('attributes', ...)` in a hand-built query) is refused too. The former `relations.keyValue` declaration is gone; see the [migration note](/guide/relations#key-value-relations).
