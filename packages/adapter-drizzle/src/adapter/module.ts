@@ -5,8 +5,11 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { KeyResolverSet, createKeyRelationHydrate, planKeyRelationLoads } from '@rapiq/adapter-kit';
 import type { IQuery, IQueryVisitor } from '@rapiq/core';
-import { AdapterError, isGroupedQuery } from '@rapiq/core';
+import { AdapterError, assertKeyUsage, isGroupedQuery } from '@rapiq/core';
+import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
+import { isRelationSelected } from '../keys';
 import { resolveProviderOptions } from '../provider';
 import { buildSelection } from './fields';
 import { mergeConfig } from './merge';
@@ -37,8 +40,11 @@ import type {
  *     metadata: defineMetadata(datamodel, 'users'),
  * });
  *
- * const { config, pagination } = adapter.execute(query);
+ * const { config, pagination, hydrate } = adapter.execute(query);
  * const users = await db.query.users.findMany(config);
+ *
+ * // mounts the keys of the key resolvers, a no-op without them
+ * await hydrate(users);
  * ```
  */
 export class DrizzleAdapter<
@@ -48,13 +54,47 @@ export class DrizzleAdapter<
 
     protected options : DrizzleAdapterOptions;
 
+    /**
+     * The key resolvers, shared with the where renderer.
+     */
+    protected keyResolvers : KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
+
+    /**
+     * With `keyResolvers`, the metadata must name the table of a relation
+     * path and the columns and relations of a table (`IMetadata.getTable`,
+     * `IMetadata.hasField`, both answered by `defineMetadata`): a resolver
+     * serves the records of its table wherever a query reaches them.
+     * Without either the adapter is refused
+     * (`featureUnsupported('key-resolver:metadata')`).
+     */
     constructor(options: DrizzleAdapterOptions) {
         this.options = options;
 
+        const { metadata } = options;
+
+        if (options.keyResolvers && options.keyResolvers.length > 0) {
+            if (!metadata.getTable || !metadata.hasField) {
+                throw AdapterError.featureUnsupported(
+                    'key-resolver:metadata',
+                    'Key resolvers need a metadata answering getTable and hasField.',
+                );
+            }
+
+            this.keyResolvers = new KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers, {
+                context: () => this.renderer.keyContext(),
+                isRelationPath: (path) => metadata.isRelation(path) === true,
+            });
+        }
+
         this.renderer = new WhereRenderer(
-            options.metadata,
+            metadata,
             resolveProviderOptions(options.provider),
+            this.keyResolvers,
         );
+
+        // a resolver checks its declaration against the others once: two
+        // key relation resolvers of one table sharing a relation, say.
+        this.keyResolvers?.validate();
     }
 
     // -----------------------------------------------------------
@@ -67,6 +107,12 @@ export class DrizzleAdapter<
         // grouped queries are not supported by this adapter.
         if (isGroupedQuery(query)) {
             throw AdapterError.featureUnsupported('groups');
+        }
+
+        const { keyResolvers } = this;
+
+        if (keyResolvers) {
+            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
         }
 
         const base = options.base as FindManyConfig | undefined;
@@ -82,12 +128,28 @@ export class DrizzleAdapter<
             produced.where = filters.where;
         }
 
+        const relationPaths = collectRelationPaths(
+            query.relations,
+            keyResolvers ? (path) => !!keyResolvers.resolve(path).resolver : undefined,
+        );
+        const loads = keyResolvers ?
+            planKeyRelationLoads(keyResolvers, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
+            [];
+
         Object.assign(
             produced,
             buildSelection(
                 query.fields,
-                collectRelationPaths(query.relations),
+                relationPaths,
                 this.options.metadata,
+                keyResolvers ? {
+                    claimed: (name) => {
+                        const resolved = keyResolvers.resolve(name);
+
+                        return resolved.resolver ? resolved.key : undefined;
+                    },
+                    loads: loads.map(({ load }) => load),
+                } : undefined,
             ),
         );
 
@@ -125,6 +187,7 @@ export class DrizzleAdapter<
         return {
             config: config as CONFIG,
             pagination: { limit, offset },
+            hydrate: createKeyRelationHydrate(loads),
         };
     }
 

@@ -5,13 +5,17 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { KeyResolverSet, createKeyRelationHydrate, planKeyRelationLoads } from '@rapiq/adapter-kit';
 import type { IQuery, IQueryVisitor, ISorts } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    assertKeyUsage,
     hasFieldConditions,
     isGroupedQuery,
 } from '@rapiq/core';
+import type { PrismaKeyContext, PrismaKeyResolver } from '../keys';
+import { isRelationSelected } from '../keys';
 import type { IMetadata } from '../metadata';
 import { defineMetadata, resolveDelegateClient, resolveModelName } from '../metadata';
 import type { ProviderOptions } from '../provider';
@@ -127,8 +131,11 @@ function guardSortRelationPaths(sorts: ISorts, metadata: IMetadata) : void {
  *     metadata: defineMetadata(datamodel, 'User'),
  * });
  *
- * const { args, pagination } = adapter.execute(query);
+ * const { args, pagination, hydrate } = adapter.execute(query);
  * const users = await prisma.user.findMany(args);
+ *
+ * // mounts the keys of the key resolvers, a no-op without them
+ * await hydrate(users);
  * ```
  */
 export class PrismaAdapter<
@@ -142,31 +149,60 @@ export class PrismaAdapter<
 
     protected model : Record<string, any> | undefined;
 
+    /**
+     * The key resolvers, shared with the where renderer.
+     */
+    protected keyResolvers : KeyResolverSet<PrismaKeyContext, PrismaKeyResolver> | undefined;
+
+    /**
+     * With `keyResolvers`, the metadata must name the model of a relation
+     * path and the fields of a model (`IMetadata.getModel`,
+     * `IMetadata.hasField`, both answered by `defineMetadata`): a resolver
+     * serves the records of its model wherever a query reaches them.
+     * Without either the adapter is refused
+     * (`featureUnsupported('key-resolver:metadata')`).
+     */
     constructor(options: PrismaAdapterOptions) {
         this.options = options;
+
+        let provider : ProviderOptions;
 
         if ('model' in options) {
             const resolved = resolveClientOptions(options);
 
             this.metadata = resolved.metadata;
-            this.renderer = new WhereRenderer(
-                resolved.metadata,
-                resolved.provider,
-            );
+            provider = resolved.provider;
 
             this.model = resolveDelegate(
                 options,
                 options.client ?? resolveDelegateClient(options.model),
             );
-
-            return;
+        } else {
+            this.metadata = options.metadata;
+            provider = resolveProviderOptions(options.provider);
         }
 
-        this.metadata = options.metadata;
-        this.renderer = new WhereRenderer(
-            options.metadata,
-            resolveProviderOptions(options.provider),
-        );
+        const { metadata } = this;
+
+        if (options.keyResolvers && options.keyResolvers.length > 0) {
+            if (!metadata.getModel || !metadata.hasField) {
+                throw AdapterError.featureUnsupported(
+                    'key-resolver:metadata',
+                    'Key resolvers need a metadata answering getModel and hasField.',
+                );
+            }
+
+            this.keyResolvers = new KeyResolverSet<PrismaKeyContext, PrismaKeyResolver>(options.keyResolvers, {
+                context: () => this.renderer.keyContext(),
+                isRelationPath: (path) => metadata.isRelation(path) === true,
+            });
+        }
+
+        this.renderer = new WhereRenderer(metadata, provider, this.keyResolvers);
+
+        // a resolver checks its declaration against the others once: two
+        // key relation resolvers of one model sharing a relation, say.
+        this.keyResolvers?.validate();
     }
 
     // -----------------------------------------------------------
@@ -182,6 +218,12 @@ export class PrismaAdapter<
             throw AdapterError.featureUnsupported('groups');
         }
 
+        const { keyResolvers } = this;
+
+        if (keyResolvers) {
+            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
+        }
+
         const base = options.base as Args | undefined;
 
         const filters = this.renderer.build(
@@ -195,9 +237,24 @@ export class PrismaAdapter<
             produced.where = filters.where;
         }
 
+        const relationPaths = collectRelationPaths(
+            query.relations,
+            keyResolvers ? (path) => !!keyResolvers.resolve(path).resolver : undefined,
+        );
+        const loads = keyResolvers ?
+            planKeyRelationLoads(keyResolvers, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
+            [];
+
         Object.assign(
             produced,
-            buildSelection(query.fields, collectRelationPaths(query.relations)),
+            buildSelection(query.fields, relationPaths, keyResolvers ? {
+                claimed: (name) => {
+                    const resolved = keyResolvers.resolve(name);
+
+                    return resolved.resolver ? resolved.key : undefined;
+                },
+                loads: loads.map(({ load }) => load),
+            } : undefined),
         );
 
         guardSortRelationPaths(query.sorts, this.metadata);
@@ -237,6 +294,7 @@ export class PrismaAdapter<
         return {
             args: args as ARGS,
             pagination: { limit, offset },
+            hydrate: createKeyRelationHydrate(loads),
         };
     }
 
@@ -248,18 +306,20 @@ export class PrismaAdapter<
 
     /**
      * Serialize and run in one step: `execute` piped into the bound
-     * model's `findMany`. Only available on a model-bound adapter,
-     * the counterpart of the typeorm adapter applying its state to
-     * the bound query builder.
+     * model's `findMany`, the records hydrated with the keys of the key
+     * resolvers. Only available on a model-bound adapter, the counterpart
+     * of the typeorm adapter applying its state to the bound query
+     * builder.
      */
     async findMany<T = Record<string, any>>(
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : Promise<T[]> {
         if (hasFieldConditions(query.fields)) {
-            // a field visibility gate (see `IField.condition`) is
-            // enforced post-fetch; returning the delegate's rows raw
-            // would ship the gated columns unredacted. The runner
+            // a field condition (see `IField.condition`) and the name
+            // suffix condition of a whole-prefix read are enforced
+            // post-fetch; returning the delegate's rows raw would ship
+            // the hidden values and keys. The runner
             // refuses instead of failing open: serialize with
             // `execute()` and pipe the fetched rows through
             // `@rapiq/adapter-memory`'s `applyFieldConditions`.
@@ -271,9 +331,12 @@ export class PrismaAdapter<
             });
         }
 
-        const { args } = this.execute(query, options);
+        const { args, hydrate } = this.execute(query, options);
+        const records = await this.delegate().findMany(args);
 
-        return this.delegate().findMany(args);
+        await hydrate(records);
+
+        return records;
     }
 
     /**

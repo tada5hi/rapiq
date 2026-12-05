@@ -1,4 +1,3 @@
-import type { Selection, SelectionNode } from './types';
 /*
  * Copyright (c) 2026.
  * Author Peter Placzek (tada5hi)
@@ -6,42 +5,25 @@ import type { Selection, SelectionNode } from './types';
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, IFields } from '@rapiq/core';
+import type { IFields } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,
-    isFilter,
-    isFilters,
+    collectConditionFields,
+    toIssuePath,
 } from '@rapiq/core';
 import type { IMetadata } from '../metadata';
+import type { Selection, SelectionKeys, SelectionNode } from './types';
 
 function createNode() : SelectionNode {
     return {
         picks: new Set(),
         children: new Map(),
         operands: new Set(),
+        claimed: new Set(),
         whole: false,
         refined: false,
     };
-}
-
-/**
- * Collect the leaf fields a condition tree reads. An elemMatch leaf
- * contributes its own field (the array column) and is never descended
- * into: its interior operands are element-relative, not columns.
- */
-function collectConditionFields(condition: ICondition, output: string[]) : void {
-    if (isFilters(condition)) {
-        for (const child of condition.value) {
-            collectConditionFields(child, output);
-        }
-
-        return;
-    }
-
-    if (isFilter(condition)) {
-        output.push(condition.field);
-    }
 }
 
 function descend(node: SelectionNode, segments: string[]) : SelectionNode {
@@ -65,7 +47,10 @@ function buildColumns(node: SelectionNode) : Record<string, boolean> {
     const columns : Record<string, boolean> = {};
 
     node.picks.forEach((pick) => {
-        columns[pick] = true;
+        // a pick of a selected relation is no column (see materialize).
+        if (!node.children.has(pick)) {
+            columns[pick] = true;
+        }
     });
 
     node.operands.forEach((operand) => {
@@ -79,7 +64,9 @@ function materializeChildren(node: SelectionNode) : Record<string, any> {
     const output : Record<string, any> = {};
 
     node.children.forEach((child, name) => {
-        output[name] = materialize(child);
+        output[name] = node.picks.has(name) ?
+            materializeWhole(child) :
+            materialize(child);
     });
 
     return output;
@@ -88,9 +75,25 @@ function materializeChildren(node: SelectionNode) : Record<string, any> {
 /**
  * A pick of the property itself wins over a refinement of it:
  * `fields: ['realm', 'realm.name']` hydrates the whole relation,
- * matching the `@rapiq/adapter-memory` projection contract.
+ * matching the `@rapiq/adapter-memory` projection contract. The
+ * relations selected below it stay (the relation of rows a key resolver
+ * loads, say): `with` alone keeps every scalar alongside them.
  */
+function materializeWhole(node: SelectionNode) : true | Record<string, any> {
+    if (node.args) {
+        return materialize(node);
+    }
+
+    const children = materializeChildren(node);
+
+    return Object.keys(children).length > 0 ? { with: children } : true;
+}
+
 function materialize(node: SelectionNode) : true | Record<string, any> {
+    if (node.args) {
+        return Object.keys(node.args).length > 0 ? node.args : true;
+    }
+
     const children = materializeChildren(node);
     const hasChildren = Object.keys(children).length > 0;
 
@@ -98,7 +101,7 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
     // hydrated whole; deeper relations still have to be declared, and
     // `with` alone keeps every scalar of the level alongside them.
     // Direct picks narrow the include to the fieldset instead (#847).
-    if (node.whole && node.picks.size === 0) {
+    if (node.whole && node.picks.size === 0 && node.claimed.size === 0) {
         if (hasChildren) {
             return { with: children };
         }
@@ -106,7 +109,7 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
         return true;
     }
 
-    if (node.picks.size > 0 || node.operands.size > 0 || hasChildren) {
+    if (node.picks.size > 0 || node.claimed.size > 0 || node.operands.size > 0 || hasChildren) {
         // an empty `columns` object is deliberate: a level reached
         // only to traverse deeper (or narrowed away entirely) keeps
         // no scalar of its own, matching the sparse `select` the
@@ -131,11 +134,16 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
  * (`columns`) and relation hydration (`with`) in separate keys that
  * compose at every level. Excluded fields are simply not projected,
  * the resolution every other rapiq backend applies.
+ *
+ * A key a resolver claims (`keys`) is no column: it narrows the level of
+ * its scope like a pick, and its resolver's loads add the relations of
+ * rows it is mounted from to `with`.
  */
 export function buildSelection(
     fields: IFields,
     relationPaths: string[],
     metadata?: IMetadata,
+    keys?: SelectionKeys,
 ) : Selection {
     const root = createNode();
 
@@ -144,8 +152,11 @@ export function buildSelection(
             continue;
         }
 
-        const segments = field.name.split('.');
-        const last = segments.pop() as string;
+        const key = keys ? keys.claimed(field.name) : undefined;
+        // an empty scope (the root) has no segment; a field name is split
+        // at the dots only (`metric[0]` is a field of its own).
+        const segments = key ? toIssuePath(key.scope) : field.name.split('.');
+        const last = key ? field.name : segments.pop() as string;
 
         root.refined = true;
 
@@ -163,7 +174,11 @@ export function buildSelection(
             current = child;
         }
 
-        current.picks.add(last);
+        if (key) {
+            current.claimed.add(last);
+        } else {
+            current.picks.add(last);
+        }
     }
 
     // Force-project the leaf columns a field visibility gate reads
@@ -180,16 +195,12 @@ export function buildSelection(
 
         // A gate is evaluated against the record its field is read
         // from: a gate on `items.secret` has operands relative to the
-        // item record.
-        const prefix = field.name.split('.');
+        // item record, one on a claimed key (`attributes.app.theme`)
+        // relative to the record of the key's scope.
+        const key = keys ? keys.claimed(field.name) : undefined;
+        const prefix = key ? toIssuePath(key.scope) : field.name.split('.').slice(0, -1);
 
-        prefix.pop();
-
-        const operands : string[] = [];
-
-        collectConditionFields(field.condition, operands);
-
-        for (const operand of operands) {
+        for (const operand of collectConditionFields(field.condition)) {
             // ITSELF addresses the record (or bound element) itself,
             // never a projectable column.
             if (operand === ITSELF) {
@@ -221,6 +232,16 @@ export function buildSelection(
 
     for (const path of relationPaths) {
         descend(root, path.split('.')).whole = true;
+    }
+
+    // a relation of rows is a load's own: the planner refused a query
+    // selecting one itself.
+    for (const load of keys ? keys.loads : []) {
+        const node = descend(root, toIssuePath(load.scope));
+        const child = createNode();
+
+        child.args = load.args === true ? {} : load.args;
+        node.children.set(load.relation, child);
     }
 
     const children = materializeChildren(root);

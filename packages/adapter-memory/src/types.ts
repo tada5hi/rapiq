@@ -5,6 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { MemoryKeyResolver } from './keys';
+
 export type Predicate = (input: unknown) => boolean;
 
 export type Comparator<T = any> = (a: T, b: T) => number;
@@ -35,4 +37,13 @@ export type QueryVisitorOptions = {
      * schema's `filters.caseSensitive` list.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key resolvers serving keys that are no properties of the records
+     * (`keyRowsResolver()`): a filter on a claimed key is evaluated by
+     * its resolver, and the keys a read requests are mounted onto copies
+     * of the returned records. A claimed key is refused as a sort, a
+     * group, an aggregate and as an operand of a field's condition.
+     */
+    keyResolvers?: MemoryKeyResolver[],
 };

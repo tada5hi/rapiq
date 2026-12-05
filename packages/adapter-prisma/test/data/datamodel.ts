@@ -67,3 +67,63 @@ export const datamodel : Datamodel = {
         },
     ],
 };
+
+/**
+ * The fixture with the key-value side tables and the back relations
+ * their scopes reach (`realm.users`, `items.user`): the key-value
+ * source specs only, so the schema derivation specs keep their shape.
+ */
+export const keyValueDatamodel : Datamodel = {
+    models: [
+        ...datamodel.models.map((model) => {
+            if (model.name === 'User') {
+                return {
+                    ...model,
+                    fields: [
+                        ...model.fields,
+                        relation('settings', 'UserSetting', true),
+                        relation('attributeRows', 'UserAttribute', true),
+                    ],
+                };
+            }
+
+            if (model.name === 'Realm') {
+                return { ...model, fields: [...model.fields, relation('users', 'User', true)] };
+            }
+
+            if (model.name === 'Item') {
+                return {
+                    ...model,
+                    fields: [
+                        ...model.fields,
+                        scalar('user_id', 'Int'),
+                        relation('user', 'User', false),
+                    ],
+                };
+            }
+
+            return model;
+        }),
+        {
+            name: 'UserSetting',
+            fields: [
+                scalar('id', 'Int'),
+                scalar('user_id', 'Int'),
+                scalar('kind', 'String'),
+                scalar('name', 'String'),
+                scalar('value', 'String', false),
+                relation('user', 'User', false),
+            ],
+        },
+        {
+            name: 'UserAttribute',
+            fields: [
+                scalar('id', 'Int'),
+                scalar('user_id', 'Int'),
+                scalar('name', 'String'),
+                scalar('value', 'String', false),
+                relation('user', 'User', false),
+            ],
+        },
+    ],
+};

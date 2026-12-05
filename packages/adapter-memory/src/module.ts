@@ -1,11 +1,3 @@
-import type {
-    ApplyOutput,
-    Comparator,
-    Predicate,
-    Projector,
-    QueryVisitorOptions,
-    Slicer,
-} from './types';
 /*
  * Copyright (c) 2026.
  * Author Peter Placzek (tada5hi)
@@ -21,7 +13,18 @@ import type {
     IQueryVisitor,
     ISorts,
 } from '@rapiq/core';
-import { AdapterError, FieldOperator, isGroupedQuery } from '@rapiq/core';
+import {
+    AdapterError,
+    FieldOperator,
+    assertKeyUsage,
+    isGroupedQuery,
+} from '@rapiq/core';
+import {
+    claimKey,
+    createKeyMounter,
+    createKeyResolverSet,
+    planKeyLoads,
+} from './keys';
 import type { FieldsVisitorOptions, FiltersVisitorOptions } from './parameter';
 import {
     FieldsVisitor,
@@ -31,8 +34,17 @@ import {
     SortsVisitor,
     createFieldConditionRedactor,
 } from './parameter';
+import { compileStrict } from './parameter/filters/strict';
 import { createKeyValueGateApplier } from './parameter/relations/gate';
 import { CompiledQuery } from './query';
+import type {
+    ApplyOutput,
+    Comparator,
+    Predicate,
+    Projector,
+    QueryVisitorOptions,
+    Slicer,
+} from './types';
 
 export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<CompiledQuery<T>> {
     protected options : QueryVisitorOptions;
@@ -42,6 +54,16 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
     }
 
     visitQuery(expr: IQuery) : CompiledQuery<T> {
+        const keys = createKeyResolverSet(this.options.keyResolvers, compileStrict);
+
+        if (keys) {
+            // a resolver checks its declaration against the others once:
+            // two key rows resolvers serving one name of one path, say.
+            keys.validate();
+
+            assertKeyUsage(expr, (name) => keys.resolve(name));
+        }
+
         const relations = expr.relations.accept(new RelationsVisitor());
 
         let projector : Projector<T> | undefined;
@@ -58,18 +80,33 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             projector = expr.fields.accept(new FieldsVisitor<T>({
                 relations,
                 filters: { caseSensitive: this.options.caseSensitive },
+                ...(keys ? { claimed: (name: string) => claimKey(keys, name) } : {}),
             }));
         }
 
-        // a whole map under a gated key-value relation keeps only the keys
+        // the loaded keys mount onto copies of the records first, then a
+        // whole map under a gated key-value relation keeps only the keys
         // its gate lets through, before any projection.
+        const mount = keys ?
+            createKeyMounter<T>(planKeyLoads(keys, expr.fields.value, expr.relations.value)) :
+            undefined;
         const keyValueGateApplier = createKeyValueGateApplier<T>(expr.relations.value, expr.fields.value);
         const fieldsProjector = projector;
 
-        if (keyValueGateApplier) {
-            projector = fieldsProjector ?
-                (input) => fieldsProjector(keyValueGateApplier.apply([input])[0] as T) :
-                (input) => keyValueGateApplier.apply([input])[0] as T;
+        if (mount || keyValueGateApplier) {
+            projector = (input) => {
+                let output = [input];
+
+                if (mount) {
+                    output = mount(output);
+                }
+
+                if (keyValueGateApplier) {
+                    output = keyValueGateApplier.apply(output);
+                }
+
+                return fieldsProjector ? fieldsProjector(output[0] as T) : output[0] as T;
+            };
         }
 
         let comparator : Comparator<T> | undefined;
@@ -79,9 +116,11 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
         }
 
         return new CompiledQuery<T>({
-            predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive })),
+            predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive }, keys)),
             comparator,
             projector,
+            mount,
+            ...(keys ? { evaluate: keys.evaluate } : {}),
             keyValueGateApplier,
             fieldsProjector,
             slicer: expr.pagination.accept(new PaginationVisitor()),

@@ -87,4 +87,24 @@ export interface IMetadata {
      * it, semantically identical, since no null can exist there.
      */
     isNullable(path: string): boolean | undefined;
+
+    /**
+     * The table a relation path targets, or the root table for no (or
+     * an empty) path; `undefined` when the path is no relation.
+     *
+     * Required with key resolvers (`keyRelationResolver()` serves the
+     * records of its table through it, at the root and at every relation
+     * path reaching it): an adapter with `keyResolvers` and a metadata
+     * lacking it is refused (`key-resolver:metadata`).
+     */
+    getTable?(path?: string): string | undefined;
+
+    /**
+     * Whether `table` has a column or relation called `name`.
+     *
+     * Required with key resolvers, like `getTable`: a key resolver serving
+     * a name, or a prefix, its table has a column or relation of is
+     * refused (`key-value:overlap`).
+     */
+    hasField?(table: string, name: string): boolean;
 }

@@ -144,8 +144,7 @@ export class FieldsVisitor<T = Record<string, any>> implements IFieldsVisitor<Pr
         const root = createKeepNode();
 
         for (const pick of picks) {
-            const segments = (pick as IField).name.split('.');
-            const name = segments.pop() as string;
+            const [segments, name] = this.splitPick((pick as IField).name);
 
             descend(root, segments).picks.add(name);
         }
@@ -173,5 +172,29 @@ export class FieldsVisitor<T = Record<string, any>> implements IFieldsVisitor<Pr
         }
 
         return (input) => project(root, input) as T;
+    }
+
+    /**
+     * The relation path of a pick and the property it picks there, split
+     * at the dots only: a name carrying brackets (`metric[0]`) is a
+     * property of its own. A key a resolver claims is mounted onto the
+     * records of its scope under the first segment of its name: a flat
+     * name, or the map of a prefix (`attributes.app.theme` picks the map
+     * `attributes`, which holds the loaded keys only).
+     */
+    protected splitPick(input: string) : [string[], string] {
+        const key = this.options.claimed ? this.options.claimed(input) : undefined;
+
+        if (key) {
+            return [
+                key.scope.length > 0 ? key.scope.split('.') : [],
+                key.name.split('.')[0] as string,
+            ];
+        }
+
+        const segments = input.split('.');
+        const name = segments.pop() as string;
+
+        return [segments, name];
     }
 }

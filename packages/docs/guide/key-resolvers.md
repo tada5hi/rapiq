@@ -42,6 +42,20 @@ A `ScopedKey` reads a query key in the records it belongs to: `user.locale` is `
 
 A claimed key is only known once loaded, after the record was read, so it is refused for a sort, a group and an aggregate (`assertKeyUsage()`: `featureUnsupported('sorts:key-resolver')`, `groups:key-resolver`, `aggregates:key-resolver`). A field's [condition](/guide/fields#row-scoped-fields), which hides the field's value on some rows, is refused only when one of its operands reads a claimed key (`fields:condition-key-resolver`). An operand is a key of the records the field is read from, so only a claim in their scope or a relation below it counts: a resolver serving the root key `user.locale` does not refuse a condition of `user.email` reading `locale`. An operand `ITSELF` addresses the record itself and is fine, and an excluded field's condition never runs.
 
+## The adapters
+
+Each adapter ships a factory serving keys stored as `(name, value)` rows, either the flat names `keys` (`locale`) or every key below a wildcard `prefix` (`attributes` for `'attributes.*'`):
+
+| Adapter | Factory | The rows | Served on |
+|---|---|---|---|
+| [@rapiq/adapter-sql](/packages/adapter-sql#key-value-tables) | `keyTableResolver({ table, foreignKey, ... })` | a table, read by follow-up statements (`fragments.loads`) | the relation paths of `paths` |
+| [@rapiq/adapter-typeorm](/packages/adapter-typeorm#key-value-table-fields) | `keyTableResolver({ target, foreignKey, ... })` | an entity, read by `hydrate()` | every entity of the owner a query reaches |
+| [@rapiq/adapter-prisma](/packages/adapter-prisma#key-resolvers) | `keyRelationResolver({ owner, relation, ... })` | a to-many relation of the model `owner`, selected with the records and mounted by `hydrate()` | every record of the model a query reaches |
+| [@rapiq/adapter-drizzle](/packages/adapter-drizzle#key-resolvers) | `keyRelationResolver({ owner, relation, ... })` | a `many` relation of the table `owner`, loaded through `with` and mounted by `hydrate()` | every record of the table a query reaches |
+| [@rapiq/adapter-memory](/packages/adapter-memory#key-resolvers) | `keyRowsResolver({ rows, foreignKey, ... })` | an array in memory, mounted onto copies of the records | the relation paths of `paths` |
+
+They agree on the semantics: a filter on a served key is the existence of a matching row (`eq`, `ne`, `in`, `nin`, `null`, `not-null`), its negation the exact complement, and a record without the row, or whose row holds `null`, reads `null`. A shared suite of parity cases (filters, fieldsets, exclusions, name suffix conditions, case variants of a key) runs `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` against a real engine and compares each with `@rapiq/adapter-memory`, which runs the same cases itself. `@rapiq/adapter-sql` runs no query itself; `@rapiq/adapter-typeorm` builds on its key table resolver.
+
 ## What a record read loads
 
 The adapters agree on what a read loads and which keys it returns, so a query returns the same keys from every backend. A load may fetch more keys than the read returns; the mount and the post-fetch pass drop the rest:
@@ -51,6 +65,7 @@ The adapters agree on what a read loads and which keys it returns, so a query re
 - **Exclusions** subtract from the keys a read returns. A read of a closed set requests fewer names; a whole-prefix load still fetches the excluded keys, and the mount skips them.
 - A relation **joined only for a filter** loads nothing.
 - A **whole-prefix read** (`fields=attributes`, with `'attributes.*'` allowed) fetches every key below the prefix. The map it returns omits the excluded names and, after the post-fetch pass, the keys failing its name suffix condition. A read without a fieldset never loads a prefix.
+- A **named read** mounts only the exact names it requests: a case variant a case-insensitive collation returns as well (`DEPARTMENT` for `department`) is not mounted.
 
 ## Hidden keys are hidden after the fetch
 
@@ -69,5 +84,7 @@ const data = hasFieldConditions(query) ?
     applyFieldConditions(query.fields, entities) :
     entities;
 ```
+
+The same pass applies a [field condition](/guide/fields#row-scoped-fields) of a named key below a prefix (`fields=attributes.department` with a condition verdict). A resolver mounts that key as an entry of the map (`attributes['app.theme']` for `attributes.app.theme`), so the condition is judged on the record carrying the map, its owner, never on the map: a failing one removes that entry alone, the other entries stay.
 
 The shared, row-shaped half of these rules lives in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their key-value factories on.

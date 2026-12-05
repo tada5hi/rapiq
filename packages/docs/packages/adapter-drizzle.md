@@ -63,6 +63,8 @@ const metadata = defineMetadata({
 
 An undeclared fact is treated as unknown, never guessed: an unknown nullability keeps the complement's null arm (semantically safe either way), an unknown data type keeps the case fold and binds date operands unchanged.
 
+Two further questions, `getTable(path?)` (the table a relation path reaches, the root table without one) and `hasField(table, name)`, are only read by [key resolvers](#key-resolvers), which require both: an adapter with `keyResolvers` and a metadata lacking either is refused when it is constructed (`featureUnsupported('key-resolver:metadata')`). `defineMetadata` answers both.
+
 To catch schema/datamodel drift (a renamed column, a stale allow-list entry) at boot time instead of as a dead entry, check each schema against its table:
 
 ```typescript
@@ -72,7 +74,7 @@ assertSchemaMatchesTable(schema, datamodel, 'users');
 // throws SchemaTableMismatchError carrying EVERY offending key
 ```
 
-Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). A `relations.keyValue` declaration is always reported (see [Limitations](#limitations)).
+Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). Pass the adapter's `keyResolvers` as a fourth argument (`{ keyResolvers }`) to accept the keys they serve (see [Key resolvers](#key-resolvers)); a `relations.keyValue` declaration no resolver serves is reported.
 
 ## Parameter mapping
 
@@ -189,6 +191,56 @@ const adapter = new DrizzleAdapter({
 adapter.execute(query, { caseSensitive: true });
 ```
 
+## Key resolvers {#key-resolvers}
+
+A key that is no column of the table, such as a user's `locale` stored as a row of a `user_settings` table, or every key below a [wildcard](/guide/schemas#wildcards) entry `'attributes.*'` stored as `(name, value)` rows, is served by a [key resolver](/guide/key-resolvers), passed as `keyResolvers`. `keyRelationResolver()` serves keys from the rows of a `many` relation of a table:
+
+```typescript
+import { eq } from '@rapiq/core';
+import { DrizzleAdapter, defineMetadata, keyRelationResolver } from '@rapiq/adapter-drizzle';
+
+const adapter = new DrizzleAdapter({
+    provider: 'pg',
+    metadata: defineMetadata(datamodel, 'users'),
+    keyResolvers: [
+        keyRelationResolver({
+            owner: 'users',                   // the table owning the rows
+            relation: 'settings',             // users.settings: many user_settings
+            keys: ['locale', 'colorMode'],    // flat names
+            condition: eq('kind', 'ui'),      // condition every row satisfies
+        }),
+        keyRelationResolver({
+            owner: 'users',
+            relation: 'attributeRows',
+            prefix: 'attributes',             // every key below attributes.*
+        }),
+    ],
+});
+
+const { config, hydrate } = adapter.execute(query);
+const users = await db.query.users.findMany(config);
+
+await hydrate(users);
+```
+
+| Option | Meaning |
+|---|---|
+| `owner`, `relation` | The table owning the rows, keyed as in the datamodel, and its `many` relation holding them. |
+| `keys` / `prefix` | Exactly one: the flat names served (a requested name without a row mounts `null`), or the wildcard prefix whose keys are served as a map (`attributes.app.theme` is the key `app.theme`; a key without a row is absent, a record without rows gets `{}`). Anything else is refused when the resolver is created (`key-value:keys-or-prefix`, `key-value:key`, `key-value:prefix`). |
+| `keyField`, `valueField` | Columns of the rows holding the stored name (default `name`) and value (default `value`). |
+| `condition` | A condition every row satisfies, its fields columns of the rows, compared case-sensitively; rows outside it are invisible. |
+| `decode` / `encode` | The mounted value of a row (default: the value column), and the stored form of a filter operand (`{ value, condition? }`, `undefined` refusing it with `keyValueInvalid`; default: a string as it is, a finite number, a bigint or a boolean as its string form). |
+
+The keys are served on every record of the `owner` table a query reaches: the root and each relation path whose table it is, which the metadata answers through `getTable(path)`. A resolver whose table a query never reaches is ignored, so one global list serves every adapter. A name or a prefix the table has a column or relation of (`hasField(table, name)`) is refused when the adapter is constructed (`key-value:overlap`), as are two resolvers of one table serving one name; two resolvers of one table reading one relation are refused with `key-value:relation-shared`, since a `with` entry names a relation once per level.
+
+A filter on a served key renders as a relation filter on the rows of the record of its scope, the row conditions joined by `AND` (`eq('locale', 'de')` is `settings: { AND: [{ name: { eq: 'locale' } }, { value: { ilike: 'de' } }] }`, the resolver's `condition` leading the `AND` when it has one), behind the to-one hops to it and inside the filter of a to-many relation together with the other conditions on the same element. Supported are `eq`, `ne`, `in`, `nin`, `null` and `not-null`; `not()` renders as `NOT` over the relation filter, a presence test and therefore the exact complement, and `null` matches a record without the row and one whose row holds `null`. The value comparison follows the [case policy](#case-sensitivity) (`ilike` with an escaped operand where the dialect has it). Every other operator is refused with `operatorUnsupported`, a claimed key inside an `elemMatch` interior with `featureUnsupported('filters:key-resolver-elem-match')` and a filter on the prefix itself with `filters:key-value-prefix`.
+
+A requested key adds the relation of rows to `with`, restricted to the requested names (`where: { name: { in: [...] } }`), by the [rules every adapter shares](/guide/key-resolvers#what-a-record-read-loads); a claimed key narrows its level like a picked column. `hydrate(records)` mounts the values onto the records `findMany(config)` returned, in place, and removes the relation of rows again once every load has mounted; a record it hydrated before is left alone, so a second call mounts nothing twice. A call overlapping one in progress waits for it, and a call failing (a custom resolver's mount throwing or rejecting) leaves its records for the next one. A named read mounts only the exact requested names, so a case variant a case-insensitive collation returns for the `in` is not mounted. A whole-prefix read loads every row of the relation: neither its excluded names nor its [name suffix condition](/guide/fields#wildcards) narrow the `with` entry, since a negation under a case-insensitive `LIKE` or collation would drop a case variant (`APP.secret` for `not(startsWith($this, 'app.'))`). `hydrate` subtracts the excluded names, and the post-fetch pass (`applyFieldConditions`) hides the keys the condition fails. `hydrate` is synchronous unless a custom resolver mounts asynchronously; `await` it.
+
+The relation of rows belongs to the load: a query that loads it itself (an include of it, a field below it, or a field condition reading it) or a `base` whose `with` loads it at the level of a load is refused with `featureUnsupported('key-value:relation-selected')`, since the load would replace that entry and `hydrate` remove it. A `base` loading the relation where no load reads it is left alone.
+
+A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`) and as an operand of a field condition (`fields:condition-key-resolver`). `assertSchemaMatchesTable(schema, datamodel, table, { keyResolvers })` accepts the names and wildcard entries the resolvers of the table serve (a wildcard entry must name a column or the prefix of one of them); a served name in `sorts` is a mismatch.
+
 ## Limitations
 
 Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEATURE_UNSUPPORTED`) instead of being approximated:
@@ -202,7 +254,7 @@ Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEA
 
 `exists()` on a to-many relation is constantly true: it asks whether a *value is present*, and a collection is possibly empty, never absent. That matches [@rapiq/adapter-memory](/packages/adapter-memory).
 
-[Key-value relations](/guide/relations#key-value-relations) are not supported by this adapter. `assertSchemaMatchesTable` refuses a schema that declares `relations.keyValue`: without a fields hook the parser binds no key gate, so the relation would otherwise be served as an ordinary one, its keys read as columns of the side table. A query whose relation carries a parser-bound key gate (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`.
+Until `relations.keyValue` is removed, a [key-value relation](/guide/relations#key-value-relations) is served by a [key resolver](#key-resolvers) with that `prefix`: an include of it reads the whole map, and `assertSchemaMatchesTable` reports one no resolver serves, since it would otherwise be read as an ordinary relation, its keys as columns of the side table. A relation carrying a parser-bound deferred check (`Relation.keyValueGate`) is refused at execute time with `featureUnsupported('relations:key-value-gate')`. Prefer an `'attributes.*'` wildcard entry.
 
 ## Verification
 

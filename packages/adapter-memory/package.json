@@ -22,7 +22,8 @@
         "@rapiq/core": "^2.6.0"
     },
     "peerDependencies": {
-        "@rapiq/core": "^2.6.0"
+        "@rapiq/core": "^2.6.0",
+        "@rapiq/adapter-kit": "^2.6.0"
     },
     "scripts": {
         "build:types": "tsc --noEmit -p tsconfig.build.json",

@@ -30,6 +30,8 @@ export type TestDatabase = {
 };
 
 const DDL = [
+    'drop table if exists "UserAttribute"',
+    'drop table if exists "UserSetting"',
     'drop table if exists "Item"',
     'drop table if exists "User"',
     'drop table if exists "Realm"',
@@ -54,6 +56,19 @@ const DDL = [
         "color" text,
         "user_id" integer not null references "User"("id"),
         "realm_id" integer references "Realm"("id")
+    )`,
+    `create table "UserSetting" (
+        "id" integer not null primary key,
+        "user_id" integer not null references "User"("id"),
+        "kind" text not null,
+        "name" text not null,
+        "value" text
+    )`,
+    `create table "UserAttribute" (
+        "id" integer not null primary key,
+        "user_id" integer not null references "User"("id"),
+        "name" text not null,
+        "value" text
     )`,
 ];
 

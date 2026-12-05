@@ -26,6 +26,9 @@ export type {
     Where,
 } from './adapter';
 export * from './errors';
+export { keyRelationResolver } from './key-value';
+export type { KeyRelationResolverOptions } from './key-value';
+export type { PrismaKeyResolver } from './keys';
 export * from './metadata';
 export * from './provider';
 export * from './schema';

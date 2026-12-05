@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyResolverSet } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     CompoundPlan,
@@ -30,6 +31,7 @@ import {
     resolveProperty,
     toText,
 } from '../../helpers';
+import type { MemoryKeyContext, MemoryKeyResolver } from '../../keys';
 import { BINDING_ELEMENT_FLAG, BINDING_SCOPE_SEPARATOR } from './constants';
 import type { ConditionEval, ValueTest } from './types';
 
@@ -65,10 +67,24 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
 
     protected scopeSequence : number;
 
-    constructor() {
+    /**
+     * The plain field prefix of the enclosing elemMatch interiors
+     * (`items.`), without scope discriminators.
+     */
+    protected fieldPrefix : string;
+
+    protected keyResolvers : KeyResolverSet<MemoryKeyContext, MemoryKeyResolver> | undefined;
+
+    /**
+     * @param keys the key resolvers: a leaf on a key one of them claims
+     * is that resolver's to evaluate.
+     */
+    constructor(keys?: KeyResolverSet<MemoryKeyContext, MemoryKeyResolver>) {
         this.paths = new Set();
         this.bindingPrefix = '';
+        this.fieldPrefix = '';
         this.scopeSequence = 0;
+        this.keyResolvers = keys;
     }
 
     // -----------------------------------------------------------
@@ -98,6 +114,12 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     nullCheck(plan: NullCheckPlan) : ConditionEval {
+        const claimed = this.keyLeaf(plan);
+
+        if (claimed) {
+            return claimed;
+        }
+
         const base : ValueTest = (value) => normalizeValue(value) === null;
         const test = plan.elementwise ? anyValue(base) : base;
 
@@ -105,6 +127,12 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     compare(plan: ComparePlan) : ConditionEval {
+        const claimed = this.keyLeaf(plan);
+
+        if (claimed) {
+            return claimed;
+        }
+
         if (plan.op === 'eq') {
             const test = anyValue(this.buildValueEqualTest(plan.value, plan.caseFold));
 
@@ -117,6 +145,12 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     oneOf(plan: OneOfPlan) : ConditionEval {
+        const claimed = this.keyLeaf(plan);
+
+        if (claimed) {
+            return claimed;
+        }
+
         const tests = plan.values.map(
             (value) => this.buildValueEqualTest(value, plan.caseFold),
         );
@@ -133,6 +167,12 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     match(plan: MatchPlan) : ConditionEval {
+        const claimed = this.keyLeaf(plan);
+
+        if (claimed) {
+            return claimed;
+        }
+
         let regex : RegExp;
 
         if (plan.pattern.mode === 'regex') {
@@ -159,6 +199,12 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     mod(plan: ModPlan) : ConditionEval {
+        const claimed = this.keyLeaf(plan);
+
+        if (claimed) {
+            return claimed;
+        }
+
         return this.leaf(plan.field, anyValue(
             (value) => typeof value === 'number' &&
                 Number.isFinite(value) &&
@@ -167,6 +213,12 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     size(plan: SizePlan) : ConditionEval {
+        const claimed = this.keyLeaf(plan);
+
+        if (claimed) {
+            return claimed;
+        }
+
         if (plan.count === null) {
             return this.leaf(plan.field, () => false);
         }
@@ -180,7 +232,14 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     }
 
     elemMatch(plan: ElemMatchPlan) : ConditionEval {
+        const claimed = this.keyLeaf(plan);
+
+        if (claimed) {
+            return claimed;
+        }
+
         const oldBindingPrefix = this.bindingPrefix;
+        const oldFieldPrefix = this.fieldPrefix;
 
         // every elemMatch opens its own quantifier scope: the
         // discriminated segment gives this interior an element binding
@@ -188,12 +247,54 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
         // independently (e.g. one per $all value).
         this.scopeSequence += 1;
         this.bindingPrefix = `${oldBindingPrefix}${plan.field}${BINDING_SCOPE_SEPARATOR}${this.scopeSequence}.`;
+        this.fieldPrefix = `${oldFieldPrefix}${plan.field}.`;
 
         try {
             return interpretPlan(plan.condition, this);
         } finally {
             this.bindingPrefix = oldBindingPrefix;
+            this.fieldPrefix = oldFieldPrefix;
         }
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * Hand a leaf on a key a resolver claims to that resolver: its
+     * fragment, a predicate over the record of the key's scope (the root
+     * record, or the element bound to the relation path), is the
+     * condition (`IKeyResolver.filter`). Undefined for a property path.
+     * A claimed key inside an `elemMatch` interior is refused
+     * (`featureUnsupported('filters:key-resolver-elem-match')`): the
+     * interior binds every leaf to one element, which a fragment per
+     * leaf cannot express.
+     */
+    protected keyLeaf(
+        plan: NullCheckPlan | ComparePlan | OneOfPlan | MatchPlan | ModPlan | SizePlan | ElemMatchPlan,
+    ) : ConditionEval | undefined {
+        if (!this.keyResolvers || plan.field === ITSELF) {
+            return undefined;
+        }
+
+        const { key, resolver } = this.keyResolvers.resolve(this.fieldPrefix + plan.field);
+
+        if (!resolver) {
+            return undefined;
+        }
+
+        if (this.fieldPrefix) {
+            throw AdapterError.featureUnsupported('filters:key-resolver-elem-match');
+        }
+
+        const fragment = resolver.filter(key, plan, this.keyResolvers.context());
+
+        if (key.scope.length === 0) {
+            return (_ctx, root) => fragment(root);
+        }
+
+        this.registerPath(key.scope);
+
+        return (ctx) => fragment(ctx.get(key.scope));
     }
 
     // -----------------------------------------------------------

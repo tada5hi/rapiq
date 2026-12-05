@@ -15,6 +15,16 @@ import type {
     SchemaRegistry,
     SortsOptions,
 } from '@rapiq/core';
+import type { PrismaKeyResolver } from '../keys';
+
+export type AssertSchemaMatchesModelOptions = {
+    /**
+     * The key resolvers of the adapter: the keys the key relation
+     * resolvers of the model serve are accepted. One global list serves
+     * every schema; resolvers of other models are ignored.
+     */
+    keyResolvers?: PrismaKeyResolver[],
+};
 
 /**
  * Marks an `allowed` list to be inherited from the model's scalar and

@@ -1,0 +1,275 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import type { ObjectLiteral } from '@rapiq/core';
+import {
+    Field,
+    Fields,
+    Query,
+    Relation,
+    Relations,
+    eq,
+    planCondition,
+} from '@rapiq/core';
+import type { KeyRelationContext, KeyRelationSourceOptions } from '../../../src';
+import {
+    BaseKeyRelationResolver,
+    KeyResolverSet,
+    createKeyRelationHydrate,
+    planKeyRelationLoads,
+} from '../../../src';
+import { expectFeature } from '../key-value/utils';
+
+type Where = ObjectLiteral;
+
+/**
+ * A resolver whose mount can fail `failures` times (a throw, or with
+ * `async` a rejection), and otherwise mounts, with `async` after `delay`.
+ */
+type Behavior = {
+    failures?: number,
+    async?: boolean,
+    delay?: Promise<unknown>,
+};
+
+class RowsRelationResolver extends BaseKeyRelationResolver<KeyRelationContext<Where>, Where> {
+    calls = 0;
+
+    behavior : Behavior;
+
+    constructor(options: KeyRelationSourceOptions, behavior: Behavior = {}) {
+        super(options);
+
+        this.behavior = behavior;
+    }
+
+    override mount(entities: ObjectLiteral[], loaded: Parameters<BaseKeyRelationResolver<KeyRelationContext<Where>, Where>['mount']>[1]) : void | Promise<void> {
+        this.calls += 1;
+
+        const { behavior } = this;
+
+        if (behavior.failures && behavior.failures > 0) {
+            behavior.failures -= 1;
+
+            if (behavior.async) {
+                return Promise.reject(new Error('unavailable'));
+            }
+
+            throw new Error('unavailable');
+        }
+
+        if (!behavior.async) {
+            return super.mount(entities, loaded);
+        }
+
+        return Promise.resolve(behavior.delay).then(() => super.mount(entities, loaded));
+    }
+
+    protected renderExists(interior: Where | true, negated: boolean) : Where {
+        return { [this.relation]: { [negated ? 'none' : 'some']: interior === true ? {} : interior } };
+    }
+
+    protected renderKeyEquals(field: string, stored: string) : Where {
+        return { [field]: stored };
+    }
+
+    protected renderValueEquals(field: string, _path: string, value: unknown) : Where {
+        return { [field]: { equals: value } };
+    }
+
+    protected renderValuePresent(field: string) : Where {
+        return { [field]: { not: null } };
+    }
+}
+
+// users own settings; a user has a realm, a realm users.
+const owners : Record<string, string> = {
+    '': 'User',
+    realm: 'Realm',
+    'realm.users': 'User',
+};
+
+const context : KeyRelationContext<Where> = {
+    ownerOf: (scope) => owners[scope],
+    hasField: (owner, name) => owner === 'User' && ['id', 'email', 'settings', 'realm'].includes(name),
+    isNullable: () => true,
+    bindValue: (_path, value) => value,
+    renderCondition: (condition) => JSON.parse(JSON.stringify(condition)),
+};
+
+function createResolverSet(resolvers: RowsRelationResolver[]) {
+    const keys = new KeyResolverSet(resolvers, {
+        context: () => context,
+        isRelationPath: (path) => path in owners && path !== '',
+    });
+
+    keys.validate();
+
+    return keys;
+}
+
+function createKeys(...options: KeyRelationSourceOptions[]) {
+    return createResolverSet((options.length > 0 ? options : [{
+        owner: 'User',
+        relation: 'settings',
+        keys: ['locale', 'theme'],
+    }])
+        .map((item) => new RowsRelationResolver(item)));
+}
+
+const settingsSource : KeyRelationSourceOptions = {
+    owner: 'User',
+    relation: 'settings',
+    keys: ['locale', 'theme'],
+};
+
+const attributesSource : KeyRelationSourceOptions = {
+    owner: 'User',
+    relation: 'attributeRows',
+    prefix: 'attributes',
+};
+
+const readKeys = new Query({ fields: new Fields([new Field('locale'), new Field('attributes')]) });
+
+const buildRecords = () : ObjectLiteral[] => [{
+    settings: [{ name: 'locale', value: 'de' }],
+    attributeRows: [{ name: 'a', value: 'x' }],
+}];
+
+describe('src/key-relation', () => {
+    it('renders a filter leaf as a relation filter, its negation as the exact complement', () => {
+        const [resolver] = createKeys().resolvers;
+        const plan = planCondition(eq('locale', 'de'))!;
+
+        expect(resolver!.filter({ scope: '', name: 'locale' }, plan, context))
+            .toEqual({ settings: { some: { AND: [{ name: 'locale' }, { value: { equals: 'de' } }] } } });
+        expect(resolver!.filter({ scope: '', name: 'locale' }, planCondition(eq('locale', null))!, context))
+            .toEqual({ settings: { none: { AND: [{ name: 'locale' }, { value: { not: null } }] } } });
+    });
+
+    it('refuses two resolvers of one owner reading one relation, and a name the owner stores itself', () => {
+        expectFeature(() => createKeys(
+            {
+                owner: 'User', 
+                relation: 'settings', 
+                keys: ['locale'], 
+            },
+            {
+                owner: 'User', 
+                relation: 'settings', 
+                keys: ['theme'], 
+            },
+        ), 'key-value:relation-shared');
+        expectFeature(() => createKeys({
+            owner: 'User', 
+            relation: 'settings', 
+            keys: ['email'], 
+        }), 'key-value:overlap');
+    });
+
+    it('plans a load per level, refusing a relation of rows the query or the base selects itself', () => {
+        const keys = createKeys();
+        const read = (fields: string[], relations: string[] = []) => new Query({
+            fields: new Fields(fields.map((name) => new Field(name))),
+            relations: new Relations(relations.map((name) => new Relation(name))),
+        });
+
+        expect(planKeyRelationLoads(keys, read(['id', 'locale', 'realm.users.theme']), ['realm', 'realm.users']).map(({ load }) => [load.scope, load.args]))
+            .toEqual([
+                ['', { where: { name: { in: ['locale'] } } }],
+                ['realm.users', { where: { name: { in: ['theme'] } } }],
+            ]);
+
+        expectFeature(() => planKeyRelationLoads(keys, read([], ['settings']), ['settings']), 'key-value:relation-selected');
+        expectFeature(() => planKeyRelationLoads(keys, read(['locale', 'settings.name']), []), 'key-value:relation-selected');
+        expectFeature(
+            () => planKeyRelationLoads(keys, read(['locale']), [], (scope, relation) => scope === '' && relation === 'settings'),
+            'key-value:relation-selected',
+        );
+    });
+
+    it('hydrates each record once and removes the relation of rows', () => {
+        const keys = createKeys();
+        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(keys, new Query({ fields: new Fields([new Field('locale')]) }), []));
+        const records : ObjectLiteral[] = [{ settings: [{ name: 'locale', value: 'de' }, { name: 'LOCALE', value: 'x' }] }];
+
+        hydrate(records);
+        hydrate(records);
+
+        expect(records).toEqual([{ locale: 'de' }]);
+    });
+
+    it('leaves the records a throwing mount failed for a retry, never mounting a load twice', () => {
+        const settings = new RowsRelationResolver(settingsSource);
+        const attributes = new RowsRelationResolver(attributesSource, { failures: 1 });
+        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverSet([settings, attributes]), readKeys, []));
+        const records = buildRecords();
+
+        expect(() => hydrate(records)).toThrow('unavailable');
+
+        // the relations of rows stay for the retry.
+        expect(records[0]).toHaveProperty('attributeRows');
+
+        hydrate(records);
+
+        expect(records).toEqual([{ locale: 'de', attributes: { a: 'x' } }]);
+        expect(settings.calls).toEqual(1);
+        expect(attributes.calls).toEqual(2);
+    });
+
+    it('leaves the records a rejecting mount failed for a retry', async () => {
+        const settings = new RowsRelationResolver(settingsSource);
+        const attributes = new RowsRelationResolver(attributesSource, { failures: 1, async: true });
+        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverSet([settings, attributes]), readKeys, []));
+        const records = buildRecords();
+
+        await expect(hydrate(records)).rejects.toThrow('unavailable');
+
+        await hydrate(records);
+
+        expect(records).toEqual([{ locale: 'de', attributes: { a: 'x' } }]);
+        expect(settings.calls).toEqual(1);
+        expect(attributes.calls).toEqual(2);
+    });
+
+    it('lets an overlapping call wait for the hydrate in progress, and retry what it failed', async () => {
+        const { promise: delay, resolve: release } = Promise.withResolvers<void>();
+        const attributes = new RowsRelationResolver(attributesSource, { async: true, delay });
+        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverSet([attributes]), readKeys, []));
+        const records = buildRecords();
+
+        const first = hydrate(records);
+        const second = hydrate(records);
+
+        expect(second).toBeInstanceOf(Promise);
+
+        release();
+
+        await second;
+
+        // the second call resolves only once the records are hydrated.
+        expect(records).toEqual([{ settings: [{ name: 'locale', value: 'de' }], attributes: { a: 'x' } }]);
+        expect(attributes.calls).toEqual(1);
+
+        await first;
+
+        // a failed call in progress: the waiting call hydrates the records.
+        const flaky = new RowsRelationResolver(attributesSource, { failures: 1, async: true });
+        const retrying = createKeyRelationHydrate(planKeyRelationLoads(createResolverSet([flaky]), readKeys, []));
+        const page = buildRecords();
+
+        const failing = retrying(page);
+        const waiting = retrying(page);
+
+        await expect(failing).rejects.toThrow('unavailable');
+        await waiting;
+
+        expect(page[0]!.attributes).toEqual({ a: 'x' });
+        expect(page[0]).not.toHaveProperty('attributeRows');
+        expect(flaky.calls).toEqual(2);
+    });
+});

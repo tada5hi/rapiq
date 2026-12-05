@@ -5,6 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { MemoryKeyResolver } from '../../keys';
+
 /**
  * One binding per relation path: the array element (or NULL row)
  * a condition tree is currently evaluated against.
@@ -34,4 +36,11 @@ export type FiltersVisitorOptions = {
      * field keys aren't known upfront. `false` equals the default.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key resolvers serving keys that are no properties of the records
+     * (`keyRowsResolver()`): a leaf on a key one of them claims is
+     * evaluated by it.
+     */
+    keyResolvers?: MemoryKeyResolver[],
 };

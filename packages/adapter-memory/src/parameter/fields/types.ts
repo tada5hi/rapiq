@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { ScopedKey } from '@rapiq/core';
 import type { FiltersVisitorOptions } from '../filters';
 
 export type FieldsVisitorOptions = {
@@ -14,6 +15,16 @@ export type FieldsVisitorOptions = {
      * fields; direct picks narrow it to the fieldset (#847).
      */
     relations?: string[],
+
+    /**
+     * The scoped key a key resolver claims a field name as, undefined
+     * for a property path: a claimed key is picked as its scope's
+     * property it is mounted under.
+     *
+     * @experimental set by the compiled query from its key resolvers;
+     * may change in a minor release.
+     */
+    claimed?: (name: string) => ScopedKey | undefined,
 
     /**
      * Options for compiling the visibility gate conditions carried
