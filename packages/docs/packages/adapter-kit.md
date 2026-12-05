@@ -6,7 +6,7 @@ Shared building blocks for **adapter authors**: the backend-independent logic tw
 npm install @rapiq/core @rapiq/adapter-kit
 ```
 
-Every export may change in a minor release. It holds no backend code: an adapter implements the [key resolver](/guide/key-resolvers) seam of `@rapiq/core` for its own storage and calls into the kit for the rules.
+The package follows an independent `0.x` release policy, and every export may change in a minor release. It holds no backend code: an adapter implements the [key resolver](/guide/key-resolvers) seam of `@rapiq/core` for its own storage and calls into the kit for the rules.
 
 ## Key loads
 
