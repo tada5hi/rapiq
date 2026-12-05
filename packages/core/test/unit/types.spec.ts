@@ -214,6 +214,16 @@ describe('src/types.ts', () => {
 
             expect(collectConditionFields(query.filters)).toEqual(['attributes.department', 'settings.app.theme', 'realm.name']);
         });
+
+        it('should keep the declared value type of a row property below a wildcard prefix', () => {
+            // an undeclared key below the prefix takes any value
+            const query = defineQuery<Profile>({ filters: { 'settings.salary': 1, 'settings.name': 'x' } });
+
+            // @ts-expect-error a declared row property keeps its value type
+            defineQuery<Profile>({ filters: { 'settings.name': 1 } });
+
+            expect(collectConditionFields(query.filters)).toEqual(['settings.salary', 'settings.name']);
+        });
     });
 
     describe('filters.relations', () => {

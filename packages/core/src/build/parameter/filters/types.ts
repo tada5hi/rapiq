@@ -115,19 +115,25 @@ type FiltersBuildNestedInput<
     };
 
 /**
- * Filter input for a record — two complementary arms, intersected:
+ * Filter input for a record, two complementary arms, intersected:
  *
- *  - the nested-object arm ({@link FiltersBuildNestedInput}) —
+ *  - the nested-object arm ({@link FiltersBuildNestedInput}):
  *    `{ realm: { name: 'x' } }`;
- *  - the flat dotted-key arm — `{ 'realm.name': 'x' }`, every relation path
+ *  - the flat dotted-key arm: `{ 'realm.name': 'x' }`, every relation path
  *    reachable within DEPTH, plus every key below a wildcard prefix
- *    (`{ 'attributes.department': 'x' }`, {@link MapEntryKeys}), whose
- *    value type is unknown.
+ *    (`{ 'attributes.department': 'x' }`, {@link MapEntryKeys}).
+ *
+ * Only a key below a wildcard prefix that the record does not declare has
+ * an `unknown` value type. A declared row property keeps its declared value
+ * type: for a prefix typed as rows
+ * (`attributes: { name: string, value: string }[]`), `attributes.name` is
+ * also a relation path of the flat arm, and that key's value type is the
+ * intersection of both, `string`.
  *
  * The arms are kept disjoint: the nested arm does not re-enumerate its
  * children's dotted paths (the flat arm already does, once). The only shape
  * this drops versus a naive full recursion is the redundant mixed form
- * `{ realm: { 'x.y': v } }` — write `{ 'realm.x.y': v }` (flat) or
+ * `{ realm: { 'x.y': v } }`: write `{ 'realm.x.y': v }` (flat) or
  * `{ realm: { x: { y: v } } }` (nested) instead. That disjointness is what
  * keeps the inferred type serializable for deeply/cyclically related
  * records (#821); the runtime still accepts the mixed form.
