@@ -79,7 +79,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Aston');
+        expect(user!.first_name).toEqual('Aston');
     });
 
     it('should work with not eq', async () => {
@@ -96,7 +96,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Caleb');
+        expect(user!.first_name).toEqual('Caleb');
     });
 
     it('should work with greaterThan', async () => {
@@ -113,7 +113,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Aston');
+        expect(user!.first_name).toEqual('Aston');
     });
 
     it('should work with greaterThanEqual', async () => {
@@ -182,7 +182,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Caleb');
+        expect(user!.first_name).toEqual('Caleb');
     });
 
     it('should work with not exists', async () => {
@@ -199,7 +199,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Aston');
+        expect(user!.first_name).toEqual('Aston');
     });
 
     it('should work with in', async () => {
@@ -229,7 +229,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Caleb');
+        expect(user!.first_name).toEqual('Caleb');
     });
 
     // complement law: negated operators match rows where the filtered
@@ -248,7 +248,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Aston');
+        expect(user!.first_name).toEqual('Aston');
     });
 
     it('should match a NULL row with nin', async () => {
@@ -265,7 +265,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Aston');
+        expect(user!.first_name).toEqual('Aston');
     });
 
     it('should match a NULL row with notContains, but not with contains', async () => {
@@ -278,7 +278,7 @@ describe('src/filters', () => {
         const negatedData = await createQueryBuilder(negated).getMany();
 
         expect(negatedData.length).toEqual(1);
-        expect(negatedData[0].first_name).toEqual('Aston');
+        expect(negatedData[0]!.first_name).toEqual('Aston');
 
         const positive = new Filter(
             FilterFieldOperator.CONTAINS,
@@ -289,7 +289,7 @@ describe('src/filters', () => {
         const positiveData = await createQueryBuilder(positive).getMany();
 
         expect(positiveData.length).toEqual(1);
-        expect(positiveData[0].first_name).toEqual('Caleb');
+        expect(positiveData[0]!.first_name).toEqual('Caleb');
     });
 
     it('work with compound and (eq + in)', async () => {
@@ -308,7 +308,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Caleb');
+        expect(user!.first_name).toEqual('Caleb');
     });
 
     it('should work with compound or (eq + in)', async () => {
@@ -401,7 +401,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Aston');
+        expect(user!.first_name).toEqual('Aston');
     });
 
     it('should keep fields listed in caseSensitive exact', async () => {
@@ -476,7 +476,7 @@ describe('src/filters', () => {
 
         const [user] = data;
 
-        expect(user.first_name).toEqual('Caleb');
+        expect(user!.first_name).toEqual('Caleb');
     });
 
     it('should resolve property names to database column names', async () => {
@@ -493,7 +493,7 @@ describe('src/filters', () => {
         const data = await queryBuilder.getMany();
 
         expect(data.length).toEqual(1);
-        expect(data[0].nickName).toEqual('Ash');
+        expect(data[0]!.nickName).toEqual('Ash');
     });
 
     it('should resolve nested relation property names to database column names', async () => {
@@ -520,7 +520,7 @@ describe('src/filters', () => {
         const data = await queryBuilder.getMany();
 
         expect(data.length).toEqual(1);
-        expect(data[0].first_name).toEqual('Aston');
+        expect(data[0]!.first_name).toEqual('Aston');
     });
 
     it('should resolve relation property names to database column names', async () => {
@@ -535,6 +535,6 @@ describe('src/filters', () => {
         const data = await queryBuilder.getMany();
 
         expect(data.length).toEqual(1);
-        expect(data[0].first_name).toEqual('Aston');
+        expect(data[0]!.first_name).toEqual('Aston');
     });
 });

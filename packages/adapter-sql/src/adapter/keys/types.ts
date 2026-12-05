@@ -8,7 +8,6 @@
 import type { KeyLoad, KeyLoaded } from '@rapiq/adapter-kit';
 import type {
     IKeyResolver,
-    KeyRead,
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
@@ -101,12 +100,4 @@ export type SqlLoadStatement = {
      * read.
      */
     merge(records: ObjectLiteral[], rows: ObjectLiteral[]): MaybeAsync<void>,
-};
-
-/**
- * A key of the request a resolver claims, as its load reads it.
- */
-export type KeyResolverRead<RESOLVER = IKeyResolver<any, any, any, any>> = {
-    resolver: RESOLVER,
-    read: KeyRead,
 };

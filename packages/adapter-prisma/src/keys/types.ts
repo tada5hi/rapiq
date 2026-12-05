@@ -7,7 +7,7 @@
 
 import type {
     KeyRelationContext,
-    KeyRelationHydrate,
+    KeyRelationHydrator,
     KeyRelationLoad,
     KeyRelationLoaded,
 } from '@rapiq/adapter-kit';
@@ -60,4 +60,4 @@ export type PrismaKeyResolver = IKeyResolver<PrismaKeyContext, PrismaKeyFragment
  * hydrated before are skipped. Synchronous unless a resolver's mount
  * answers with a Promise.
  */
-export type PrismaKeyHydrate = KeyRelationHydrate;
+export type PrismaKeyHydrator = KeyRelationHydrator;

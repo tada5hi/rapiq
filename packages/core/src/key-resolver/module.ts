@@ -16,6 +16,7 @@ import type {
     ResolveKeyOptions,
     ResolvedKey,
     ScopedKey,
+    ToScopedKeysOptions,
 } from './types';
 
 /**
@@ -32,8 +33,9 @@ import type {
  */
 export function toScopedKeys(
     name: string,
-    isRelationPath: (path: string) => boolean = () => false,
+    options: ToScopedKeysOptions = {},
 ) : ScopedKey[] {
+    const { isRelationPath } = options;
     const output : ScopedKey[] = [];
 
     let index = name.indexOf('.');
@@ -41,7 +43,7 @@ export function toScopedKeys(
     while (index > 0 && index < name.length - 1) {
         const scope = name.substring(0, index);
 
-        if (!isRelationPath(scope)) {
+        if (!isRelationPath || !isRelationPath(scope)) {
             break;
         }
 
@@ -67,7 +69,7 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
     name: string,
     options: ResolveKeyOptions<CONTEXT>,
 ) : ResolvedKey<RESOLVER> {
-    const readings = toScopedKeys(name, options.isRelationPath);
+    const readings = toScopedKeys(name, options);
 
     for (const key of readings) {
         let found : RESOLVER | undefined;

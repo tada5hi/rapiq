@@ -31,6 +31,7 @@ import type {
     ICondition,
     IFilter,
     IFilters,
+    ObjectLiteral,
 } from '../../../../../src';
 
 // Each filter leaf is judged by the hook of the schema that owns it (relative path),
@@ -45,7 +46,7 @@ type Hook = (leaf: IFilter) => ICondition | undefined;
 function buildScope(user?: Hook, realm?: Hook, throwOnFailure?: { user?: boolean, realm?: boolean }) {
     const registry = new SchemaRegistry();
 
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'user',
         schemaMapping: { realm: 'realm' },
         relations: { allowed: ['realm'] },

@@ -10,11 +10,15 @@
 ## Running Tests
 
 ```bash
+npm run typecheck                                 # all workspace sources, tests and tsdown configs
+npm run typecheck --workspace=packages/core       # focused source/test check
 npm run test                                      # all packages via nx run-many
 npm run test --workspace=packages/core            # single package
 npm run test --workspace=packages/core -- -t "filters"   # filter by test name
 npm run test:coverage --workspace=packages/core   # with coverage
 ```
+
+Run `npm run build` before tests and package test typechecks: they resolve workspace exports from `dist/`. Prisma's typecheck generates its fixture clients without connecting to a database.
 
 Vitest sets `NODE_ENV=test` automatically. Nx caches `test` targets — pass `--skip-nx-cache` to `npx nx run-many -t test` if you suspect stale results.
 
@@ -62,7 +66,7 @@ GitHub Actions (`.github/workflows/main.yml`) on pushes/PRs to `develop`, `maste
 
 1. **install** (the contributor Node version in AGENTS.md, shared composite action `.github/actions/install`)
 2. **build** (`.github/actions/build`, Nx dependency-ordered)
-3. **test** and **lint** as separate jobs (after build)
+3. **test** (source/test type-checking, then coverage) and **lint** as separate jobs (after build)
 
 Coverage is reported to Codecov.
 

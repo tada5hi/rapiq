@@ -12,11 +12,12 @@ import {
     defineSchema,
 } from '@rapiq/core';
 import type {
-    IFilter,
     ISorts,
     KeyValidationScope,
+    KeyValidator,
     Relations,
     SchemaError,
+    Validator,
 } from '@rapiq/core';
 import {
     SimpleFieldsParser,
@@ -71,7 +72,7 @@ describe('schema validate hooks with parse context', () => {
             const schema = defineSchema<Record<string, any>, Actor>({
                 relations: {
                     allowed: ['realm', 'items'],
-                    validate: (name, context) => context.permissions.includes(`${name}_read`),
+                    validate: (name: string, context: Actor) => context.permissions.includes(`${name}_read`),
                 },
             });
 
@@ -235,7 +236,7 @@ describe('schema validate hooks with parse context', () => {
             const schema = defineSchema<Record<string, any>, Actor>({
                 relations: {
                     allowed: ['realm', 'items'],
-                    validate: async (name, context) => context.permissions.includes(`${name}_read`),
+                    validate: async (name: string, context: Actor) => context.permissions.includes(`${name}_read`),
                 },
             });
 
@@ -259,7 +260,7 @@ describe('schema validate hooks with parse context', () => {
             const schema = defineSchema<Record<string, any>, Actor>({
                 fields: {
                     allowed: ['id', 'name', 'email'],
-                    validate: (name) => name !== 'email',
+                    validate: (name: string) => name !== 'email',
                 },
             });
 
@@ -285,7 +286,7 @@ describe('schema validate hooks with parse context', () => {
         });
 
         it('should not invoke the hook for excluded fields', () => {
-            const validate = vi.fn(() => true);
+            const validate = vi.fn<KeyValidator<Actor>>(() => true);
             const schema = defineSchema({
                 throwOnFailure: true,
                 fields: {
@@ -335,7 +336,7 @@ describe('schema validate hooks with parse context', () => {
             const schema = defineSchema<Record<string, any>, Actor>({
                 sort: {
                     allowed: ['id', 'age'],
-                    validate: (name) => name !== 'age',
+                    validate: (name: string) => name !== 'age',
                 },
             });
 
@@ -368,7 +369,7 @@ describe('schema validate hooks with parse context', () => {
         });
 
         it('should forward the context to the filters validator', () => {
-            const validate = vi.fn((input: IFilter) => input);
+            const validate = vi.fn<Validator<Actor>>((input) => input);
             const schema = defineSchema({ filters: { allowed: ['name'], validate } });
 
             parser.parse({ name: 'admin' }, { schema, context: actor });

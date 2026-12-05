@@ -22,7 +22,7 @@ import {
 import {
     claimKey,
     createKeyMounter,
-    createKeyResolverSet,
+    createKeyResolverRegistry,
     planKeyLoads,
 } from './keys';
 import type { FieldsVisitorOptions, FiltersVisitorOptions } from './parameter';
@@ -53,14 +53,14 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
     }
 
     visitQuery(expr: IQuery) : CompiledQuery<T> {
-        const keys = createKeyResolverSet(this.options.keyResolvers, compileStrict);
+        const keyResolverRegistry = createKeyResolverRegistry(this.options.keyResolvers, compileStrict);
 
-        if (keys) {
+        if (keyResolverRegistry) {
             // a resolver checks its declaration against the others once:
             // two key rows resolvers serving one name of one path, say.
-            keys.validate();
+            keyResolverRegistry.validate();
 
-            assertKeyUsage(expr, (name) => keys.resolve(name));
+            assertKeyUsage(expr, (name) => keyResolverRegistry.resolve(name));
         }
 
         const relations = expr.relations.accept(new RelationsVisitor());
@@ -79,14 +79,14 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             projector = expr.fields.accept(new FieldsVisitor<T>({
                 relations,
                 filters: { caseSensitive: this.options.caseSensitive },
-                ...(keys ? { claimed: (name: string) => claimKey(keys, name) } : {}),
+                ...(keyResolverRegistry ? { claimed: (name: string) => claimKey(keyResolverRegistry, name) } : {}),
             }));
         }
 
         // the loaded keys mount onto copies of the records before any
         // projection.
-        const mount = keys ?
-            createKeyMounter<T>(planKeyLoads(keys, expr.fields.value, expr.relations.value)) :
+        const mount = keyResolverRegistry ?
+            createKeyMounter<T>(planKeyLoads(keyResolverRegistry, expr.fields.value, expr.relations.value)) :
             undefined;
         const fieldsProjector = projector;
 
@@ -105,11 +105,11 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
         }
 
         return new CompiledQuery<T>({
-            predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive }, keys)),
+            predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive }, keyResolverRegistry)),
             comparator,
             projector,
             mount,
-            ...(keys ? { evaluate: keys.evaluate } : {}),
+            ...(keyResolverRegistry ? { evaluate: keyResolverRegistry.evaluate } : {}),
             fieldsProjector,
             slicer: expr.pagination.accept(new PaginationVisitor()),
             pagination: {

@@ -127,7 +127,7 @@ describe('src/schema/module.ts', () => {
 
 describe('src/schema/assert.ts', () => {
     it('should accept a schema whose keys exist on the model', () => {
-        const schema = defineSchema<User>({
+        const schema = defineSchema<User & { 'realm.name': string, 'items.realm': User['realm'] }>({
             name: 'user',
             fields: { default: ['id'], allowed: ['email'] },
             filters: { allowed: ['first_name', 'realm.name'] },

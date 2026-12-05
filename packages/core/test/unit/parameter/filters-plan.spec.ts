@@ -41,7 +41,7 @@ describe('src/parameter/filters/plan/constants.ts', () => {
 
             if (target) {
                 expect(table[target]).toBeDefined();
-                expect(table[target].complementOf).toBeUndefined();
+                expect(table[target]?.complementOf).toBeUndefined();
             }
         }
     });

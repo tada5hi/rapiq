@@ -174,7 +174,7 @@ describe('src/adapter/module.ts (field conditions)', () => {
             relations: new Relations([new Relation('realm')]),
         }));
 
-        const alias = queryBuilder.expressionMap.joinAttributes[0].alias.name;
+        const alias = queryBuilder.expressionMap.joinAttributes[0]!.alias.name;
         const selections = queryBuilder.expressionMap.selects
             .map((select) => select.selection);
 

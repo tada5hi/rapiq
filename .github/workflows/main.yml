@@ -93,6 +93,9 @@ jobs:
             -   name: Build
                 uses: ./.github/actions/build
 
+            -   name: Type-check sources and tests
+                run: npm run typecheck
+
             -   name: Run tests with coverage
                 # coverage thresholds must fail HERE (pre-merge) — the release
                 # workflow re-checks them only after release-please has already
@@ -173,8 +176,9 @@ jobs:
                     npm run test:db --workspace=packages/adapter-typeorm
 
             # @rapiq/adapter-prisma keeps ALL engine-backed specs here: they need a
-            # generated client (`prisma generate`), so the default `tests` job
-            # stays codegen-free. The postgres matrix entry is the only place
+            # generated client (`prisma generate`). The default `tests` job
+            # generates clients for typechecking but does not run these specs.
+            # The postgres matrix entry is the only place
             # `mode: 'insensitive'` exists at all, so the case contract and the
             # ILIKE-wildcard veto can only be measured there. Under mysql the
             # suite falls back to its own sqlite file, which still exercises

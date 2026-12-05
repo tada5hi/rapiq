@@ -20,6 +20,7 @@ import {
     Sorts,
     defineSchema,
 } from '@rapiq/core';
+import type { User } from '../data/type';
 import { SimpleURLDecoder } from '../../src/simple';
 
 describe('decoder', () => {
@@ -97,7 +98,7 @@ describe('decoder', () => {
     it('should validate against a schema', () => {
         const registry = new SchemaRegistry();
 
-        registry.add(defineSchema({
+        registry.add(defineSchema<User>({
             name: 'user',
             filters: { allowed: ['id'] },
             relations: { allowed: ['realm'] },

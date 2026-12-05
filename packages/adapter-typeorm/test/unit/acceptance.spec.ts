@@ -139,9 +139,9 @@ describe('acceptance: authup-style repository port (M2 gate)', () => {
         const entities = await queryBuilder.getMany();
 
         expect(entities.length).toEqual(2);
-        expect(entities[0].first_name).toEqual('Aston');
-        expect(entities[0].email).toEqual('ashton.nel@gmail.com');
-        expect(entities[1].first_name).toEqual('Caleb');
+        expect(entities[0]!.first_name).toEqual('Aston');
+        expect(entities[0]!.email).toEqual('ashton.nel@gmail.com');
+        expect(entities[1]!.first_name).toEqual('Caleb');
     });
 
     it('should hide sensitive fields by default and drop undeclared input', async () => {
@@ -209,7 +209,7 @@ describe('acceptance: authup-style repository port (M2 gate)', () => {
         const scopedEntities = await bare.getMany();
 
         expect(scopedEntities.length).toEqual(1);
-        expect(scopedEntities[0].first_name).toEqual('Aston');
+        expect(scopedEntities[0]!.first_name).toEqual('Aston');
 
         // client filter matches caleb, but caleb has no realm:
         // the injected scoping stays in effect alongside client input

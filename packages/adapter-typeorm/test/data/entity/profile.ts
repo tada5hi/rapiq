@@ -13,8 +13,8 @@ import { Column } from 'typeorm';
  */
 export class Profile {
     @Column({ nullable: true, type: 'varchar' })
-    firstName: string | null;
+    firstName!: string | null;
 
     @Column({ nullable: true, type: 'varchar' })
-    lastName: string | null;
+    lastName!: string | null;
 }

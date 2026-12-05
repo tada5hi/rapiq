@@ -183,7 +183,7 @@ function buildQuery(relations: string[], fields: (string | Field)[] = [], filter
     return new Query({
         relations: new Relations(relations.map((name) => new Relation(name))),
         fields: new Fields(fields.map((field) => (typeof field === 'string' ? new Field(field) : field))),
-        ...(filters ? { filters } : {}),
+        ...(filters ? { filters: and(filters) } : {}),
     });
 }
 

@@ -7,22 +7,22 @@
 
 import type { IKeyResolver, ResolvedKey } from '@rapiq/core';
 import { resolveKey } from '@rapiq/core';
-import type { KeyResolverSetOptions } from './types';
+import type { KeyResolverRegistryOptions } from './types';
 
 /**
  * The key resolvers of one adapter, shared by its sub-adapters: a key is
  * read by the relation paths the adapter knows, longest first
  * (`resolveKey()`), in the context the adapter renders in.
  */
-export class KeyResolverSet<
+export class KeyResolverRegistry<
     CONTEXT = unknown,
     RESOLVER extends IKeyResolver<CONTEXT, any, any, any> = IKeyResolver<CONTEXT, any, any, any>,
 > {
     readonly resolvers: readonly RESOLVER[];
 
-    protected options: KeyResolverSetOptions<CONTEXT>;
+    protected options: KeyResolverRegistryOptions<CONTEXT>;
 
-    constructor(resolvers: readonly RESOLVER[], options: KeyResolverSetOptions<CONTEXT>) {
+    constructor(resolvers: readonly RESOLVER[], options: KeyResolverRegistryOptions<CONTEXT>) {
         this.resolvers = [...resolvers];
         this.options = options;
     }

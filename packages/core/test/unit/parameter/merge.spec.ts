@@ -177,7 +177,7 @@ describe('src/parameter/merge.ts', () => {
         const output = mergeQueries(conditioned, unconditioned);
 
         expect(output.fields.value.map((el) => el.name)).toEqual(['email', 'id']);
-        expect(output.fields.value[0].condition).toBeDefined();
+        expect(output.fields.value[0]?.condition).toBeDefined();
     });
 });
 
@@ -239,7 +239,7 @@ describe('src/parameter/filters/collection/module.ts combinators', () => {
     it('should survive a normalization pass', () => {
         const scope = eq('realm.id', 'master');
         const scoped = defineQuery().filters.and(scope);
-        const hostile = defineQuery<User>({ filters: { 'realm.id': 'evil' } });
+        const hostile = defineQuery({ filters: { 'realm.id': 'evil' } });
 
         // flatten() collapses same-operator nests while retaining both leaves.
         const flat = scoped.flatten();
@@ -282,7 +282,7 @@ describe('src/parameter/filters/collection/module.ts combinators', () => {
 
     it('should retain a condition injected onto an empty receiver during merge', () => {
         const scoped = new Query({ filters: defineQuery().filters.and(eq('realm.id', 'master')) });
-        const hostile = defineQuery<User>({ filters: { 'realm.id': 'evil' } });
+        const hostile = defineQuery({ filters: { 'realm.id': 'evil' } });
 
         const output = mergeQueries(hostile, scoped);
 

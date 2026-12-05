@@ -429,7 +429,7 @@ describe('src/parser/query.ts (groups and aggregates)', () => {
 
         it('should not refill grouped sorts with the schema default when pruning', () => {
             const registry = new SchemaRegistry();
-            const schema = defineSchema({
+            const schema = defineSchema<{ id: string, user: { id: string } }>({
                 name: 'record',
                 relations: { allowed: ['user'], validate: (name: string) => name !== 'user' },
                 sorts: { default: { id: 'DESC' } },

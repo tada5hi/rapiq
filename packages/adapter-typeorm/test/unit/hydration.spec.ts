@@ -34,61 +34,61 @@ import { TypeormAdapter } from '../../src';
 @Entity()
 class HPet {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column()
-    name: string;
+    name!: string;
 
     @Column({ nullable: true, type: 'int' })
-    weight: number | null;
+    weight!: number | null;
 }
 
 @Entity()
 class HChild {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column()
-    name: string;
+    name!: string;
 
     @Column({ type: 'simple-json', nullable: true })
-    args: { k: string }[] | null;
+    args!: { k: string }[] | null;
 
     @Column({
         nullable: true,
         select: false,
         type: 'varchar',
     })
-    secret: string | null;
+    secret!: string | null;
 
     @Column({ nullable: true, type: 'varchar' })
-    note: string | null;
+    note!: string | null;
 
     @Column({ nullable: true })
-    pet_id: number | null;
+    pet_id!: number | null;
 
     @ManyToOne(() => HPet, { nullable: true })
     @JoinColumn({ name: 'pet_id' })
-    pet: HPet;
+    pet!: HPet;
 }
 
 @Entity()
 class HParent {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column()
-    name: string;
+    name!: string;
 
     @Column({ type: 'simple-json', nullable: true })
-    data: { k: string }[] | null;
+    data!: { k: string }[] | null;
 
     @Column({ nullable: true })
-    child_id: number | null;
+    child_id!: number | null;
 
     @ManyToOne(() => HChild, { nullable: true })
     @JoinColumn({ name: 'child_id' })
-    child: HChild;
+    child!: HChild;
 }
 
 /**
@@ -352,7 +352,7 @@ describe('src/adapter/relations (hydration)', () => {
             .execute(new Query({ relations: new Relations([new Relation('child')]) }));
 
         const sql = queryBuilder.getQuery();
-        const alias = queryBuilder.expressionMap.joinAttributes[0].alias.name;
+        const alias = queryBuilder.expressionMap.joinAttributes[0]!.alias.name;
 
         // the child's key is selected, but its other columns are not
         expect(sql).toContain(`"${alias}"."id"`);
@@ -372,7 +372,7 @@ describe('src/adapter/relations (hydration)', () => {
                 relations: new Relations([new Relation('child')]),
             }));
 
-        const alias = queryBuilder.expressionMap.joinAttributes[0].alias.name;
+        const alias = queryBuilder.expressionMap.joinAttributes[0]!.alias.name;
         const keySelects = queryBuilder.expressionMap.selects
             .filter((select) => select.selection === `${alias}.id`);
 

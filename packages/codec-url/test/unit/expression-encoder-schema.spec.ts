@@ -76,7 +76,7 @@ describe('encoder (schema-aware)', () => {
     it('should await asynchronous field validators through encodeFieldsAsync, and refuse them through the sync path', async () => {
         expect.assertions(2);
 
-        const schema = defineSchema({ fields: { validate: async (name) => name !== 'secret' } });
+        const schema = defineSchema({ fields: { validate: async (name: string) => name !== 'secret' } });
         const query = defineQuery({ fields: ['id', 'secret'] });
 
         const encoded = await encoder.encodeFieldsAsync(query.fields, { schema });
@@ -93,7 +93,7 @@ describe('encoder (schema-aware)', () => {
     it('should await asynchronous relation validators through encodeRelationsAsync, and refuse them through the sync path', async () => {
         expect.assertions(2);
 
-        const schema = defineSchema({ relations: { validate: async (name) => name === 'realm' } });
+        const schema = defineSchema({ relations: { validate: async (name: string) => name === 'realm' } });
         const query = defineQuery({ relations: ['realm', 'items'] });
 
         const encoded = await encoder.encodeRelationsAsync(query.relations, { schema });
@@ -110,7 +110,7 @@ describe('encoder (schema-aware)', () => {
     it('should await asynchronous sort validators through encodeSortsAsync, and refuse them through the sync path', async () => {
         expect.assertions(2);
 
-        const schema = defineSchema({ sorts: { validate: async (name) => name !== 'name' } });
+        const schema = defineSchema({ sorts: { validate: async (name: string) => name !== 'name' } });
         const query = defineQuery({ sort: ['id', 'name'] });
 
         const encoded = await encoder.encodeSortsAsync(query.sorts, { schema });

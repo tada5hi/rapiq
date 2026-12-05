@@ -239,7 +239,7 @@ export abstract class BaseKeyRelationResolver<
      * condition: the mount subtracts the excluded names, the consumer's
      * post-fetch pass hides the keys the condition fails.
      */
-    load(request: KeyLoadRequest, context: CONTEXT) : KeyValueRelationLoad[] {
+    planLoads(request: KeyLoadRequest, context: CONTEXT) : KeyValueRelationLoad[] {
         const { keyColumn, condition } = this.source;
 
         return selectKeyValueReads(this.source.mount, request, (scope) => this.serves(scope, context))

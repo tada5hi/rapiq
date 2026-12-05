@@ -27,36 +27,36 @@ import {
 @Entity()
 export class Shipment {
     @PrimaryColumn({ type: 'varchar', length: 8 })
-    region: string;
+    region!: string;
 
     @PrimaryColumn({ type: 'int' })
-    code: number;
+    code!: number;
 
     @Column({ type: 'int', default: 0 })
-    weight: number;
+    weight!: number;
 
     @OneToMany(() => Parcel, (parcel: Parcel) => parcel.shipment)
-    parcels: Parcel[];
+    parcels!: Parcel[];
 }
 
 @Entity()
 export class Parcel {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar' })
-    label: string;
+    label!: string;
 
     @Column({ type: 'varchar', length: 8 })
-    shipment_region: string;
+    shipment_region!: string;
 
     @Column({ type: 'int' })
-    shipment_code: number;
+    shipment_code!: number;
 
     @ManyToOne(() => Shipment, (shipment: Shipment) => shipment.parcels)
     @JoinColumn([
         { name: 'shipment_region', referencedColumnName: 'region' },
         { name: 'shipment_code', referencedColumnName: 'code' },
     ])
-    shipment: Shipment;
+    shipment!: Shipment;
 }

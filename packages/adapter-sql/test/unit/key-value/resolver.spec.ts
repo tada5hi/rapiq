@@ -58,9 +58,9 @@ describe('src/adapter/key-value', () => {
 
     it('claims a wildcard prefix and every key below it', () => {
         const resolver = keyTableResolver({
-            ...options, 
-            keys: undefined, 
-            prefix: 'attributes', 
+            ...options,
+            keys: undefined,
+            prefix: 'attributes',
         });
         const context = createContext();
 
@@ -71,7 +71,7 @@ describe('src/adapter/key-value', () => {
 
     it('renders the row restriction of a load on the table columns', () => {
         const resolver = keyTableResolver(options);
-        const [load] = resolver.load({ keys: [{ scope: '', name: 'clientId' }], scopes: [] }, createContext());
+        const [load] = resolver.planLoads({ keys: [{ scope: '', name: 'clientId' }], scopes: [] }, createContext());
 
         expect(load!.parentKey).toEqual('id');
         expect(load!.build([1, 2])).toEqual({
@@ -82,17 +82,17 @@ describe('src/adapter/key-value', () => {
 
     it('excludes keys only on a read of every row', () => {
         const resolver = keyTableResolver({
-            ...options, 
-            keys: undefined, 
-            prefix: 'attributes', 
+            ...options,
+            keys: undefined,
+            prefix: 'attributes',
         });
-        const [load] = resolver.load({
+        const [load] = resolver.planLoads({
             keys: [
                 { scope: '', name: 'attributes' },
                 {
-                    scope: '', 
-                    name: 'attributes.tokenUrl', 
-                    exclude: true, 
+                    scope: '',
+                    name: 'attributes.tokenUrl',
+                    excluded: true,
                 },
             ],
             scopes: [],
@@ -105,15 +105,36 @@ describe('src/adapter/key-value', () => {
             sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2',
             params: [1, 'internal'],
         });
+
+        const records : ObjectLiteral[] = [{ id: 1 }];
+
+        resolver.mount(records, {
+            load: load!,
+            rows: [
+                {
+                    user_id: 1,
+                    name: 'clientId',
+                    value: 'a',
+                },
+                {
+                    user_id: 1,
+                    name: 'tokenUrl',
+                    value: 'secret',
+                },
+            ],
+            parentOf: (record: ObjectLiteral) => record.id,
+        });
+
+        expect(records).toEqual([{ id: 1, attributes: { clientId: 'a' } }]);
     });
 
     it('mounts a load onto the records of its scope', () => {
         const resolver = keyTableResolver(options);
-        const [load] = resolver.load({ keys: [], scopes: [''] }, createContext());
+        const [load] = resolver.planLoads({ keys: [], scopes: [''] }, createContext());
         const records : ObjectLiteral[] = [{ id: 1 }];
 
         resolver.mount(records, {
-            load,
+            load: load!,
             rows: [{
                 user_id: 1,
                 name: 'clientId',
@@ -123,9 +144,9 @@ describe('src/adapter/key-value', () => {
         });
 
         expect(records).toEqual([{
-            id: 1, 
-            clientId: 'a', 
-            tokenUrl: null, 
+            id: 1,
+            clientId: 'a',
+            tokenUrl: null,
         }]);
     });
 
@@ -146,9 +167,9 @@ describe('src/adapter/key-value', () => {
 
         expectFeature(
             () => keyTableResolver({
-                ...options, 
-                keys: undefined, 
-                prefix: 'attributes', 
+                ...options,
+                keys: undefined,
+                prefix: 'attributes',
             })
                 .filter({ scope: '', name: 'attributes' }, plan, createContext()),
             'filters:key-resolver-prefix',
@@ -160,9 +181,9 @@ describe('src/adapter/key-value', () => {
             ...pg,
             rootAlias: 'user',
             keyResolvers: [keyTableResolver(options), keyTableResolver({
-                ...options, 
-                table: 'other', 
-                keys: ['clientId'], 
+                ...options,
+                table: 'other',
+                keys: ['clientId'],
             })],
         }), 'key-value:overlap');
 

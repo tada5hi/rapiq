@@ -37,7 +37,8 @@
         "test": "vitest --config test/vitest.config.ts --run",
         "test:coverage": "vitest --config test/vitest.config.ts --run --coverage",
         "prepublishOnly": "npm run build",
-        "test:db": "npm run prisma:generate && vitest --config test/vitest.db.config.ts --run"
+        "test:db": "npm run prisma:generate && vitest --config test/vitest.db.config.ts --run",
+        "typecheck": "npm run prisma:generate && tsc --noEmit -p tsconfig.test.json"
     },
     "author": {
         "name": "Peter Placzek",

@@ -27,16 +27,16 @@ import { User } from '../../data/entity/user';
 @Entity()
 class Article {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column()
-    title: string;
+    title!: string;
 
     @Column({ select: false })
-    secret: string;
+    secret!: string;
 
     @ManyToOne(() => Realm)
-    owner: Realm;
+    owner!: Realm;
 }
 
 describe('src/schema/*.ts', () => {

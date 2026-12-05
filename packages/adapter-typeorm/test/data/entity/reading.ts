@@ -20,27 +20,27 @@ import {
 @Entity()
 export class Reading {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'timestamptz', nullable: true })
-    observed_at: Date | null;
+    observed_at!: Date | null;
 
     @Column({ type: 'timestamp', nullable: true })
-    recorded_at: Date | null;
+    recorded_at!: Date | null;
 
     @Column({ type: 'date', nullable: true })
-    observed_on: string | null;
+    observed_on!: string | null;
 
     @Column({ type: 'int', default: 0 })
-    value: number;
+    value!: number;
 
     @Column({ type: 'money', nullable: true })
-    price: string | null;
+    price!: string | null;
 
     @Column({
         type: 'int',
         array: true,
         nullable: true,
     })
-    counts: number[] | null;
+    counts!: number[] | null;
 }

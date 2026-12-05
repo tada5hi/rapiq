@@ -8,10 +8,12 @@
 import type { DataSource } from 'typeorm';
 import { Realm } from '../entity/realm';
 
-export async function createRealmSeed(dataSource: DataSource) : Promise<Realm[]> {
+export async function createRealmSeed(dataSource: DataSource) : Promise<[Realm]> {
     const repository = dataSource.getRepository(Realm);
 
-    return repository.save([
+    const entities = await repository.save([
         { name: 'master' },
     ]);
+
+    return [entities[0]!];
 }

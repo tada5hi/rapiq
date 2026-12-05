@@ -45,7 +45,8 @@
         "test": "vitest --config test/vitest.config.ts --run",
         "test:coverage": "vitest --config test/vitest.config.ts --run --coverage",
         "test:db": "vitest --config test/vitest.config.ts --run .db.spec",
-        "prepublishOnly": "npm run build"
+        "prepublishOnly": "npm run build",
+        "typecheck": "tsc --noEmit -p tsconfig.test.json"
     },
     "author": {
         "name": "Peter Placzek",

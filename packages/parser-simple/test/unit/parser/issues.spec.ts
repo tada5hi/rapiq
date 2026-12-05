@@ -20,7 +20,7 @@ import {
     isParseError,
     preserve,
 } from '@rapiq/core';
-import { flattenIssueItems } from '@ebec/core';
+import { flattenIssueItems, isIssueItem } from '@ebec/core';
 import type { Issue } from '@ebec/core';
 import {
     SimpleFieldsParser,
@@ -91,7 +91,7 @@ const findIssue = (
     issues: readonly Issue[],
     parameter: `${Parameter}`,
     code?: `${ErrorCode}`,
-) => issues.find((issue) => extractIssueParameter(issue) === parameter &&
+) => issues.filter(isIssueItem).find((issue) => extractIssueParameter(issue) === parameter &&
     (typeof code === 'undefined' || issue.code === code));
 
 describe('src/parser: issue traces', () => {
@@ -234,6 +234,7 @@ describe('src/parser: issue traces', () => {
 
             for (const { issues } of results) {
                 expect(issues
+                    .filter(isIssueItem)
                     .filter((issue) => issue.code === ErrorCode.INPUT_INVALID)
                     .map((issue) => [extractIssueParameter(issue), issue.path, issue.received]))
                     .toEqual([
@@ -557,7 +558,7 @@ describe('src/parser: issue traces', () => {
             registry.add(defineSchema<User>({
                 name: 'user',
                 throwOnFailure: true,
-                fields: { allowed: ['id', 'name'], validate: (key) => key !== 'name' },
+                fields: { allowed: ['id', 'name'], validate: (key: string) => key !== 'name' },
             }));
 
             const parser = new SimpleParser(registry);

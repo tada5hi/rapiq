@@ -23,7 +23,7 @@ type Row = {
 describe('relation traversal gating (#1001)', () => {
     const registry = new SchemaRegistry();
 
-    registry.add(defineSchema<Row>({
+    registry.add(defineSchema<Row & { 'realm.name': string }>({
         name: 'user',
         fields: { allowed: ['id'] },
         filters: { allowed: ['id', 'realm.name'] },

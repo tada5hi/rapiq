@@ -16,8 +16,8 @@ import {
     interpretPlan,
     planCondition,
 } from '@rapiq/core';
-import type { MemoryKeySet } from '../../keys';
-import { createKeyResolverSet } from '../../keys';
+import type { MemoryKeyRegistry } from '../../keys';
+import { createKeyResolverRegistry } from '../../keys';
 import type { Predicate } from '../../types';
 import { createBoundPredicate } from './binding';
 import { FiltersCompiler } from './compiler';
@@ -26,28 +26,28 @@ import type { FiltersVisitorOptions } from './types';
 export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisitor<Predicate> {
     protected options : FiltersVisitorOptions;
 
-    protected keyResolvers : MemoryKeySet | undefined;
+    protected keyResolverRegistry : MemoryKeyRegistry | undefined;
 
     /**
      * @param options
-     * @param keys the key resolvers of `options.keyResolvers`, already
+     * @param keyResolverRegistry the key resolvers of `options.keyResolvers`, already
      * checked (shared by a compiled query; experimental).
      */
-    constructor(options: FiltersVisitorOptions = {}, keys?: MemoryKeySet) {
+    constructor(options: FiltersVisitorOptions = {}, keyResolverRegistry?: MemoryKeyRegistry) {
         this.options = options;
 
-        if (keys) {
-            this.keyResolvers = keys;
+        if (keyResolverRegistry) {
+            this.keyResolverRegistry = keyResolverRegistry;
         } else {
             // a resolver compiles its server-authored row restrictions
             // case-sensitively.
-            this.keyResolvers = createKeyResolverSet(
+            this.keyResolverRegistry = createKeyResolverRegistry(
                 options.keyResolvers,
                 (condition) => new FiltersVisitor({ caseSensitive: true }).compile(condition),
             );
 
-            if (this.keyResolvers) {
-                this.keyResolvers.validate();
+            if (this.keyResolverRegistry) {
+                this.keyResolverRegistry.validate();
             }
         }
     }
@@ -82,6 +82,6 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
     }
 
     protected createCompiler() : FiltersCompiler {
-        return new FiltersCompiler(this.keyResolvers);
+        return new FiltersCompiler(this.keyResolverRegistry);
     }
 }

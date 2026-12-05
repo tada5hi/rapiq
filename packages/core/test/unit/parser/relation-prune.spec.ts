@@ -383,7 +383,7 @@ describe('src/parser/relation-prune.ts', () => {
             const output = pruneFiltersByRelations(filters, ['user']);
 
             expect(filterFields(output)).toEqual(['realm_id', 'id']);
-            expect(output.value[0].preserved).toBe(true);
+            expect(output.value[0]?.preserved).toBe(true);
         });
 
         it('preserves rebuilt groups and elemMatch leaves', () => {
@@ -401,8 +401,8 @@ describe('src/parser/relation-prune.ts', () => {
 
             const output = pruneFiltersByRelations(filters, ['user']);
 
-            expect(output.value[0].preserved).toBe(true);
-            expect(output.value[1].preserved).toBe(true);
+            expect(output.value[0]?.preserved).toBe(true);
+            expect(output.value[1]?.preserved).toBe(true);
         });
 
         it('re-applies an unpreserved default naming a rejected relation', () => {

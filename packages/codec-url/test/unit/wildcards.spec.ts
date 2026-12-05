@@ -33,7 +33,7 @@ function buildRegistry(
         name: 'user',
         fields: {
             allowed: ['id', 'attributes.*'],
-            validateMany: (names) => Object.fromEntries(names.map((name) => [name, verdict(name)])),
+            validateMany: (names: string[]) => Object.fromEntries(names.map((name) => [name, verdict(name)])),
         },
         filters: { allowed: ['id', 'attributes.*'] },
         sorts: { allowed: ['id', 'attributes.*'] },

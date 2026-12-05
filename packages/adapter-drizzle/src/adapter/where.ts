@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyResolverSet } from '@rapiq/adapter-kit';
+import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     ConditionPlan,
@@ -183,22 +183,22 @@ export class WhereRenderer {
 
     protected provider : ProviderOptions;
 
-    protected keyResolvers : KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
 
     /**
      * @param metadata
      * @param provider
-     * @param keys the key resolvers of the adapter: a leaf on a key one
+     * @param keyResolverRegistry the key resolvers of the adapter: a leaf on a key one
      * of them claims is rendered by it.
      */
     constructor(
         metadata: IMetadata,
         provider: ProviderOptions,
-        keys?: KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver>,
+        keyResolverRegistry?: KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>,
     ) {
         this.metadata = metadata;
         this.provider = provider;
-        this.keyResolvers = keys;
+        this.keyResolverRegistry = keyResolverRegistry;
     }
 
     /**
@@ -668,11 +668,11 @@ export class WhereRenderer {
      * fragment per leaf cannot express.
      */
     protected resolveKey(absolute: string, ctx: Context) : ResolvedKey<DrizzleKeyResolver> | undefined {
-        if (!this.keyResolvers || ctx.raw) {
+        if (!this.keyResolverRegistry || ctx.raw) {
             return undefined;
         }
 
-        const resolved = this.keyResolvers.resolve(absolute, this.keyContext());
+        const resolved = this.keyResolverRegistry.resolve(absolute, this.keyContext());
 
         if (!resolved.resolver) {
             return undefined;

@@ -6,7 +6,7 @@
  */
 
 import type { IKeyResolver } from '@rapiq/core';
-import { KeyResolverSet } from '../../../src';
+import { KeyResolverRegistry } from '../../../src';
 
 type Context = { paths: string[] };
 
@@ -14,22 +14,22 @@ function claim(name: string) : IKeyResolver<Context> {
     return {
         has: (key, context) => key.name === name && context.paths.includes(key.scope),
         filter: () => undefined,
-        load: () => undefined,
+        planLoads: () => undefined,
         mount: () => undefined,
     };
 }
 
-describe('src/keys/resolver-set', () => {
+describe('src/keys/resolver-registry', () => {
     const locale = claim('locale');
-    const set = new KeyResolverSet([locale], {
+    const keyResolverRegistry = new KeyResolverRegistry([locale], {
         context: () => ({ paths: ['', 'user'] }),
         isRelationPath: (path) => path === 'user',
     });
 
     it('reads a key by the relation paths of the root, in its context', () => {
-        expect(set.resolve('user.locale')).toEqual({ key: { scope: 'user', name: 'locale' }, resolver: locale });
-        expect(set.resolve('user.locale', { paths: [''] })).toEqual({ key: { scope: 'user', name: 'locale' }, resolver: undefined });
-        expect(set.resolve('name')).toEqual({ key: { scope: '', name: 'name' }, resolver: undefined });
+        expect(keyResolverRegistry.resolve('user.locale')).toEqual({ key: { scope: 'user', name: 'locale' }, resolver: locale });
+        expect(keyResolverRegistry.resolve('user.locale', { paths: [''] })).toEqual({ key: { scope: 'user', name: 'locale' }, resolver: undefined });
+        expect(keyResolverRegistry.resolve('name')).toEqual({ key: { scope: '', name: 'name' }, resolver: undefined });
     });
 
     it('asks every resolver to check itself against the list, in the adapter context', () => {
@@ -42,7 +42,7 @@ describe('src/keys/resolver-set', () => {
         };
         const resolvers = [locale, checked];
 
-        new KeyResolverSet(resolvers, { context: () => ({ paths: [''] }), isRelationPath: () => false }).validate();
+        new KeyResolverRegistry(resolvers, { context: () => ({ paths: [''] }), isRelationPath: () => false }).validate();
 
         expect(calls).toEqual([[resolvers, { paths: [''] }]]);
     });

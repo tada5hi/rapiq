@@ -5,6 +5,15 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type {
+    IField,
+    IFilter,
+    IFilters,
+    KeyValidationScope,
+    KeyValidationVerdict,
+    KeyValidationVerdictRecord,
+    ObjectLiteral,
+} from '@rapiq/core';
 import {
     ErrorCode,
     FieldOperator,
@@ -16,14 +25,6 @@ import {
     eq,
     isFilter,
     not,
-} from '@rapiq/core';
-import type {
-    IField,
-    IFilter,
-    IFilters,
-    KeyValidationScope,
-    KeyValidationVerdict,
-    KeyValidationVerdictRecord,
 } from '@rapiq/core';
 import {
     SimpleFieldsParser,
@@ -43,7 +44,7 @@ function buildRegistry(options: {
 } = {}) : SchemaRegistry {
     const registry = new SchemaRegistry();
 
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'user',
         fields: {
             allowed: ['id', 'name', 'attributes.*'],
@@ -60,7 +61,7 @@ function buildRegistry(options: {
         fields: { allowed: ['id', 'name'] },
         filters: { allowed: ['id', 'name'] },
     }));
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'user_role',
         fields: { allowed: ['id'] },
         filters: { allowed: ['id'] },
@@ -236,7 +237,7 @@ describe('wildcard allow-list entries', () => {
             const registry = buildRegistry();
 
             registry.add(defineSchema({ name: 'attributes', fields: { allowed: ['id'] } }));
-            registry.add(defineSchema({
+            registry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 fields: { allowed: ['id', 'name', 'attributes.*'] },
                 relations: {
@@ -247,7 +248,7 @@ describe('wildcard allow-list entries', () => {
                         return false;
                     },
                 },
-            }), { force: true } as any);
+            }));
 
             expect(names(new SimpleFieldsParser(registry).parse('id,attributes', { schema: 'user', throwOnFailure: true })))
                 .toEqual(['id', 'attributes']);
@@ -390,7 +391,7 @@ describe('wildcard allow-list entries', () => {
                     },
                 });
 
-                registry.add(defineSchema({
+                registry.add(defineSchema<ObjectLiteral>({
                     name: 'user_role',
                     fields: {
                         allowed: ['id'],
@@ -398,7 +399,7 @@ describe('wildcard allow-list entries', () => {
                     },
                     relations: { allowed: ['user'] },
                     schemaMapping: { user: 'user' },
-                }), { force: true } as any);
+                }));
 
                 const output = new SimpleFieldsParser(registry).parse(undefined, { schema: 'user_role', throwOnFailure: true });
 
@@ -500,7 +501,7 @@ describe('wildcard allow-list entries', () => {
                         return leaf;
                     },
                 },
-            }), { force: true } as any);
+            }));
 
             const output = leaves(new SimpleFiltersParser(registry).parse(
                 { user: { attributes: { department: 'sales' } } },

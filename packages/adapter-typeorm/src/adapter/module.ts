@@ -12,7 +12,7 @@ import {
     assertKeyUsage,
     isGroupedQuery,
 } from '@rapiq/core';
-import { KeyLoadSet, KeyResolverSet } from '@rapiq/adapter-kit';
+import { KeyLoadSet, KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
@@ -53,7 +53,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * The key resolvers, shared by every sub-adapter and by the filters
      * of the to-many `EXISTS` subquery.
      */
-    protected readonly keyResolvers : KeyResolverSet<TypeormKeyContext, TypeormKeyResolver> | undefined;
+    protected readonly keyResolverRegistry : KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver> | undefined;
 
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
@@ -69,7 +69,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
             return;
         }
 
-        this.keyResolvers = new KeyResolverSet<TypeormKeyContext, TypeormKeyResolver>(options.keyResolvers, {
+        this.keyResolverRegistry = new KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver>(options.keyResolvers, {
             context: () => this.filters.keyContext(),
             isRelationPath: (path) => this.relations.isRelationPath(path),
         });
@@ -77,13 +77,13 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         // a resolver checks its declaration against the builder's
         // metadata and the others once: an owner it cannot resolve, or
         // two key table resolvers serving one name of one owner, say.
-        this.keyResolvers.validate();
+        this.keyResolverRegistry.validate();
 
         // a relation path a resolver claims is loaded, never joined.
-        this.relations.setKeyResolvers(this.keyResolvers);
-        this.fields.setKeyResolvers(this.keyResolvers);
-        this.filters.setKeyResolvers(this.keyResolvers);
-        this.sorts.setKeyResolvers(this.keyResolvers);
+        this.relations.setKeyResolverRegistry(this.keyResolverRegistry);
+        this.fields.setKeyResolverRegistry(this.keyResolverRegistry);
+        this.filters.setKeyResolverRegistry(this.keyResolverRegistry);
+        this.sorts.setKeyResolverRegistry(this.keyResolverRegistry);
     }
 
     /**
@@ -122,10 +122,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keyResolvers } = this;
+        const { keyResolverRegistry } = this;
 
-        if (keyResolvers) {
-            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
+        if (keyResolverRegistry) {
+            assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));
         }
 
         if (options.clear ?? true) {
@@ -188,7 +188,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * root entities, each mounted by its resolver.
      */
     protected buildHydrate() : TypeormAdapterOutput['hydrate'] {
-        if (!this.keyResolvers) {
+        if (!this.keyResolverRegistry) {
             return async () => {};
         }
 
@@ -439,12 +439,12 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const relations = new RelationsAdapter(queryBuilder, this.options.relations);
 
-        relations.setKeyResolvers(this.keyResolvers);
+        relations.setKeyResolverRegistry(this.keyResolverRegistry);
 
         const filters = new FiltersAdapter(queryBuilder, relations);
 
         // claimed keys correlate with this builder's own alias.
-        filters.setKeyResolvers(this.keyResolvers);
+        filters.setKeyResolverRegistry(this.keyResolverRegistry);
 
         query.filters.accept(new FiltersVisitor(filters, { caseSensitive: options.caseSensitive }));
 

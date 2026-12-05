@@ -5,12 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { Fields } from '@rapiq/core';
+import type { IFields } from '@rapiq/core';
 import { registry } from '../../data/schema';
 import { SimpleFieldsParser } from '../../../src';
 
 class FieldsSimpleInterpreter {
-    interpret(input: Fields): string[] {
+    interpret(input: IFields): string[] {
         return input.value.map((input) => input.name);
     }
 }
