@@ -92,7 +92,7 @@ describe('src/adapter/key-value', () => {
                 {
                     scope: '', 
                     name: 'attributes.tokenUrl', 
-                    exclude: true, 
+                    excluded: true,
                 },
             ],
             scopes: [],
@@ -105,6 +105,27 @@ describe('src/adapter/key-value', () => {
             sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2',
             params: [1, 'internal'],
         });
+
+        const records : ObjectLiteral[] = [{ id: 1 }];
+
+        resolver.mount(records, {
+            load: load!,
+            rows: [
+                {
+                    user_id: 1,
+                    name: 'clientId',
+                    value: 'a',
+                },
+                {
+                    user_id: 1,
+                    name: 'tokenUrl',
+                    value: 'secret',
+                },
+            ],
+            parentOf: (record: ObjectLiteral) => record.id,
+        });
+
+        expect(records).toEqual([{ id: 1, attributes: { clientId: 'a' } }]);
     });
 
     it('mounts a load onto the records of its scope', () => {
