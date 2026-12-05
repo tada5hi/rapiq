@@ -224,7 +224,7 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, c
 | A key below a column, such as a JSON map column (`fields=prefs.theme`, also in a filter or a sort) | `featureUnsupported('fields:map-key')` / `filters:map-key` / `sorts:map-key`, with an issue trace (a 400): read the column whole (`fields=prefs`) or serve its keys through a resolver |
 | A served key in `groups` or `aggregates` | `featureUnsupported('groups:key-resolver')` / `featureUnsupported('aggregates:key-resolver')`, with an issue trace (a 400) |
 | A [field condition](#field-visibility-gates) reading a served key as an operand, whether or not that key is selected too | `featureUnsupported('fields:condition-key-resolver')`, without an issue trace (a 500: the condition is the server's own) |
-| An include naming a served key, of the root or below a relation (`include=attributes`, `user.attributes`; a prefix being no relation; read it with `fields=attributes`) | `featureUnsupported('relations:key-resolver')`, with an issue trace (a 400) |
+| An include naming a served key, of the root or below a relation (`include=attributes`, `user.attributes`; a prefix being no relation; read it with `fields=+attributes`) | `featureUnsupported('relations:key-resolver')`, with an issue trace (a 400) |
 | A served key inside an `elemMatch` interior | `featureUnsupported('filters:key-resolver-elem-match')`, with an issue trace (a 400) |
 | A filter on a served prefix itself (`filter[attributes]=x`, the whole map being no single row) | `featureUnsupported('filters:key-resolver-prefix')`, with an issue trace (a 400) |
 | A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
@@ -232,7 +232,7 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, c
 
 ### A served prefix is no relation {#key-value-relations}
 
-A prefix is read whole through the fieldset (`fields=attributes`), never through an include: `include=attributes` is refused by the parsers when the schema declares `'attributes.*'`, and by the adapter otherwise (`relations:key-resolver`, see above). That holds when `User.attributes` is a real `@OneToMany` to the rows too: the prefix reads those rows as a map, and the relation is no longer joined. The former `relations.keyValue` declaration is gone; see the [migration note](/guide/relations#key-value-relations).
+A prefix is read whole through the fieldset, never through an include: `fields=+attributes` adds the map to the default projection, `fields=attributes` reads it alone. `include=attributes` is refused by the parsers when the schema declares `'attributes.*'`, and by the adapter otherwise (`relations:key-resolver`, with an issue trace at the include, a 400; see above). That holds when `User.attributes` is a real `@OneToMany` to the rows too: the prefix reads those rows as a map, and the relation is no longer joined. The former `relations.keyValue` declaration is gone; see the [migration note](/guide/relations#key-value-relations).
 
 ### Limits
 
