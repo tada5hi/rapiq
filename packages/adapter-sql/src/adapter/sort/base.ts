@@ -6,7 +6,7 @@ import type { ISortsAdapter } from './types';
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyResolverSet } from '@rapiq/adapter-kit';
+import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { SortDirection } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
 import { parseField } from '../../helpers';
@@ -17,7 +17,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
 
     protected value : Record<string, `${SortDirection}`>;
 
-    protected keyResolvers : KeyResolverSet<any, any> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<any, any> | undefined;
 
     // -----------------------------------------------------------
 
@@ -66,8 +66,8 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      *
      * @experimental
      */
-    setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
-        this.keyResolvers = keys;
+    setKeyResolverRegistry(keyResolverRegistry: KeyResolverRegistry<any, any> | undefined) {
+        this.keyResolverRegistry = keyResolverRegistry;
     }
 
     /**
@@ -76,7 +76,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      * key), as `execute()` refuses it before the walk.
      */
     add(input: string, value: `${SortDirection}`) {
-        if (this.keyResolvers && this.keyResolvers.resolve(input).resolver) {
+        if (this.keyResolverRegistry && this.keyResolverRegistry.resolve(input).resolver) {
             throw AdapterError.keyResolverUnsupported('sorts', input);
         }
 

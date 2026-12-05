@@ -37,7 +37,7 @@ keys stored as `(name, value)` rows of a side table.
 
 | Export | Rule |
 |---|---|
-| `KeyResolverSet` | the key resolvers of one adapter, a key read by the relation paths it knows, longest first |
+| `KeyResolverRegistry` | the key resolvers of one adapter, a key read by the relation paths it knows, longest first |
 | `KeyLoad` / `KeyLoaded` / `KeyLoadPlan` / `KeyLoadSet` | the generic load shape, what `mount` receives, and the loads of one record read: parent ids per scope, the merge through each load's resolver, and the parent keys appended only for the loads, stripped after the last one |
 | `normalizeParentKey` / `collectScopeRecords` | parent ids compared in one form; the records a relation path reaches |
 | `defineKeyValueSource(options)` | a source of `keys` (flat names) or a `prefix` (a wildcard map), its `name` / `value` columns, row `condition`, `decode` and `encode` |

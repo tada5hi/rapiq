@@ -99,7 +99,7 @@ describe('key-value table filters', () => {
 
     const render = (condition: ICondition, caseSensitive?: boolean) => {
         visitor = new FiltersVisitor(adapter, { caseSensitive });
-        condition.accept(visitor);
+        visitor.visitFilter(condition);
 
         return adapter.getQueryAndParameters();
     };

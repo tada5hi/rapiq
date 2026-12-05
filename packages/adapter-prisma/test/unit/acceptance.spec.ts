@@ -28,6 +28,7 @@ const records : User[] = [
         email: 'caleb.barrows@gmail.com',
         age: 18,
         address: 'Hogwarts',
+        created_at: null,
         realm_id: null,
         realm: null,
         items: [],
@@ -39,6 +40,7 @@ const records : User[] = [
         email: 'ashton.nel@gmail.com',
         age: 60,
         address: null,
+        created_at: null,
         realm_id: 1,
         realm: {
             id: 1,
@@ -49,6 +51,8 @@ const records : User[] = [
             id: 1,
             title: 'book',
             color: 'red',
+            realm_id: null,
+            realm: null,
         }],
     },
 ];

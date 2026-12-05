@@ -8,11 +8,13 @@
 import type { DataSource } from 'typeorm';
 import { Role } from '../entity/role';
 
-export async function createRoleSeed(dataSource: DataSource) : Promise<Role[]> {
+export async function createRoleSeed(dataSource: DataSource) : Promise<[Role, Role]> {
     const repository = dataSource.getRepository(Role);
 
-    return repository.save([
+    const entities = await repository.save([
         { name: 'admin', displayName: 'Administrator' },
         { name: 'moderator' },
     ]);
+
+    return [entities[0]!, entities[1]!];
 }

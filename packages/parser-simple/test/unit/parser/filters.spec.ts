@@ -541,7 +541,7 @@ describe('src/filter/index.ts', () => {
 
         const error = FiltersParseError.keyPathNotPermitted('bar');
 
-        expect(() => parseFlat({ 'bar.bar': 1 }, {
+        expectRejected(() => parseFlat({ 'bar.bar': 1 }, {
             schema,
             relations: new Relations([
                 new Relation('user'),
@@ -552,7 +552,7 @@ describe('src/filter/index.ts', () => {
     it('should throw on non allowed key which is not covered by a relation', async () => {
         const error = FiltersParseError.keyNotPermitted('bar');
 
-        expect(() => parseFlat({ 'realm.bar': 1 }, {
+        expectRejected(() => parseFlat({ 'realm.bar': 1 }, {
             schema: 'user',
             relations: new Relations([
                 new Relation('realm'),

@@ -27,7 +27,7 @@ function buildRegistry() : SchemaRegistry {
         sort: { allowed: ['id'] },
         relations: {
             allowed: ['user'],
-            validate: (name, context) => context.permissions.includes(`${name}_read`),
+            validate: (name: string, context: Actor) => context.permissions.includes(`${name}_read`),
         },
         schemaMapping: { user: 'user' },
     }));
@@ -207,7 +207,7 @@ describe('decode() honours relations.validate for auto-joined paths (#815)', () 
                 filters: { allowed: ['id'] },
                 relations: {
                     allowed: ['user'],
-                    validate: async (name, context) => context.permissions.includes(`${name}_read`),
+                    validate: async (name: string, context: Actor) => context.permissions.includes(`${name}_read`),
                 },
                 schemaMapping: { user: 'user' },
             }));

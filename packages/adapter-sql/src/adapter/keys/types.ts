@@ -8,9 +8,9 @@
 import type { KeyLoad, KeyLoaded } from '@rapiq/adapter-kit';
 import type {
     IKeyResolver,
-    KeyRead,
     MaybeAsync,
     ObjectLiteral,
+    ScopedKey,
 } from '@rapiq/core';
 import type { FiltersBaseAdapter } from '../filters';
 
@@ -104,9 +104,9 @@ export type SqlLoadStatement = {
 };
 
 /**
- * A key of the request a resolver claims, as its load reads it.
+ * A requested key paired with the resolver claiming it.
  */
-export type KeyResolverRead<RESOLVER = IKeyResolver<any, any, any, any>> = {
+export type KeyClaim<RESOLVER = IKeyResolver<any, any, any, any>> = {
     resolver: RESOLVER,
-    read: KeyRead,
+    key: ScopedKey,
 };

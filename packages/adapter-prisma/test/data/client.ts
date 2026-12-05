@@ -10,6 +10,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Prisma } from '../../node_modules/.prisma-test-client/index.js';
 import type { Provider } from '../../src';
 import type { User } from './type';
 
@@ -24,7 +25,7 @@ import type { User } from './type';
  */
 export type TestDatabase = {
     client: any,
-    datamodel: { models: any[] },
+    datamodel: typeof Prisma.dmmf.datamodel,
     provider: `${Provider}`,
     destroy: () => Promise<void>,
 };
@@ -106,15 +107,20 @@ export async function createDatabase(records: User[]) : Promise<TestDatabase> {
     const directory = mkdtempSync(join(tmpdir(), 'rapiq-prisma-'));
     const url = resolveUrl(provider, directory);
 
-    const generated = provider === 'sqlite' ?
-        await import('../../node_modules/.prisma-test-client/index.js') :
-        await import('../../node_modules/.prisma-test-client-postgres/index.js');
+    let client : TestDatabase['client'];
+    let datamodel : TestDatabase['datamodel'];
 
-    const adapter = provider === 'sqlite' ?
-        new PrismaBetterSqlite3({ url }) :
-        new PrismaPg(url);
+    if (provider === 'sqlite') {
+        const generated = await import('../../node_modules/.prisma-test-client/index.js');
 
-    const client = new generated.PrismaClient({ adapter });
+        client = new generated.PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
+        datamodel = generated.Prisma.dmmf.datamodel;
+    } else {
+        const generated = await import('../../node_modules/.prisma-test-client-postgres/index.js');
+
+        client = new generated.PrismaClient({ adapter: new PrismaPg(url) });
+        datamodel = generated.Prisma.dmmf.datamodel;
+    }
 
     for (const statement of DDL) {
         await client.$executeRawUnsafe(statement);
@@ -163,7 +169,7 @@ export async function createDatabase(records: User[]) : Promise<TestDatabase> {
 
     return {
         client,
-        datamodel: generated.Prisma.dmmf.datamodel,
+        datamodel,
         provider,
         destroy: async () => {
             await client.$disconnect();

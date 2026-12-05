@@ -31,7 +31,7 @@ describe('map column entries', () => {
     it('should project a key of the map', () => {
         const project = compileFields(new Fields([new Field('attributes.department')]));
 
-        expect(project(rows[0])).toEqual({ attributes: { department: 'sales' } });
+        expect(project(rows[0]!)).toEqual({ attributes: { department: 'sales' } });
     });
 
     it('should document how a dotted key resolves', () => {

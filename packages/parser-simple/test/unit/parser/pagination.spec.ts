@@ -10,12 +10,12 @@ import {
     PaginationParseError,
     defineSchema,
 } from '@rapiq/core';
-import type { Pagination } from '@rapiq/core';
+import type { IPagination } from '@rapiq/core';
 import { SimplePaginationParser } from '../../../src';
 import { expectRejected } from '../../data';
 
 class PaginationSimpleInterpreter {
-    interpret(input: Pagination): { limit?: number; offset?: number } {
+    interpret(input: IPagination): { limit?: number; offset?: number } {
         const output : {
             limit?: number,
             offset?: number

@@ -18,6 +18,7 @@ import {
     Sort,
     SortDirection,
     Sorts,
+    and,
     eq,
     inArray,
 } from '@rapiq/core';
@@ -198,7 +199,7 @@ describe('src/grouped/module.ts', () => {
 
 
         it('should filter records before grouping, honouring caseSensitive', () => {
-            const query = grouped([column('scope')], [count()], { filters: eq('scope', 'user') });
+            const query = grouped([column('scope')], [count()], { filters: and(eq('scope', 'user')) });
 
             expect(applyGroupedQuery(query, events).data).toEqual([
                 { scope: 'User', count: 1 },
@@ -212,7 +213,7 @@ describe('src/grouped/module.ts', () => {
         it('should ignore relations', () => {
             const query = grouped([column('scope')], [count()], {
                 relations: new Relations([new Relation('realm')]),
-                filters: eq('realmId', 'r1'),
+                filters: and(eq('realmId', 'r1')),
             });
 
             expect(applyGroupedQuery(query, events).data).toEqual([
@@ -265,7 +266,7 @@ describe('src/grouped/module.ts', () => {
         });
 
         it('should answer the issue request with one row per bucket, scope and name', () => {
-            const query = grouped([bucket('createdAt', 'day'), column('scope'), column('name')], [count()], { filters: inArray('realmId', ['r1', null]) });
+            const query = grouped([bucket('createdAt', 'day'), column('scope'), column('name')], [count()], { filters: and(inArray('realmId', ['r1', null])) });
 
             expect(applyGroupedQuery(query, events).data).toEqual([
                 {
@@ -416,7 +417,7 @@ describe('src/grouped/module.ts', () => {
         });
 
         it('should answer one row without groups even over zero records', () => {
-            const query = grouped([], [count(), sum('amount')], { filters: eq('realmId', 'none') });
+            const query = grouped([], [count(), sum('amount')], { filters: and(eq('realmId', 'none')) });
 
             expect(applyGroupedQuery(query, events).data).toEqual([{ count: 0, sumAmount: null }]);
             expect(applyGroupedQuery(grouped([], [count()]), []).total).toEqual(1);

@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { KeyResolverSet } from '@rapiq/adapter-kit';
+import { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { FiltersAdapter, SqlKeyResolver } from '../../../src';
 
 /**
@@ -13,7 +13,7 @@ import type { FiltersAdapter, SqlKeyResolver } from '../../../src';
  * `Adapter` shares its own.
  */
 export function withKeyResolvers<T extends FiltersAdapter>(filters: T, resolvers: SqlKeyResolver[]) : T {
-    filters.setKeyResolvers(new KeyResolverSet(resolvers, {
+    filters.setKeyResolverRegistry(new KeyResolverRegistry(resolvers, {
         context: () => filters.keyContext(),
         isRelationPath: () => true,
     }));

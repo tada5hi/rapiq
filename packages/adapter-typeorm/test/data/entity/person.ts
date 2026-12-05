@@ -32,10 +32,10 @@ import {
 @Entity()
 export class Person {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 64 })
-    name: string;
+    name!: string;
 }
 
 @ChildEntity('lead')
@@ -45,7 +45,7 @@ export class Lead extends Person {
         length: 64, 
         nullable: true, 
     })
-    company: string | null;
+    company!: string | null;
 }
 
 /**
@@ -55,20 +55,20 @@ export class Lead extends Person {
 @Entity()
 export class PersonSetting {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 
     @Column({ name: 'person_id', type: 'int' })
-    personId: number;
+    personId!: number;
 
     @ManyToOne(() => Person, { onDelete: 'CASCADE' })
     @JoinColumn({ name: 'person_id' })
-    person: Relation<Person>;
+    person!: Relation<Person>;
 }
 
 /**
@@ -77,41 +77,41 @@ export class PersonSetting {
 @Entity()
 export class LeadScore {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 
     @Column({ name: 'lead_id', type: 'int' })
-    leadId: number;
+    leadId!: number;
 
     @ManyToOne(() => Lead, { onDelete: 'CASCADE' })
     @JoinColumn({ name: 'lead_id' })
-    lead: Relation<Lead>;
+    lead!: Relation<Lead>;
 }
 
 @Entity()
 export class Deal {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 64 })
-    title: string;
+    title!: string;
 
     @Column({ type: 'int', nullable: true })
-    person_id: number | null;
+    person_id!: number | null;
 
     @ManyToOne(() => Person, { nullable: true })
     @JoinColumn({ name: 'person_id' })
-    person: Relation<Person> | null;
+    person!: Relation<Person> | null;
 
     @Column({ type: 'int', nullable: true })
-    lead_id: number | null;
+    lead_id!: number | null;
 
     @ManyToOne(() => Lead, { nullable: true })
     @JoinColumn({ name: 'lead_id' })
-    lead: Relation<Lead> | null;
+    lead!: Relation<Lead> | null;
 }

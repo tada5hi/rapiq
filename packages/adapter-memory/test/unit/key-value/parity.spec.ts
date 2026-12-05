@@ -52,7 +52,7 @@ describe('key resolver parity (memory)', () => {
 
 describe('projectKeyResolverParityRecords', () => {
     it('should keep a map the resolver mounted, and anything else as it is', () => {
-        const parityCase = { root: 'users', input: { fields: ['id', 'attributes'] } } as const;
+        const parityCase : Pick<KeyResolverParityCase, 'root' | 'input'> = { root: 'users', input: { fields: ['id', 'attributes'] } };
 
         expect(projectKeyResolverParityRecords([{ id: 1, attributes: {} }], parityCase)).toEqual([{ id: 1, attributes: {} }]);
 

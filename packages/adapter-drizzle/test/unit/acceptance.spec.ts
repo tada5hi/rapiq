@@ -6,7 +6,7 @@
  */
 
 import { createURLCodec } from '@rapiq/codec-url';
-import type { FindManyConfig } from '../../src';
+import type { FindManyConfig, Provider } from '../../src';
 import { DrizzleAdapter } from '../../src';
 import { createAdapterOptions, createRegistry } from '../data';
 import { records } from '../data/records';
@@ -17,7 +17,7 @@ import { createEngine } from '../data/engine';
  * repository takes raw client input, validates it against a schema
  * and hands the result to drizzle.
  */
-function createUserRepository(provider = 'pg') {
+function createUserRepository(provider: `${Provider}` = 'pg') {
     const codec = createURLCodec(createRegistry());
     const adapter = new DrizzleAdapter(createAdapterOptions({ provider }));
 

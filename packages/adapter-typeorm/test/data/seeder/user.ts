@@ -8,10 +8,10 @@
 import type { DataSource } from 'typeorm';
 import { User } from '../entity/user';
 
-export async function createUserSeed(dataSource: DataSource) : Promise<User[]> {
+export async function createUserSeed(dataSource: DataSource) : Promise<[User, User]> {
     const repository = dataSource.getRepository(User);
 
-    return repository.save([
+    const entities = await repository.save([
         {
             first_name: 'Caleb',
             last_name: 'Barrows',
@@ -28,4 +28,6 @@ export async function createUserSeed(dataSource: DataSource) : Promise<User[]> {
             external_id: '5b1d3c4e-8f2a-4b6c-9d0e-1f2a3b4c5d6e',
         },
     ]);
+
+    return [entities[0]!, entities[1]!];
 }

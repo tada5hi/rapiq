@@ -91,7 +91,7 @@ No AI-attribution trailers in commits, issues, or PRs (see AGENTS.md).
 
 ## TypeScript
 
-- Base config from `@tada5hi/tsconfig`. Per package: `tsconfig.json` (src + test, includes `vitest/globals` types — for editor & ESLint) and `tsconfig.build.json` (src-only — used by `build:types`' `tsc --noEmit` and by tsdown).
+- `tsconfig.base.json` holds shared options from `@tada5hi/tsconfig`. Root and package `tsconfig.json` files serve the IDE and ESLint, with `@rapiq/*` source mappings. Package IDE configs inherit the workspace file set so Find Usages reaches other packages. `tsconfig.build.json` (src), `tsconfig.test.json` (src + test), and core's public declaration check extend the base directly, preserving package-export resolution through `dist/`.
 - Heavy use of recursive conditional types for typed key paths (`NestedKeys<T>`, depth-limited to avoid infinite recursion) — be careful when touching `packages/core/src/types.ts`; small changes can explode type-check time.
 - TypeScript 6 at the root.
 
@@ -102,8 +102,8 @@ No AI-attribution trailers in commits, issues, or PRs (see AGENTS.md).
 
 ## Release Process
 
-- **release-please** (`release-please-config.json`, manifest-driven) manages the query-pipeline packages (core, parsers, codec, adapters) as one linked version group. `@rapiq/cache` and `@rapiq/cache-redis` are experimental and sit outside that group on their own `0.x` line, so a breaking cache change bumps only their minor and never the group major (`bump-minor-pre-major`), and a feature bumps their patch (`bump-patch-for-minor-pre-major`). It is currently in `prerelease: true` / `beta` mode, emits component-qualified tags, and updates internal peer dependency ranges through the node-workspace plugin.
-- `release-as: 2.0.0-beta.0` bootstraps the first v2 beta. Remove that one-time override immediately after the beta release PR is merged so subsequent betas increment normally.
+- **release-please** (`release-please-config.json`, manifest-driven) manages the query-pipeline packages (core, parsers, codec, backend adapters) as one linked version group. The experimental `@rapiq/adapter-kit`, `@rapiq/cache` and `@rapiq/cache-redis` sit outside that group on independent `0.x` lines: breaking changes bump their minor (`bump-minor-pre-major`), and features bump their patch (`bump-patch-for-minor-pre-major`). Releases use component-qualified tags, and the node-workspace plugin updates internal peer dependency ranges.
+- `packages/adapter-kit` has a one-time `release-as: 0.1.0` override to start its independent version line. Remove the override immediately after that release PR is merged so subsequent releases advance from `0.1.0`.
 - Every public package publishes with npm access `public` and dist-tag `beta`; a prerelease must never update npm's `latest` tag.
 - The private `@rapiq/docs` workspace keeps its internal `@rapiq/*` build inputs in `devDependencies` with `*` ranges. This ensures clean installs always link the current workspaces across major/prerelease bumps without adding docs tooling to the production audit.
 - Release workflow: `.github/workflows/release.yml` runs on `master`. After release-please creates releases it installs, builds, lints, runs coverage, uploads coverage, and only then publishes. General CI runs on `develop`, `master`, `next`, `beta`, `alpha`.

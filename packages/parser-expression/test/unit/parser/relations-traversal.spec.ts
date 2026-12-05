@@ -5,13 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { IFilters, KeyValidationScope, ObjectLiteral } from '@rapiq/core';
 import {
     ErrorCode,
     SchemaRegistry,
     defineFiltersSchema,
     defineSchema,
 } from '@rapiq/core';
-import type { IFilters, KeyValidationScope } from '@rapiq/core';
 import { expectRejected } from '../../data';
 import { ExpressionFiltersParser, ExpressionParser } from '../../../src';
 
@@ -44,7 +44,7 @@ function buildRegistry(
         relations: { allowed: ['realm', 'items'], validate },
         schemaMapping: { items: 'item', realm: 'realm' },
     }));
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'item',
         filters: { allowed: ['id'] },
         relations: { allowed: ['realm'] },
@@ -304,7 +304,7 @@ function buildArrayRegistry(
 ) : SchemaRegistry {
     const registry = new SchemaRegistry();
 
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'post',
         relations: { allowed: ['cover'], ...(validate ? { validate } : {}) },
         filters: {

@@ -207,7 +207,10 @@ describe('cross-adapter parity for deep relation chains', () => {
         const filters = new Filters(FilterCompoundOperator.AND, [condition]);
         const { config } = adapter.execute(new Query({ filters }));
 
-        const found = await createDeepEngine().query[table].findMany(config);
+        const database = createDeepEngine();
+        const found = table === 'items' ?
+            await database.query.items.findMany(config) :
+            await database.query.parents.findMany(config);
         const engine = found.map((row) => row.id).sort((a, b) => a - b);
         const memory = records
             .filter(compileFilters(condition))

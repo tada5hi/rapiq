@@ -73,7 +73,6 @@ describe('src/error/*.ts', () => {
         // a group says nothing the leaves below it do not, and every leaf
         // already knows its absolute position
         expect(formatIssues([defineIssueGroup({
-            parameter: Parameter.FILTERS,
             path: ['items'],
             message: 'The relation items is not permitted.',
             issues: [leaf],

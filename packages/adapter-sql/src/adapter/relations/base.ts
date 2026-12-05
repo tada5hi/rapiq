@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyResolverSet } from '@rapiq/adapter-kit';
+import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { RelationAliasFn } from '../../helpers';
 import { AdapterError } from '@rapiq/core';
 import { buildRelationAlias, splitFirst } from '../../helpers';
@@ -41,7 +41,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
 
     protected relationAlias : RelationAliasFn;
 
-    protected keyResolvers : KeyResolverSet<any, any> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<any, any> | undefined;
 
     // -----------------------------------------------------------
 
@@ -57,8 +57,8 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
      *
      * @experimental
      */
-    setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
-        this.keyResolvers = keys;
+    setKeyResolverRegistry(keyResolverRegistry: KeyResolverRegistry<any, any> | undefined) {
+        this.keyResolverRegistry = keyResolverRegistry;
     }
 
     // -----------------------------------------------------------
@@ -110,7 +110,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
         // that is never joined, so it is refused rather than answered
         // with a join that did not happen. An include of one is refused
         // before (`assertKeyUsage()`).
-        if (this.keyResolvers && this.keyResolvers.resolve(relation).resolver) {
+        if (this.keyResolverRegistry && this.keyResolverRegistry.resolve(relation).resolver) {
             throw AdapterError.featureUnsupported('relations:key-resolver-join');
         }
 

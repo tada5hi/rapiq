@@ -8,9 +8,9 @@
 import type {
     IField,
     IQuery,
-    KeyRead,
     MaybeAsync,
     ObjectLiteral,
+    ScopedKey,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -20,7 +20,7 @@ import {
     isObject,
     isPromiseLike,
 } from '@rapiq/core';
-import type { KeyResolverSet } from '../keys';
+import type { KeyResolverRegistry } from '../keys';
 import { collectScopeRecords } from '../keys';
 import type {
     KeyRelationHydrate,
@@ -28,9 +28,9 @@ import type {
     KeyRelationResolver,
 } from './types';
 
-type KeyResolverRead<RESOLVER> = {
+type KeyClaim<RESOLVER> = {
     resolver: RESOLVER,
-    read: KeyRead,
+    key: ScopedKey,
 };
 
 function join(base: string, path: string) : string {
@@ -68,13 +68,13 @@ function pickScope(name: string) : string {
  * it.
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
-    keys: KeyResolverSet<CONTEXT, RESOLVER>,
+    keyResolverRegistry: KeyResolverRegistry<CONTEXT, RESOLVER>,
     query: Pick<IQuery, 'fields'>,
     relationPaths: string[],
     isSelected: (scope: string, relation: string) => boolean = () => false,
 ) : KeyRelationLoadItem<RESOLVER>[] {
     const fields = query.fields.value as IField[];
-    const reads : KeyResolverRead<RESOLVER>[] = [];
+    const keyClaims : KeyClaim<RESOLVER>[] = [];
     const narrowed = new Set<string>();
     // the paths a field condition reads, from the record its field is
     // read from.
@@ -82,7 +82,7 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
     for (const field of fields) {
         const exclude = field.operator === FieldOperator.EXCLUDE;
-        const { key, resolver } = keys.resolve(field.name);
+        const { key, resolver } = keyResolverRegistry.resolve(field.name);
 
         if (field.condition && !exclude) {
             const scope = resolver ? key.scope : pickScope(field.name);
@@ -95,11 +95,11 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
         }
 
         if (resolver) {
-            reads.push({
+            keyClaims.push({
                 resolver,
-                read: {
+                key: {
                     ...key,
-                    ...(exclude ? { exclude: true } : {}),
+                    ...(exclude ? { excluded: true } : {}),
                     ...(field.nameSuffixCondition ? { nameSuffixCondition: field.nameSuffixCondition } : {}),
                 },
             });
@@ -120,12 +120,12 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
     const items : KeyRelationLoadItem<RESOLVER>[] = [];
 
-    for (const resolver of keys.resolvers) {
-        const request = reads
-            .filter((item) => item.resolver === resolver)
-            .map((item) => item.read);
+    for (const resolver of keyResolverRegistry.resolvers) {
+        const keys = keyClaims
+            .filter((keyClaim) => keyClaim.resolver === resolver)
+            .map((keyClaim) => keyClaim.key);
 
-        for (const load of resolver.load({ keys: request, scopes }, keys.context())) {
+        for (const load of resolver.load({ keys, scopes }, keyResolverRegistry.context())) {
             if (requests(join(load.scope, load.relation)) || isSelected(load.scope, load.relation)) {
                 throw AdapterError.featureUnsupported('key-value:relation-selected');
             }

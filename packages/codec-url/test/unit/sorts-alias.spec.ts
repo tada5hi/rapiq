@@ -24,7 +24,7 @@ describe('src/module.ts', () => {
     });
 
     it('should round-trip a sorted query', () => {
-        const query = codec.decode(codec.encode(defineQuery({ sorts: '-id' })));
+        const query = codec.decode(codec.encode(defineQuery({ sorts: '-id' }))!)!;
 
         expect(query.sorts.value.map((el) => [el.name, el.operator]))
             .toEqual([['id', 'DESC']]);

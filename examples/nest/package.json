@@ -9,7 +9,8 @@
         "build": "npm run build:types && tsc -p tsconfig.build.json --noEmit false --outDir dist",
         "start": "node dist/main.js",
         "test": "vitest --config test/vitest.config.ts --run",
-        "test:coverage": "vitest --config test/vitest.config.ts --run"
+        "test:coverage": "vitest --config test/vitest.config.ts --run",
+        "typecheck": "tsc --noEmit -p tsconfig.test.json"
     },
     "devDependencies": {
         "@nestjs/common": "^12.6.3",

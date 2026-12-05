@@ -192,7 +192,7 @@ describe('src/schema/**/describe', () => {
     });
 
     it('should clone the sort allow-list', () => {
-        const schema = defineSchema<User>({ sort: { allowed: ['realm.id', 'id'] } });
+        const schema = defineSchema({ sort: { allowed: ['realm.id', 'id'] } });
 
         const output = schema.describe();
 

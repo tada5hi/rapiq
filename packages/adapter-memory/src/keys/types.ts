@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoad, KeyLoaded, KeyResolverSet } from '@rapiq/adapter-kit';
+import type { KeyLoad, KeyLoaded, KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { ICondition, IKeyResolver, ObjectLiteral } from '@rapiq/core';
 import type { Predicate } from '../types';
 
@@ -54,6 +54,6 @@ export type MemoryKeyResolver = IKeyResolver<MemoryKeyContext, MemoryKeyFragment
  * evaluation of it runs (see `MemoryKeyContext.memo`). Not part of the
  * package's exports.
  */
-export type MemoryKeySet = KeyResolverSet<MemoryKeyContext, MemoryKeyResolver> & {
+export type MemoryKeyRegistry = KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver> & {
     evaluate<R>(fn: () => R): R,
 };

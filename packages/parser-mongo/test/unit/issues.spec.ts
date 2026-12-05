@@ -6,6 +6,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { flattenIssueItems } from '@ebec/core';
 import {
     ErrorCode,
     ErrorMessage,
@@ -33,6 +34,7 @@ const buildRegistry = (throwOnFailure?: boolean) => {
     registry.add(defineSchema<Row>({
         name: 'row',
         throwOnFailure,
+        // @ts-expect-error Exercise runtime relation-array allow-lists rejected by typed leaf keys.
         filters: { allowed: ['id', 'name', 'items'] },
         relations: { allowed: ['items'] },
         schemaMapping: { items: 'item' },
@@ -107,7 +109,7 @@ describe('src/parameter/filters: issue traces', () => {
                     path: ['items', 'profile', 'id'],
                     received: { $size: -1 },
                 });
-                expect(parsed.issues[0]?.received).toBe(offending);
+                expect(flattenIssueItems(parsed.issues)[0]?.received).toBe(offending);
             }
         }
     });
@@ -140,8 +142,8 @@ describe('src/parameter/filters: issue traces', () => {
             expect((parsed.cause as FiltersParseError).code).toBe(ErrorCode.KEY_VALUE_INVALID);
             expect(parsed.issues).toHaveLength(1);
             expect(parsed.issues[0]?.path).toEqual(['items', 'profile', 'id']);
-            expect(parsed.issues[0]?.received).toBe(offending);
-            expect(parsed.issues[0]?.received).toEqual({ $size: -1 });
+            expect(flattenIssueItems(parsed.issues)[0]?.received).toBe(offending);
+            expect(flattenIssueItems(parsed.issues)[0]?.received).toEqual({ $size: -1 });
         }
     });
 
@@ -177,7 +179,7 @@ describe('src/parameter/filters: issue traces', () => {
             expect(error).toBe(traced);
             expect(traced.issues).toHaveLength(1);
             expect(traced.issues[0]?.path).toEqual(['existing']);
-            expect(traced.issues[0]?.received).toBe(received);
+            expect(flattenIssueItems(traced.issues)[0]?.received).toBe(received);
         }
     });
 
@@ -368,6 +370,7 @@ describe('src/parameter/filters: issue traces', () => {
 
         registry.add(defineSchema<Row>({
             name: 'row',
+            // @ts-expect-error Exercise runtime relation-array allow-lists rejected by typed leaf keys.
             filters: { allowed: ['id', 'items'] },
             schemaMapping: { items: 'item' },
         }));

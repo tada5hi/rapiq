@@ -14,15 +14,15 @@ import {
 @Entity()
 export class RoleDetail {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ nullable: true })
-    description: string;
+    description!: string;
 
     @Column({
         name: 'internal_note',
         nullable: true,
         type: 'varchar',
     })
-    internalNote: string | null;
+    internalNote!: string | null;
 }

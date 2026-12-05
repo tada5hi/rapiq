@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { IFilter, IFilters, ObjectLiteral } from '@rapiq/core';
 import {
     ErrorCode,
     ITSELF,
@@ -14,7 +15,6 @@ import {
     isFilter,
     not,
 } from '@rapiq/core';
-import type { IFilter, IFilters } from '@rapiq/core';
 import { ExpressionFiltersParser, ExpressionParser } from '../../src';
 
 function buildRegistry() : SchemaRegistry {
@@ -26,7 +26,7 @@ function buildRegistry() : SchemaRegistry {
         filters: { allowed: ['id', 'attributes.*'] },
         sorts: { allowed: ['id', 'attributes.*'] },
     }));
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'user_role',
         fields: { allowed: ['id'] },
         filters: { allowed: ['id'] },
@@ -110,7 +110,7 @@ describe('wildcard allow-list entries (expression)', () => {
                 allowed: ['id', 'attributes.*'],
                 validate: (name: string) => (name === 'attributes.*' ? not(eq(ITSELF, 'salary_band')) : true),
             },
-        }), { force: true } as any);
+        }));
 
         const parser = new ExpressionParser(registry);
 
@@ -153,7 +153,7 @@ describe('wildcard allow-list entries (expression)', () => {
                     return leaf.field === 'attributes.secret' ? undefined : leaf;
                 },
             },
-        }), { force: true } as any);
+        }));
 
         const output = new ExpressionFiltersParser(registry).parse(
             "and(eq(attributes.app.theme, 'dark'), eq(attributes.secret, 'x'))",

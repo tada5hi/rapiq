@@ -188,7 +188,7 @@ describe('src/adapter/key-value (wildcard keys)', () => {
     const parse = (input: ObjectLiteral, nameSuffixCondition?: ICondition) => new SimpleParser(buildRegistry(nameSuffixCondition))
         .parse(input, { schema: 'user' });
 
-    const load = async (query: IQuery) => {
+    const load = async (query: IQuery) : Promise<Record<string, ObjectLiteral>> => {
         const queryBuilder = build();
         const adapter = new TypeormAdapter({
             queryBuilder,
