@@ -5,7 +5,7 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import type { SchemaError } from '@rapiq/core';
+import type { ObjectLiteral, SchemaError } from '@rapiq/core';
 import {
     ErrorCode,
     ParseError,
@@ -15,7 +15,6 @@ import {
 } from '@rapiq/core';
 import { SimpleURLEncoder } from '../../src/simple';
 import { registry } from '../data/schema';
-import type { User } from '../data/type';
 
 /**
  * Schema-aware encoding (plan 007 decision 3): the emitted output is
@@ -79,7 +78,7 @@ describe('encoder (schema-aware)', () => {
     });
 
     it('should clamp pagination to the schema maxLimit', () => {
-        const schema = defineSchema<User>({ pagination: { maxLimit: 50 } });
+        const schema = defineSchema<ObjectLiteral>({ pagination: { maxLimit: 50 } });
 
         const query = defineQuery({ pagination: { limit: 500, offset: 10 } });
 
@@ -91,7 +90,7 @@ describe('encoder (schema-aware)', () => {
     });
 
     it('should not materialize defaults for parameters absent from the input', () => {
-        const schema = defineSchema<User>({ sort: { allowed: ['id', 'name'], default: { name: 'DESC' } } });
+        const schema = defineSchema<ObjectLiteral>({ sort: { allowed: ['id', 'name'], default: { name: 'DESC' } } });
 
         const query = defineQuery({ filters: { name: 'John' } });
 
@@ -103,7 +102,7 @@ describe('encoder (schema-aware)', () => {
     });
 
     it('should throw when the schema opts into throwOnFailure', () => {
-        const schema = defineSchema<User>({
+        const schema = defineSchema<ObjectLiteral>({
             filters: { allowed: ['id', 'name'] },
             throwOnFailure: true,
         });
@@ -114,7 +113,7 @@ describe('encoder (schema-aware)', () => {
     });
 
     it('should reject keys without an allow-list under strict mode', () => {
-        const schema = defineSchema<User>({ filters: { allowed: ['id', 'name'] } });
+        const schema = defineSchema<ObjectLiteral>({ filters: { allowed: ['id', 'name'] } });
 
         const query = defineQuery({
             filters: { name: 'John' },
@@ -135,7 +134,7 @@ describe('encoder (schema-aware)', () => {
     });
 
     it('should await asynchronous validators in async encode methods', async () => {
-        const schema = defineSchema<User>({
+        const schema = defineSchema<ObjectLiteral>({
             filters: {
                 validate: async (filter) => eq(
                     filter.field,
@@ -155,7 +154,7 @@ describe('encoder (schema-aware)', () => {
     it('should await asynchronous field validators through encodeFieldsAsync, and refuse them through the sync path', async () => {
         expect.assertions(2);
 
-        const schema = defineSchema<User>({ fields: { validate: async (name) => name !== 'secret' } });
+        const schema = defineSchema<ObjectLiteral>({ fields: { validate: async (name: string) => name !== 'secret' } });
         const query = defineQuery({ fields: ['id', 'secret'] });
 
         const encoded = await encoder.encodeFieldsAsync(query.fields, { schema });
@@ -172,7 +171,7 @@ describe('encoder (schema-aware)', () => {
     it('should await asynchronous relation validators through encodeRelationsAsync, and refuse them through the sync path', async () => {
         expect.assertions(2);
 
-        const schema = defineSchema<User>({ relations: { validate: async (name) => name === 'realm' } });
+        const schema = defineSchema<ObjectLiteral>({ relations: { validate: async (name: string) => name === 'realm' } });
         const query = defineQuery({ relations: ['realm', 'items'] });
 
         const encoded = await encoder.encodeRelationsAsync(query.relations, { schema });
@@ -189,7 +188,7 @@ describe('encoder (schema-aware)', () => {
     it('should await asynchronous sort validators through encodeSortsAsync, and refuse them through the sync path', async () => {
         expect.assertions(2);
 
-        const schema = defineSchema<User>({ sorts: { validate: async (name) => name !== 'name' } });
+        const schema = defineSchema<ObjectLiteral>({ sorts: { validate: async (name: string) => name !== 'name' } });
         const query = defineQuery({ sort: ['id', 'name'] });
 
         const encoded = await encoder.encodeSortsAsync(query.sorts, { schema });

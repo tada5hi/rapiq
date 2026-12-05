@@ -91,7 +91,7 @@ No AI-attribution trailers in commits, issues, or PRs (see AGENTS.md).
 
 ## TypeScript
 
-- Base config from `@tada5hi/tsconfig`. Per package: `tsconfig.json` (src + test, includes `vitest/globals` types — for editor & ESLint) and `tsconfig.build.json` (src-only — used by `build:types`' `tsc --noEmit` and by tsdown).
+- `tsconfig.base.json` holds shared options from `@tada5hi/tsconfig`. Root and package `tsconfig.json` files serve the IDE and ESLint, with `@rapiq/*` source mappings. Package IDE configs inherit the workspace file set so Find Usages reaches other packages. `tsconfig.build.json` (src), `tsconfig.test.json` (src + test), and core's public declaration check extend the base directly, preserving package-export resolution through `dist/`.
 - Heavy use of recursive conditional types for typed key paths (`NestedKeys<T>`, depth-limited to avoid infinite recursion) — be careful when touching `packages/core/src/types.ts`; small changes can explode type-check time.
 - TypeScript 6 at the root.
 

@@ -225,7 +225,7 @@ describe('src/parameter/fields/*.ts', () => {
             const output = conditioned.merge(unconditioned);
 
             expect(names(output)).toEqual(['secret', 'id']);
-            expect(output.value[0].condition).toBe(condition);
+            expect(output.value[0]?.condition).toBe(condition);
         });
 
         it('should tolerate the identical condition instance on both sides', () => {
@@ -236,7 +236,7 @@ describe('src/parameter/fields/*.ts', () => {
             const output = left.merge(right);
 
             expect(names(output)).toEqual(['secret']);
-            expect(output.value[0].condition).toBe(condition);
+            expect(output.value[0]?.condition).toBe(condition);
         });
     });
 });

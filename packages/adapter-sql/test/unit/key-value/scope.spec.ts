@@ -482,7 +482,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
     });
 
     it('loads nothing for a relation joined only by a filter', () => {
-        const output = createAdapter().execute(fieldsQuery([], [], eq('user.locale', 'de')));
+        const output = createAdapter().execute(fieldsQuery([], [], and(eq('user.locale', 'de'))));
 
         expect(output.columns).toEqual([]);
         expect(output.loads).toEqual([]);

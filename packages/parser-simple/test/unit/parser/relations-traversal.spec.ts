@@ -5,6 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type {
+    ICondition,
+    IFilter,
+    IFilters,
+    IQuery,
+    KeyValidationScope,
+    ObjectLiteral,
+} from '@rapiq/core';
 import {
     ErrorCode,
     ParseError,
@@ -14,13 +22,6 @@ import {
     defineSchema,
     eq,
     preserve,
-} from '@rapiq/core';
-import type {
-    ICondition,
-    IFilter,
-    IFilters,
-    IQuery,
-    KeyValidationScope,
 } from '@rapiq/core';
 import { expectRejected } from '../../data';
 import {
@@ -67,7 +68,7 @@ function buildRegistry(
         relations: { allowed: ['realm', 'items'], validate },
         schemaMapping: { items: 'item', realm: 'realm' },
     }));
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'item',
         fields: { allowed: ['id'] },
         filters: { allowed: ['id'] },
@@ -164,7 +165,7 @@ describe('relations.validate for traversed relation paths (#815)', () => {
             const registry = buildRegistry(validate);
 
             // a second item column, so the exclude does not empty the level
-            registry.add(defineSchema({
+            registry.add(defineSchema<ObjectLiteral>({
                 name: 'item',
                 fields: { allowed: ['id', 'name'] },
                 relations: { allowed: ['realm'] },
@@ -202,7 +203,7 @@ describe('relations.validate for traversed relation paths (#815)', () => {
         });
 
         it('keeps the dependent keys when the hook accepts the relation', () => {
-            const validate = vi.fn(() => true);
+            const validate = vi.fn<(name: string) => boolean>(() => true);
             const parser = new SimpleParser(buildRegistry(validate));
 
             const query = parser.parse(
@@ -222,7 +223,7 @@ describe('relations.validate for traversed relation paths (#815)', () => {
 
     describe('query parser — single authorization point (dedup)', () => {
         it('invokes the hook once for a relation referenced by several parameters', () => {
-            const validate = vi.fn(() => true);
+            const validate = vi.fn<(name: string) => boolean>(() => true);
             const parser = new SimpleParser(buildRegistry(validate));
 
             parser.parse(
@@ -483,7 +484,7 @@ describe('relations.validate for traversed relation paths (#815)', () => {
                 registry.add(defineSchema<Record<string, any>, Actor>({
                     name: 'user',
                     filters: { allowed: ['id', 'name'], validate: residual },
-                    relations: { allowed: ['realm'], validate: (name) => name !== 'realm' },
+                    relations: { allowed: ['realm'], validate: (name: string) => name !== 'realm' },
                     schemaMapping: { realm: 'realm' },
                 }));
                 registry.add(defineSchema({ name: 'realm', filters: { allowed: ['id', 'name'] } }));
@@ -516,7 +517,7 @@ describe('relations.validate for traversed relation paths (#815)', () => {
                 registry.add(defineSchema<Record<string, any>, Actor>({
                     name: 'user',
                     filters: { allowed: ['id', 'name'] },
-                    relations: { allowed: ['realm'], validate: (name) => name !== 'realm' },
+                    relations: { allowed: ['realm'], validate: (name: string) => name !== 'realm' },
                     schemaMapping: { realm: 'realm' },
                 }));
                 registry.add(defineSchema({
@@ -620,7 +621,7 @@ describe('relations.validate for traversed relation paths (#815)', () => {
 function buildGateRegistry(post: Record<string, any> = {}) : SchemaRegistry {
     const registry = new SchemaRegistry();
 
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'post',
         fields: { allowed: ['id'] },
         filters: { allowed: ['id'] },

@@ -103,8 +103,8 @@ describe('src/adapter (embedded columns)', () => {
         const data = await queryBuilder.getMany();
 
         expect(data).toHaveLength(1);
-        expect(data[0].first_name).toEqual('Aston');
-        expect(data[0].profile.firstName).toEqual('Padme');
+        expect(data[0]!.first_name).toEqual('Aston');
+        expect(data[0]!.profile.firstName).toEqual('Padme');
     });
 
     it('should filter an embedded column behind a relation against the relation alias', async () => {
@@ -123,7 +123,7 @@ describe('src/adapter (embedded columns)', () => {
         const data = await queryBuilder.getMany();
 
         expect(data).toHaveLength(1);
-        expect(data[0].first_name).toEqual('Aston');
+        expect(data[0]!.first_name).toEqual('Aston');
     });
 
     it('should sort by an embedded column without joining', async () => {
@@ -139,7 +139,7 @@ describe('src/adapter (embedded columns)', () => {
         const data = await queryBuilder.getMany();
 
         expect(data).toHaveLength(2);
-        expect(data[0].profile.firstName).toEqual('Padme');
+        expect(data[0]!.profile.firstName).toEqual('Padme');
     });
 
     it('should select an embedded column without joining', async () => {

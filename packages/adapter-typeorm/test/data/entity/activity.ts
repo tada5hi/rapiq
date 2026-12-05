@@ -30,43 +30,43 @@ import { Realm } from './realm';
 @Entity()
 export class Activity {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', nullable: true })
-    scope: string | null;
+    scope!: string | null;
 
     @Column({ type: 'varchar' })
-    name: string;
+    name!: string;
 
     @Column({ type: 'int', default: 0 })
-    amount: number;
+    amount!: number;
 
     @Column({ nullable: true, type: Date })
-    created_at: Date | null;
+    created_at!: Date | null;
 
     @Column({ type: 'int', nullable: true })
-    realm_id: number | null;
+    realm_id!: number | null;
 
     @ManyToOne(() => Realm, { nullable: true })
     @JoinColumn({ name: 'realm_id' })
-    realm: Realm | null;
+    realm!: Realm | null;
 
     @OneToMany(() => ActivityTag, (tag: ActivityTag) => tag.activity)
-    tags: ActivityTag[];
+    tags!: ActivityTag[];
 }
 
 @Entity()
 export class ActivityTag {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar' })
-    name: string;
+    name!: string;
 
     @Column({ type: 'int', nullable: true })
-    activity_id: number | null;
+    activity_id!: number | null;
 
     @ManyToOne(() => Activity, (activity: Activity) => activity.tags, { nullable: true })
     @JoinColumn({ name: 'activity_id' })
-    activity: Activity;
+    activity!: Activity;
 }

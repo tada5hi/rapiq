@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { ObjectLiteral } from '../../../src';
 import {
     FiltersParseError,
     FiltersSchema,
@@ -183,7 +184,7 @@ describe('src/schema/resolver/*.ts', () => {
         function buildGateRegistry(post: Record<string, any> = {}) : SchemaRegistry {
             const local = new SchemaRegistry();
 
-            local.add(defineSchema({
+            local.add(defineSchema<ObjectLiteral>({
                 name: 'post',
                 fields: { allowed: ['id'] },
                 filters: { allowed: ['id', 'labels'] },

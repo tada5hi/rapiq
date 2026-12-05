@@ -1,11 +1,20 @@
 {
-    "extends": "@tada5hi/tsconfig",
+    "extends": "./tsconfig.base.json",
     "compilerOptions": {
-        "target": "ES2022",
-        "module": "ESNext",
-        "moduleResolution": "bundler",
-        "declarationMap": true,
-        "noEmit": true,
-        "allowImportingTsExtensions": true
-    }
+        "paths": {
+            "@rapiq/cache/typeorm": ["./packages/cache/src/typeorm/index.ts"],
+            "@rapiq/*": ["./packages/*/src/index.ts"]
+        },
+        "types": ["node", "vitest/globals"],
+        "experimentalDecorators": true,
+        "emitDecoratorMetadata": true
+    },
+    "include": [
+        "packages/*/src/**/*",
+        "packages/*/test/**/*",
+        "packages/*/tsdown.config.ts",
+        "examples/*/src/**/*",
+        "examples/*/test/**/*"
+    ],
+    "exclude": ["**/dist/**", "**/node_modules/**"]
 }

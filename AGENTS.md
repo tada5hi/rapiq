@@ -11,6 +11,7 @@ npm install
 # Development
 npm run build                 # nx run-many -t build (all packages, dependency-ordered)
 npm run test                  # nx run-many -t test (all packages)
+npm run typecheck             # sources, tests, and build configs
 npm run lint                  # eslint (flat config, whole monorepo)
 npm run lint:fix
 

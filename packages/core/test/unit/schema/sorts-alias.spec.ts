@@ -63,7 +63,7 @@ describe('src/schema/module.ts', () => {
             indexed: false,
             relations: null,
         });
-        expect(output.sort).toBeUndefined();
+        expect(output).not.toHaveProperty('sort');
     });
 
     it('should select the same parameter from either describe mask', () => {

@@ -18,32 +18,32 @@ import { RoleDetail } from './role-detail';
 @Entity()
 export class Role {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column()
-    name: string;
+    name!: string;
 
     @Column({
         name: 'display_name', 
         nullable: true, 
         type: 'varchar', 
     })
-    displayName: string | null;
+    displayName!: string | null;
 
     @Column(() => Profile)
-    profile: Profile;
+    profile!: Profile;
 
     @Column({ nullable: true })
-    realm_id: number;
+    realm_id!: number;
 
     @ManyToOne(() => Realm, (role: Realm) => role.id, { nullable: true })
     @JoinColumn({ name: 'realm_id' })
-    realm: Realm;
+    realm!: Realm;
 
     @Column({ nullable: true })
-    detail_id: number | null;
+    detail_id!: number | null;
 
     @ManyToOne(() => RoleDetail, { nullable: true })
     @JoinColumn({ name: 'detail_id' })
-    detail: RoleDetail;
+    detail!: RoleDetail;
 }

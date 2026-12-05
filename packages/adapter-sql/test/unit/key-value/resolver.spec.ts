@@ -58,9 +58,9 @@ describe('src/adapter/key-value', () => {
 
     it('claims a wildcard prefix and every key below it', () => {
         const resolver = keyTableResolver({
-            ...options, 
-            keys: undefined, 
-            prefix: 'attributes', 
+            ...options,
+            keys: undefined,
+            prefix: 'attributes',
         });
         const context = createContext();
 
@@ -82,16 +82,16 @@ describe('src/adapter/key-value', () => {
 
     it('excludes keys only on a read of every row', () => {
         const resolver = keyTableResolver({
-            ...options, 
-            keys: undefined, 
-            prefix: 'attributes', 
+            ...options,
+            keys: undefined,
+            prefix: 'attributes',
         });
         const [load] = resolver.load({
             keys: [
                 { scope: '', name: 'attributes' },
                 {
-                    scope: '', 
-                    name: 'attributes.tokenUrl', 
+                    scope: '',
+                    name: 'attributes.tokenUrl',
                     excluded: true,
                 },
             ],
@@ -134,7 +134,7 @@ describe('src/adapter/key-value', () => {
         const records : ObjectLiteral[] = [{ id: 1 }];
 
         resolver.mount(records, {
-            load,
+            load: load!,
             rows: [{
                 user_id: 1,
                 name: 'clientId',
@@ -144,9 +144,9 @@ describe('src/adapter/key-value', () => {
         });
 
         expect(records).toEqual([{
-            id: 1, 
-            clientId: 'a', 
-            tokenUrl: null, 
+            id: 1,
+            clientId: 'a',
+            tokenUrl: null,
         }]);
     });
 
@@ -167,9 +167,9 @@ describe('src/adapter/key-value', () => {
 
         expectFeature(
             () => keyTableResolver({
-                ...options, 
-                keys: undefined, 
-                prefix: 'attributes', 
+                ...options,
+                keys: undefined,
+                prefix: 'attributes',
             })
                 .filter({ scope: '', name: 'attributes' }, plan, createContext()),
             'filters:key-resolver-prefix',
@@ -181,9 +181,9 @@ describe('src/adapter/key-value', () => {
             ...pg,
             rootAlias: 'user',
             keyResolvers: [keyTableResolver(options), keyTableResolver({
-                ...options, 
-                table: 'other', 
-                keys: ['clientId'], 
+                ...options,
+                table: 'other',
+                keys: ['clientId'],
             })],
         }), 'key-value:overlap');
 

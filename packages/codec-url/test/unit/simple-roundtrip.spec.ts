@@ -157,6 +157,7 @@ describe('round-trip', () => {
             ],
             [
                 'like match text stringifies non-string values',
+                // @ts-expect-error Runtime normalization accepts non-string operands.
                 startsWith('code', 5),
                 startsWith('code', '5'),
             ],
@@ -182,7 +183,7 @@ describe('round-trip', () => {
 
         it.each([
             ['regex', regex('name', /^Jo/)],
-            ['mod', mod('age', [2, 0])],
+            ['mod', mod('age', 2, 0)],
             ['size', size('tags', 2)],
             ['exists', exists('email', true)],
             ['elemMatch', elemMatch('items', eq('name', 'a'))],

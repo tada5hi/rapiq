@@ -257,7 +257,7 @@ describe('round-trip', () => {
 
         it.each([
             ['regex', regex('name', /^Jo/)],
-            ['mod', mod('age', [2, 0])],
+            ['mod', mod('age', 2, 0)],
             ['exists', exists('email', true)],
         ])('should throw for the %s operator (no grammar production)', (_, filter) => {
             expectTypedFailure(filter, ErrorCode.OPERATOR_UNSUPPORTED);

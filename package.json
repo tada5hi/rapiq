@@ -37,7 +37,8 @@
         "test:coverage": "npx nx run-many -t test:coverage",
         "lint": "eslint",
         "lint:fix": "eslint --fix",
-        "prepare": "husky"
+        "prepare": "husky",
+        "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tsconfig.json"
     },
     "engines": {
         "node": "^24.11.0 || >=26.0.0"

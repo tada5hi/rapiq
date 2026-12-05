@@ -146,13 +146,12 @@ describe('src/adapter/module.ts (runners)', () => {
 
         // metadata and provider resolve through the backref, but an
         // object without findMany is not a runnable binding.
-        const adapter = new PrismaAdapter({
-            model: {
-                $name: 'User',
-                $parent: client,
-                fields: { id: { modelName: 'User', name: 'id' } },
-            },
-        });
+        const model = {
+            $name: 'User',
+            $parent: client,
+            fields: { id: { modelName: 'User', name: 'id' } },
+        };
+        const adapter = new PrismaAdapter({ model });
 
         expect(adapter.execute(query).args.where).toBeDefined();
         await expect(adapter.findMany(query)).rejects.toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED });

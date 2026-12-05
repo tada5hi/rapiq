@@ -61,9 +61,9 @@ then quantifier factoring then a leaf-literal table (`adapter/where.ts`). The se
   degradation. Do not re-add fallbacks: an earlier cut had them and every one was an
   unverified assumption sold as a "documented limitation".
 - **The parity gate is a real engine**, not a model: `@prisma/client` is a devDependency and
-  `npm run test:db` (CI's `tests-db` job, where ALL engine specs live so the default job
-  stays codegen-free) replays the matrix through a query engine: SQLite by default,
-  PostgreSQL under `DB_TYPE=postgres`: cross-checked against `@rapiq/adapter-memory`. Findings that
+  `npm run test:db` (CI's `tests-db` job, where all engine specs run) replays the matrix
+  through a query engine: SQLite by default, PostgreSQL under `DB_TYPE=postgres`, both
+  cross-checked against `@rapiq/adapter-memory`. Typechecking generates both fixture clients. Findings that
   came from measurement, not reasoning: `exists()` on a to-many relation is constantly true
   (a collection is never *absent*), and the `%`/`_` case-fold veto belongs on the equality
   family ONLY: `equals` lowers to ILIKE and wildcards, `in`/`notIn` never do.

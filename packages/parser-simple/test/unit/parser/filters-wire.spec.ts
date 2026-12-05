@@ -179,7 +179,7 @@ describe('src/parameter/filters/wire/*.ts', () => {
                 .flatMap(([operator, semantics]) => (
                     'complementOf' in semantics &&
                     semantics.complementOf in FILTER_WIRE_SPEC ?
-                        [[operator, semantics.complementOf]] :
+                        [[operator, semantics.complementOf] as const] :
                         []
                 ));
 

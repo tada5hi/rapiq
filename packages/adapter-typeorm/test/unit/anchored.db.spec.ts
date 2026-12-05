@@ -8,8 +8,8 @@
 import type { DataSource } from 'typeorm';
 import type { ICondition } from '@rapiq/core';
 import {
-    Query,
     contains,
+    defineQuery,
     endsWith,
     not,
     notContains,
@@ -84,7 +84,7 @@ describe('anchored operators', () => {
         const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
 
         new TypeormAdapter({ queryBuilder })
-            .execute(new Query({ filters: condition }), options);
+            .execute(defineQuery({ filters: condition }), options);
 
         const entities = await queryBuilder.getMany();
 

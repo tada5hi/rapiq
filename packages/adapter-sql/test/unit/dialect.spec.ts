@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { Filter, Query } from '@rapiq/core';
+import { Filter, Query, and } from '@rapiq/core';
 import {
     Adapter,
     mssql,
@@ -59,7 +59,7 @@ describe('identifier escaping (#941)', () => {
         for (const operator of ['eq', 'contains'] as const) {
             const adapter = new Adapter(dialect);
 
-            adapter.execute(new Query({ filters: new Filter(operator, input, 'zz') }));
+            adapter.execute(new Query({ filters: and(new Filter(operator, input, 'zz')) }));
             expect(adapter.filters.getQuery()).toContain(quoted);
             expect(adapter.filters.params).toEqual([operator === 'eq' ? 'zz' : '%zz%']);
         }

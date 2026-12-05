@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { PendingKeyValidation } from '../../../src';
+import type { ObjectLiteral, PendingKeyValidation } from '../../../src';
 import {
     ErrorCode,
     FiltersParseError,
@@ -22,7 +22,7 @@ import {
 function buildRegistry(filters: Record<string, any> = {}, post: Record<string, any> = {}) : SchemaRegistry {
     const local = new SchemaRegistry();
 
-    local.add(defineSchema({
+    local.add(defineSchema<ObjectLiteral>({
         name: 'post',
         filters: {
             allowed: ['id', 'slug', 'tags', 'author'],

@@ -36,7 +36,7 @@ import {
 @Entity()
 export class Account {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({
         name: 'account_code',
@@ -44,79 +44,79 @@ export class Account {
         length: 32,
         unique: true,
     })
-    code: string;
+    code!: string;
 
     @Column({ type: 'varchar', length: 64 })
-    label: string;
+    label!: string;
 }
 
 @Unique(['accountCode', 'name'])
 @Entity()
 export class AccountSetting {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({
         name: 'account_code',
         type: 'varchar',
         length: 32,
     })
-    accountCode: string;
+    accountCode!: string;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 
     @DeleteDateColumn({ name: 'deleted_at', nullable: true })
-    deletedAt: Date | null;
+    deletedAt!: Date | null;
 }
 
 @Entity()
 export class AccountFlag {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 
     @ManyToOne(() => Account)
     @JoinColumn({ name: 'account_id' })
-    account: Account;
+    account!: Account;
 }
 
 @Entity()
 export class AccountSecret {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({
         name: 'account_code',
         type: 'varchar',
         length: 32,
     })
-    accountCode: string;
+    accountCode!: string;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({
         type: 'text', 
         nullable: true, 
         select: false, 
     })
-    value: string | null;
+    value!: string | null;
 
     @Column({
         type: 'varchar', 
         length: 32, 
         nullable: true, 
     })
-    scope: string | null;
+    scope!: string | null;
 }
 
 /**
@@ -135,20 +135,20 @@ export class AccountSecret {
 @Entity()
 export class AccountEntry {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({
         name: 'account_code',
         type: 'varchar',
         length: 32,
     })
-    accountCode: string;
+    accountCode!: string;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 }
 
 @ChildEntity('public')
@@ -164,7 +164,7 @@ export class AccountPrivateEntry extends AccountEntry {}
 @Entity()
 export class Vault {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({
         name: 'vault_code',
@@ -173,10 +173,10 @@ export class Vault {
         unique: true,
         select: false,
     })
-    code: string;
+    code!: string;
 
     @Column({ type: 'varchar', length: 64 })
-    label: string;
+    label!: string;
 }
 
 /**
@@ -187,29 +187,29 @@ export class Vault {
 @Entity()
 export class VaultKey {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 64 })
-    label: string;
+    label!: string;
 
     @Column({
         type: 'varchar',
         length: 32,
         nullable: true,
     })
-    code: string | null;
+    code!: string | null;
 
     @Column({ type: 'int', nullable: true })
-    vault_id: number | null;
+    vault_id!: number | null;
 
     @ManyToOne(() => Vault, { nullable: true })
     @JoinColumn({ name: 'vault_id' })
-    vault: Vault | null;
+    vault!: Vault | null;
 }
 
 export class BadgeIdentity {
     @PrimaryColumn({ type: 'varchar', length: 32 })
-    id: string;
+    id!: string;
 }
 
 /**
@@ -220,8 +220,8 @@ export class BadgeIdentity {
 @Entity()
 export class Badge {
     @Column(() => BadgeIdentity)
-    identity: BadgeIdentity;
+    identity!: BadgeIdentity;
 
     @Column({ type: 'varchar', length: 64 })
-    label: string;
+    label!: string;
 }

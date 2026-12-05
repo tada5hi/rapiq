@@ -23,8 +23,8 @@ class SortSimpleInterpreter {
     interpret(input: Sorts): Record<string, `${SortDirection}`> {
         const output : Record<string, `${SortDirection}`> = {};
 
-        for (let i = 0; i < input.value.length; i++) {
-            output[input.value[i].name] = input.value[i].operator as SortDirection;
+        for (const sort of input.value) {
+            output[sort.name] = sort.operator as SortDirection;
         }
 
         return output;
@@ -255,7 +255,7 @@ describe('src/sort/index.ts', () => {
     it('should throw on non allowed relation', async () => {
         const error = SortParseError.keyPathNotPermitted('bar');
 
-        expect(() => parser.parse({ 'bar.bar': 'desc' }, {
+        expectRejected(() => parser.parse({ 'bar.bar': 'desc' }, {
             schema: 'user',
             relations: new Relations([
                 new Relation('realm'),
@@ -276,7 +276,7 @@ describe('src/sort/index.ts', () => {
     it('should throw on non allowed key which is not covered by a relation', async () => {
         const error = SortParseError.keyNotPermitted('description');
 
-        expect(() => parser.parse({ 'realm.description': 'desc' }, {
+        expectRejected(() => parser.parse({ 'realm.description': 'desc' }, {
             schema: 'user',
             relations: new Relations([
                 new Relation('realm'),

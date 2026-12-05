@@ -74,6 +74,7 @@ describe('src/provider/module.ts', () => {
     it('should reject an unknown provider instead of defaulting', () => {
         // a silent fallback to postgres would emit `mode: 'insensitive'`
         // that the real connector rejects on every filter.
+        // @ts-expect-error Deliberately pass an unsupported provider at runtime.
         expect(() => new PrismaAdapter({ provider: 'postgre', metadata })).toThrowError(
             expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }),
         );
@@ -89,9 +90,11 @@ describe('src/provider/module.ts', () => {
         expect(resolveProvider('valueOf')).toBeUndefined();
         expect(resolveProvider('toString')).toBeUndefined();
 
+        // @ts-expect-error Deliberately pass an unsupported provider at runtime.
         expect(() => new PrismaAdapter({ provider: 'constructor', metadata })).toThrowError(
             expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }),
         );
+        // @ts-expect-error Deliberately pass an unsupported provider at runtime.
         expect(() => new PrismaAdapter({ provider: '__proto__', metadata })).toThrowError(
             expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }),
         );

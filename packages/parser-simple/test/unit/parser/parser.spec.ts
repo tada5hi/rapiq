@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { ObjectLiteral } from '@rapiq/core';
 import {
     Field,
     Fields,
@@ -145,7 +146,7 @@ describe('src/parser', () => {
     describe('parameter masking', () => {
         const registry = new SchemaRegistry();
 
-        registry.add(defineSchema({
+        registry.add(defineSchema<ObjectLiteral>({
             name: 'foo',
             fields: { allowed: ['id', 'name'] },
             filters: { allowed: ['id', 'name'] },
@@ -237,7 +238,7 @@ describe('src/parser', () => {
                 name: 'realm',
                 filters: { allowed: ['id'] },
             }));
-            relationRegistry.add(defineSchema({
+            relationRegistry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 filters: { allowed: ['id'] },
                 relations: { allowed: ['realm'] },
@@ -413,7 +414,7 @@ describe('src/parser', () => {
             name: 'realm',
             fields: { allowed: ['id', 'name'] },
         }));
-        registry.add(defineSchema({
+        registry.add(defineSchema<ObjectLiteral>({
             name: 'user',
             schemaMapping: { realm: 'realm' },
             fields: { allowed: ['id', 'name', 'age'] },

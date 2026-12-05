@@ -128,6 +128,7 @@ describe('engine parity (prisma vs memory)', () => {
             email: 'split@case.io',
             age: 21,
             address: null,
+            created_at: null,
             realm_id: null,
             realm: null,
             items: [
@@ -176,7 +177,7 @@ describe('engine parity (prisma vs memory)', () => {
     const build = (condition: Condition) => adapter.execute(new Query({ filters: new FiltersNode(FilterCompoundOperator.AND, [condition]) })).args;
 
     const engineIds = async (condition: Condition) : Promise<number[]> => {
-        const rows = await database.client.user.findMany({
+        const rows : Pick<User, 'id'>[] = await database.client.user.findMany({
             where: build(condition).where,
             select: { id: true },
         });
@@ -307,12 +308,12 @@ describe('engine parity (prisma vs memory)', () => {
         // cardinality and nullability the fixture adds are covered
         // behaviorally by the parity assertions above).
         for (const model of datamodel.models) {
-            const real = database.datamodel.models.find((entry: any) => entry.name === model.name);
+            const real = database.datamodel.models.find((entry) => entry.name === model.name);
 
             expect(real).toBeDefined();
 
             for (const field of model.fields) {
-                const match = real.fields.find((entry: any) => entry.name === field.name);
+                const match = real!.fields.find((entry) => entry.name === field.name);
 
                 expect([model.name, field.name, match?.kind, match?.type])
                     .toEqual([model.name, field.name, field.kind, field.type]);

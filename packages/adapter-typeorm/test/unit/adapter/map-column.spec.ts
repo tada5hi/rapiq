@@ -28,22 +28,22 @@ import { createUnconnectedDataSource } from '../../data/factory';
 @Entity({ name: 'map_team' })
 class MapTeam {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'simple-json', nullable: true })
-    settings: Record<string, string> | null;
+    settings!: Record<string, string> | null;
 }
 
 @Entity({ name: 'map_member' })
 class MapMember {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'simple-json', nullable: true })
-    prefs: Record<string, string> | null;
+    prefs!: Record<string, string> | null;
 
     @ManyToOne(() => MapTeam, { nullable: true })
-    team: MapTeam | null;
+    team!: MapTeam | null;
 }
 
 function catchError(fn: () => unknown) : AdapterError {

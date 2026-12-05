@@ -26,65 +26,65 @@ import { UserAttribute } from './user-attribute';
 @Entity()
 export class User {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column()
-    age: number;
+    age!: number;
 
     @Column({ nullable: true })
-    address : string;
+    address! : string;
 
     @Column({
         name: 'nick_name', 
         nullable: true, 
         type: 'varchar', 
     })
-    nickName: string | null;
+    nickName!: string | null;
 
     @Column()
-    first_name: string;
+    first_name!: string;
 
     @Column()
-    last_name: string;
+    last_name!: string;
 
     @Column()
-    email: string;
+    email!: string;
 
     @Column({
         nullable: true,
         type: Date,
     })
-    created_at: Date | null;
+    created_at!: Date | null;
 
     @Column({
         nullable: true,
         type: 'date',
     })
-    birth_date: string | null;
+    birth_date!: string | null;
 
     @Column({
         nullable: true,
         type: 'uuid',
     })
-    external_id: string | null;
+    external_id!: string | null;
 
     @Column(() => Profile)
-    profile: Profile;
+    profile!: Profile;
 
     @Column({ nullable: true })
-    role_id: number | null;
+    role_id!: number | null;
 
     @ManyToOne(() => Role, (role: Role) => role.id, { nullable: true })
     @JoinColumn({ name: 'role_id' })
-    role: Role;
+    role!: Role;
 
     @Column({ nullable: true })
-    realm_id: number;
+    realm_id!: number;
 
     @ManyToOne(() => Realm, (role: Realm) => role.id, { nullable: true })
     @JoinColumn({ name: 'realm_id' })
-    realm: Realm;
+    realm!: Realm;
 
     @OneToMany(() => UserAttribute, (attribute: UserAttribute) => attribute.user)
-    attributes: Relation<UserAttribute[]>;
+    attributes!: Relation<UserAttribute[]>;
 }
