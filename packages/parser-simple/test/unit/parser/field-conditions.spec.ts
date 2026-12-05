@@ -58,7 +58,7 @@ describe('src/parameter/fields/module.ts', () => {
     });
 
     describe('condition verdict at the query root', () => {
-        it('should keep the gated field and carry the condition', () => {
+        it('should keep the conditioned field and carry the condition', () => {
             const schema = defineSchema({
                 fields: {
                     allowed: ['id', 'name', 'secret'],
@@ -292,7 +292,7 @@ describe('src/parameter/fields/module.ts', () => {
     });
 
     describe('query parser', () => {
-        it('should gate the field without narrowing the row set', () => {
+        it('should attach the condition to the field without narrowing the row set', () => {
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({

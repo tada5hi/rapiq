@@ -53,7 +53,7 @@ export class RapiqQueryPipe implements PipeTransform<RapiqInput, Promise<IQuery>
 }
 ```
 
-`decodeAsync` lets the schema's validate hooks be asynchronous (a permission lookup, for example); with synchronous hooks only, `decode` works the same way. The pipe does not catch anything: errors are mapped in one place, the [exception filter](#3-the-exception-filter), because the adapter in the controller can raise a client error too.
+`decodeAsync` lets the schema's validate hooks be asynchronous (a permission lookup, for example); with synchronous hooks only, `decode` works the same way. The pipe does not catch anything: errors are mapped in one place, the [exception filter](#_3-the-exception-filter), because the adapter in the controller can raise a client error too.
 
 ## 2. The decorator
 

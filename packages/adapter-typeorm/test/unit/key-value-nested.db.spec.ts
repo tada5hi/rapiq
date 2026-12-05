@@ -494,10 +494,26 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         );
     });
 
-    it('should refuse an include of a served name below a relation in a hand-built query', () => {
+    it('should refuse an include of a served name of a relation with an issue trace', () => {
+        // a key is no relation: refused as the client error it is (400).
         const adapter = new TypeormAdapter({ queryBuilder: tickets(), keyResolvers: tables.map((item) => keyTableResolver(item)) });
 
-        expectAdapterError(() => adapter.execute(buildQuery(['member.locale'])), 'relations:key-resolver');
+        // with the relation included or not: either way one refusal.
+        for (const relations of [['member', 'member.locale'], ['member.locale']]) {
+            let error : unknown;
+
+            try {
+                adapter.execute(buildQuery(relations));
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isBaseError(error)).toBe(true);
+            expect(error).toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED, feature: 'relations:key-resolver' });
+            expect((error as { issues: unknown[] }).issues).toEqual([
+                expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED, path: ['member', 'locale'] }),
+            ]);
+        }
     });
 
     it('should refuse a served name the owner stores itself at construction', () => {

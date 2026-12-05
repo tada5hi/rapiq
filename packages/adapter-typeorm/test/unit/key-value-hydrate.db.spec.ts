@@ -352,7 +352,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         }
     });
 
-    it('should load only the names a field gate let through', async () => {
+    it('should load only the names the fields hook let through', async () => {
         const registry = new SchemaRegistry();
 
         registry.add(defineSchema<ObjectLiteral>({

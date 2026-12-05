@@ -37,8 +37,8 @@ export type RelationsOptions<
      * `client` and the client schema's hook with `realm`. Rejecting
      * a relation also drops every deeper relation reached through it.
      *
-     * A relation is not a column, so there is nothing for an
-     * `ICondition` answer to gate and it counts as a rejection.
+     * A relation is not a column, so there is no value for an
+     * `ICondition` answer to hide and it counts as a rejection.
      * Row-level narrowing of an included relation is tracked in #810.
      * Mutually exclusive with {@link RelationsOptions.validateMany}.
      */

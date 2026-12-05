@@ -40,8 +40,8 @@ const records = [
     },
 ];
 
-describe('fields visibility gates', () => {
-    it('should omit a gated field on a failing record and keep it on a passing one', () => {
+describe('field conditions', () => {
+    it('should omit a conditioned field on a failing record and keep it on a passing one', () => {
         const projector = compileFields(new Fields([
             new Field('id'),
             new Field('secret', undefined, eq('kind', 'public')),
@@ -51,8 +51,8 @@ describe('fields visibility gates', () => {
         expect(projector(records[1] as any)).toEqual({ id: 2 });
     });
 
-    it('should evaluate a gate against a property the selection drops', () => {
-        // the gate runs before the projection, so its own field
+    it('should evaluate a condition against a property the selection drops', () => {
+        // the condition runs before the projection, so its own field
         // does not need to be part of the selection.
         const projector = compileFields(new Fields([
             new Field('secret', undefined, eq('kind', 'public')),
@@ -62,7 +62,7 @@ describe('fields visibility gates', () => {
         expect(projector(records[1] as any)).toEqual({});
     });
 
-    it('should leave ungated fields untouched', () => {
+    it('should leave fields without a condition untouched', () => {
         const projector = compileFields(new Fields([
             new Field('id'),
             new Field('name'),
@@ -72,7 +72,7 @@ describe('fields visibility gates', () => {
         expect(projector(records[1] as any)).toEqual({ id: 2, name: 'second' });
     });
 
-    it('should return the record by reference when no field is gated', () => {
+    it('should return the record by reference when no field has a condition', () => {
         const projector = compileFields(new Fields([
             new Field('name', FieldOperator.EXCLUDE),
         ]));
@@ -80,7 +80,7 @@ describe('fields visibility gates', () => {
         expect(projector(records[0] as any)).toBe(records[0]);
     });
 
-    it('should honour a gate without any pick', () => {
+    it('should honour a condition without any pick', () => {
         const projector = compileFields(new Fields([
             new Field('secret', FieldOperator.EXCLUDE, eq('kind', 'public')),
         ]));
@@ -93,7 +93,7 @@ describe('fields visibility gates', () => {
         });
     });
 
-    it('should support compound gate conditions', () => {
+    it('should support compound field conditions', () => {
         const projector = compileFields(new Fields([
             new Field('secret', undefined, and(eq('kind', 'public'), eq('name', 'first'))),
         ]));
@@ -143,7 +143,7 @@ describe('fields visibility gates', () => {
     });
 });
 
-describe('fields visibility gates (relation paths)', () => {
+describe('field conditions (relation paths)', () => {
     const user = {
         id: 1,
         realm: {
@@ -165,9 +165,9 @@ describe('fields visibility gates (relation paths)', () => {
         ],
     };
 
-    it('should evaluate a gate against the related record', () => {
+    it('should evaluate a condition against the related record', () => {
         // the condition's field names are relative to the record the
-        // gated property is read from, not to the query root.
+        // conditioned property is read from, not to the query root.
         const projector = compileFields(new Fields([
             new Field('id'),
             new Field('realm.id'),
@@ -184,7 +184,7 @@ describe('fields visibility gates (relation paths)', () => {
         });
     });
 
-    it('should gate every element of a to-many relation on its own', () => {
+    it('should judge every element of a to-many relation on its own', () => {
         const projector = compileFields(new Fields([
             new Field('items.id'),
             new Field('items.secret', undefined, eq('kind', 'public')),
@@ -199,8 +199,8 @@ describe('fields visibility gates (relation paths)', () => {
     });
 
     it('should redact inside a narrowed included relation (#847)', () => {
-        // the gated `items.secret` is a direct pick, so the include narrows
-        // to the fieldset (#847); the gate reads its operand from the raw
+        // the conditioned `items.secret` is a direct pick, so the include narrows
+        // to the fieldset (#847); the condition reads its operand from the raw
         // record before the projection applies.
         const projector = compileFields(new Fields([
             new Field('id'),
@@ -245,7 +245,7 @@ describe('applyFieldConditions', () => {
         );
     });
 
-    it('should agree with the fields projector on gated key survival', () => {
+    it('should agree with the fields projector on conditioned key survival', () => {
         const project = compileFields(fields);
 
         const redacted = applyFieldConditions(fields, records);
@@ -269,7 +269,7 @@ describe('applyFieldConditions', () => {
 
     it('should not project, only redact', () => {
         // the SQL backends project the columns themselves; the helper
-        // only strips the values a gate hides.
+        // only strips the values a condition hides.
         const [first] = applyFieldConditions(fields, records);
 
         expect(first).toEqual(records[0]);
@@ -291,7 +291,7 @@ describe('applyFieldConditions', () => {
         expect(output[1]).not.toBe(records[1]);
     });
 
-    it('should copy the array when no field is gated', () => {
+    it('should copy the array when no field has a condition', () => {
         const output = applyFieldConditions(new Fields([new Field('id')]), records);
 
         expect(output).toEqual(records);
@@ -337,9 +337,9 @@ describe('applyFieldConditions', () => {
         ]);
     });
 
-    it('should keep a parent-level deletion when a nested gate also redacts', () => {
+    it('should keep a parent-level deletion when a nested condition also redacts', () => {
         // regression: the children pass descended via the INPUT, so a deeper
-        // redaction resurrected a property this level's own gate had removed.
+        // redaction resurrected a property this level's own condition had removed.
         const fields = new Fields([
             new Field('client', undefined, eq('visible', true)),
             new Field('client.secret', undefined, eq('admin', true)),

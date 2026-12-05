@@ -157,12 +157,12 @@ describe('src/parameter/merge.ts', () => {
         expect(output.filters.value[1]).toBe(compound);
     });
 
-    it('should throw a typed error when a merge would discard a field visibility gate', () => {
-        const ungated = defineQuery<User>({ fields: ['email'] });
-        const gated = new Query({ fields: new Fields([new Field('email', undefined, eq('realm_id', 'a'))]) });
+    it('should throw a typed error when a merge would discard a field condition', () => {
+        const unconditioned = defineQuery<User>({ fields: ['email'] });
+        const conditioned = new Query({ fields: new Fields([new Field('email', undefined, eq('realm_id', 'a'))]) });
 
         try {
-            mergeQueries(ungated, gated);
+            mergeQueries(unconditioned, conditioned);
             expect.fail('should have thrown');
         } catch (e) {
             expect(e).toBeInstanceOf(MergeError);
@@ -170,11 +170,11 @@ describe('src/parameter/merge.ts', () => {
         }
     });
 
-    it('should keep a receiver-side field visibility gate on collision', () => {
-        const gated = new Query({ fields: new Fields([new Field('email', undefined, eq('realm_id', 'a'))]) });
-        const ungated = defineQuery<User>({ fields: ['email', 'id'] });
+    it('should keep a receiver-side field condition on collision', () => {
+        const conditioned = new Query({ fields: new Fields([new Field('email', undefined, eq('realm_id', 'a'))]) });
+        const unconditioned = defineQuery<User>({ fields: ['email', 'id'] });
 
-        const output = mergeQueries(gated, ungated);
+        const output = mergeQueries(conditioned, unconditioned);
 
         expect(output.fields.value.map((el) => el.name)).toEqual(['email', 'id']);
         expect(output.fields.value[0].condition).toBeDefined();

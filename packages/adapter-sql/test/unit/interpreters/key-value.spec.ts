@@ -318,7 +318,7 @@ describe('key-value table filters', () => {
 });
 
 describe('key-value table filters through the root adapter', () => {
-    it('hands keyValueTables to the filters adapter', () => {
+    it('hands keyResolvers to the filters adapter', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',

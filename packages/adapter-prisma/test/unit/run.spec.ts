@@ -123,22 +123,22 @@ describe('src/adapter/module.ts (runners)', () => {
         const { client, calls } = createRecordingClient();
         const adapter = new PrismaAdapter({ model: client.user });
 
-        // the gate is enforced post-fetch; returning delegate rows raw
-        // would ship the gated column unredacted (#830 fail-open).
-        const gated = new Query({
+        // the condition is applied post-fetch; returning delegate rows raw
+        // would ship the conditioned column unredacted (#830 fail-open).
+        const conditioned = new Query({
             fields: new Fields([
                 new Field('id'),
                 new Field('email', undefined, gte('age', 18)),
             ]),
         });
 
-        await expect(adapter.findMany(gated)).rejects.toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED });
+        await expect(adapter.findMany(conditioned)).rejects.toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED });
         expect(calls.findMany).toHaveLength(0);
 
         // execute() stays a pure serializer, and count() is safe: a
-        // gate changes column visibility, never the row set.
-        expect(adapter.execute(gated).args.select).toBeDefined();
-        await expect(adapter.count(gated)).resolves.toEqual(7);
+        // field condition only hides values, it never changes the row set.
+        expect(adapter.execute(conditioned).args.select).toBeDefined();
+        await expect(adapter.count(conditioned)).resolves.toEqual(7);
     });
 
     it('should reject typed for a model object that cannot run', async () => {

@@ -6,8 +6,8 @@
  */
 
 import type {
+    KeyValueLeafOperand,
     KeyValueLoad,
-    KeyValueOperand,
     KeyValueSelection,
     KeyValueSource,
 } from '@rapiq/adapter-kit';
@@ -15,34 +15,20 @@ import {
     BaseKeyValueResolver,
     assertKeyValueNames,
     assertKeyValueOverlap,
+    planKeyValueLeaf,
+    renderKeyValueLeaf,
 } from '@rapiq/adapter-kit';
 import type {
-    ComparePlan,
     ConditionPlan,
     ICondition,
     IKeyResolver,
-    NullCheckPlan,
     ObjectLiteral,
-    OneOfPlan,
     ScopedKey,
 } from '@rapiq/core';
 import { AdapterError, isObject } from '@rapiq/core';
 import { FiltersVisitor } from '../../visitor';
 import type { FiltersBaseAdapter } from '../filters';
 import type { SqlKeyContext, SqlKeyFragment } from '../keys';
-
-const LEAF_OPERATORS : Partial<Record<ConditionPlan['kind'], string>> = {
-    'mod': 'mod',
-    'size': 'size',
-    'elem-match': 'elemMatch',
-};
-
-const MATCH_OPERATORS : Record<string, string> = {
-    starts: 'startsWith',
-    ends: 'endsWith',
-    contains: 'contains',
-    regex: 'regex',
-};
 
 /**
  * The brand of a key table resolver, shared by every copy of the
@@ -168,93 +154,26 @@ export abstract class BaseKeyTableResolver<
 
 
     /**
-     * Render a filter leaf on a served key as correlated `exists`
-     * subqueries. An `exists` is never UNKNOWN, so each negated form is
-     * the exact complement of its positive twin by construction. A null
-     * check tests for a row with a non-null value: a row whose value is
-     * NULL mounts as null, so it is null to the filter as well. A leaf
-     * the rows cannot express (a range, the like family, regex, mod,
-     * size, elemMatch) is refused with `operatorUnsupported`.
+     * Render a filter leaf on a served key (`planKeyValueLeaf()`) as
+     * correlated `exists` subqueries. An `exists` is never UNKNOWN, so
+     * each negated form is the exact complement of its positive twin by
+     * construction. A null check tests for a row with a non-null value: a
+     * row whose value is NULL mounts as null, so it is null to the filter
+     * as well. A leaf the rows cannot express (a range, the like family,
+     * regex, mod, size, elemMatch) is refused with `operatorUnsupported`.
      */
     filter(key: ScopedKey, plan: ConditionPlan, context: CONTEXT) : SqlKeyFragment {
-        const field = 'field' in plan ? plan.field : key.name;
+        const leaf = planKeyValueLeaf(this.source, key, plan);
 
-        if (plan.kind === 'null-check' || plan.kind === 'compare' || plan.kind === 'one-of') {
-            const stored = this.source.mount.resolve(key.name);
+        return renderKeyValueLeaf<SqlKeyFragment>(leaf, {
+            exists: (operands, negated) => {
+                const [sql, params] = this.buildExists(key, leaf.stored, context, operands);
 
-            // the prefix itself names the whole map, no single row.
-            if (typeof stored === 'undefined') {
-                throw AdapterError.featureUnsupported('filters:key-value-prefix');
-            }
-
-            return this.renderLeaf(plan, field, key, stored, context);
-        }
-
-        if (plan.kind === 'match') {
-            throw AdapterError.operatorUnsupported(MATCH_OPERATORS[plan.pattern.mode] || plan.pattern.mode, field);
-        }
-
-        throw AdapterError.operatorUnsupported(LEAF_OPERATORS[plan.kind] || plan.kind, field);
-    }
-
-    /**
-     * The fragment of a null check, an equality or a set membership on
-     * a served name.
-     *
-     * @internal
-     */
-    protected renderLeaf(
-        plan: NullCheckPlan | ComparePlan | OneOfPlan,
-        field: string,
-        key: ScopedKey,
-        stored: string,
-        context: CONTEXT,
-    ) : SqlKeyFragment {
-        if (plan.kind === 'null-check') {
-            const [sql, params] = this.buildExists(key, stored, context);
-
-            return [plan.negated ? sql : `not ${sql}`, params];
-        }
-
-        if (plan.kind === 'compare') {
-            if (plan.op !== 'eq') {
-                throw AdapterError.operatorUnsupported(plan.op, plan.field);
-            }
-
-            const [sql, params] = this.buildExists(
-                key,
-                stored,
-                context,
-                [this.encode(stored, field, plan.value)],
-                [plan.caseFold && typeof plan.value === 'string'],
-            );
-
-            return [plan.negated ? `not ${sql}` : sql, params];
-        }
-
-        // fold per operand: only an original string is compared
-        // case-insensitively; a custom encode may turn `true` into
-        // 'TRUE', which must still match exactly.
-        const [sql, params] = this.buildExists(
-            key,
-            stored,
-            context,
-            plan.values.map((value) => this.encode(stored, field, value)),
-            plan.values.map((value) => plan.caseFold && typeof value === 'string'),
-        );
-
-        if (!plan.includesNull) {
-            return [plan.negated ? `not ${sql}` : sql, params];
-        }
-
-        const [nullSql, nullParams] = this.buildExists(key, stored, context);
-
-        return [
-            plan.negated ?
-                `(not ${sql} and ${nullSql})` :
-                `(${sql} or not ${nullSql})`,
-            [...params, ...nullParams],
-        ];
+                return [negated ? `not ${sql}` : sql, params];
+            },
+            and: ([left, leftParams], [right, rightParams]) => [`(${left} and ${right})`, [...leftParams, ...rightParams]],
+            or: ([left, leftParams], [right, rightParams]) => [`(${left} or ${right})`, [...leftParams, ...rightParams]],
+        });
     }
 
     /**
@@ -263,9 +182,10 @@ export abstract class BaseKeyTableResolver<
      * <kv>.<key> = ? [and (<operands>) | and <kv>.<value> is not null])`.
      * The parent is the root alias at the root (refused without one:
      * `filters:key-value-without-root-alias`), else the alias of the
-     * relation path, which is registered as a join. `fold[i]` case-folds
-     * the i-th operand's value comparison. Without operands it is the
-     * presence check of a null filter, so it requires a non-null value.
+     * relation path, which is registered as a join. An operand with
+     * `fold` compares its value case-insensitively. Without operands it
+     * is the presence check of a null filter, so it requires a non-null
+     * value.
      *
      * @internal
      */
@@ -273,8 +193,7 @@ export abstract class BaseKeyTableResolver<
         key: ScopedKey,
         stored: string,
         context: CONTEXT,
-        operands?: KeyValueOperand[],
-        fold: boolean[] = [],
+        operands?: KeyValueLeafOperand[],
     ) : SqlKeyFragment {
         const { filters, escapeField } = context;
         const parentAlias = filters.buildRecordAlias(key.scope);
@@ -303,12 +222,12 @@ export abstract class BaseKeyTableResolver<
             const valueColumn = scope.buildField(this.source.valueColumn);
             const groups = scope.child();
 
-            operands.forEach((operand, index) => {
+            operands.forEach((operand) => {
                 const group = groups.child();
                 const placeholder = group.buildParamPlaceholder();
 
                 group.whereRaw(
-                    fold[index] ?
+                    operand.fold ?
                         `${group.caseFold(valueColumn)} = ${group.caseFold(placeholder)}` :
                         `${valueColumn} = ${placeholder}`,
                     operand.value,
@@ -384,21 +303,5 @@ export abstract class BaseKeyTableResolver<
      */
     protected renderInto(adapter: FiltersBaseAdapter, condition: ICondition) : void {
         new FiltersVisitor(adapter, { caseSensitive: true }).visitFilters(condition);
-    }
-
-    /**
-     * Encode a filter operand for the stored name `stored`; refused with
-     * `keyValueInvalid` (a client error) when the source cannot store it.
-     *
-     * @internal
-     */
-    protected encode(stored: string, field: string, value: unknown) : KeyValueOperand {
-        const operand = this.source.encode(value, stored);
-
-        if (typeof operand === 'undefined') {
-            throw AdapterError.keyValueInvalid(field);
-        }
-
-        return operand;
     }
 }

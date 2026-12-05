@@ -257,7 +257,7 @@ describe('src/key-value (keyRelationResolver)', () => {
         it('should refuse a filter on the prefix itself', () => {
             expectFeature(
                 () => createAdapter('User').execute(buildQuery({ filters: eq('attributes', 'x') })),
-                'filters:key-value-prefix',
+                'filters:key-resolver-prefix',
             );
         });
 
@@ -415,10 +415,9 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(args.select).toEqual({ id: true, attributeRows: true });
         });
 
-        it('should read an included prefix whole, without narrowing its level', () => {
-            const { args } = createAdapter('User').execute(buildQuery({ relations: ['attributes'], fields: ['id'] }));
-
-            expect(args.select).toEqual({ id: true, attributeRows: true });
+        it('should refuse an include of a served prefix: the prefix is no relation', () => {
+            expectFeature(() => createAdapter('User').execute(buildQuery({ relations: ['attributes'], fields: ['id'] })), 'relations:key-resolver');
+            expectFeature(() => createAdapter('User').execute(buildQuery({ relations: ['attributes.department'] })), 'relations:key-resolver');
         });
 
         it('should refuse a query selecting the relation of rows itself', () => {

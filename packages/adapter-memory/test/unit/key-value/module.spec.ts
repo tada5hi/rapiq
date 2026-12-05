@@ -193,7 +193,7 @@ function run(query: Query, data: ObjectLiteral[], options: QueryVisitorOptions =
 
 const titles = (data: ObjectLiteral[]) => data.map((item) => item.title);
 
-function expectFeature(fn: () => unknown, feature: string) {
+function expectFeature(fn: () => unknown, feature: string, path?: string[]) {
     let error : unknown;
 
     try {
@@ -205,6 +205,15 @@ function expectFeature(fn: () => unknown, feature: string) {
     expect(isBaseError(error)).toBe(true);
     expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
     expect((error as { feature?: string }).feature).toEqual(feature);
+
+    // a key the request named: traced, so it is answered with a 400.
+    if (path) {
+        expect((error as { issues?: unknown[] }).issues).toEqual([expect.objectContaining({
+            code: ErrorCode.FEATURE_UNSUPPORTED,
+            path,
+            meta: { parameter: feature.substring(0, feature.indexOf(':')) },
+        })]);
+    }
 }
 
 function expectCode(fn: () => unknown, code: string) {
@@ -561,12 +570,12 @@ describe('src/key-value (keyRowsResolver)', () => {
             }
         });
 
-        it('should refuse a served name inside an elemMatch interior', () => {
+        it('should refuse a served name inside an elemMatch interior, traced at the key', () => {
             expectFeature(() => applyQuery(
                 buildQuery([], [], elemMatch('members', eq('locale', 'de'))),
                 buildTeams(),
                 { keyResolvers: teamResolvers() },
-            ), 'filters:key-resolver-elem-match');
+            ), 'filters:key-resolver-elem-match', ['members', 'locale']);
         });
 
         it('should read the rows when the query runs, for its filters and mounts alike', () => {
@@ -847,20 +856,21 @@ describe('src/key-value (keyRowsResolver)', () => {
             expect(titles(data)).toEqual(['one']);
         });
 
-        it('should refuse a filter on the prefix itself', () => {
+        it('should refuse a filter on the prefix itself, traced at the key', () => {
             expectFeature(
                 () => applyQuery(new Query({ filters: and(eq('attributes', 'x')) }), tickets(), options()),
-                'filters:key-value-prefix',
+                'filters:key-resolver-prefix',
+                ['attributes'],
             );
         });
 
-        it('should read an included prefix whole, without narrowing the root', () => {
-            const { data } = applyQuery(new Query({
-                relations: new Relations([new Relation('attributes')]),
-                fields: new Fields([new Field('id')]),
-            }), tickets(), options());
-
-            expect(data[1]).toEqual({ id: 2, attributes: { department: 'ops' } });
+        it('should refuse an include of a served prefix: the prefix is no relation', () => {
+            for (const name of ['attributes', 'attributes.department']) {
+                expectFeature(() => applyQuery(new Query({
+                    relations: new Relations([new Relation(name)]),
+                    fields: new Fields([new Field('id')]),
+                }), tickets(), options()), 'relations:key-resolver');
+            }
         });
 
         it('should replace an input map with the mounted one', () => {

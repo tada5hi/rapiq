@@ -106,7 +106,7 @@ export class RelationsAdapter extends RelationsBaseAdapter {
      * `<relation>.<column>` field there must stay in the explicit select. The
      * same holds for an included relation narrowed by its direct field picks
      * (#847) — only pick-free `'full'` includes reach this set, which is why the
-     * only columns still dropped here are force-projected gate operands (#830),
+     * only columns still dropped here are force-projected condition operands (#830),
      * covered by the full join.
      */
     fullySelectedRelationAliases() : Set<string> {

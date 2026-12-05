@@ -90,9 +90,9 @@ export type KeyValidationScope = {
  *   rows satisfying that condition. Supported for the `fields`
  *   parameter, where the condition is attached to the resulting `Field`
  *   node; it never changes which rows the query returns, at any level.
- *   The `sorts` and `relations` parameters have no column to gate, so a
- *   condition rejects there (row-level narrowing of an included
- *   relation is tracked in #810).
+ *   The `sorts` and `relations` parameters have no column whose value
+ *   a condition could hide, so a condition rejects there (row-level
+ *   narrowing of an included relation is tracked in #810).
  */
 export type KeyValidationVerdict = boolean | ICondition | undefined;
 

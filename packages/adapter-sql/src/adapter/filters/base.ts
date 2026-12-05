@@ -298,9 +298,9 @@ export abstract class FiltersBaseAdapter<
      * undefined for a column. A field of another table
      * (`createForeignChild`) is always a column. A claimed key inside an
      * `elemMatch` interior (a prefixed field) is refused
-     * (`featureUnsupported('filters:key-resolver-elem-match')`): the
-     * interior binds every leaf to one element, which a fragment per
-     * leaf cannot express.
+     * (`featureUnsupported('filters:key-resolver-elem-match')`, traced at
+     * the key): the interior binds every leaf to one element, which a
+     * fragment per leaf cannot express.
      *
      * @internal
      */
@@ -309,14 +309,15 @@ export abstract class FiltersBaseAdapter<
             return undefined;
         }
 
-        const resolved = this.keyResolvers.resolve(this.fieldPrefix + field, this.keyContext());
+        const name = this.fieldPrefix + field;
+        const resolved = this.keyResolvers.resolve(name, this.keyContext());
 
         if (!resolved.resolver) {
             return undefined;
         }
 
         if (this.fieldPrefix) {
-            throw AdapterError.featureUnsupported('filters:key-resolver-elem-match');
+            throw AdapterError.keyResolverElemMatchUnsupported(name);
         }
 
         return resolved;

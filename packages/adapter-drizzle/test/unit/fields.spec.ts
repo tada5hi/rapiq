@@ -124,7 +124,7 @@ describe('src/adapter/fields.ts', () => {
         });
     });
 
-    const buildGated = (fields: Field[], relations: string[] = []) => {
+    const buildConditioned = (fields: Field[], relations: string[] = []) => {
         const adapter = new DrizzleAdapter(createAdapterOptions());
 
         const { config } = adapter.execute(new Query({
@@ -135,11 +135,11 @@ describe('src/adapter/fields.ts', () => {
         return config;
     };
 
-    it('should force-project the operand a visibility gate reads (#830)', () => {
-        // the gate is enforced post-fetch (applyFieldConditions); a
-        // missing operand would over-redact an eq-gate and let a
-        // negated gate disclose.
-        expect(buildGated([
+    it('should force-project the operand a field condition reads (#830)', () => {
+        // the condition is applied post-fetch (applyFieldConditions); a
+        // missing operand would over-redact an eq condition and let a
+        // negated condition disclose.
+        expect(buildConditioned([
             new Field('id'),
             new Field('email', undefined, eq('age', 60)),
         ])).toEqual({
@@ -152,10 +152,10 @@ describe('src/adapter/fields.ts', () => {
     });
 
     it('should keep a forced operand selected under a narrowed include (#847)', () => {
-        // the `realm.id` pick narrows the include; the gate operand
+        // the `realm.id` pick narrows the include; the condition operand
         // `realm.name` rides along without widening the narrowing back
         // up.
-        expect(buildGated([
+        expect(buildConditioned([
             new Field('id'),
             new Field('realm.id'),
             new Field('email', undefined, eq('realm.name', 'master')),
@@ -165,11 +165,11 @@ describe('src/adapter/fields.ts', () => {
         });
     });
 
-    it('should hydrate a relation-valued gate operand through `with`, not `columns`', () => {
-        // a presence gate like exists('realm') reads the relation
+    it('should hydrate a relation-valued condition operand through `with`, not `columns`', () => {
+        // a presence condition like exists('realm') reads the relation
         // itself; `columns: { realm: true }` is not a drizzle column
         // key, so the operand hydrates instead.
-        expect(buildGated([
+        expect(buildConditioned([
             new Field('id'),
             new Field('email', undefined, exists('realm')),
         ])).toEqual({
@@ -182,7 +182,7 @@ describe('src/adapter/fields.ts', () => {
         // no direct pick: the include hydrates whole, which already
         // fetches the operand — the forced entry must not narrow the
         // relation.
-        expect(buildGated([
+        expect(buildConditioned([
             new Field('id'),
             new Field('email', undefined, eq('realm.name', 'master')),
         ], ['realm'])).toEqual({

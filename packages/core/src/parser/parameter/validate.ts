@@ -175,8 +175,9 @@ export async function applyCallSchemaValidationAsync<NODE>(
 }
 
 /**
- * A term has no column to gate, so a condition rejects it like a falsy
- * verdict (the sorts and relations rule).
+ * A term has no column whose value a condition could hide, so a
+ * condition rejects it like a falsy verdict (the sorts and relations
+ * rule).
  */
 function settleCall<NODE>(
     verdict: KeyValidationVerdict,
@@ -360,11 +361,12 @@ function readVerdict(
 
 /**
  * Accept, reject, or record the condition of one verdict. Returns
- * whether the key survives. A condition gates the VALUE of a projected
- * column, so it is honoured for the fields parameter only, and only
- * when the caller supplied a sink to carry it onward; a sort key or a
- * relation has no column to gate, and a condition there is refused
- * rather than silently dropped.
+ * whether the key survives. A condition hides the VALUE of a projected
+ * column on the rows failing it, so it is honoured for the fields
+ * parameter only, and only when the caller supplied a sink to carry it
+ * onward; a sort key or a relation has no column whose value a
+ * condition could hide, and a condition there is refused rather than
+ * silently dropped.
  *
  * A whole-prefix read is judged under its wildcard entry
  * (`attributes.*`): its condition restricts which suffixes after the

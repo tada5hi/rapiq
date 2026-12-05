@@ -34,10 +34,11 @@ const MATCH_OPERATORS : Record<string, string> = {
  * `nin` and the null checks have such a form: any other leaf (a range,
  * the like family, regex, mod, size, elemMatch) is refused with
  * `operatorUnsupported`, a leaf on the prefix itself (the whole map) with
- * `featureUnsupported('filters:key-value-prefix')`, and an operand the
- * source cannot encode with `keyValueInvalid` (a client error). Only an
- * operand that was a string folds: a custom `encode` may turn `true`
- * into `'TRUE'`, which must still match exactly.
+ * `featureUnsupported('filters:key-resolver-prefix')` and an operand the
+ * source cannot encode with `keyValueInvalid`, both traced at the key (a
+ * client error). Only an operand that was a string folds: a custom
+ * `encode` may turn `true` into `'TRUE'`, which must still match
+ * exactly.
  */
 export function planKeyValueLeaf(
     source: Pick<KeyValueSource, 'mount' | 'encode'>,
@@ -58,7 +59,7 @@ export function planKeyValueLeaf(
 
     // the prefix itself names the whole map, no single row.
     if (typeof stored === 'undefined') {
-        throw AdapterError.featureUnsupported('filters:key-value-prefix');
+        throw AdapterError.keyResolverPrefixUnsupported(field);
     }
 
     const encode = (value: unknown, caseFold: boolean) : KeyValueLeafOperand => {

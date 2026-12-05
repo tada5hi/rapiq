@@ -22,23 +22,25 @@ import { createDataSource } from '../data/factory';
 import { createUserSeed } from '../data/seeder/user';
 
 /**
- * A `Field.condition` gates the VALUE of a column on the rows satisfying it
+ * A `Field.condition` hides the VALUE of a column on the rows failing it
  * (rapiq#830). This adapter cannot express that: a selection has to stay a
  * bare `alias.property` for TypeORM to resolve it against its alias map and
  * hydrate entities, so there is no room for a `case when`. The column is
- * therefore projected for EVERY row and the gate is applied after the fetch.
+ * therefore projected for EVERY row and the condition is applied after the
+ * fetch.
  *
  * The contract is consequently FAIL-OPEN, and both halves are pinned here
- * against a live database: the gated column really does come back unredacted
- * (so nobody mistakes the parser-level gate for enforcement), and the
- * documented remedy really does redact it without dropping a row.
+ * against a live database: the conditioned column really does come back
+ * unredacted (so nobody mistakes the parsed condition for enforcement), and
+ * the documented remedy really does redact it without dropping a row.
  *
- * The post-fetch gate reads its operands from the fetched entities, so the
- * adapter force-projects every column a condition references even under a
- * sparse fieldset: a missing operand would over-redact an eq-style gate and
- * let a negated gate disclose (negations match missing operands).
+ * The post-fetch pass reads the condition's operands from the fetched
+ * entities, so the adapter force-projects every column a condition
+ * references even under a sparse fieldset: a missing operand would
+ * over-redact an eq-style condition and let a negated condition disclose
+ * (negations match missing operands).
  */
-describe('src/adapter/module.ts (field visibility gates)', () => {
+describe('src/adapter/module.ts (field conditions)', () => {
     let dataSource : DataSource;
 
     beforeAll(async () => {
@@ -53,7 +55,7 @@ describe('src/adapter/module.ts (field visibility gates)', () => {
         await dataSource.destroy();
     });
 
-    // only Aston (age 60) satisfies the gate; Caleb (age 18) does not.
+    // only Aston (age 60) satisfies the condition; Caleb (age 18) does not.
     const buildFields = () => new Fields([
         new Field('id'),
         new Field('age'),
@@ -70,24 +72,24 @@ describe('src/adapter/module.ts (field visibility gates)', () => {
         return queryBuilder.getMany();
     };
 
-    it('should project a gated column for every row (fail-open)', async () => {
+    it('should project a conditioned column for every row (fail-open)', async () => {
         const rows = await fetch();
 
-        // the adapter cannot enforce the gate, so nothing is redacted yet
+        // the adapter cannot apply the condition, so nothing is redacted yet
         expect(rows.map((row) => row.email).sort()).toEqual([
             'ashton.nel@gmail.com',
             'caleb.barrows@gmail.com',
         ]);
     });
 
-    it('should not turn a gate into a row filter', async () => {
+    it('should not turn a field condition into a row filter', async () => {
         const rows = await fetch();
 
-        // a gate constrains a value, never the row set
+        // a field condition hides a value, never narrows the row set
         expect(rows).toHaveLength(2);
     });
 
-    it('should redact only the failing rows once the gate is applied', async () => {
+    it('should redact only the failing rows once the condition is applied', async () => {
         const guarded = applyFieldConditions(buildFields(), await fetch());
 
         const byAge = (age: number) => guarded.find((row) => row.age === age);
@@ -98,17 +100,17 @@ describe('src/adapter/module.ts (field visibility gates)', () => {
         expect(guarded).toHaveLength(2);
     });
 
-    // the gate reads `age`, which the sparse fieldset does not request.
+    // the condition reads `age`, which the sparse fieldset does not request.
     const buildSparseFields = () => new Fields([
         new Field('id'),
         new Field('email', undefined, eq('age', 60)),
     ]);
 
-    it('should force-project the operand a gate reads', async () => {
+    it('should force-project the operand a condition reads', async () => {
         const rows = await fetch(buildSparseFields());
 
         // without the forced operand the fetched entities would lack `age`
-        // and the post-fetch gate would evaluate against nothing.
+        // and the post-fetch condition would evaluate against nothing.
         expect(rows).toHaveLength(2);
 
         for (const row of rows) {
@@ -156,9 +158,10 @@ describe('src/adapter/module.ts (field visibility gates)', () => {
 
     it('should keep a forced operand selected under a narrowed include (#847)', async () => {
         // `realm.id` is a direct pick, so the include narrows to the fieldset
-        // instead of full-selecting the join. The gate operand `realm.name`
-        // must ride along in the per-column select — it is what keeps the
-        // post-fetch gate honest — while never widening the narrowing back up.
+        // instead of full-selecting the join. The condition operand
+        // `realm.name` must ride along in the per-column select (it is what
+        // keeps the post-fetch condition honest) while never widening the
+        // narrowing back up.
         const queryBuilder = dataSource.getRepository(User)
             .createQueryBuilder('user');
 
@@ -190,8 +193,8 @@ describe('src/adapter/module.ts (field visibility gates)', () => {
         expect(await queryBuilder.getMany()).toHaveLength(2);
     });
 
-    it('should keep a negated sparse gate from disclosing', async () => {
-        // a negated gate MATCHES a missing operand (complement law): with the
+    it('should keep a negated sparse condition from disclosing', async () => {
+        // a negated condition MATCHES a missing operand (complement law): with the
         // operand dropped from the fetch, EVERY row would keep `email`.
         const fields = new Fields([
             new Field('id'),

@@ -31,7 +31,7 @@ function acceptAllBut(...denied: string[]) {
     );
 }
 
-// #1017: a visibility gate applies to every field the response will contain,
+// #1017: the fields hook judges every field the response will contain,
 // whether the client named it or the schema expanded it.
 describe('src/parameter/fields/module.ts (implicit projection)', () => {
     let parser : SimpleFieldsParser;
@@ -309,7 +309,7 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
             );
         });
 
-        it('should keep a level that a condition verdict gates', () => {
+        it('should keep a level that a condition verdict accepts', () => {
             const schema = defineSchema({
                 fields: {
                     allowed: ['secret'],

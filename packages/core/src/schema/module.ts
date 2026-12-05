@@ -298,7 +298,11 @@ export class Schema<
      * A wildcard prefix (`'attributes.*'`) holds keys, never related
      * records: one this schema also declares a relation would silently
      * switch from relation to wildcard semantics.
-     * Refused at definition time.
+     * Refused at definition time. A sub-schema setter
+     * (`fields.setAllowed()`) cannot see the relation declarations of
+     * its siblings, so a wildcard set afterwards is not checked here;
+     * an include of its prefix is refused all the same
+     * ({@link isWildcardPrefix} reads the current lists).
      */
     private assertWildcards() {
         for (const list of this.getWildcardLists()) {

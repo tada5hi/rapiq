@@ -100,10 +100,12 @@ function createAdapter(tables: KeyTableResolverOptions[] = [build()]) {
 
 describe('src/adapter/key-value (prefix)', () => {
     describe('Adapter', () => {
-        it('does not join a relation a mount serves', () => {
-            const output = createAdapter().execute(query({ relations: ['attributes', 'realm'] }));
+        it('refuses an include of a served prefix or a key below it: neither is a relation', () => {
+            for (const relation of ['attributes', 'attributes.x']) {
+                expectUnsupported(() => createAdapter().execute(query({ relations: [relation, 'realm'] })), 'relations:key-resolver');
+            }
 
-            expect(output.relations).toEqual(['realm']);
+            expect(createAdapter().execute(query({ relations: ['realm'], fields: [['attributes']] })).relations).toEqual(['realm']);
         });
 
         it('joins the relation when no mount serves it', () => {
@@ -137,10 +139,10 @@ describe('src/adapter/key-value (prefix)', () => {
             expect(output.params).toEqual(['department', 'sales', 'app.theme', 'dark']);
         });
 
-        it('loads every row for an included relation', () => {
-            const output = createAdapter().execute(query({ relations: ['attributes'] }));
+        it('loads every row for a whole-prefix read', () => {
+            const output = createAdapter().execute(query({ fields: [['id'], ['attributes']] }));
 
-            expect(output.columns).toEqual([]);
+            expect(output.columns).toEqual(['"user"."id"']);
             expect(output.loads).toHaveLength(1);
             expect(output.loads![0]!.names).toBeUndefined();
 
@@ -158,11 +160,8 @@ describe('src/adapter/key-value (prefix)', () => {
             ]);
         });
 
-        it('subtracts an exclusion from the whole read of an include', () => {
-            const output = createAdapter().execute(query({
-                relations: ['attributes'],
-                fields: [['attributes.department', '-']],
-            }));
+        it('subtracts an exclusion from a whole-prefix read', () => {
+            const output = createAdapter().execute(query({ fields: [['id'], ['attributes'], ['attributes.department', '-']] }));
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
@@ -171,40 +170,27 @@ describe('src/adapter/key-value (prefix)', () => {
             expect(records).toEqual([{ id: 1, attributes: { 'app.theme': 'dark' } }]);
         });
 
-        it('reads the named keys of an include only', () => {
-            const output = createAdapter().execute(query({
-                relations: ['attributes'],
-                fields: [['attributes.department']],
-            }));
+        it('loads the requested keys only', () => {
+            const output = createAdapter().execute(query({ fields: [['attributes.department']] }));
+
+            // a claimed key is a field of the root: it narrows the root
+            // columns, which then carry the parent key for the load.
+            expect(output.columns).toEqual(['"user"."id"']);
+            expect(output.loads![0]!.names).toEqual(['department']);
+            expect(output.loads![0]!.build([1]).sql).toEqual(
+                'select * from "user_attributes" where "user_id" in ($1) and "name" in ($2)',
+            );
 
             const records : Record<string, unknown>[] = [{ id: 1 }];
 
             output.loads![0]!.merge(records, rows);
 
-            // the key narrows the root: the appended parent key is gone.
+            // the appended parent key is gone after the load.
             expect(records).toEqual([{ attributes: { department: 'sales' } }]);
         });
 
-        it('loads the requested keys only', () => {
-            const output = createAdapter().execute(query({
-                relations: ['attributes'],
-                fields: [['attributes.a']],
-            }));
-
-            // a claimed key is a field of the root: it narrows the root
-            // columns, which then carry the parent key for the load.
-            expect(output.columns).toEqual(['"user"."id"']);
-            expect(output.loads![0]!.names).toEqual(['a']);
-            expect(output.loads![0]!.build([1]).sql).toEqual(
-                'select * from "user_attributes" where "user_id" in ($1) and "name" in ($2)',
-            );
-        });
-
-        it('loads an included relation next to sparse root columns and drops the appended parent key', () => {
-            const output = createAdapter().execute(query({
-                relations: ['attributes'],
-                fields: [['name']],
-            }));
+        it('loads a whole-prefix read next to sparse root columns and drops the appended parent key', () => {
+            const output = createAdapter().execute(query({ fields: [['name'], ['attributes']] }));
 
             expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
             expect(output.loads![0]!.names).toBeUndefined();
@@ -216,21 +202,10 @@ describe('src/adapter/key-value (prefix)', () => {
             expect(records).toEqual([{ name: 'x', attributes: { department: 'sales', 'app.theme': 'dark' } }]);
         });
 
-        it('reads an include of a claimed key as that key in a hand-built query', () => {
-            const output = createAdapter().execute(query({ relations: ['attributes.x'] }));
-
-            expect(output.relations).toEqual([]);
-            expect(output.loads![0]!.names).toEqual(['x']);
-        });
-
         it('refuses an array operator on a claimed prefix in a hand-built query', () => {
             // the prefix is never joined, so its alias must not be
             // referenced by a rendered condition.
             expectOperator(() => createAdapter().execute(query({ filters: elemMatch('attributes', eq('name', 'x')) })));
-            expectOperator(() => createAdapter().execute(query({
-                relations: ['attributes'],
-                filters: elemMatch('attributes', eq('name', 'x')),
-            })));
         });
 
         it('refuses to traverse a claimed name as a relation', () => {
@@ -246,11 +221,8 @@ describe('src/adapter/key-value (prefix)', () => {
             expect(output.loads).toEqual([]);
         });
 
-        it('appends one parent key for a flat include next to an included nested relation', () => {
-            const output = createAdapter([build(), build({ keys: ['clientId'] }, 'user_settings')]).execute(query({
-                relations: ['attributes'],
-                fields: [['name'], ['clientId']],
-            }));
+        it('appends one parent key for a flat key next to a whole-prefix read', () => {
+            const output = createAdapter([build(), build({ keys: ['clientId'] }, 'user_settings')]).execute(query({ fields: [['name'], ['clientId'], ['attributes']] }));
 
             expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
             expect(output.loads).toHaveLength(2);
@@ -275,7 +247,7 @@ describe('src/adapter/key-value (prefix)', () => {
             }]);
         });
 
-        it('loads nothing for a nested table neither included nor requested', () => {
+        it('loads nothing for a prefix the fieldset does not read', () => {
             const output = createAdapter().execute(query({}));
 
             expect(output.loads).toEqual([]);

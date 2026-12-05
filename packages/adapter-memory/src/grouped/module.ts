@@ -16,6 +16,7 @@ import {
     AggregateFunction,
     BucketUnit,
     GroupFunction,
+    Relations,
     Sorts,
     assertGroupedQuery,
     assertKeyUsage,
@@ -173,12 +174,14 @@ export function compileGroupedQuery(
         keys.validate();
 
         // a claimed key is no property of the records: refused as a
-        // group or a measure. The sorts of a grouped read name its output.
+        // group or a measure. The sorts of a grouped read name its
+        // output, and a grouped read hydrates no relation.
         assertKeyUsage({
             fields: query.fields,
             sorts: new Sorts([]),
             groups: query.groups,
             aggregates: query.aggregates,
+            relations: new Relations([]),
         }, (name) => keys.resolve(name));
     }
 

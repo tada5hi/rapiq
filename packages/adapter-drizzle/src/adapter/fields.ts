@@ -181,21 +181,21 @@ export function buildSelection(
         }
     }
 
-    // Force-project the leaf columns a field visibility gate reads
-    // (`Field.condition`, rapiq#830): the gate is enforced after the
-    // fetch against the rows this selection produces, and a missing
-    // operand would over-redact an eq-style gate and let a negated
-    // gate disclose. Operands ride as select-only entries — they never
-    // count as picks for the include-narrowing veto (#847), and a
+    // Force-project the leaf columns a field condition reads
+    // (`Field.condition`, rapiq#830): the condition is applied after
+    // the fetch against the rows this selection produces, and a missing
+    // operand would over-redact an eq-style condition and let a negated
+    // condition disclose. Operands ride as select-only entries: they
+    // never count as picks for the include-narrowing veto (#847), and a
     // whole level covers them anyway.
     for (const field of fields.value) {
         if (!field.condition || field.operator === FieldOperator.EXCLUDE) {
             continue;
         }
 
-        // A gate is evaluated against the record its field is read
-        // from: a gate on `items.secret` has operands relative to the
-        // item record, one on a claimed key (`attributes.app.theme`)
+        // A condition is evaluated against the record its field is read
+        // from: a condition on `items.secret` has operands relative to
+        // the item record, one on a claimed key (`attributes.app.theme`)
         // relative to the record of the key's scope.
         const key = keys ? keys.claimed(field.name) : undefined;
         const prefix = key ? toIssuePath(key.scope) : field.name.split('.').slice(0, -1);
@@ -212,7 +212,7 @@ export function buildSelection(
             // an operand that addresses a RELATION (a presence test
             // like exists('realm')) is not a column key in drizzle:
             // it hydrates through `with` instead, which is what the
-            // post-fetch gate evaluation needs to see the value.
+            // post-fetch condition evaluation needs to see the value.
             // Widening-only, so the #847 narrowing veto is untouched.
             if (metadata && metadata.isRelation(segments.join('.')) === true) {
                 descend(root, segments).whole = true;
@@ -253,7 +253,7 @@ export function buildSelection(
         // possibly `{}`: a fields parameter that picks only relation
         // columns narrows the root to no scalars at all, exactly like
         // the sparse root `select` of the prisma adapter. A root that
-        // was never refined projects whole, which covers any gate
+        // was never refined projects whole, which covers any condition
         // operands on it.
         output.columns = buildColumns(root);
     }

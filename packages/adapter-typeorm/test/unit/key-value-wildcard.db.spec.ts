@@ -365,6 +365,45 @@ describe('src/adapter/key-value (wildcard keys)', () => {
         });
     });
 
+    it('should refuse an include or a sort of a served key with an issue trace, on an open schema', () => {
+        // no relations or sorts allow-list: the parser passes the keys on,
+        // and the adapter refuses them as a client error (400), not a 500.
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'user',
+            fields: { allowed: ['id', 'first_name', 'clientId'] },
+        }));
+
+        const cases : [ObjectLiteral, string, string[]][] = [
+            [{ relations: ['clientId'] }, 'relations:key-resolver', ['clientId']],
+            [{ sorts: ['-clientId'] }, 'sorts:key-resolver', ['clientId']],
+            // a prefix the schema declares no wildcard for
+            [{ relations: ['attributes'] }, 'relations:key-resolver', ['attributes']],
+        ];
+
+        for (const [input, feature, path] of cases) {
+            const query = new SimpleParser(registry).parse(input, { schema: 'user' });
+
+            let error : unknown;
+
+            try {
+                new TypeormAdapter({
+                    queryBuilder: build(),
+                    keyResolvers: [internal, custom].map((item) => keyTableResolver(item)),
+                }).execute(query);
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isBaseError(error)).toBe(true);
+            expect(error).toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED, feature });
+            expect((error as AdapterError).issues).toEqual([
+                expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED, path }),
+            ]);
+        }
+    });
+
     it('should refuse an array operator on a served prefix typed, not as a driver error', async () => {
         // a hand-built query: the parsers refuse it. The prefix is never
         // joined, so no condition may reference an alias of it.

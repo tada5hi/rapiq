@@ -31,12 +31,12 @@ import type { User } from '../data/type';
  *
  * Encoding one is therefore a typed `FEATURE_UNSUPPORTED` failure, not
  * a silent drop: emitting the bare field name would hand the next hop
- * an ungated projection of a gated column. Since a client can never
- * author a condition, the guard is unreachable from the ordinary
- * client-side encode path.
+ * an unconditioned projection of a conditioned column. Since a client
+ * can never author a condition, the guard is unreachable from the
+ * ordinary client-side encode path.
  */
 describe('fields condition', () => {
-    function gatedQuery(condition: ICondition = eq('id', 1)) : IQuery {
+    function conditionedQuery(condition: ICondition = eq('id', 1)) : IQuery {
         return new Query({
             fields: new Fields([
                 new Field('id'),
@@ -59,26 +59,26 @@ describe('fields condition', () => {
         it('should throw a typed error on the simple encoder', () => {
             const encoder = new SimpleURLEncoder(registry);
 
-            expectFeatureUnsupported(() => encoder.encode(gatedQuery()));
+            expectFeatureUnsupported(() => encoder.encode(conditionedQuery()));
         });
 
         it('should throw a typed error on the expression encoder', () => {
             const encoder = new ExpressionURLEncoder(registry);
 
-            expectFeatureUnsupported(() => encoder.encode(gatedQuery()));
+            expectFeatureUnsupported(() => encoder.encode(conditionedQuery()));
         });
 
         it('should throw a typed error on the codec facade (expression default)', () => {
             const codec = createURLCodec(registry);
 
-            expectFeatureUnsupported(() => codec.encode(gatedQuery()));
+            expectFeatureUnsupported(() => codec.encode(conditionedQuery()));
         });
 
         it('should throw a typed error on the codec facade (explicit simple)', () => {
             const codec = createURLCodec(registry);
 
             expectFeatureUnsupported(() => codec.encode(
-                gatedQuery(),
+                conditionedQuery(),
                 { codec: URL_SIMPLE_CODEC },
             ));
         });
@@ -86,14 +86,14 @@ describe('fields condition', () => {
         it('should throw for the fields parameter encoded on its own', () => {
             const simple = new SimpleURLEncoder(registry);
             const expression = new ExpressionURLEncoder(registry);
-            const { fields } = gatedQuery();
+            const { fields } = conditionedQuery();
 
             expectFeatureUnsupported(() => simple.encodeFields(fields));
             expectFeatureUnsupported(() => expression.encodeFields(fields));
             expectFeatureUnsupported(() => simple.encodeField(fields.value[1]));
         });
 
-        it('should throw for a gated field under a relation path', () => {
+        it('should throw for a conditioned field under a relation path', () => {
             const encoder = new SimpleURLEncoder(registry);
             const query = new Query({
                 fields: new Fields([
@@ -108,10 +108,10 @@ describe('fields condition', () => {
         it('should not emit a partial wire alongside the failure', () => {
             const encoder = new SimpleURLEncoder(registry);
 
-            expectFeatureUnsupported(() => encoder.encode(gatedQuery()));
+            expectFeatureUnsupported(() => encoder.encode(conditionedQuery()));
 
             // a thrown encode must not leak serializer state into the next
-            // call: the ungated retry emits only its own fields.
+            // call: the retry without a condition emits only its own fields.
             expect(decodeURIComponent(encoder.encode(defineQuery({ fields: ['id'] }))!))
                 .toEqual('fields=id');
         });
@@ -120,19 +120,19 @@ describe('fields condition', () => {
             const simple = new SimpleURLEncoder(registry);
             const expression = new ExpressionURLEncoder(registry);
 
-            await expect(simple.encodeAsync(gatedQuery())).rejects.toThrowError(AdapterError);
-            await expect(expression.encodeAsync(gatedQuery())).rejects.toThrowError(AdapterError);
+            await expect(simple.encodeAsync(conditionedQuery())).rejects.toThrowError(AdapterError);
+            await expect(expression.encodeAsync(conditionedQuery())).rejects.toThrowError(AdapterError);
         });
     });
 
-    describe('schema-aware encode keeps the gated field on the wire', () => {
+    describe('schema-aware encode keeps the conditioned field on the wire', () => {
         /**
          * A condition verdict is an *acceptance*: the field stays
-         * requestable, only its value is gated. The schema-aware pass
-         * re-runs the schema's validate hook through its internal
-         * decoder, so it derives conditions of its own. Those must be
-         * discarded, not tripped over. Encoding must keep behaving like
-         * the wire the server would accept.
+         * requestable, only its value is hidden on the rows failing the
+         * condition. The schema-aware pass re-runs the schema's validate
+         * hook through its internal decoder, so it derives conditions of
+         * its own. Those must be discarded, not tripped over. Encoding
+         * must keep behaving like the wire the server would accept.
          */
         const schema = defineSchema<User>({
             fields: {
@@ -209,7 +209,7 @@ describe('fields condition', () => {
             )).toEqual('fields=id,email');
         });
 
-        it('should re-derive the gate on the receiving side instead of transporting it', () => {
+        it('should re-derive the condition on the receiving side instead of transporting it', () => {
             const codec = createURLCodec(registry);
 
             const encoded = codec.encode(query, { schema });

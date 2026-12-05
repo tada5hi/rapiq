@@ -126,8 +126,8 @@ export class FieldsVisitor<T = Record<string, any>> implements IFieldsVisitor<Pr
     }
 
     visitFields(expr: IFields) : Projector<T> {
-        // the gates run BEFORE the projection: a gate condition may read
-        // a property the field selection does not keep.
+        // the field conditions run BEFORE the projection: a condition
+        // may read a property the field selection does not keep.
         const redactor = createFieldConditionRedactor<T>(
             expr.value,
             this.options.filters,

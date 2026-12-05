@@ -42,8 +42,8 @@ export type SortsOptions<
      * governs it (the target schema for dotted keys), before the index
      * policy is applied. Schema defaults bypass the hook.
      *
-     * An ordering is not a row set, so there is nothing for an
-     * `ICondition` answer to gate and it counts as a rejection.
+     * An ordering is not a row set, so there is no value for an
+     * `ICondition` answer to hide and it counts as a rejection.
      * Mutually exclusive with {@link SortsOptions.validateMany}.
      */
     validate?: KeyValidator<CONTEXT>,

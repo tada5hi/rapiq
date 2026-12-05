@@ -7,6 +7,7 @@
 
 import {
     AdapterError,
+    ErrorCode,
     Field,
     Fields,
     ITSELF,
@@ -45,7 +46,7 @@ function createAdapter() {
     });
 }
 
-function expectFeature(fn: () => unknown, feature: string) {
+function expectFeature(fn: () => unknown, feature: string) : AdapterError {
     let error : unknown;
 
     try {
@@ -56,6 +57,8 @@ function expectFeature(fn: () => unknown, feature: string) {
 
     expect(error).toBeInstanceOf(AdapterError);
     expect((error as AdapterError).feature).toEqual(feature);
+
+    return error as AdapterError;
 }
 
 const rows = [
@@ -170,6 +173,20 @@ describe('src/adapter/key-value (wildcard keys)', () => {
         const output = createAdapter().execute(new Query({ relations: new Relations([new Relation('user')]) }));
 
         expect(output.loads).toEqual([]);
+    });
+
+    it('refuses a filter on the prefix itself, traced at the key', () => {
+        // the whole map is no single row; the request named the key.
+        const error = expectFeature(
+            () => createAdapter().execute(defineQuery({ filters: eq('attributes', 'x') })),
+            'filters:key-resolver-prefix',
+        );
+
+        expect(error.issues).toEqual([expect.objectContaining({
+            code: ErrorCode.FEATURE_UNSUPPORTED,
+            path: ['attributes'],
+            meta: { parameter: 'filters' },
+        })]);
     });
 
     it('refuses a sort by a wildcard key and a field condition reading one', () => {

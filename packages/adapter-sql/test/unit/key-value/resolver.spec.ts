@@ -151,7 +151,7 @@ describe('src/adapter/key-value', () => {
                 prefix: 'attributes', 
             })
                 .filter({ scope: '', name: 'attributes' }, plan, createContext()),
-            'filters:key-value-prefix',
+            'filters:key-resolver-prefix',
         );
     });
 
