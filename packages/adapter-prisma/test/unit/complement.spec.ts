@@ -49,6 +49,7 @@ describe('cross-adapter complement law (memory vs prisma)', () => {
             email: 'caleb.barrows@gmail.com',
             age: 18,
             address: 'Hogwarts',
+            created_at: null,
             realm_id: 1,
             realm: {
                 id: 1, 
@@ -74,6 +75,7 @@ describe('cross-adapter complement law (memory vs prisma)', () => {
             email: 'ashton.nel@gmail.com',
             age: 60,
             address: null,
+            created_at: null,
             realm_id: null,
             realm: null,
             items: [],
@@ -85,6 +87,7 @@ describe('cross-adapter complement law (memory vs prisma)', () => {
             email: 'frodo.baggins@gmail.com',
             age: 33,
             address: 'Mordor',
+            created_at: null,
             realm_id: 2,
             realm: {
                 id: 2, 
@@ -226,6 +229,7 @@ describe('cross-adapter complement law (memory vs prisma)', () => {
         email: 'split@case.io',
         age: 1,
         address: null,
+        created_at: null,
         realm_id: null,
         realm: null,
         items: [
@@ -233,11 +237,15 @@ describe('cross-adapter complement law (memory vs prisma)', () => {
                 id: 90,
                 title: 'book',
                 color: 'blue',
+                realm_id: null,
+                realm: null,
             },
             {
                 id: 91,
                 title: 'ring',
                 color: 'red',
+                realm_id: null,
+                realm: null,
             },
         ],
     }];

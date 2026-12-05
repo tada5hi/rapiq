@@ -7,6 +7,6 @@
 
 export { KeyLoadSet } from './load-set';
 export { normalizeParentKey } from './parent';
-export { KeyResolverSet } from './resolver-set';
+export { KeyResolverRegistry } from './resolver-registry';
 export { collectScopeRecords } from './scope';
 export * from './types';

@@ -27,7 +27,7 @@ describe('relation traversal gating (#1001)', () => {
     registry.add(defineSchema<User>({
         name: 'user',
         fields: { allowed: ['id', 'first_name'] },
-        filters: { allowed: ['id', 'realm.name'] },
+        filters: { allowed: ['id'] },
         relations: { allowed: ['role', 'realm'] },
         sort: { allowed: ['id'] },
         schemaMapping: { realm: 'realm', role: 'role' },
@@ -117,7 +117,7 @@ describe('relation traversal gating (#1001)', () => {
         const users = await run({ filter: { 'realm.name': 'other' } });
 
         expect(users.map((user) => user.first_name)).toEqual(['Aston']);
-        expect(users[0].realm).toBeUndefined();
-        expect(users[0].role).toBeUndefined();
+        expect(users[0]!.realm).toBeUndefined();
+        expect(users[0]!.role).toBeUndefined();
     });
 });

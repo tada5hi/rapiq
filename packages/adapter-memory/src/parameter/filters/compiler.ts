@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyResolverSet } from '@rapiq/adapter-kit';
+import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     CompoundPlan,
@@ -73,18 +73,18 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
      */
     protected fieldPrefix : string;
 
-    protected keyResolvers : KeyResolverSet<MemoryKeyContext, MemoryKeyResolver> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver> | undefined;
 
     /**
-     * @param keys the key resolvers: a leaf on a key one of them claims
+     * @param keyResolverRegistry the key resolvers: a leaf on a key one of them claims
      * is that resolver's to evaluate.
      */
-    constructor(keys?: KeyResolverSet<MemoryKeyContext, MemoryKeyResolver>) {
+    constructor(keyResolverRegistry?: KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>) {
         this.paths = new Set();
         this.bindingPrefix = '';
         this.fieldPrefix = '';
         this.scopeSequence = 0;
-        this.keyResolvers = keys;
+        this.keyResolverRegistry = keyResolverRegistry;
     }
 
     // -----------------------------------------------------------
@@ -272,12 +272,12 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     protected keyLeaf(
         plan: NullCheckPlan | ComparePlan | OneOfPlan | MatchPlan | ModPlan | SizePlan | ElemMatchPlan,
     ) : ConditionEval | undefined {
-        if (!this.keyResolvers || plan.field === ITSELF) {
+        if (!this.keyResolverRegistry || plan.field === ITSELF) {
             return undefined;
         }
 
         const name = this.fieldPrefix + plan.field;
-        const { key, resolver } = this.keyResolvers.resolve(name);
+        const { key, resolver } = this.keyResolverRegistry.resolve(name);
 
         if (!resolver) {
             return undefined;
@@ -287,7 +287,7 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
             throw AdapterError.keyResolverElemMatchUnsupported(name);
         }
 
-        const fragment = resolver.filter(key, plan, this.keyResolvers.context());
+        const fragment = resolver.filter(key, plan, this.keyResolverRegistry.context());
 
         if (key.scope.length === 0) {
             return (_ctx, root) => fragment(root);

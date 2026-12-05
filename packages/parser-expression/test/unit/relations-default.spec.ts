@@ -5,13 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { ObjectLiteral } from '@rapiq/core';
 import { SchemaRegistry, defineSchema } from '@rapiq/core';
 import { ExpressionParser } from '../../src';
 
 function buildRegistry() : SchemaRegistry {
     const registry = new SchemaRegistry();
 
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'user',
         fields: { allowed: ['id', 'name'] },
         relations: {

@@ -94,7 +94,7 @@ describe('src/adapter/filters (date columns)', () => {
         const data = await queryBuilder.getMany();
 
         expect(data.length).toEqual(1);
-        expect(data[0].first_name).toEqual('Aston');
+        expect(data[0]!.first_name).toEqual('Aston');
     });
 
     it('should select the complement window', async () => {
@@ -107,7 +107,7 @@ describe('src/adapter/filters (date columns)', () => {
         const data = await queryBuilder.getMany();
 
         expect(data.length).toEqual(1);
-        expect(data[0].first_name).toEqual('Caleb');
+        expect(data[0]!.first_name).toEqual('Caleb');
     });
 
     it('should match the exact instant the api returned', async () => {
@@ -120,7 +120,7 @@ describe('src/adapter/filters (date columns)', () => {
         const data = await queryBuilder.getMany();
 
         expect(data.length).toEqual(1);
-        expect(data[0].first_name).toEqual('Aston');
+        expect(data[0]!.first_name).toEqual('Aston');
     });
 
     it('should accept a date instance as well as a wire string', async () => {
@@ -192,7 +192,7 @@ describe('src/adapter/filters (date columns)', () => {
         const data = await queryBuilder.getMany();
 
         expect(data.length).toEqual(1);
-        expect(data[0].first_name).toEqual('Aston');
+        expect(data[0]!.first_name).toEqual('Aston');
     });
 
     it('should leave a non-date column untouched', () => {

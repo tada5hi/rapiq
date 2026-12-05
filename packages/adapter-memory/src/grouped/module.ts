@@ -25,7 +25,7 @@ import {
     toDate,
 } from '@rapiq/core';
 import { resolvePath } from '../helpers';
-import { createKeyResolverSet } from '../keys';
+import { createKeyResolverRegistry } from '../keys';
 import type { ApplyOutput, QueryVisitorOptions  } from '../types';
 import { FiltersVisitor, PaginationVisitor, SortsVisitor } from '../parameter';
 import { compileStrict } from '../parameter/filters/strict';
@@ -168,10 +168,10 @@ export function compileGroupedQuery(
 ) : (data: unknown[]) => ApplyOutput<ObjectLiteral> {
     assertGroupedQuery(query);
 
-    const keys = createKeyResolverSet(options.keyResolvers, compileStrict);
+    const keyResolverRegistry = createKeyResolverRegistry(options.keyResolvers, compileStrict);
 
-    if (keys) {
-        keys.validate();
+    if (keyResolverRegistry) {
+        keyResolverRegistry.validate();
 
         // a claimed key is no property of the records: refused as a
         // group or a measure. The sorts of a grouped read name its
@@ -182,7 +182,7 @@ export function compileGroupedQuery(
             groups: query.groups,
             aggregates: query.aggregates,
             relations: new Relations([]),
-        }, (name) => keys.resolve(name));
+        }, (name) => keyResolverRegistry.resolve(name));
     }
 
     const groups = (query.groups?.value ?? []).map((group) => ({
@@ -194,7 +194,7 @@ export function compileGroupedQuery(
         reduce: compileAggregate(aggregate),
     }));
 
-    const predicate = query.filters.accept(new FiltersVisitor({ caseSensitive: options.caseSensitive }, keys));
+    const predicate = query.filters.accept(new FiltersVisitor({ caseSensitive: options.caseSensitive }, keyResolverRegistry));
     const comparator = new Sorts(resolveGroupedSorts(query)).accept(new SortsVisitor<ObjectLiteral>());
     const slicer = query.pagination.accept(new PaginationVisitor());
     const { limit, offset } = query.pagination;
@@ -207,8 +207,8 @@ export function compileGroupedQuery(
             buckets.set(JSON.stringify([]), { values: [], records: [] });
         }
 
-        const matched = keys ?
-            keys.evaluate(() => data.filter((record) => predicate(record))) :
+        const matched = keyResolverRegistry ?
+            keyResolverRegistry.evaluate(() => data.filter((record) => predicate(record))) :
             data.filter((record) => predicate(record));
 
         for (const record of matched) {

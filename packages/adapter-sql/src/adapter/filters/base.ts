@@ -8,7 +8,7 @@
 import { AdapterError, ITSELF } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
 import { ParamPlaceholderIndexer, parseField } from '../../helpers';
-import type { KeyResolverSet } from '@rapiq/adapter-kit';
+import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { ResolvedKey } from '@rapiq/core';
 import type { SqlKeyContext, SqlKeyResolver } from '../keys';
 import type { IRelationsAdapter } from '../relations';
@@ -35,7 +35,7 @@ export abstract class FiltersBaseAdapter<
     /**
      * The key resolvers of the adapter, shared with children.
      */
-    protected keyResolvers : KeyResolverSet<any, any> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<any, any> | undefined;
 
     /**
      * Numbers the aliases of subqueries over other tables; shared with
@@ -289,8 +289,8 @@ export abstract class FiltersBaseAdapter<
      *
      * @experimental
      */
-    setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
-        this.keyResolvers = keys;
+    setKeyResolverRegistry(keyResolverRegistry: KeyResolverRegistry<any, any> | undefined) {
+        this.keyResolverRegistry = keyResolverRegistry;
     }
 
     /**
@@ -305,12 +305,12 @@ export abstract class FiltersBaseAdapter<
      * @internal
      */
     resolveKey(field: string) : ResolvedKey<SqlKeyResolver> | undefined {
-        if (!this.keyResolvers || this.foreign) {
+        if (!this.keyResolverRegistry || this.foreign) {
             return undefined;
         }
 
         const name = this.fieldPrefix + field;
-        const resolved = this.keyResolvers.resolve(name, this.keyContext());
+        const resolved = this.keyResolverRegistry.resolve(name, this.keyContext());
 
         if (!resolved.resolver) {
             return undefined;
@@ -432,7 +432,7 @@ export abstract class FiltersBaseAdapter<
     >(child: T) : T {
         child.setFieldPrefix(this.fieldPrefix);
         child.setLastPlaceholderIndexer(this.paramPlaceholderIndexer);
-        child.setKeyResolvers(this.keyResolvers);
+        child.setKeyResolverRegistry(this.keyResolverRegistry);
         child.setAliasIndexer(this.aliasIndexer);
         child.setForeignColumns(this.foreign);
 

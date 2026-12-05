@@ -6,12 +6,13 @@
  */
 
 import { SchemaRegistry, defineQuery, defineSchema } from '@rapiq/core';
+import type { User } from '../data/type';
 import { URL_SIMPLE_CODEC, createURLCodec } from '../../src';
 
 describe('relations.default over the wire', () => {
     const registry = new SchemaRegistry();
 
-    registry.add(defineSchema({
+    registry.add(defineSchema<User>({
         name: 'user',
         fields: { allowed: ['id', 'name'] },
         filters: { allowed: ['id', 'name'] },

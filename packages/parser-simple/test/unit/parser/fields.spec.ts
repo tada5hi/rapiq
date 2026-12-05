@@ -6,7 +6,7 @@
  */
 
 import type {
-    Fields,
+    IFields,
     ObjectLiteral,
 } from '@rapiq/core';
 import {
@@ -24,7 +24,7 @@ import { SimpleFieldsParser } from '../../../src';
 import { expectRejected, registry  } from '../../data';
 
 class FieldsSimpleInterpreter {
-    interpret(input: Fields): string[] {
+    interpret(input: IFields): string[] {
         return input.value.map((input) => input.name);
     }
 }
@@ -361,7 +361,7 @@ describe('src/fields/index.ts', () => {
 
         const error = FieldsParseError.keyPathNotPermitted('bar');
 
-        expect(() => parser.parse({ bar: ['bar'] }, {
+        expectRejected(() => parser.parse({ bar: ['bar'] }, {
             schema,
             relations: new Relations([
                 new Relation('user'),

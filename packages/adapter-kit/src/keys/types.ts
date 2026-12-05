@@ -100,7 +100,7 @@ export type KeyLoadPlan<
     selected?: KeyLoadSelectedKey[],
 };
 
-export type KeyResolverSetOptions<CONTEXT> = {
+export type KeyResolverRegistryOptions<CONTEXT> = {
     /**
      * The context `IKeyResolver.has` is asked in outside a filter.
      */

@@ -13,21 +13,26 @@ import type { MaybeAsync, ObjectLiteral } from '../types';
  * relation path of those records (`''` for the root, `user`,
  * `role.users`), `name` the key relative to them (`locale`,
  * `attributes.app.theme`).
+ * Fieldset keys also carry optional exclusion and name suffix conditions
+ * for loading; key resolution and filtering use only `scope` and `name`.
  */
 export type ScopedKey = {
+    /**
+     * Relation path of the key.
+     */
     scope: string,
-    name: string,
-};
 
-/**
- * A claimed key of a fieldset, as a load reads it.
- */
-export type KeyRead = ScopedKey & {
+    /**
+     * Relative key to the scope.
+     */
+    name: string,
+
     /**
      * An exclusion (`-attributes.salary`): it subtracts from what the
      * scope loads, it never loads anything itself.
      */
-    exclude?: boolean,
+    excluded?: boolean,
+
     /**
      * Which suffixes after `<name>.` a whole-prefix read
      * (`fields=attributes`, `Field.nameSuffixCondition`) returns: a
@@ -49,7 +54,7 @@ export type KeyLoadRequest = {
      * The keys of the fieldset the resolver claims, included and
      * excluded, in fieldset order.
      */
-    keys: KeyRead[],
+    keys: ScopedKey[],
     /**
      * The scopes the read returns without a fieldset: the root when the
      * request names no included field of it, an included relation when
@@ -94,10 +99,10 @@ export interface IKeyResolver<
     filter(key: ScopedKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
 
     /**
-     * The batched loads a record read needs from the resolver, empty
-     * when it needs none.
+     * Plan the batched loads a record read needs from the resolver,
+     * empty when it needs none. Planning does not fetch any rows.
      */
-    load(request: KeyLoadRequest, context: CONTEXT): LOAD;
+    planLoads(request: KeyLoadRequest, context: CONTEXT): LOAD;
 
     /**
      * Write what one load read (`loaded`, in the shape the backend
@@ -128,15 +133,26 @@ export type ResolvedKey<RESOLVER = IKeyResolver> = {
     resolver: RESOLVER | undefined,
 };
 
-export type ResolveKeyOptions<CONTEXT = unknown> = {
-    /**
-     * Passed to `IKeyResolver.has`.
-     */
-    context: CONTEXT,
+/**
+ * A requested key paired with the resolver claiming it.
+ */
+export type KeyClaim<RESOLVER = IKeyResolver<any, any, any, any>> = {
+    resolver: RESOLVER,
+    key: ScopedKey,
+};
+
+export type ToScopedKeysOptions = {
     /**
      * Whether a dotted head of a key is a relation path of the query's
      * root (`user`, `role.users`). Default: never, so every key reads
      * at the root.
      */
     isRelationPath?: (path: string) => boolean,
+};
+
+export type ResolveKeyOptions<CONTEXT = unknown> = ToScopedKeysOptions & {
+    /**
+     * Passed to `IKeyResolver.has`.
+     */
+    context: CONTEXT,
 };

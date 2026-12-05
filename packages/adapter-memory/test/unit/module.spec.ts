@@ -84,7 +84,7 @@ describe('module', () => {
 
     it('should keep included relations while projecting', () => {
         const query = new Query({
-            filters: eq('id', 1),
+            filters: and(eq('id', 1)),
             fields: new Fields([new Field('id')]),
             relations: new Relations([new Relation('items')]),
         });
@@ -100,7 +100,7 @@ describe('module', () => {
         const input = [...users];
 
         const query = new Query({
-            filters: gte('age', 18),
+            filters: and(gte('age', 18)),
             sorts: new Sorts([new Sort('age')]),
             pagination: new Pagination(1),
         });

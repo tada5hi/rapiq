@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { IFields, ObjectLiteral } from '@rapiq/core';
 import {
     ErrorCode,
     Relation,
@@ -12,7 +13,6 @@ import {
     SchemaRegistry,
     defineSchema,
 } from '@rapiq/core';
-import type { IFields } from '@rapiq/core';
 import { SimpleFieldsParser } from '../../../src';
 import { expectRejected } from '../../data';
 
@@ -92,14 +92,14 @@ describe('src/parameter/fields/module.ts (an emptied projection level)', () => {
             const registry = new SchemaRegistry();
             const validate = (name: string) => name !== 'secret';
 
-            registry.add(defineSchema({
+            registry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 throwOnFailure,
                 fields: { allowed: ['id'] },
                 relations: { allowed: ['items'] },
                 schemaMapping: { items: 'item' },
             }));
-            registry.add(defineSchema({
+            registry.add(defineSchema<ObjectLiteral>({
                 name: 'item',
                 throwOnFailure,
                 fields: {
@@ -134,14 +134,14 @@ describe('src/parameter/fields/module.ts (an emptied projection level)', () => {
     ) => {
         const registry = new SchemaRegistry();
 
-        registry.add(defineSchema({
+        registry.add(defineSchema<ObjectLiteral>({
             name: 'user',
             throwOnFailure,
             fields: { allowed: ['id'], mapping: { recent: 'items.details' } },
             relations: { allowed: ['items'] },
             schemaMapping: { items: 'item' },
         }));
-        registry.add(defineSchema({
+        registry.add(defineSchema<ObjectLiteral>({
             name: 'item',
             throwOnFailure,
             fields: { allowed: ['id'] },

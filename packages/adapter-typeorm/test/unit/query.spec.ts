@@ -9,6 +9,7 @@ import { SchemaRegistry, defineSchema } from '@rapiq/core';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource } from 'typeorm';
 import { TypeormAdapter } from '../../src';
+import type { Realm } from '../data/entity/realm';
 import { User } from '../data/entity/user';
 import { createDataSource } from '../data/factory';
 import { createRealmSeed } from '../data/seeder/realm';
@@ -39,11 +40,11 @@ describe('src/query', () => {
     it('should apply a full parsed query', async () => {
         const registry = new SchemaRegistry();
 
-        registry.add(defineSchema({
+        registry.add(defineSchema<Realm>({
             name: 'realm',
             fields: { allowed: ['id', 'name'] },
         }));
-        registry.add(defineSchema({
+        registry.add(defineSchema<User>({
             name: 'user',
             schemaMapping: { realm: 'realm' },
             fields: { allowed: ['id', 'first_name', 'age'] },
@@ -85,7 +86,7 @@ describe('src/query', () => {
     it('should apply an authup-style repository query', async () => {
         const registry = new SchemaRegistry();
 
-        registry.add(defineSchema({
+        registry.add(defineSchema<User>({
             name: 'user',
             filters: { allowed: ['id', 'realm_id'] },
             relations: { allowed: ['role'] },
@@ -110,7 +111,7 @@ describe('src/query', () => {
             queryBuilder,
             relations: {
                 joinAndSelect: true,
-                onJoin: (path, alias, join) => {
+                onJoin: (_path, alias, join) => {
                     join.addGroupBy(`${alias}.id`);
                 },
             },

@@ -8,7 +8,7 @@
 import type {
     IField,
     IQuery,
-    KeyRead,
+    KeyClaim,
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
@@ -20,18 +20,13 @@ import {
     isObject,
     isPromiseLike,
 } from '@rapiq/core';
-import type { KeyResolverSet } from '../keys';
+import type { KeyResolverRegistry } from '../keys';
 import { collectScopeRecords } from '../keys';
 import type {
-    KeyRelationHydrate,
+    KeyRelationHydrator,
     KeyRelationLoadItem,
     KeyRelationResolver,
 } from './types';
-
-type KeyResolverRead<RESOLVER> = {
-    resolver: RESOLVER,
-    read: KeyRead,
-};
 
 function join(base: string, path: string) : string {
     return base ? `${base}.${path}` : path;
@@ -68,13 +63,13 @@ function pickScope(name: string) : string {
  * it.
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
-    keys: KeyResolverSet<CONTEXT, RESOLVER>,
+    keyResolverRegistry: KeyResolverRegistry<CONTEXT, RESOLVER>,
     query: Pick<IQuery, 'fields'>,
     relationPaths: string[],
     isSelected: (scope: string, relation: string) => boolean = () => false,
 ) : KeyRelationLoadItem<RESOLVER>[] {
     const fields = query.fields.value as IField[];
-    const reads : KeyResolverRead<RESOLVER>[] = [];
+    const keyClaims : KeyClaim<RESOLVER>[] = [];
     const narrowed = new Set<string>();
     // the paths a field condition reads, from the record its field is
     // read from.
@@ -82,7 +77,7 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
     for (const field of fields) {
         const exclude = field.operator === FieldOperator.EXCLUDE;
-        const { key, resolver } = keys.resolve(field.name);
+        const { key, resolver } = keyResolverRegistry.resolve(field.name);
 
         if (field.condition && !exclude) {
             const scope = resolver ? key.scope : pickScope(field.name);
@@ -95,11 +90,11 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
         }
 
         if (resolver) {
-            reads.push({
+            keyClaims.push({
                 resolver,
-                read: {
+                key: {
                     ...key,
-                    ...(exclude ? { exclude: true } : {}),
+                    ...(exclude ? { excluded: true } : {}),
                     ...(field.nameSuffixCondition ? { nameSuffixCondition: field.nameSuffixCondition } : {}),
                 },
             });
@@ -120,12 +115,12 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
     const items : KeyRelationLoadItem<RESOLVER>[] = [];
 
-    for (const resolver of keys.resolvers) {
-        const request = reads
-            .filter((item) => item.resolver === resolver)
-            .map((item) => item.read);
+    for (const resolver of keyResolverRegistry.resolvers) {
+        const keys = keyClaims
+            .filter((keyClaim) => keyClaim.resolver === resolver)
+            .map((keyClaim) => keyClaim.key);
 
-        for (const load of resolver.load({ keys: request, scopes }, keys.context())) {
+        for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
             if (requests(join(load.scope, load.relation)) || isSelected(load.scope, load.relation)) {
                 throw AdapterError.featureUnsupported('key-value:relation-selected');
             }
@@ -148,9 +143,9 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
  * rejection) fails the call and leaves its records for a later call,
  * which mounts only the loads that did not mount onto them yet.
  */
-export function createKeyRelationHydrate<RESOLVER extends KeyRelationResolver>(
+export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
     items: KeyRelationLoadItem<RESOLVER>[],
-) : KeyRelationHydrate {
+) : KeyRelationHydrator {
     if (items.length === 0) {
         return () => undefined;
     }
@@ -160,7 +155,7 @@ export function createKeyRelationHydrate<RESOLVER extends KeyRelationResolver>(
     const mounted = items.map(() => new WeakSet<ObjectLiteral>());
     const running = new WeakMap<ObjectLiteral, Promise<unknown>>();
 
-    const hydrate : KeyRelationHydrate = (input) : MaybeAsync<void> => {
+    const hydrate : KeyRelationHydrator = (input) : MaybeAsync<void> => {
         const records = new Set<ObjectLiteral>();
         const waits = new Set<Promise<unknown>>();
 

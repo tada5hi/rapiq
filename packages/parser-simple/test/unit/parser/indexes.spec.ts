@@ -15,6 +15,7 @@ import {
     defineSchema,
     eq,
     extractIssueParameter,
+    isFilter,
 } from '@rapiq/core';
 import { SimpleParser } from '../../../src';
 import { expectRejected } from '../../data';
@@ -82,7 +83,7 @@ describe('indexed schemas', () => {
             const parser = new SimpleParser(buildRegistry());
             const output = parser.parseFilters({ realm_id: 'x', flag: 'true' }, { schema: 'row' });
 
-            expect(output.value.map((item) => (item as { field: string }).field).sort())
+            expect(output.value.map((item) => (isFilter(item) ? item.field : undefined)).sort())
                 .toEqual(['flag', 'realm_id']);
         });
 

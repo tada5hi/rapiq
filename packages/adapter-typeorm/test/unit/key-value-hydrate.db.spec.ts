@@ -50,6 +50,11 @@ import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
 import { createDataSource, createDataSourceOptions, createUnconnectedDataSource } from '../data/factory';
 
+type HydratedUser = User & {
+    clientId?: string | null,
+    tokenUrl?: string | null,
+};
+
 type LoggedQuery = {
     query: string,
     parameters: unknown[],
@@ -298,7 +303,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
     const load = async (
         query: Parameters<TypeormAdapter['execute']>[0],
-        tables: TypeormKeyTableResolverOptions[] = [internal],
+        tables: TypeormKeyTableResolverOptions<UserAttribute>[] = [internal],
     ) => {
         const queryBuilder = build();
         const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: tables.map((item) => keyTableResolver(item)) });
@@ -359,7 +364,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             name: 'user',
             fields: {
                 allowed: ['id', 'first_name', 'clientId', 'tokenUrl'],
-                validateMany: (names) => Object.fromEntries(names
+                validateMany: (names: string[]) => Object.fromEntries(names
                     .filter((name) => name !== 'tokenUrl')
                     .map((name) => [name, true])),
             },
@@ -924,7 +929,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         const queryBuilder = build().select(['user.first_name']);
         const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
         const output = adapter.execute(defineQuery<ObjectLiteral>({}));
-        const entities = await queryBuilder.getMany();
+        const entities = await queryBuilder.getMany() as HydratedUser[];
 
         await output.hydrate(entities);
 
@@ -995,7 +1000,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             pagination: { limit: 2 },
         }));
 
-        const [entities, total] = await queryBuilder.getManyAndCount();
+        const [entities, total] = await queryBuilder.getManyAndCount() as [HydratedUser[], number];
 
         await output.hydrate(entities);
 

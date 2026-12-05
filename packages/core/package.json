@@ -22,7 +22,8 @@
         "test": "npm run test:types && vitest --config test/vitest.config.ts --run",
         "test:coverage": "vitest --config test/vitest.config.ts --run --coverage",
         "prepublishOnly": "npm run build",
-        "test:types": "npm run build && tsc --noEmit -p test/tsconfig.public.json"
+        "test:types": "tsc --noEmit -p test/tsconfig.public.json",
+        "typecheck": "tsc --noEmit -p tsconfig.test.json"
     },
     "author": {
         "name": "Peter Placzek",

@@ -16,12 +16,17 @@ import {
     eq,
     isFilter,
 } from '@rapiq/core';
-import type { ICondition, IFields, IQuery } from '@rapiq/core';
+import type {
+    ICondition,
+    IFields,
+    IQuery,
+    KeyValidationVerdictRecord,
+    ObjectLiteral,
+} from '@rapiq/core';
 import { ExpressionURLEncoder } from '../../src/expression';
 import { SimpleURLEncoder } from '../../src/simple';
 import { URL_SIMPLE_CODEC, createURLCodec } from '../../src';
 import { registry } from '../data/schema';
-import type { User } from '../data/type';
 
 /**
  * A `Field.condition` (issue #830) says "this column is visible only on
@@ -90,7 +95,7 @@ describe('fields condition', () => {
 
             expectFeatureUnsupported(() => simple.encodeFields(fields));
             expectFeatureUnsupported(() => expression.encodeFields(fields));
-            expectFeatureUnsupported(() => simple.encodeField(fields.value[1]));
+            expectFeatureUnsupported(() => simple.encodeField(fields.value[1]!));
         });
 
         it('should throw for a conditioned field under a relation path', () => {
@@ -134,24 +139,24 @@ describe('fields condition', () => {
          * its own. Those must be discarded, not tripped over. Encoding
          * must keep behaving like the wire the server would accept.
          */
-        const schema = defineSchema<User>({
+        const schema = defineSchema<ObjectLiteral>({
             fields: {
                 allowed: ['id', 'name', 'email'],
-                validate: (name) => (name === 'email' ? eq('id', 1) : true),
+                validate: (name: string) => (name === 'email' ? eq('id', 1) : true),
             },
         });
 
-        const asyncSchema = defineSchema<User>({
+        const asyncSchema = defineSchema<ObjectLiteral>({
             fields: {
                 allowed: ['id', 'name', 'email'],
-                validate: async (name) => (name === 'email' ? eq('id', 1) : true),
+                validate: async (name: string) => (name === 'email' ? eq('id', 1) : true),
             },
         });
 
-        const manySchema = defineSchema<User>({
+        const manySchema = defineSchema<ObjectLiteral>({
             fields: {
                 allowed: ['id', 'name', 'email'],
-                validateMany: (names) => names.reduce<Record<string, any>>(
+                validateMany: (names: string[]) => names.reduce<KeyValidationVerdictRecord>(
                     (record, name) => {
                         record[name] = name === 'email' ? eq('id', 1) : true;
 

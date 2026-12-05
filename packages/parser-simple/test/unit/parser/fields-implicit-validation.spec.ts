@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { IFields, ObjectLiteral } from '@rapiq/core';
 import {
     ErrorCode,
     ErrorMessage,
@@ -15,7 +16,6 @@ import {
     defineSchema,
     eq,
 } from '@rapiq/core';
-import type { IFields } from '@rapiq/core';
 import { SimpleFieldsParser, SimpleParser } from '../../../src';
 import { expectRejected } from '../../data';
 
@@ -89,7 +89,7 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
         const schema = defineSchema<Record<string, any>, { admin: boolean }>({
             fields: {
                 allowed: ['id', 'secret'],
-                validate: (name, ctx) => name !== 'secret' || !!ctx?.admin,
+                validate: (name: string, ctx: { admin: boolean }) => name !== 'secret' || !!ctx?.admin,
             },
         });
 
@@ -112,7 +112,7 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
         expect(fieldNames(output)).toEqual(['id', 'email']);
         // one batch: the client's name first, then the implicit ones
         expect(validateMany).toHaveBeenCalledTimes(1);
-        expect(validateMany.mock.calls[0][0]).toEqual(['email', 'id', 'secret']);
+        expect(validateMany.mock.calls[0]?.[0]).toEqual(['email', 'id', 'secret']);
     });
 
     it('should validate what an exclude modifier leaves of the expansion', () => {
@@ -125,7 +125,7 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
         });
 
         expect(fieldNames(parser.parse(['-name'], { schema }))).toEqual(['id']);
-        expect(validateMany.mock.calls[0][0]).toEqual(['id', 'secret']);
+        expect(validateMany.mock.calls[0]?.[0]).toEqual(['id', 'secret']);
     });
 
     it('should attach a condition verdict to an implicit field', () => {
@@ -139,7 +139,7 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
         const output = parser.parse(undefined, { schema });
 
         expect(fieldNames(output)).toEqual(['id', 'secret']);
-        expect(output.value[1].condition).toBe(secretCondition);
+        expect(output.value[1]?.condition).toBe(secretCondition);
     });
 
     it('should drop an implicit rejection silently under throwOnFailure', () => {
@@ -355,7 +355,7 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
                     validate: itemHook, 
                 },
             }));
-            registry.add(defineSchema({
+            registry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 fields: { allowed: ['id', 'items.secret'], default: ['id', 'items.secret'] },
                 relations: { allowed: ['items'] },
@@ -393,7 +393,7 @@ describe('src/parameter/fields/module.ts (implicit projection)', () => {
                 name: 'item',
                 fields: { allowed: ['id', 'secret'], validate: (name: string) => name !== 'secret' },
             }));
-            registry.add(defineSchema({
+            registry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 fields: { allowed: ['id', 'name', 'secret'], validate: (name: string) => name === 'name' },
                 relations: { allowed: ['items'] },

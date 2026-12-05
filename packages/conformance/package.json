@@ -11,10 +11,11 @@
         "@rapiq/parser-simple": "*"
     },
     "scripts": {
-        "build:types": "tsc --noEmit -p tsconfig.json",
+        "build:types": "tsc --noEmit -p tsconfig.test.json",
         "build": "npm run build:types",
         "test": "vitest --config test/vitest.config.ts --run",
-        "test:coverage": "vitest --config test/vitest.config.ts --run --coverage"
+        "test:coverage": "vitest --config test/vitest.config.ts --run --coverage",
+        "typecheck": "tsc --noEmit -p tsconfig.test.json"
     },
     "author": {
         "name": "Peter Placzek",

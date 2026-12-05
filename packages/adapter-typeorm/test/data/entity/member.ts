@@ -24,36 +24,36 @@ import {
 @Entity()
 export class Team {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 64 })
-    name: string;
+    name!: string;
 
     @OneToMany(() => Member, (member: Member) => member.team)
-    members: Relation<Member[]>;
+    members!: Relation<Member[]>;
 }
 
 @Entity()
 export class Member {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 64 })
-    name: string;
+    name!: string;
 
     @Column({
         type: 'varchar',
         length: 32,
         unique: true,
     })
-    code: string;
+    code!: string;
 
     @Column({ type: 'int', nullable: true })
-    team_id: number | null;
+    team_id!: number | null;
 
     @ManyToOne(() => Team, (team: Team) => team.members, { nullable: true })
     @JoinColumn({ name: 'team_id' })
-    team: Relation<Team> | null;
+    team!: Relation<Team> | null;
 }
 
 /**
@@ -63,20 +63,20 @@ export class Member {
 @Entity()
 export class MemberSetting {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 
     @Column({ name: 'member_id', type: 'int' })
-    memberId: number;
+    memberId!: number;
 
     @ManyToOne(() => Member, { onDelete: 'CASCADE' })
     @JoinColumn({ name: 'member_id' })
-    member: Relation<Member>;
+    member!: Relation<Member>;
 }
 
 /**
@@ -86,36 +86,36 @@ export class MemberSetting {
 @Entity()
 export class MemberFlag {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 
     @Column({
         name: 'member_code',
         type: 'varchar',
         length: 32,
     })
-    memberCode: string;
+    memberCode!: string;
 }
 
 @Entity()
 export class Ticket {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 64 })
-    title: string;
+    title!: string;
 
     @Column({ type: 'int', nullable: true })
-    member_id: number | null;
+    member_id!: number | null;
 
     @ManyToOne(() => Member, { nullable: true })
     @JoinColumn({ name: 'member_id' })
-    member: Relation<Member> | null;
+    member!: Relation<Member> | null;
 }
 
 /**
@@ -125,14 +125,14 @@ export class Ticket {
 @Entity()
 export class TicketNote {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 
     @Column({ name: 'ticket_id', type: 'int' })
-    ticketId: number;
+    ticketId!: number;
 }

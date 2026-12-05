@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { BaseError, IQuery, ObjectLiteral } from '@rapiq/core';
 import {
     ErrorCode,
     SchemaRegistry,
@@ -12,7 +13,6 @@ import {
     defineSchema,
     isBaseError,
 } from '@rapiq/core';
-import type { BaseError, IQuery } from '@rapiq/core';
 import { SimpleParser, SimpleRelationsParser } from '../../../src';
 
 type Hooks = {
@@ -24,7 +24,7 @@ type Hooks = {
 function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
     const registry = new SchemaRegistry();
 
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'user',
         fields: {
             allowed: ['id', 'name'],
@@ -39,7 +39,7 @@ function buildRegistry(hooks: Hooks = {}) : SchemaRegistry {
         groups: { allowed: ['name'] },
         aggregates: { functions: { count: {} } },
     }));
-    registry.add(defineSchema({
+    registry.add(defineSchema<ObjectLiteral>({
         name: 'realm',
         fields: { default: ['id'], allowed: ['name'] },
         filters: { allowed: ['id', 'name'] },

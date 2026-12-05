@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { KeyResolverSet, createKeyRelationHydrate, planKeyRelationLoads } from '@rapiq/adapter-kit';
+import { KeyResolverRegistry, createKeyRelationHydrator, planKeyRelationLoads } from '@rapiq/adapter-kit';
 import type { IQuery, IQueryVisitor } from '@rapiq/core';
 import { AdapterError, assertKeyUsage, isGroupedQuery } from '@rapiq/core';
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
@@ -57,7 +57,7 @@ export class DrizzleAdapter<
     /**
      * The key resolvers, shared with the where renderer.
      */
-    protected keyResolvers : KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
 
     /**
      * With `keyResolvers`, the metadata must name the table of a relation
@@ -80,7 +80,7 @@ export class DrizzleAdapter<
                 );
             }
 
-            this.keyResolvers = new KeyResolverSet<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers, {
+            this.keyResolverRegistry = new KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers, {
                 context: () => this.renderer.keyContext(),
                 isRelationPath: (path) => metadata.isRelation(path) === true,
             });
@@ -89,12 +89,12 @@ export class DrizzleAdapter<
         this.renderer = new WhereRenderer(
             metadata,
             resolveProviderOptions(options.provider),
-            this.keyResolvers,
+            this.keyResolverRegistry,
         );
 
         // a resolver checks its declaration against the others once: two
         // key relation resolvers of one table sharing a relation, say.
-        this.keyResolvers?.validate();
+        this.keyResolverRegistry?.validate();
     }
 
     // -----------------------------------------------------------
@@ -109,10 +109,10 @@ export class DrizzleAdapter<
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keyResolvers } = this;
+        const { keyResolverRegistry } = this;
 
-        if (keyResolvers) {
-            assertKeyUsage(query, (name) => keyResolvers.resolve(name));
+        if (keyResolverRegistry) {
+            assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));
         }
 
         const base = options.base as FindManyConfig | undefined;
@@ -129,8 +129,8 @@ export class DrizzleAdapter<
         }
 
         const relationPaths = collectRelationPaths(query.relations);
-        const loads = keyResolvers ?
-            planKeyRelationLoads(keyResolvers, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
+        const loads = keyResolverRegistry ?
+            planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];
 
         Object.assign(
@@ -139,9 +139,9 @@ export class DrizzleAdapter<
                 query.fields,
                 relationPaths,
                 this.options.metadata,
-                keyResolvers ? {
+                keyResolverRegistry ? {
                     claimed: (name) => {
-                        const resolved = keyResolvers.resolve(name);
+                        const resolved = keyResolverRegistry.resolve(name);
 
                         return resolved.resolver ? resolved.key : undefined;
                     },
@@ -184,7 +184,7 @@ export class DrizzleAdapter<
         return {
             config: config as CONFIG,
             pagination: { limit, offset },
-            hydrate: createKeyRelationHydrate(loads),
+            hydrate: createKeyRelationHydrator(loads),
         };
     }
 

@@ -197,6 +197,7 @@ describe('src/schema/assert.ts', () => {
         const schema = defineSchema({
             name: 'sort',
             sort: {
+                // @ts-expect-error: exercise runtime compatibility with legacy sort tuple groups.
                 allowed: [['first_name', 'last_name'], ['renamedAway']],
                 default: { deadDefault: 'DESC' },
             },

@@ -6,7 +6,7 @@
  */
 
 import type { ScopedKey } from '@rapiq/core';
-import type { DrizzleKeyHydrate, DrizzleKeyResolver } from '../keys';
+import type { DrizzleKeyHydrator, DrizzleKeyResolver } from '../keys';
 import type { IMetadata } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
 
@@ -129,7 +129,7 @@ export type DrizzleAdapterOutput<CONFIG extends FindManyConfig = FindManyConfig>
      * resolvers; synchronous unless a resolver mounts asynchronously, so
      * `await` it.
      */
-    hydrate: DrizzleKeyHydrate,
+    hydrate: DrizzleKeyHydrator,
 };
 
 

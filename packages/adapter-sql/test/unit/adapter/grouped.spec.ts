@@ -346,6 +346,6 @@ describe('src/adapter/grouped/module.ts (normalizeGroupedRows)', () => {
             createdAt: '2026-09-22T00:00:00.000Z',
         }]);
 
-        expect(Object.keys(row)).toEqual(['createdAt', 'scope', 'count', 'sumAmount']);
+        expect(Object.keys(row!)).toEqual(['createdAt', 'scope', 'count', 'sumAmount']);
     });
 });

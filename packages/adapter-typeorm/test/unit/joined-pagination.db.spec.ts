@@ -117,8 +117,8 @@ describe('src/adapter/module.ts (joined pagination, rapiq#1038)', () => {
         expect(rows.map((row) => row.name)).toEqual(['third', 'first']);
 
         for (const row of rows) {
-            expect(row.realm.id).toBeDefined();
-            expect(row.realm.name).toBeUndefined();
+            expect(row.realm!.id).toBeDefined();
+            expect(row.realm!.name).toBeUndefined();
         }
     });
 

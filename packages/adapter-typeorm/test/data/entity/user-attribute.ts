@@ -26,28 +26,28 @@ import { User } from './user';
 @Entity()
 export class UserAttribute {
     @PrimaryGeneratedColumn()
-    id: number;
+    id!: number;
 
     @Column({ type: 'varchar', length: 64 })
-    kind: string;
+    kind!: string;
 
     @Column({ type: 'varchar', length: 128 })
-    name: string;
+    name!: string;
 
     @Column({
         name: 'value_type', 
         type: 'varchar', 
         length: 64, 
     })
-    valueType: string;
+    valueType!: string;
 
     @Column({ type: 'text', nullable: true })
-    value: string | null;
+    value!: string | null;
 
     @Column({ name: 'user_id', type: 'int' })
-    userId: number;
+    userId!: number;
 
     @ManyToOne(() => User, (user: User) => user.attributes, { onDelete: 'CASCADE' })
     @JoinColumn({ name: 'user_id' })
-    user: Relation<User>;
+    user!: Relation<User>;
 }

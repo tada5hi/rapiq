@@ -9,16 +9,24 @@ A schema declares which keys a client may request; where a key is stored is the 
 ```typescript
 import type { ConditionPlan, ICondition, MaybeAsync, ObjectLiteral } from '@rapiq/core';
 
-type ScopedKey = { scope: string, name: string }; // scope '' = root, 'user', 'role.users'
-
-type KeyRead = ScopedKey & {
-    exclude?: boolean,
+type ScopedKey = {
+    scope: string, // '' = root, 'user', 'role.users'
+    name: string,
+    excluded?: boolean,
     // which keys below the prefix a whole-prefix read returns
     nameSuffixCondition?: ICondition,
 };
 
+type ToScopedKeysOptions = {
+    isRelationPath?: (path: string) => boolean,
+};
+
+type ResolveKeyOptions<CONTEXT = unknown> = ToScopedKeysOptions & {
+    context: CONTEXT,
+};
+
 type KeyLoadRequest = {
-    keys: KeyRead[],   // the claimed keys of the fieldset, included and excluded
+    keys: ScopedKey[], // the claimed keys of the fieldset, included and excluded
     scopes: string[],  // the scopes the read returns without a fieldset
 };
 
@@ -27,8 +35,8 @@ interface IKeyResolver<CONTEXT = unknown, FRAGMENT = unknown, LOAD = unknown, LO
     has(key: ScopedKey, context: CONTEXT): boolean;
     // a filter leaf on a claimed key: the backend fragment
     filter(key: ScopedKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
-    // a record read: the batched loads it needs
-    load(request: KeyLoadRequest, context: CONTEXT): LOAD;
+    // describe the batched loads a record read needs; no rows are fetched here
+    planLoads(request: KeyLoadRequest, context: CONTEXT): LOAD;
     // write what one load read onto the records of its scope
     mount(entities: ObjectLiteral[], loaded: LOADED): MaybeAsync<void>;
     // optional: check the declaration once, when the adapter is constructed
@@ -37,6 +45,12 @@ interface IKeyResolver<CONTEXT = unknown, FRAGMENT = unknown, LOAD = unknown, LO
 ```
 
 Each backend fixes the generics once: the context it renders in, the fragment a filter leaf becomes, the loads a record read runs and what it hands to `mount` for one of them. The context reaches `has` too, so a resolver can tell which records a scope addresses (the entity a relation path of the query reaches, say).
+
+`ScopedKey` also carries the optional fieldset information a load needs: `excluded` and `nameSuffixCondition`. Key resolution and filtering use only `scope` and `name`.
+
+Core exports `KeyClaim<RESOLVER>` to pair a requested key with its responsible resolver: `{ key: ScopedKey, resolver }`. Every adapter uses this shared type.
+
+`resolveKey()` takes `ResolveKeyOptions`: the shared relation-path options (`ToScopedKeysOptions.isRelationPath`) plus the resolver's `context`.
 
 A `ScopedKey` reads a query key in the records it belongs to: `user.locale` is `{ scope: 'user', name: 'locale' }` when `user` is a relation of the root, `attributes.app.theme` is `{ scope: '', name: 'attributes.app.theme' }`. The adapter splits a key by the relation paths it knows, longest first, never at its last dot alone, and asks its resolvers about each reading in turn (`resolveKey()`); two resolvers claiming one reading are a configuration fault (`featureUnsupported('key-resolver:overlap')`). A resolver that can tell such a fault from its declaration alone implements `validate`, which the adapter runs once when it is constructed, so the fault surfaces at boot rather than on the first request reading the key.
 
@@ -87,4 +101,4 @@ const data = hasFieldConditions(query) ?
 
 The same pass applies a [field condition](/guide/fields#row-scoped-fields) of a named key below a prefix (`fields=attributes.department` with a condition verdict). A resolver mounts that key as an entry of the map (`attributes['app.theme']` for `attributes.app.theme`), so the condition is judged on the record carrying the map, its owner, never on the map: a failing one removes that entry alone, the other entries stay.
 
-The shared, row-shaped half of these rules lives in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their key-value factories on.
+The shared key resolver registry (`KeyResolverRegistry`) and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their key-value factories on.

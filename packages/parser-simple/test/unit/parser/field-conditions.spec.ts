@@ -5,6 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type {
+    ICondition,
+    IFields,
+    IFilters,
+    ObjectLiteral,
+} from '@rapiq/core';
 import {
     ErrorCode,
     ErrorMessage,
@@ -15,7 +21,6 @@ import {
     defineSchema,
     eq,
 } from '@rapiq/core';
-import type { ICondition, IFields, IFilters } from '@rapiq/core';
 import {
     SimpleFieldsParser,
     SimpleParser,
@@ -122,7 +127,7 @@ describe('src/parameter/fields/module.ts', () => {
 
         beforeAll(() => {
             registry = new SchemaRegistry();
-            registry.add(defineSchema({
+            registry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 fields: { allowed: ['id', 'name'] },
                 relations: { allowed: ['items', 'realm'] },
@@ -160,7 +165,7 @@ describe('src/parameter/fields/module.ts', () => {
             const validate = vi.fn(() => true);
             const scopedRegistry = new SchemaRegistry();
 
-            scopedRegistry.add(defineSchema({
+            scopedRegistry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 fields: { allowed: ['id'] },
                 relations: { allowed: ['items'] },
@@ -199,7 +204,7 @@ describe('src/parameter/fields/module.ts', () => {
         it('should keep conditions of surviving fields through relation pruning', () => {
             const gatedRegistry = new SchemaRegistry();
 
-            gatedRegistry.add(defineSchema({
+            gatedRegistry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 fields: { allowed: ['id'] },
                 relations: {
@@ -271,7 +276,7 @@ describe('src/parameter/fields/module.ts', () => {
 
             expect(fieldNames(output)).toEqual(['id', 'name']);
             expect(validateMany).toHaveBeenCalledTimes(1);
-            expect(validateMany.mock.calls[0][0]).toEqual(['id', 'name']);
+            expect(validateMany.mock.calls[0]?.[0]).toEqual(['id', 'name']);
         });
     });
 
@@ -336,7 +341,7 @@ describe('src/parameter/fields/module.ts', () => {
         it('should keep the condition when the pooled relation gate prunes fields', () => {
             const registry = new SchemaRegistry();
 
-            registry.add(defineSchema({
+            registry.add(defineSchema<ObjectLiteral>({
                 name: 'user',
                 fields: { allowed: ['id'] },
                 relations: {
@@ -460,7 +465,7 @@ describe('src/parameter/fields/module.ts (rejection safety)', () => {
             relations: { allowed: ['items'] },
             schemaMapping: { items: 'item' },
         }));
-        registry.add(defineSchema({
+        registry.add(defineSchema<ObjectLiteral>({
             name: 'item',
             throwOnFailure: true,
             fields: {

@@ -37,7 +37,7 @@ keys stored as `(name, value)` rows of a side table.
 
 | Export | Rule |
 |---|---|
-| `KeyResolverSet` | the key resolvers of one adapter, a key read by the relation paths it knows, longest first |
+| `KeyResolverRegistry` | the key resolvers of one adapter, a key read by the relation paths it knows, longest first |
 | `KeyLoad` / `KeyLoaded` / `KeyLoadPlan` / `KeyLoadSet` | the generic load shape, what `mount` receives, and the loads of one record read: parent ids per scope, the merge through each load's resolver, and the parent keys appended only for the loads, stripped after the last one |
 | `normalizeParentKey` / `collectScopeRecords` | parent ids compared in one form; the records a relation path reaches |
 | `defineKeyValueSource(options)` | a source of `keys` (flat names) or a `prefix` (a wildcard map), its `name` / `value` columns, row `condition`, `decode` and `encode` |
@@ -47,7 +47,7 @@ keys stored as `(name, value)` rows of a side table.
 | `planKeyValueLeaf()` / `renderKeyValueLeaf()` | a filter leaf on a served key as an existence check over the rows of its stored name, the operands in their stored form |
 | `createServedKeys(mounts)` | the keys a set of mounts serves, for a check of a schema against an owner |
 | `BaseKeyValueResolver` | the backend-independent half of an `IKeyResolver` over a key-value source |
-| `BaseKeyRelationResolver` / `planKeyRelationLoads()` / `createKeyRelationHydrate()` | a key resolver over the rows of a relation nested in the records (prisma, drizzle): relation filters, loads per scope, and the `hydrate` step mounting each record once |
+| `BaseKeyRelationResolver` / `planKeyRelationLoads()` / `createKeyRelationHydrator()` | a key resolver over the rows of a relation nested in the records (prisma, drizzle): relation filters, loads per scope, and the `hydrate` step mounting each record once |
 
 Every export is for adapter authors and may change in a minor release.
 

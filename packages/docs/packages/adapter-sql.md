@@ -298,7 +298,9 @@ The resolver's `condition` and the `condition` an `encode` result carries are or
 
 A wildcard over a column (`'prefs.*'` for a JSON column `prefs`) needs no resolver to be read whole (`fields=prefs` selects the column), but plain SQL cannot know which columns are maps: a named key below one (`fields=prefs.theme`) renders as a column that does not exist. Serve such keys through a key resolver, or read the map whole.
 
-`SqlKeyContext`, `SqlKeyLoad`, `SqlKeyResolver`, `BaseKeyTableResolver`, `isKeyTableResolver` and the sub-adapter methods `setKeyResolvers`, `keyContext` and `planKeyLoads` are for adapter authors and may change in a minor release; the resolver set and the load set they use (`KeyResolverSet`, `KeyLoadSet`) live in [`@rapiq/adapter-kit`](/packages/adapter-kit). `keyTableResolver()` and `fragments.loads` are the stable surface.
+`SqlKeyContext`, `SqlKeyLoad`, `SqlKeyResolver`, `BaseKeyTableResolver`, `isKeyTableResolver` and the sub-adapter methods `setKeyResolverRegistry`, `keyContext` and `planKeyLoads` are for adapter authors and may change in a minor release; the resolver registry and the load set they use (`KeyResolverRegistry`, `KeyLoadSet`) live in [`@rapiq/adapter-kit`](/packages/adapter-kit). `keyTableResolver()` and `fragments.loads` are the stable surface.
+
+Import `KeyClaim` from `@rapiq/core` to pair a requested `ScopedKey` with the resolver serving it as `{ key, resolver }`.
 
 ### A served prefix is no relation {#key-value-relations}
 

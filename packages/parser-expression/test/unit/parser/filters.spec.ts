@@ -460,7 +460,7 @@ describe('filters/expr-parser', () => {
         it('should honor the relations context', () => {
             const error = FiltersParseError.keyPathNotPermitted('items');
 
-            expect(() => constrained.parseExact('eq(items.id, \'1\')', {
+            expectRejected(() => constrained.parseExact('eq(items.id, \'1\')', {
                 schema: 'user',
                 relations: new Relations([new Relation('realm')]),
             }), error);
@@ -653,7 +653,7 @@ describe('filters/expr-parser', () => {
             it('should honor the relations context', () => {
                 const error = FiltersParseError.keyPathNotPermitted('items');
 
-                expect(() => constrained.parseExact('elemMatch(items,eq(id,\'1\'))', {
+                expectRejected(() => constrained.parseExact('elemMatch(items,eq(id,\'1\'))', {
                     schema: 'user',
                     relations: new Relations([new Relation('realm')]),
                 }), error);

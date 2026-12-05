@@ -205,7 +205,7 @@ describe('src/adapter/key-value (prefix)', () => {
         it('refuses an array operator on a claimed prefix in a hand-built query', () => {
             // the prefix is never joined, so its alias must not be
             // referenced by a rendered condition.
-            expectOperator(() => createAdapter().execute(query({ filters: elemMatch('attributes', eq('name', 'x')) })));
+            expectOperator(() => createAdapter().execute(query({ filters: and(elemMatch('attributes', eq('name', 'x'))) })));
         });
 
         it('refuses to traverse a claimed name as a relation', () => {

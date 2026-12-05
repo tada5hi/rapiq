@@ -27,7 +27,9 @@
       "{projectRoot}/**/*",
       "sharedGlobals"
     ],
-    "sharedGlobals": [],
+    "sharedGlobals": [
+      "{workspaceRoot}/tsconfig*.json"
+    ],
     "production": [
       "default"
     ]

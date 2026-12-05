@@ -122,7 +122,7 @@ describe('field conditions', () => {
                 kind: 'private',
             },
         ]);
-        expect(compileFields(fields)(records[1])).toEqual({ id: 2 });
+        expect(compileFields(fields)(records[1]!)).toEqual({ id: 2 });
     });
 
     it('should never remove a record', () => {
