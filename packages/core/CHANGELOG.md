@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.7.0](https://github.com/tada5hi/rapiq/compare/core-v2.6.0...core-v2.7.0) (2026-12-05)
+
+
+### Features
+
+* **core:** accept a map-typed key-value relation in a typed schema ([#1042](https://github.com/tada5hi/rapiq/issues/1042)) ([0b0ecfe](https://github.com/tada5hi/rapiq/commit/0b0ecfe1464e8c740f91c0abb4d8e497429b909e)), closes [#1039](https://github.com/tada5hi/rapiq/issues/1039)
+* **core:** add the key resolver seam and @rapiq/adapter-kit ([#1055](https://github.com/tada5hi/rapiq/issues/1055)) ([dbdaea6](https://github.com/tada5hi/rapiq/commit/dbdaea6969577e2d496def0674e89ebe21de1997))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+* **core:** give client-caused adapter and codec errors an issue trace ([#1045](https://github.com/tada5hi/rapiq/issues/1045)) ([4dc1655](https://github.com/tada5hi/rapiq/commit/4dc16558f2b80b84273a602c4bb4ec422c509979))
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/core-v2.5.1...core-v2.6.0) (2026-12-04)
 
 

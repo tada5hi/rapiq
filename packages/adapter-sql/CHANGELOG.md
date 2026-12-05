@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.7.0](https://github.com/tada5hi/rapiq/compare/adapter-sql-v2.6.0...adapter-sql-v2.7.0) (2026-12-05)
+
+
+### Features
+
+* **adapter-sql:** resolve keys through key resolvers in adapter-sql and adapter-typeorm ([#1056](https://github.com/tada5hi/rapiq/issues/1056)) ([a81f643](https://github.com/tada5hi/rapiq/commit/a81f6436081072b43b88308ccefb32fbc1b5a30c))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-kit bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-memory bumped from ^2.6.0 to ^2.7.0
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/adapter-sql-v2.5.1...adapter-sql-v2.6.0) (2026-12-04)
 
 
