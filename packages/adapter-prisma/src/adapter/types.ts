@@ -6,7 +6,7 @@
  */
 
 import type { ScopedKey } from '@rapiq/core';
-import type { PrismaKeyHydrate, PrismaKeyResolver } from '../keys';
+import type { PrismaKeyHydrator, PrismaKeyResolver } from '../keys';
 import type { IMetadata, ModelInput } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
 
@@ -172,7 +172,7 @@ export type PrismaAdapterOutput<ARGS extends Args = Args> = {
      * resolvers; synchronous unless a resolver mounts asynchronously, so
      * `await` it.
      */
-    hydrate: PrismaKeyHydrate,
+    hydrate: PrismaKeyHydrator,
 };
 
 

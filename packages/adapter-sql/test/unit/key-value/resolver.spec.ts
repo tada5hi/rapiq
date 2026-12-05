@@ -71,7 +71,7 @@ describe('src/adapter/key-value', () => {
 
     it('renders the row restriction of a load on the table columns', () => {
         const resolver = keyTableResolver(options);
-        const [load] = resolver.load({ keys: [{ scope: '', name: 'clientId' }], scopes: [] }, createContext());
+        const [load] = resolver.planLoads({ keys: [{ scope: '', name: 'clientId' }], scopes: [] }, createContext());
 
         expect(load!.parentKey).toEqual('id');
         expect(load!.build([1, 2])).toEqual({
@@ -86,7 +86,7 @@ describe('src/adapter/key-value', () => {
             keys: undefined,
             prefix: 'attributes',
         });
-        const [load] = resolver.load({
+        const [load] = resolver.planLoads({
             keys: [
                 { scope: '', name: 'attributes' },
                 {
@@ -130,7 +130,7 @@ describe('src/adapter/key-value', () => {
 
     it('mounts a load onto the records of its scope', () => {
         const resolver = keyTableResolver(options);
-        const [load] = resolver.load({ keys: [], scopes: [''] }, createContext());
+        const [load] = resolver.planLoads({ keys: [], scopes: [''] }, createContext());
         const records : ObjectLiteral[] = [{ id: 1 }];
 
         resolver.mount(records, {

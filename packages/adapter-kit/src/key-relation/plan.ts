@@ -8,9 +8,9 @@
 import type {
     IField,
     IQuery,
+    KeyClaim,
     MaybeAsync,
     ObjectLiteral,
-    ScopedKey,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -23,15 +23,10 @@ import {
 import type { KeyResolverRegistry } from '../keys';
 import { collectScopeRecords } from '../keys';
 import type {
-    KeyRelationHydrate,
+    KeyRelationHydrator,
     KeyRelationLoadItem,
     KeyRelationResolver,
 } from './types';
-
-type KeyClaim<RESOLVER> = {
-    resolver: RESOLVER,
-    key: ScopedKey,
-};
 
 function join(base: string, path: string) : string {
     return base ? `${base}.${path}` : path;
@@ -125,7 +120,7 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
             .filter((keyClaim) => keyClaim.resolver === resolver)
             .map((keyClaim) => keyClaim.key);
 
-        for (const load of resolver.load({ keys, scopes }, keyResolverRegistry.context())) {
+        for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
             if (requests(join(load.scope, load.relation)) || isSelected(load.scope, load.relation)) {
                 throw AdapterError.featureUnsupported('key-value:relation-selected');
             }
@@ -148,9 +143,9 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
  * rejection) fails the call and leaves its records for a later call,
  * which mounts only the loads that did not mount onto them yet.
  */
-export function createKeyRelationHydrate<RESOLVER extends KeyRelationResolver>(
+export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
     items: KeyRelationLoadItem<RESOLVER>[],
-) : KeyRelationHydrate {
+) : KeyRelationHydrator {
     if (items.length === 0) {
         return () => undefined;
     }
@@ -160,7 +155,7 @@ export function createKeyRelationHydrate<RESOLVER extends KeyRelationResolver>(
     const mounted = items.map(() => new WeakSet<ObjectLiteral>());
     const running = new WeakMap<ObjectLiteral, Promise<unknown>>();
 
-    const hydrate : KeyRelationHydrate = (input) : MaybeAsync<void> => {
+    const hydrate : KeyRelationHydrator = (input) : MaybeAsync<void> => {
         const records = new Set<ObjectLiteral>();
         const waits = new Set<Promise<unknown>>();
 

@@ -11,6 +11,7 @@ import type {
     ICondition,
     IField,
     IRelation,
+    KeyClaim,
     ObjectLiteral,
     ScopedKey,
 } from '@rapiq/core';
@@ -109,11 +110,6 @@ export function claimKey(
     return resolved.resolver ? resolved.key : undefined;
 }
 
-type KeyClaim = {
-    resolver: MemoryKeyResolver,
-    key: ScopedKey,
-};
-
 /**
  * The relation path a pick of a property path narrows: the record the
  * picked property is read from (split at the dots only, as the
@@ -145,7 +141,7 @@ export function planKeyLoads(
     fields: IField[],
     relations: IRelation[],
 ) : MemoryKeyLoadItem[] {
-    const keyClaims : KeyClaim[] = [];
+    const keyClaims : KeyClaim<MemoryKeyResolver>[] = [];
     const narrowed = new Set<string>();
 
     for (const field of fields) {
@@ -193,7 +189,7 @@ export function planKeyLoads(
             .filter((keyClaim) => keyClaim.resolver === resolver)
             .map((keyClaim) => keyClaim.key);
 
-        for (const load of resolver.load({ keys, scopes }, keyResolverRegistry.context())) {
+        for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
             items.push({ resolver, load });
         }
     }

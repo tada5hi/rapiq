@@ -41,7 +41,7 @@ function claim(names: string[], paths: string[] = ['']) : IKeyResolver<Context> 
             return paths.includes(key.scope) && names.includes(key.name);
         },
         filter: () => undefined,
-        load: () => undefined,
+        planLoads: () => undefined,
         mount: () => undefined,
     };
 }

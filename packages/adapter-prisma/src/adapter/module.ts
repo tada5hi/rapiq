@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { KeyResolverRegistry, createKeyRelationHydrate, planKeyRelationLoads } from '@rapiq/adapter-kit';
+import { KeyResolverRegistry, createKeyRelationHydrator, planKeyRelationLoads } from '@rapiq/adapter-kit';
 import type { IQuery, IQueryVisitor, ISorts } from '@rapiq/core';
 import {
     AdapterError,
@@ -291,7 +291,7 @@ export class PrismaAdapter<
         return {
             args: args as ARGS,
             pagination: { limit, offset },
-            hydrate: createKeyRelationHydrate(loads),
+            hydrate: createKeyRelationHydrator(loads),
         };
     }
 

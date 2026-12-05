@@ -47,7 +47,7 @@ keys stored as `(name, value)` rows of a side table.
 | `planKeyValueLeaf()` / `renderKeyValueLeaf()` | a filter leaf on a served key as an existence check over the rows of its stored name, the operands in their stored form |
 | `createServedKeys(mounts)` | the keys a set of mounts serves, for a check of a schema against an owner |
 | `BaseKeyValueResolver` | the backend-independent half of an `IKeyResolver` over a key-value source |
-| `BaseKeyRelationResolver` / `planKeyRelationLoads()` / `createKeyRelationHydrate()` | a key resolver over the rows of a relation nested in the records (prisma, drizzle): relation filters, loads per scope, and the `hydrate` step mounting each record once |
+| `BaseKeyRelationResolver` / `planKeyRelationLoads()` / `createKeyRelationHydrator()` | a key resolver over the rows of a relation nested in the records (prisma, drizzle): relation filters, loads per scope, and the `hydrate` step mounting each record once |
 
 Every export is for adapter authors and may change in a minor release.
 

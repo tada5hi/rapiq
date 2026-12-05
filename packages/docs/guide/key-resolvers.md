@@ -35,8 +35,8 @@ interface IKeyResolver<CONTEXT = unknown, FRAGMENT = unknown, LOAD = unknown, LO
     has(key: ScopedKey, context: CONTEXT): boolean;
     // a filter leaf on a claimed key: the backend fragment
     filter(key: ScopedKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
-    // a record read: the batched loads it needs
-    load(request: KeyLoadRequest, context: CONTEXT): LOAD;
+    // describe the batched loads a record read needs; no rows are fetched here
+    planLoads(request: KeyLoadRequest, context: CONTEXT): LOAD;
     // write what one load read onto the records of its scope
     mount(entities: ObjectLiteral[], loaded: LOADED): MaybeAsync<void>;
     // optional: check the declaration once, when the adapter is constructed
@@ -48,7 +48,7 @@ Each backend fixes the generics once: the context it renders in, the fragment a 
 
 `ScopedKey` also carries the optional fieldset information a load needs: `excluded` and `nameSuffixCondition`. Key resolution and filtering use only `scope` and `name`.
 
-Adapters pair a requested key with its responsible resolver as a `KeyClaim`: `{ key: ScopedKey, resolver }`.
+Core exports `KeyClaim<RESOLVER>` to pair a requested key with its responsible resolver: `{ key: ScopedKey, resolver }`. Every adapter uses this shared type.
 
 `resolveKey()` takes `ResolveKeyOptions`: the shared relation-path options (`ToScopedKeysOptions.isRelationPath`) plus the resolver's `context`.
 

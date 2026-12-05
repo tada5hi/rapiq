@@ -67,7 +67,7 @@ describe('src/key-value/resolver', () => {
     });
 
     it('loads the selections of a record read', () => {
-        expect(settings.load({ keys: [], scopes: ['', 'user', 'role'] }, context).map((load) => load.selection)).toEqual([
+        expect(settings.planLoads({ keys: [], scopes: ['', 'user', 'role'] }, context).map((load) => load.selection)).toEqual([
             { scope: '', names: ['locale'] },
             { scope: 'user', names: ['locale'] },
         ]);

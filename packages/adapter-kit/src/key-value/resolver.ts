@@ -63,7 +63,7 @@ export abstract class BaseKeyValueResolver<
             this.serves(key.scope, context);
     }
 
-    load(request: KeyLoadRequest, context: CONTEXT) : LOAD[] {
+    planLoads(request: KeyLoadRequest, context: CONTEXT) : LOAD[] {
         return this.buildLoads(
             selectKeyValueReads(this.source.mount, request, (scope) => this.serves(scope, context)),
             context,

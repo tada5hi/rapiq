@@ -138,7 +138,7 @@ packages/adapter-memory/src/
 
 packages/adapter-kit/src/
 ├── keys/                 # resolver-registry.ts (KeyResolverRegistry), load-set.ts (KeyLoadSet: parent ids, merge through each load's resolver, appended-key strip, hydrate loop), parent.ts, scope.ts, types.ts (KeyLoad, KeyLoaded, KeyLoadPlan)
-├── key-relation/         # resolver.ts (BaseKeyRelationResolver, isKeyRelationResolver brand), plan.ts (planKeyRelationLoads, createKeyRelationHydrate: one mount per record)
+├── key-relation/         # resolver.ts (BaseKeyRelationResolver, isKeyRelationResolver brand), plan.ts (planKeyRelationLoads, createKeyRelationHydrator: one mount per record)
 └── key-value/            # mount/ (flatKeyValueMount, prefixKeyValueMount), source.ts (defineKeyValueSource defaults, key grammar), select.ts (selectKeyValueReads: loads narrow by positive names only), leaf.ts (planKeyValueLeaf, renderKeyValueLeaf), apply.ts (mount rows: exact names, exclusions subtracted), overlap.ts, served.ts (createServedKeys), resolver.ts (BaseKeyValueResolver)
 
 packages/cache/src/

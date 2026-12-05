@@ -62,7 +62,7 @@ export type KeyRelationLoadItem<RESOLVER extends KeyRelationResolver = KeyRelati
  * already hydrated. Synchronous unless a resolver's mount answers with a
  * Promise.
  */
-export type KeyRelationHydrate = (records: ObjectLiteral[]) => MaybeAsync<void>;
+export type KeyRelationHydrator = (records: ObjectLiteral[]) => MaybeAsync<void>;
 
 /**
  * What a key-value resolver over a relation of rows renders in.

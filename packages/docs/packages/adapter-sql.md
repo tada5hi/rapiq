@@ -300,7 +300,7 @@ A wildcard over a column (`'prefs.*'` for a JSON column `prefs`) needs no resolv
 
 `SqlKeyContext`, `SqlKeyLoad`, `SqlKeyResolver`, `BaseKeyTableResolver`, `isKeyTableResolver` and the sub-adapter methods `setKeyResolverRegistry`, `keyContext` and `planKeyLoads` are for adapter authors and may change in a minor release; the resolver registry and the load set they use (`KeyResolverRegistry`, `KeyLoadSet`) live in [`@rapiq/adapter-kit`](/packages/adapter-kit). `keyTableResolver()` and `fragments.loads` are the stable surface.
 
-`KeyClaim` pairs a requested `ScopedKey` with the resolver serving it as `{ key, resolver }`.
+Import `KeyClaim` from `@rapiq/core` to pair a requested `ScopedKey` with the resolver serving it as `{ key, resolver }`.
 
 ### A served prefix is no relation {#key-value-relations}
 

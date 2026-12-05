@@ -99,10 +99,10 @@ export interface IKeyResolver<
     filter(key: ScopedKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
 
     /**
-     * The batched loads a record read needs from the resolver, empty
-     * when it needs none.
+     * Plan the batched loads a record read needs from the resolver,
+     * empty when it needs none. Planning does not fetch any rows.
      */
-    load(request: KeyLoadRequest, context: CONTEXT): LOAD;
+    planLoads(request: KeyLoadRequest, context: CONTEXT): LOAD;
 
     /**
      * Write what one load read (`loaded`, in the shape the backend
@@ -131,6 +131,14 @@ export interface IKeyResolver<
 export type ResolvedKey<RESOLVER = IKeyResolver> = {
     key: ScopedKey,
     resolver: RESOLVER | undefined,
+};
+
+/**
+ * A requested key paired with the resolver claiming it.
+ */
+export type KeyClaim<RESOLVER = IKeyResolver<any, any, any, any>> = {
+    resolver: RESOLVER,
+    key: ScopedKey,
 };
 
 export type ToScopedKeysOptions = {

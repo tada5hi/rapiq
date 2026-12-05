@@ -19,7 +19,7 @@ import type { KeyRelationContext, KeyRelationSourceOptions } from '../../../src'
 import {
     BaseKeyRelationResolver,
     KeyResolverRegistry,
-    createKeyRelationHydrate,
+    createKeyRelationHydrator,
     planKeyRelationLoads,
 } from '../../../src';
 import { expectFeature } from '../key-value/utils';
@@ -194,7 +194,7 @@ describe('src/key-relation', () => {
 
     it('hydrates each record once and removes the relation of rows', () => {
         const keyResolverRegistry = createKeyResolverRegistry();
-        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(keyResolverRegistry, new Query({ fields: new Fields([new Field('locale')]) }), []));
+        const hydrate = createKeyRelationHydrator(planKeyRelationLoads(keyResolverRegistry, new Query({ fields: new Fields([new Field('locale')]) }), []));
         const records : ObjectLiteral[] = [{ settings: [{ name: 'locale', value: 'de' }, { name: 'LOCALE', value: 'x' }] }];
 
         hydrate(records);
@@ -206,7 +206,7 @@ describe('src/key-relation', () => {
     it('leaves the records a throwing mount failed for a retry, never mounting a load twice', () => {
         const settings = new RowsRelationResolver(settingsSource);
         const attributes = new RowsRelationResolver(attributesSource, { failures: 1 });
-        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverRegistry([settings, attributes]), readKeys, []));
+        const hydrate = createKeyRelationHydrator(planKeyRelationLoads(createResolverRegistry([settings, attributes]), readKeys, []));
         const records = buildRecords();
 
         expect(() => hydrate(records)).toThrow('unavailable');
@@ -224,7 +224,7 @@ describe('src/key-relation', () => {
     it('leaves the records a rejecting mount failed for a retry', async () => {
         const settings = new RowsRelationResolver(settingsSource);
         const attributes = new RowsRelationResolver(attributesSource, { failures: 1, async: true });
-        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverRegistry([settings, attributes]), readKeys, []));
+        const hydrate = createKeyRelationHydrator(planKeyRelationLoads(createResolverRegistry([settings, attributes]), readKeys, []));
         const records = buildRecords();
 
         await expect(hydrate(records)).rejects.toThrow('unavailable');
@@ -239,7 +239,7 @@ describe('src/key-relation', () => {
     it('lets an overlapping call wait for the hydrate in progress, and retry what it failed', async () => {
         const { promise: delay, resolve: release } = Promise.withResolvers<void>();
         const attributes = new RowsRelationResolver(attributesSource, { async: true, delay });
-        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverRegistry([attributes]), readKeys, []));
+        const hydrate = createKeyRelationHydrator(planKeyRelationLoads(createResolverRegistry([attributes]), readKeys, []));
         const records = buildRecords();
 
         const first = hydrate(records);
@@ -259,7 +259,7 @@ describe('src/key-relation', () => {
 
         // a failed call in progress: the waiting call hydrates the records.
         const flaky = new RowsRelationResolver(attributesSource, { failures: 1, async: true });
-        const retrying = createKeyRelationHydrate(planKeyRelationLoads(createResolverRegistry([flaky]), readKeys, []));
+        const retrying = createKeyRelationHydrator(planKeyRelationLoads(createResolverRegistry([flaky]), readKeys, []));
         const page = buildRecords();
 
         const failing = retrying(page);

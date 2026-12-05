@@ -14,7 +14,7 @@ function claim(name: string) : IKeyResolver<Context> {
     return {
         has: (key, context) => key.name === name && context.paths.includes(key.scope),
         filter: () => undefined,
-        load: () => undefined,
+        planLoads: () => undefined,
         mount: () => undefined,
     };
 }

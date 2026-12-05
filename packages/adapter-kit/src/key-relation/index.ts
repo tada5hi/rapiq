@@ -5,6 +5,6 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-export { createKeyRelationHydrate, planKeyRelationLoads } from './plan';
+export { createKeyRelationHydrator, planKeyRelationLoads } from './plan';
 export { BaseKeyRelationResolver, isKeyRelationResolver } from './resolver';
 export * from './types';

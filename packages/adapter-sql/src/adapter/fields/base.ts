@@ -14,9 +14,8 @@ import type {
     KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
 import { FieldOperator, resolveKey } from '@rapiq/core';
-import type { IKeyResolver, ScopedKey } from '@rapiq/core';
+import type { IKeyResolver, KeyClaim, ScopedKey } from '@rapiq/core';
 import { parseField } from '../../helpers';
-import type { KeyClaim } from '../keys';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 
@@ -186,7 +185,7 @@ export abstract class FieldsBaseAdapter<
                 .map((keyClaim) => keyClaim.key)
                 .filter((key) => loadsRelations || key.scope.length === 0);
 
-            const loads = resolver.load({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
+            const loads = resolver.planLoads({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
 
             for (const load of loads) {
                 if (load.scope.length > 0 && !loadsRelations) {

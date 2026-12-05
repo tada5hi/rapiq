@@ -10,7 +10,6 @@ import type {
     IKeyResolver,
     MaybeAsync,
     ObjectLiteral,
-    ScopedKey,
 } from '@rapiq/core';
 import type { FiltersBaseAdapter } from '../filters';
 
@@ -101,12 +100,4 @@ export type SqlLoadStatement = {
      * read.
      */
     merge(records: ObjectLiteral[], rows: ObjectLiteral[]): MaybeAsync<void>,
-};
-
-/**
- * A requested key paired with the resolver claiming it.
- */
-export type KeyClaim<RESOLVER = IKeyResolver<any, any, any, any>> = {
-    resolver: RESOLVER,
-    key: ScopedKey,
 };

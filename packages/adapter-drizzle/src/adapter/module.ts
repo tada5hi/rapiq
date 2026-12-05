@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { KeyResolverRegistry, createKeyRelationHydrate, planKeyRelationLoads } from '@rapiq/adapter-kit';
+import { KeyResolverRegistry, createKeyRelationHydrator, planKeyRelationLoads } from '@rapiq/adapter-kit';
 import type { IQuery, IQueryVisitor } from '@rapiq/core';
 import { AdapterError, assertKeyUsage, isGroupedQuery } from '@rapiq/core';
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
@@ -184,7 +184,7 @@ export class DrizzleAdapter<
         return {
             config: config as CONFIG,
             pagination: { limit, offset },
-            hydrate: createKeyRelationHydrate(loads),
+            hydrate: createKeyRelationHydrator(loads),
         };
     }
 
