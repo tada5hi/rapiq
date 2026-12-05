@@ -20,7 +20,7 @@ import {
     isObject,
     isPromiseLike,
 } from '@rapiq/core';
-import type { KeyResolverSet } from '../keys';
+import type { KeyResolverRegistry } from '../keys';
 import { collectScopeRecords } from '../keys';
 import type {
     KeyRelationHydrate,
@@ -68,7 +68,7 @@ function pickScope(name: string) : string {
  * it.
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
-    keys: KeyResolverSet<CONTEXT, RESOLVER>,
+    keyResolverRegistry: KeyResolverRegistry<CONTEXT, RESOLVER>,
     query: Pick<IQuery, 'fields'>,
     relationPaths: string[],
     isSelected: (scope: string, relation: string) => boolean = () => false,
@@ -82,7 +82,7 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
     for (const field of fields) {
         const exclude = field.operator === FieldOperator.EXCLUDE;
-        const { key, resolver } = keys.resolve(field.name);
+        const { key, resolver } = keyResolverRegistry.resolve(field.name);
 
         if (field.condition && !exclude) {
             const scope = resolver ? key.scope : pickScope(field.name);
@@ -120,12 +120,12 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
     const items : KeyRelationLoadItem<RESOLVER>[] = [];
 
-    for (const resolver of keys.resolvers) {
+    for (const resolver of keyResolverRegistry.resolvers) {
         const request = reads
             .filter((item) => item.resolver === resolver)
             .map((item) => item.read);
 
-        for (const load of resolver.load({ keys: request, scopes }, keys.context())) {
+        for (const load of resolver.load({ keys: request, scopes }, keyResolverRegistry.context())) {
             if (requests(join(load.scope, load.relation)) || isSelected(load.scope, load.relation)) {
                 throw AdapterError.featureUnsupported('key-value:relation-selected');
             }

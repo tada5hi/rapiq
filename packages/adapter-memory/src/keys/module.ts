@@ -6,7 +6,7 @@
  */
 
 import type { KeyLoadPlanItem } from '@rapiq/adapter-kit';
-import { KeyResolverSet, collectScopeRecords } from '@rapiq/adapter-kit';
+import { KeyResolverRegistry, collectScopeRecords } from '@rapiq/adapter-kit';
 import type {
     ICondition,
     IField,
@@ -28,8 +28,8 @@ import type { Predicate } from '../types';
 import type {
     MemoryKeyContext,
     MemoryKeyLoad,
+    MemoryKeyRegistry,
     MemoryKeyResolver,
-    MemoryKeySet,
 } from './types';
 
 type MemoryKeyLoadItem = KeyLoadPlanItem<MemoryKeyLoad, MemoryKeyResolver>;
@@ -48,10 +48,10 @@ type MemoryKeyLoadItem = KeyLoadPlanItem<MemoryKeyLoad, MemoryKeyResolver>;
  *
  * @internal
  */
-export function createKeyResolverSet(
+export function createKeyResolverRegistry(
     resolvers: readonly MemoryKeyResolver[] | undefined,
     compile: (condition: ICondition) => Predicate,
-) : MemoryKeySet | undefined {
+) : MemoryKeyRegistry | undefined {
     if (!resolvers || resolvers.length === 0) {
         return undefined;
     }
@@ -73,12 +73,12 @@ export function createKeyResolverSet(
         },
     };
 
-    const set = new KeyResolverSet<MemoryKeyContext, MemoryKeyResolver>(resolvers, {
+    const keyResolverRegistry = new KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>(resolvers, {
         context: () => context,
         isRelationPath: () => true,
     });
 
-    return Object.assign(set, {
+    return Object.assign(keyResolverRegistry, {
         evaluate: <R>(fn: () => R) : R => {
             if (session) {
                 return fn();
@@ -102,10 +102,10 @@ export function createKeyResolverSet(
  * @internal
  */
 export function claimKey(
-    keys: MemoryKeySet,
+    keyResolverRegistry: MemoryKeyRegistry,
     name: string,
 ) : ScopedKey | undefined {
-    const resolved = keys.resolve(name);
+    const resolved = keyResolverRegistry.resolve(name);
 
     return resolved.resolver ? resolved.key : undefined;
 }
@@ -142,7 +142,7 @@ function pickScope(name: string) : string {
  * @internal
  */
 export function planKeyLoads(
-    keys: MemoryKeySet,
+    keyResolverRegistry: MemoryKeyRegistry,
     fields: IField[],
     relations: IRelation[],
 ) : MemoryKeyLoadItem[] {
@@ -151,7 +151,7 @@ export function planKeyLoads(
 
     for (const field of fields) {
         const exclude = field.operator === FieldOperator.EXCLUDE;
-        const { key, resolver } = keys.resolve(field.name);
+        const { key, resolver } = keyResolverRegistry.resolve(field.name);
 
         if (resolver) {
             reads.push({
@@ -189,12 +189,12 @@ export function planKeyLoads(
 
     const items : MemoryKeyLoadItem[] = [];
 
-    for (const resolver of keys.resolvers) {
+    for (const resolver of keyResolverRegistry.resolvers) {
         const request = reads
             .filter((item) => item.resolver === resolver)
             .map((item) => item.read);
 
-        for (const load of resolver.load({ keys: request, scopes }, keys.context())) {
+        for (const load of resolver.load({ keys: request, scopes }, keyResolverRegistry.context())) {
             items.push({ resolver, load });
         }
     }

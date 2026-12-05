@@ -87,4 +87,4 @@ const data = hasFieldConditions(query) ?
 
 The same pass applies a [field condition](/guide/fields#row-scoped-fields) of a named key below a prefix (`fields=attributes.department` with a condition verdict). A resolver mounts that key as an entry of the map (`attributes['app.theme']` for `attributes.app.theme`), so the condition is judged on the record carrying the map, its owner, never on the map: a failing one removes that entry alone, the other entries stay.
 
-The shared, row-shaped half of these rules lives in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their key-value factories on.
+The shared key resolver registry (`KeyResolverRegistry`) and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their key-value factories on.

@@ -18,7 +18,7 @@ import {
 import type { KeyRelationContext, KeyRelationSourceOptions } from '../../../src';
 import {
     BaseKeyRelationResolver,
-    KeyResolverSet,
+    KeyResolverRegistry,
     createKeyRelationHydrate,
     planKeyRelationLoads,
 } from '../../../src';
@@ -101,19 +101,19 @@ const context : KeyRelationContext<Where> = {
     renderCondition: (condition) => JSON.parse(JSON.stringify(condition)),
 };
 
-function createResolverSet(resolvers: RowsRelationResolver[]) {
-    const keys = new KeyResolverSet(resolvers, {
+function createResolverRegistry(resolvers: RowsRelationResolver[]) {
+    const keyResolverRegistry = new KeyResolverRegistry(resolvers, {
         context: () => context,
         isRelationPath: (path) => path in owners && path !== '',
     });
 
-    keys.validate();
+    keyResolverRegistry.validate();
 
-    return keys;
+    return keyResolverRegistry;
 }
 
-function createKeys(...options: KeyRelationSourceOptions[]) {
-    return createResolverSet((options.length > 0 ? options : [{
+function createKeyResolverRegistry(...options: KeyRelationSourceOptions[]) {
+    return createResolverRegistry((options.length > 0 ? options : [{
         owner: 'User',
         relation: 'settings',
         keys: ['locale', 'theme'],
@@ -142,7 +142,7 @@ const buildRecords = () : ObjectLiteral[] => [{
 
 describe('src/key-relation', () => {
     it('renders a filter leaf as a relation filter, its negation as the exact complement', () => {
-        const [resolver] = createKeys().resolvers;
+        const [resolver] = createKeyResolverRegistry().resolvers;
         const plan = planCondition(eq('locale', 'de'))!;
 
         expect(resolver!.filter({ scope: '', name: 'locale' }, plan, context))
@@ -152,7 +152,7 @@ describe('src/key-relation', () => {
     });
 
     it('refuses two resolvers of one owner reading one relation, and a name the owner stores itself', () => {
-        expectFeature(() => createKeys(
+        expectFeature(() => createKeyResolverRegistry(
             {
                 owner: 'User', 
                 relation: 'settings', 
@@ -164,7 +164,7 @@ describe('src/key-relation', () => {
                 keys: ['theme'], 
             },
         ), 'key-value:relation-shared');
-        expectFeature(() => createKeys({
+        expectFeature(() => createKeyResolverRegistry({
             owner: 'User', 
             relation: 'settings', 
             keys: ['email'], 
@@ -172,29 +172,29 @@ describe('src/key-relation', () => {
     });
 
     it('plans a load per level, refusing a relation of rows the query or the base selects itself', () => {
-        const keys = createKeys();
+        const keyResolverRegistry = createKeyResolverRegistry();
         const read = (fields: string[], relations: string[] = []) => new Query({
             fields: new Fields(fields.map((name) => new Field(name))),
             relations: new Relations(relations.map((name) => new Relation(name))),
         });
 
-        expect(planKeyRelationLoads(keys, read(['id', 'locale', 'realm.users.theme']), ['realm', 'realm.users']).map(({ load }) => [load.scope, load.args]))
+        expect(planKeyRelationLoads(keyResolverRegistry, read(['id', 'locale', 'realm.users.theme']), ['realm', 'realm.users']).map(({ load }) => [load.scope, load.args]))
             .toEqual([
                 ['', { where: { name: { in: ['locale'] } } }],
                 ['realm.users', { where: { name: { in: ['theme'] } } }],
             ]);
 
-        expectFeature(() => planKeyRelationLoads(keys, read([], ['settings']), ['settings']), 'key-value:relation-selected');
-        expectFeature(() => planKeyRelationLoads(keys, read(['locale', 'settings.name']), []), 'key-value:relation-selected');
+        expectFeature(() => planKeyRelationLoads(keyResolverRegistry, read([], ['settings']), ['settings']), 'key-value:relation-selected');
+        expectFeature(() => planKeyRelationLoads(keyResolverRegistry, read(['locale', 'settings.name']), []), 'key-value:relation-selected');
         expectFeature(
-            () => planKeyRelationLoads(keys, read(['locale']), [], (scope, relation) => scope === '' && relation === 'settings'),
+            () => planKeyRelationLoads(keyResolverRegistry, read(['locale']), [], (scope, relation) => scope === '' && relation === 'settings'),
             'key-value:relation-selected',
         );
     });
 
     it('hydrates each record once and removes the relation of rows', () => {
-        const keys = createKeys();
-        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(keys, new Query({ fields: new Fields([new Field('locale')]) }), []));
+        const keyResolverRegistry = createKeyResolverRegistry();
+        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(keyResolverRegistry, new Query({ fields: new Fields([new Field('locale')]) }), []));
         const records : ObjectLiteral[] = [{ settings: [{ name: 'locale', value: 'de' }, { name: 'LOCALE', value: 'x' }] }];
 
         hydrate(records);
@@ -206,7 +206,7 @@ describe('src/key-relation', () => {
     it('leaves the records a throwing mount failed for a retry, never mounting a load twice', () => {
         const settings = new RowsRelationResolver(settingsSource);
         const attributes = new RowsRelationResolver(attributesSource, { failures: 1 });
-        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverSet([settings, attributes]), readKeys, []));
+        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverRegistry([settings, attributes]), readKeys, []));
         const records = buildRecords();
 
         expect(() => hydrate(records)).toThrow('unavailable');
@@ -224,7 +224,7 @@ describe('src/key-relation', () => {
     it('leaves the records a rejecting mount failed for a retry', async () => {
         const settings = new RowsRelationResolver(settingsSource);
         const attributes = new RowsRelationResolver(attributesSource, { failures: 1, async: true });
-        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverSet([settings, attributes]), readKeys, []));
+        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverRegistry([settings, attributes]), readKeys, []));
         const records = buildRecords();
 
         await expect(hydrate(records)).rejects.toThrow('unavailable');
@@ -239,7 +239,7 @@ describe('src/key-relation', () => {
     it('lets an overlapping call wait for the hydrate in progress, and retry what it failed', async () => {
         const { promise: delay, resolve: release } = Promise.withResolvers<void>();
         const attributes = new RowsRelationResolver(attributesSource, { async: true, delay });
-        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverSet([attributes]), readKeys, []));
+        const hydrate = createKeyRelationHydrate(planKeyRelationLoads(createResolverRegistry([attributes]), readKeys, []));
         const records = buildRecords();
 
         const first = hydrate(records);
@@ -259,7 +259,7 @@ describe('src/key-relation', () => {
 
         // a failed call in progress: the waiting call hydrates the records.
         const flaky = new RowsRelationResolver(attributesSource, { failures: 1, async: true });
-        const retrying = createKeyRelationHydrate(planKeyRelationLoads(createResolverSet([flaky]), readKeys, []));
+        const retrying = createKeyRelationHydrate(planKeyRelationLoads(createResolverRegistry([flaky]), readKeys, []));
         const page = buildRecords();
 
         const failing = retrying(page);

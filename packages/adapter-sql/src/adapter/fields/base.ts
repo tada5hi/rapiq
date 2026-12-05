@@ -11,7 +11,7 @@ import type {
     KeyLoadMounter,
     KeyLoadPlan,
     KeyLoadSelectedKey,
-    KeyResolverSet,
+    KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
 import { FieldOperator, resolveKey } from '@rapiq/core';
 import type { IKeyResolver, KeyRead } from '@rapiq/core';
@@ -38,7 +38,7 @@ export abstract class FieldsBaseAdapter<
      */
     protected keyReads : KeyResolverRead[];
 
-    protected keyResolvers : KeyResolverSet<any, any> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<any, any> | undefined;
 
     // -----------------------------------------------------------
 
@@ -64,8 +64,8 @@ export abstract class FieldsBaseAdapter<
      *
      * @experimental
      */
-    setKeyResolvers(keys: KeyResolverSet<any, any> | undefined) {
-        this.keyResolvers = keys;
+    setKeyResolverRegistry(keyResolverRegistry: KeyResolverRegistry<any, any> | undefined) {
+        this.keyResolverRegistry = keyResolverRegistry;
     }
 
     /**
@@ -75,8 +75,8 @@ export abstract class FieldsBaseAdapter<
      * @internal
      */
     scopeOf(input: string) : string {
-        if (this.keyResolvers) {
-            return this.keyResolvers.resolve(input).key.scope;
+        if (this.keyResolverRegistry) {
+            return this.keyResolverRegistry.resolve(input).key.scope;
         }
 
         return resolveKey([], input, {
@@ -128,7 +128,7 @@ export abstract class FieldsBaseAdapter<
         columns: string[],
         context?: unknown,
     ) : KeyLoadPlan<LOAD, RESOLVER> {
-        if (!this.keyResolvers) {
+        if (!this.keyResolverRegistry) {
             return {
                 items: [],
                 appended: [],
@@ -180,13 +180,13 @@ export abstract class FieldsBaseAdapter<
 
         const items : KeyLoadPlan<LOAD, RESOLVER>['items'] = [];
 
-        for (const resolver of this.keyResolvers.resolvers as readonly RESOLVER[]) {
+        for (const resolver of this.keyResolverRegistry.resolvers as readonly RESOLVER[]) {
             const keys : KeyRead[] = reads
                 .filter((item) => item.resolver === resolver)
                 .map((item) => item.read)
                 .filter((read) => loadsRelations || read.scope.length === 0);
 
-            const loads = resolver.load({ keys, scopes }, context ?? this.keyResolvers.context()) as LOAD[];
+            const loads = resolver.load({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
 
             for (const load of loads) {
                 if (load.scope.length > 0 && !loadsRelations) {
@@ -285,8 +285,8 @@ export abstract class FieldsBaseAdapter<
     // -----------------------------------------------------------
 
     add(input: string, operator?: `${FieldOperator}`, options: FieldAddOptions = {}) {
-        const { key, resolver } = this.keyResolvers ?
-            this.keyResolvers.resolve(input) :
+        const { key, resolver } = this.keyResolverRegistry ?
+            this.keyResolverRegistry.resolve(input) :
             { key: undefined, resolver: undefined };
 
         // a claimed key is no column: its resolver loads it. A claimed
