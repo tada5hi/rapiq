@@ -1572,14 +1572,22 @@ export class ResolutionScope<
      * parameter's own allow-list, or, for every other parameter, the
      * explicitly passed `relations` option (undefined: no narrowing). The
      * schema policy follows in {@link checkRelationPolicy}.
+     *
+     * A wildcard prefix of the record ({@link isRecordWildcardPrefix}) is
+     * refused first, in every parameter: its keys are no relation, so a
+     * key of a parameter without the wildcard entry (`attributes.salary`
+     * where only fields and filters allow `'attributes.*'`) must not
+     * descend into a registered schema carrying the prefix's name. A
+     * parameter with the entry never gets here for such a key:
+     * {@link resolveWildcardKey} admits it first.
      */
     protected checkSegment(segment: string) : KeyResolutionErrorCode | undefined {
+        if (this.isRecordWildcardPrefix(segment)) {
+            return KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+        }
+
         if (this.parameter === Parameter.RELATIONS) {
             const schema = this.schema as RelationsSchema<RECORD>;
-
-            if (this.isRecordWildcardPrefix(segment)) {
-                return KeyResolutionErrorCode.PATH_NOT_PERMITTED;
-            }
 
             if (typeof schema.allowed === 'undefined') {
                 return this.strict ?

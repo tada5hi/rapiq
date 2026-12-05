@@ -231,6 +231,41 @@ describe('wildcard allow-list entries', () => {
             expect(scope.resolveKey('attributes.x').success).toBe(false);
         });
 
+        it('never descends through a wildcard prefix into a schema named like it, in any parameter', () => {
+            const registry = buildRegistry();
+
+            registry.add(defineSchema({
+                name: 'attributes',
+                fields: { allowed: ['salary'] },
+                filters: { allowed: ['salary'] },
+                sorts: { allowed: ['salary'] },
+            }));
+            registry.add(defineSchema({ name: 'profile', fields: { allowed: ['id', 'attributes.*'] } }));
+
+            const refused = { success: false, code: KeyResolutionErrorCode.PATH_NOT_PERMITTED };
+
+            // a parameter without the wildcard entry: the prefix is still no relation.
+            expect(ResolutionScope.for(registry, Parameter.SORTS, 'user').resolveKey('attributes.salary')).toMatchObject(refused);
+            expect(ResolutionScope.for(registry, Parameter.SORTS, 'user_role').resolveKey('user.attributes.salary')).toMatchObject(refused);
+            expect(ResolutionScope.for(registry, Parameter.SORTS, 'user').descend('attributes') instanceof ResolutionScope).toBe(false);
+
+            for (const parameter of [Parameter.FILTERS, Parameter.SORTS] as const) {
+                expect(ResolutionScope.for(registry, parameter, 'profile').resolveKey('attributes.salary')).toMatchObject(refused);
+            }
+
+            expect(() => ResolutionScope.for(registry, Parameter.SORTS, 'user', { throwOnFailure: true }).resolveKey('attributes.salary'))
+                .toThrow(expect.objectContaining({ code: ErrorCode.KEY_PATH_NOT_ALLOWED }));
+
+            // a parameter with the wildcard entry keeps the key under its full name.
+            for (const parameter of [Parameter.FIELDS, Parameter.FILTERS] as const) {
+                expect(ResolutionScope.for(registry, parameter, 'user').resolveKey('attributes.salary')).toMatchObject({
+                    success: true,
+                    name: 'attributes.salary',
+                    path: [],
+                });
+            }
+        });
+
         it('applies below a relation, recording only the relation traversed', () => {
             const sink : { path: string }[] = [];
             const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user_role', { obligationSink: sink as any });

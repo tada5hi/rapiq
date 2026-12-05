@@ -629,6 +629,24 @@ describe('wildcard allow-list entries', () => {
             expect(parser.parse('attributes.x,id', { schema: 'plain' }).value.map((sort) => sort.name)).toEqual(['id']);
         });
 
+        it('never descends through a wildcard prefix of another parameter into a schema named like it', () => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({
+                name: 'user',
+                fields: { allowed: ['id', 'attributes.*'] },
+                filters: { allowed: ['id', 'attributes.*'] },
+                sorts: { allowed: ['id'] },
+            }));
+            registry.add(defineSchema({ name: 'attributes', sorts: { allowed: ['salary'] } }));
+
+            const parser = new SimpleSortsParser(registry);
+
+            expect(parser.parse('attributes.salary,id', { schema: 'user' }).value.map((sort) => sort.name)).toEqual(['id']);
+            expect(issueCodes(() => parser.parse('attributes.salary', { schema: 'user', throwOnFailure: true })))
+                .toEqual([ErrorCode.KEY_PATH_NOT_ALLOWED]);
+        });
+
         it('keeps the input order of wildcard keys among the keys of their level', () => {
             const parser = new SimpleSortsParser(buildRegistry());
 
