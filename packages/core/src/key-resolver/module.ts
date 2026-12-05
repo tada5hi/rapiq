@@ -5,10 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { arrayToPath } from 'pathtrace';
 import { AdapterError } from '../errors';
 import type { IField, IQuery } from '../parameter';
 import { ITSELF, collectConditionFields, isGroupedQuery } from '../parameter';
 import { FieldOperator } from '../schema';
+import { toIssuePath } from '../utils';
 import type {
     IKeyResolver,
     ResolveKeyOptions,
@@ -129,6 +131,19 @@ export function assertKeyUsage(
     for (const relation of query.relations.value) {
         if (claims(relation.name)) {
             throw AdapterError.keyResolverUnsupported('relations', relation.name);
+        }
+
+        // a hand-built include carries no parent relations (the parser
+        // adds them, the builder does not), so a path below a claimed
+        // key is refused at that key.
+        const segments = toIssuePath(relation.name);
+
+        for (let i = 1; i < segments.length; i++) {
+            const prefix = arrayToPath(segments.slice(0, i));
+
+            if (claims(prefix)) {
+                throw AdapterError.keyResolverUnsupported('relations', prefix);
+            }
         }
     }
 

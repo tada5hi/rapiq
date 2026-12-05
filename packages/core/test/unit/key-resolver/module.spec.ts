@@ -210,6 +210,10 @@ describe('src/key-resolver', () => {
             expectTraced(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('user.locale')]) }), resolve), 'relations:key-resolver', ['user', 'locale']);
 
             expect(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('user'), new Relation('user.realm')]) }), resolve)).not.toThrow();
+
+            // a hand-built include below a claimed key: the builder adds no parent relation.
+            expectTraced(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('locale.child')]) }), resolve), 'relations:key-resolver', ['locale']);
+            expectTraced(() => assertKeyUsage(new Query({ relations: new Relations([new Relation('user.locale.child')]) }), resolve), 'relations:key-resolver', ['user', 'locale']);
         });
 
         it('refuses a group or a measure over a claimed key', () => {
