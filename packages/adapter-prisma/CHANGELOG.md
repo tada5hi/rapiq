@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.7.0](https://github.com/tada5hi/rapiq/compare/adapter-prisma-v2.6.0...adapter-prisma-v2.7.0) (2026-12-05)
+
+
+### Features
+
+* **adapter-memory:** resolve keys through key resolvers in adapter-memory, adapter-prisma and adapter-drizzle ([#1058](https://github.com/tada5hi/rapiq/issues/1058)) ([34ef5ec](https://github.com/tada5hi/rapiq/commit/34ef5eca4980becbc3974213d3a90f5b507bd911))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-kit bumped from ^2.6.0 to ^2.7.0
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/adapter-prisma-v2.5.1...adapter-prisma-v2.6.0) (2026-12-04)
 
 

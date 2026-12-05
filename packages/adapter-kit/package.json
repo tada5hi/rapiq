@@ -1,6 +1,6 @@
 {
     "name": "@rapiq/adapter-kit",
-    "version": "2.6.0",
+    "version": "2.7.0",
     "description": "Shared building blocks for rapiq adapter authors: the row-shaped key-value logic adapters serve side-table keys with.",
     "type": "module",
     "main": "dist/index.mjs",
@@ -16,10 +16,10 @@
         "dist/"
     ],
     "devDependencies": {
-        "@rapiq/core": "^2.6.0"
+        "@rapiq/core": "^2.7.0"
     },
     "peerDependencies": {
-        "@rapiq/core": "^2.6.0"
+        "@rapiq/core": "^2.7.0"
     },
     "scripts": {
         "build:types": "tsc --noEmit -p tsconfig.build.json",

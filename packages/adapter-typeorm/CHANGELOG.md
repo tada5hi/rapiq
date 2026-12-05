@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.7.0](https://github.com/tada5hi/rapiq/compare/adapter-typeorm-v2.6.0...adapter-typeorm-v2.7.0) (2026-12-05)
+
+
+### Features
+
+* **adapter-memory:** resolve keys through key resolvers in adapter-memory, adapter-prisma and adapter-drizzle ([#1058](https://github.com/tada5hi/rapiq/issues/1058)) ([34ef5ec](https://github.com/tada5hi/rapiq/commit/34ef5eca4980becbc3974213d3a90f5b507bd911))
+* **adapter-sql:** resolve keys through key resolvers in adapter-sql and adapter-typeorm ([#1056](https://github.com/tada5hi/rapiq/issues/1056)) ([a81f643](https://github.com/tada5hi/rapiq/commit/a81f6436081072b43b88308ccefb32fbc1b5a30c))
+
+
+### Bug Fixes
+
+* **adapter-typeorm:** project the primary key and sort columns for joined pagination ([#1041](https://github.com/tada5hi/rapiq/issues/1041)) ([139ca4c](https://github.com/tada5hi/rapiq/commit/139ca4c329e44eb0570fe4361c19914e4cc74f60))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/parser-simple bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-sql bumped from ^2.6.0 to ^2.7.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-kit bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-memory bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-sql bumped from ^2.6.0 to ^2.7.0
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/adapter-typeorm-v2.5.1...adapter-typeorm-v2.6.0) (2026-12-04)
 
 
