@@ -126,7 +126,9 @@ export abstract class FieldsBaseAdapter<
      * keys whose loads select no column of it selects its primary key
      * (`primaryKeyOf()`), appended likewise. A load reading rows without
      * a reference is refused (`featureUnsupported('key-load:reference')`),
-     * as is one requiring a dotted column (`key-load:requires`).
+     * as is one referencing or requiring a dotted path the backend does
+     * not select and strip (`key-load:reference`, `key-load:requires`;
+     * see `selectsLoadPath()`).
      *
      * @experimental
      */
@@ -194,7 +196,7 @@ export abstract class FieldsBaseAdapter<
             const loads = resolver.planLoads({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
 
             for (const load of loads) {
-                assertKeyLoad(load, this.readsRows(load));
+                assertKeyLoad(load, this.readsRows(load), (key) => this.selectsLoadPath(load.scope, key));
 
                 items.push({ resolver, load });
             }
@@ -328,6 +330,18 @@ export abstract class FieldsBaseAdapter<
             `The fieldset narrows the scope "${scope}" to keys whose loads select no column of it, ` +
             'and plain SQL knows no primary key to select: let a load of it require a column.',
         );
+    }
+
+    /**
+     * Whether a load of `scope` may reference or require the dotted path
+     * `key`: the backend selects it as a column of the records of the
+     * scope and strips it again after the loads. Plain SQL knows a
+     * dotted field as a column of a relation only, which a load must not
+     * join, so it accepts none; a backend knowing embedded columns
+     * accepts those.
+     */
+    protected selectsLoadPath(_scope: string, _key: string) : boolean {
+        return false;
     }
 
     /**

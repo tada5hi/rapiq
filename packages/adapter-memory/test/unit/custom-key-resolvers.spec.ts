@@ -283,12 +283,14 @@ describe('custom key resolvers (memory)', () => {
         expect(service.calls).toEqual([[1]]);
     });
 
-    it('reads a reference naming a nested property, an embedded primary key say', async () => {
+    it('reads a reference and a required column naming a nested property, an embedded primary key say', async () => {
         const resolver : MemoryKeyResolver = {
             has: (key) => key.name === 'code',
             planLoads: (request) => (request.keys.length > 0 ? [{
                 scope: '',
                 reference: 'identity.id',
+                // the records keep every property: any path is one of them.
+                requires: ['identity.id'],
                 fetch: (references) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
             }] : []),
             mount: (entities, { rows, referenceOf }) => {

@@ -442,6 +442,24 @@ describe('custom key resolvers (prisma)', () => {
             .toThrow(expect.objectContaining({ feature: 'key-load:primary-key' }));
     });
 
+    it.each<[string, PrismaKeyLoad]>([
+        ['key-load:reference', {
+            scope: '',
+            reference: 'realm.id',
+            fetch: async () => [],
+        }],
+        ['key-load:requires', { scope: '', requires: ['realm.name'] }],
+    ])('refuses a load reading a field of a relation when it is planned (%s)', (feature, load) => {
+        const resolver : PrismaKeyResolver = {
+            has: (key) => key.scope === '' && key.name === 'label',
+            planLoads: () => [load],
+            mount: () => undefined,
+        };
+
+        expect(() => createAdapter('users', [resolver]).execute(buildCustomKeyResolverQuery({ fields: ['id', 'label'] })))
+            .toThrow(expect.objectContaining({ feature, issues: [] }));
+    });
+
     it('refuses a resolver claiming a field of a model when the key is read', () => {
         // `email` is a scalar, `realm` a relation of every user.
         const shadow = () => [new ComputedKeys({ names: ['email', 'realm'] })];

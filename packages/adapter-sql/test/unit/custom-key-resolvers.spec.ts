@@ -576,10 +576,17 @@ describe('custom key resolvers (sql)', () => {
         expect(records).toEqual([{ email: '1@example.com', temperature: temperatureOf(1) }]);
     });
 
-    it('refuses a load requiring a dotted column when it is planned', () => {
+    it.each<[string, SqlKeyLoad]>([
+        ['key-load:reference', {
+            scope: '',
+            reference: 'realm.id',
+            fetch: () => [],
+        }],
+        ['key-load:requires', { scope: '', requires: ['realm.name'] }],
+    ])('refuses a load reading a dotted column when it is planned (%s)', (feature, load) => {
         const resolver : SqlKeyResolver = {
             has: (key) => key.scope === '' && key.name === 'label',
-            planLoads: () => [{ scope: '', requires: ['realm.name'] }],
+            planLoads: () => [load],
             mount: () => undefined,
         };
         const adapter = new Adapter({
@@ -589,7 +596,7 @@ describe('custom key resolvers (sql)', () => {
         });
 
         expect(() => adapter.execute(defineQuery({ fields: ['id', 'label'] })))
-            .toThrow(expect.objectContaining({ feature: 'key-load:requires' }));
+            .toThrow(expect.objectContaining({ feature, issues: [] }));
     });
 
     it('mounts onto a record two records share, and again in a repeated loop, leaving no appended key', async () => {

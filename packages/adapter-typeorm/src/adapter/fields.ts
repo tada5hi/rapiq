@@ -474,6 +474,22 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
+     * A load may reference or require a column of an embedded of the
+     * entity at `scope` (`identity.id`): the select names it by its
+     * property path and the strip removes it, with the embedded it
+     * empties. A column of a relation is no column of the scope.
+     */
+    protected override selectsLoadPath(scope: string, key: string) : boolean {
+        const { mainAlias } = this.queryBuilder.expressionMap;
+        const metadata = mainAlias && mainAlias.hasMetadata ?
+            findRelationPathMetadata(mainAlias.metadata, scope) :
+            undefined;
+        const column = metadata ? metadata.findColumnWithPropertyPathStrict(key) : undefined;
+
+        return !!column && !!column.embeddedMetadata;
+    }
+
+    /**
      * Whether the relation at `scope` selects `property` on its own: a
      * primary column of a relation hydrated by its key.
      *

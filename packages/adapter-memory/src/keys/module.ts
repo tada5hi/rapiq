@@ -197,7 +197,8 @@ export function planKeyLoads(
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
-            assertKeyLoad(load, typeof load.fetch === 'function');
+            // the records keep every property: any path is one of them.
+            assertKeyLoad(load, typeof load.fetch === 'function', () => true);
 
             items.push({ resolver, load });
         }

@@ -163,24 +163,53 @@ export function restoreKey(
 }
 
 /**
+ * Whether `key` names a property of the records of a load: one name
+ * (an escaped dot included), or a dotted path the adapter selects and
+ * strips (`selectsPath`: an embedded column on typeorm, any path on
+ * memory).
+ */
+function isLoadKey(key: string, selectsPath: (key: string) => boolean) : boolean {
+    const segments = toIssuePath(key);
+
+    return segments.length === 1 || (segments.length > 1 && selectsPath(key));
+}
+
+/**
  * Refuse a load an adapter cannot run, when it is planned: one reading
  * rows (`reads`: it has a fetch or a statement) without a reference
  * column to read them for (`featureUnsupported('key-load:reference')`: it
- * would never read), and one requiring a column that is no property
- * of the records of its scope, a dotted path say
- * (`featureUnsupported('key-load:requires')`: a backend selects and
- * strips a property of the records only).
+ * would never read), and one whose reference or required column is no
+ * property of the records of its scope (`key-load:reference`,
+ * `key-load:requires`): a dotted path is one only when `selectsPath`
+ * says the adapter selects and strips it (an embedded column, say); by
+ * default none is, since a backend selects a property of the records
+ * only, never a column of a relation.
  */
-export function assertKeyLoad(load: KeyLoad, reads: boolean) : void {
-    if (reads && toReferenceKeys(load.reference).length === 0) {
+export function assertKeyLoad(
+    load: KeyLoad,
+    reads: boolean,
+    selectsPath: (key: string) => boolean = () => false,
+) : void {
+    const reference = toReferenceKeys(load.reference);
+
+    if (reads && reference.length === 0) {
         throw AdapterError.featureUnsupported(
             'key-load:reference',
             `A load of the scope "${load.scope}" reads rows but names no reference to read them for.`,
         );
     }
 
+    for (const key of reference) {
+        if (!isLoadKey(key, selectsPath)) {
+            throw AdapterError.featureUnsupported(
+                'key-load:reference',
+                `A load of the scope "${load.scope}" references "${key}", which is no property of its records.`,
+            );
+        }
+    }
+
     for (const key of load.requires || []) {
-        if (toIssuePath(key).length !== 1) {
+        if (!isLoadKey(key, selectsPath)) {
             throw AdapterError.featureUnsupported(
                 'key-load:requires',
                 `A load of the scope "${load.scope}" requires "${key}", which is no property of its records.`,

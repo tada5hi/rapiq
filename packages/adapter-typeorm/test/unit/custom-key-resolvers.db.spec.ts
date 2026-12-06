@@ -396,6 +396,13 @@ describe('custom key resolvers (typeorm)', () => {
                     { requires: ['label'] },
                     (entity) => ({ shout: String(entity.label).toUpperCase() }),
                 ),
+                // a column of the embedded is a column typeorm selects and strips.
+                'computed-embedded': new MatrixKeys(
+                    { names: ['shout'] },
+                    [''],
+                    { requires: ['identity.id'] },
+                    (entity) => ({ shout: String(entity.identity.id).toUpperCase() }),
+                ),
                 remote: new MatrixKeys(
                     { names: ['code'] },
                     [''],
@@ -411,6 +418,7 @@ describe('custom key resolvers (typeorm)', () => {
                 // the embedded stays when the fieldset picks it.
                 ['read-less', ['identity.id', 'revision']],
                 ['computed', ['shout']],
+                ['computed-embedded', ['shout']],
                 ['remote', ['code']],
             ] as const;
 
@@ -521,6 +529,25 @@ describe('custom key resolvers (typeorm)', () => {
         await expect(hydrate(entities)).rejects.toThrow('remote down');
 
         expect(JSON.parse(JSON.stringify(entities[0]))).toEqual({ email: '1@example.com' });
+    });
+
+    it.each<[string, TypeormKeyLoad]>([
+        ['key-load:reference', {
+            scope: '',
+            reference: 'realm.id',
+            fetch: async () => [],
+        }],
+        ['key-load:requires', { scope: '', requires: ['realm.name'] }],
+    ])('refuses a load reading a column of a relation when it is planned (%s)', (feature, load) => {
+        const resolver : TypeormKeyResolver = {
+            has: (key) => key.scope === '' && key.name === 'label',
+            planLoads: () => [load],
+            mount: () => undefined,
+        };
+        const adapter = new TypeormAdapter({ queryBuilder: createQueryBuilder('users'), keyResolvers: [resolver] });
+
+        expect(() => adapter.execute(defineQuery({ fields: ['id', 'label'] })))
+            .toThrow(expect.objectContaining({ feature, issues: [] }));
     });
 
     it('refuses a resolver claiming a column or a relation of an entity when the key is read', () => {
