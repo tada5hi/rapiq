@@ -257,13 +257,19 @@ describe('src/key-resolver', () => {
 
         it('register in a map read by resolveKey like any resolver', () => {
             const fullName = computedKey({ name: 'fullName', compute: () => null });
-            const resolvers = defineKeyResolvers({ user: [fullName] });
+            const locale = claim(['locale']);
 
             expect(resolveKey('fullName', {
-                resolvers,
+                resolvers: defineKeyResolvers({ user: [fullName] }),
                 context: () => undefined,
                 schemaOf: () => 'user',
             }).resolver).toBe(fullName);
+            // a map of low-level resolvers type-checks alike.
+            expect(resolveKey('locale', {
+                resolvers: defineKeyResolvers({ user: [locale] }),
+                context: (path) => ({ path, calls: [] }),
+                schemaOf: () => 'user',
+            }).resolver).toBe(locale);
         });
     });
 
