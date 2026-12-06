@@ -10,7 +10,7 @@ import type {
     ICondition,
     KeyLoadRequest,
     ObjectLiteral,
-    RemoteKey,
+    PortableKeyResolver,
     SchemaKey,
 } from '@rapiq/core';
 import {
@@ -22,11 +22,13 @@ import {
     Query,
     Relation,
     Relations,
+    SchemaRegistry,
     Sort,
     Sorts,
     and,
     computedKey,
     defineKeyResolvers,
+    defineSchema,
     eq,
     isBaseError,
     isObject,
@@ -39,12 +41,15 @@ import { createKeyResolverParitySchema, keyResolverParityData } from './key-reso
 
 /**
  * Conformance cases for the keys an application serves without any
- * key-value factory: declared keys (`computedKey()`, `remoteKey()`) and
- * a low-level resolver written against the `IKeyResolver` seam. Every
- * adapter suite registers the same map ({@link createCustomKeyResolvers})
- * under the schema `user`, so the keys serve every user record a query
- * reaches (the root of a `users` query, `user` of an `items` query),
- * runs each case against its engine over {@link customKeyResolverData}
+ * key-value factory: portable resolvers (`computedKey()`, `remoteKey()`)
+ * and a low-level resolver written against the `IKeyResolver` seam.
+ * Every adapter suite registers the same keys for the schema `user`,
+ * so they serve every user record a query reaches (the root of a
+ * `users` query, `user` of an `items` query): A, B and C declared on
+ * the schema and E in the adapter's map for the cases
+ * ({@link createDeclaredKeyResolvers}), all in the map for the runners
+ * ({@link createCustomKeyResolvers}). It runs each case against its
+ * engine over {@link customKeyResolverData}
  * and compares the records, after {@link projectCustomKeyRecords}, with
  * `expected`:
  *
@@ -54,7 +59,7 @@ import { createKeyResolverParitySchema, keyResolverParityData } from './key-reso
  *   remote response (remote, wildcard prefix).
  * - B `contact` (`mailto:<email>`), `display.*` (`contact`, `label` as
  *   `#<id>`) and `isMaster` (whether the user's realm is 1, null without
- *   one): computed from the user's own columns, which the declaration
+ *   one): computed from the user's own columns, which the resolver
  *   requires, and filterable by the condition on those columns a leaf
  *   stands for (computed, flat and prefix).
  * - D: the remote keys have no `filter`: a filter on one is refused
@@ -282,7 +287,7 @@ export class SeamKeys {
  * remote value is only known after the records were read, so no filter
  * reads it (D).
  */
-export function createRemoteKeys(service: WeatherService) : RemoteKey[] {
+export function createRemoteKeys(service: WeatherService) : PortableKeyResolver[] {
     return [
         remoteKey({
             name: 'temperature',
@@ -382,6 +387,29 @@ export function createCustomKeyResolvers(service: WeatherService) {
             createRevisionKeys(),
         ],
     });
+}
+
+/**
+ * The same keys registered the other way: A, B and C, portable,
+ * declared on the `user` schema (`defineSchema({ keyResolvers })`), and
+ * only E in the adapter's map. The schema of the root records and the
+ * registry, as {@link createCustomKeyResolverSchema}, and the map.
+ */
+export function createDeclaredKeyResolvers(root: CustomKeyResolverCase['root'], service: WeatherService) {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({
+        name: 'user',
+        keyResolvers: [...createRemoteKeys(service), contactKey, displayKey, masterKey],
+    }));
+    registry.add(defineSchema({ name: 'realm', schemaMapping: { users: 'user' } }));
+    registry.add(defineSchema({ name: 'item' }));
+
+    return {
+        schema: root === 'users' ? 'user' : 'item',
+        registry,
+        keyResolvers: defineKeyResolvers({ user: [createRevisionKeys()] }),
+    };
 }
 
 /**

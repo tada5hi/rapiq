@@ -5,10 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueLeafOperand, KeyValueSelection } from '@rapiq/adapter-kit';
+import type { KeyValueLeafOperand } from '@rapiq/adapter-kit';
 import {
     BaseKeyValueResolver,
-    assertKeyValueOverlap,
     defineKeyValueSource,
     normalizeReference,
     planKeyValueLeaf,
@@ -18,10 +17,11 @@ import {
 import type {
     ConditionPlan,
     IKeyResolver,
+    KeyValueSelection,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import { isObject } from '@rapiq/core';
+import { assertKeyValueOverlap, isObject } from '@rapiq/core';
 import { isValueEqual, normalizeValue, resolveProperty } from '../helpers';
 import type { MemoryKeyContext, MemoryKeyFragment } from '../keys';
 import type { Predicate } from '../types';

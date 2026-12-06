@@ -32,7 +32,7 @@ import { contactKey } from './custom-key-resolvers';
  * (`computedKey({ filter })`), run by every adapter over the data of
  * `key-resolver-parity.ts`: a user (realm 1, none, 2, 1), its realm
  * (whose `users` are users), an item (whose `user` is a user). Each
- * declaration below keeps `compute` and its condition consistent, so
+ * resolver below keeps `compute` and its condition consistent, so
  * the ids are what the computed values say. The adapters plan the
  * answers in one pre-pass of `@rapiq/adapter-kit`, before their own
  * pipeline:

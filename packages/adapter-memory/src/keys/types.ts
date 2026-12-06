@@ -5,10 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoad, KeyLoaded, KeyResolverRegistry } from '@rapiq/adapter-kit';
+import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type {
     ICondition,
     IKeyResolver,
+    KeyLoad,
+    KeyLoaded,
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';

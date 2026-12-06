@@ -36,6 +36,7 @@ import {
     contactOf,
     createCustomKeyResolverSchema,
     createCustomKeyResolvers,
+    createDeclaredKeyResolvers,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
@@ -57,7 +58,8 @@ describe('custom key resolvers (memory)', () => {
         const run = () => applyQueryAsync(
             buildCustomKeyResolverQuery(item.input),
             buildCustomKeyResolverRecords(item.root),
-            { keyResolvers: createCustomKeyResolvers(service), ...createCustomKeyResolverSchema(item.root) },
+            // A, B and C declared on the schema, E in the map.
+            createDeclaredKeyResolvers(item.root, service),
         );
 
         if (!Array.isArray(item.expected)) {
@@ -285,6 +287,21 @@ describe('custom key resolvers (memory)', () => {
         // one without a name maps the relations alike.
         expect(applyQuery(parser.parse(input, { schema: defineSchema({ schemaMapping: { author: 'user' } }) }), records, { keyResolvers }).data)
             .toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
+    });
+
+    it('serves the resolvers a schema declares to a query built by hand through the schema options, and none without', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({ name: 'item', schemaMapping: { author: 'user' } }));
+        registry.add(defineSchema({ name: 'user', keyResolvers: [contactKey] }));
+
+        const query = defineQuery({ fields: ['id', 'author.contact'] });
+        const records = [{ id: 1, author: { email: '1@example.com' } }];
+
+        expect(applyQuery(query, records, { schema: 'item', registry }).data)
+            .toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
+        // no schema information: `contact` is a property of the author.
+        expect(applyQuery(query, records).data).toEqual([{ id: 1, author: {} }]);
     });
 
     describe('a filter answering a condition', () => {

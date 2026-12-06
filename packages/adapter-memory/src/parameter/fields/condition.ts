@@ -5,11 +5,11 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { isKeyValueMap } from '@rapiq/adapter-kit';
 import type { ICondition, IField } from '@rapiq/core';
 import {
     and,
     elemMatch,
+    isKeyValueMap,
     isObject,
     isPropertySet,
 } from '@rapiq/core';
