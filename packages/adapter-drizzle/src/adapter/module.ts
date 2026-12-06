@@ -24,7 +24,7 @@ import {
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
 import { isRelationSelected } from '../keys';
 import { resolveProviderOptions } from '../provider';
-import { buildSelection, collectOperandKeys } from './fields';
+import { buildSelection, collectOperandKeys, extendSelection } from './fields';
 import { mergeConfig } from './merge';
 import { collectRelationPaths } from './relations';
 import { buildOrderBy } from './sort';
@@ -186,7 +186,12 @@ export class DrizzleAdapter<
             loads: loads.map(({ load }) => load),
         } : undefined;
 
-        Object.assign(produced, buildSelection(query.fields, relationPaths, this.options.metadata, keys));
+        const selection = buildSelection(query.fields, relationPaths, this.options.metadata, keys);
+        // the same selection without the force-projected condition
+        // operands (rapiq#830), for a baseline or a runner
+        const plain = (base || operands) && hasFieldConditions(query.fields) ?
+            buildSelection(stripFieldConditions(query.fields), relationPaths, this.options.metadata, keys) :
+            undefined;
 
         const orderBy = buildOrderBy(query.sorts);
 
@@ -207,7 +212,19 @@ export class DrizzleAdapter<
             produced.offset = offset;
         }
 
-        const config = base ? mergeConfig(base, produced) : produced;
+        let config : FindManyConfig;
+
+        if (!base) {
+            config = { ...produced, ...selection };
+        } else if (plain) {
+            // the fieldset's selection follows the merge rules, while the
+            // operands only ever extend what the merge selects: an operand
+            // on a relation must not replace the baseline's entry of it
+            // (rapiq#1069).
+            config = extendSelection(mergeConfig(base, { ...produced, ...plain }), selection) as FindManyConfig;
+        } else {
+            config = mergeConfig(base, { ...produced, ...selection });
+        }
 
         if (filters.impossible) {
             // the filter object has no dialect-free `1 = 0` literal
@@ -221,11 +238,9 @@ export class DrizzleAdapter<
 
         let operandKeys : ScopedKey[] = [];
 
-        if (operands && hasFieldConditions(query.fields)) {
-            // what the same selection holds without the operands, merged
-            // with the same baseline
-            const plain = buildSelection(stripFieldConditions(query.fields), relationPaths, this.options.metadata, keys);
-
+        if (operands && plain) {
+            // what the selection holds without the operands, merged with
+            // the same baseline
             operandKeys = collectOperandKeys(config, base ? mergeConfig(base, plain) : plain);
         }
 

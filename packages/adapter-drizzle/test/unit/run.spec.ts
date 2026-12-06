@@ -132,6 +132,35 @@ describe('src/adapter/module.ts (runners)', () => {
         }]);
     });
 
+    it('should keep the baseline selection of a relation a condition reads (#1069)', async () => {
+        const query = new Query({
+            fields: new Fields([new Field('id'), new Field('email', undefined, eq('realm.name', 'master'))]),
+            sorts: new Sorts([new Sort('id')]),
+            pagination: new Pagination(1),
+        });
+
+        const whole = await adapter.findMany(query, { base: { with: { realm: true } } });
+
+        expect(whole).toEqual([{
+            id: 1,
+            email: 'caleb.barrows@gmail.com',
+            realm: {
+                id: 1, 
+                name: 'master', 
+                description: null, 
+            },
+        }]);
+
+        // `name` was selected only for the condition
+        const narrowed = await adapter.findMany(query, { base: { with: { realm: { columns: { id: true } } } } });
+
+        expect(narrowed).toEqual([{
+            id: 1, 
+            email: 'caleb.barrows@gmail.com', 
+            realm: { id: 1 }, 
+        }]);
+    });
+
     it('should reject typed on an unbound adapter', async () => {
         const unbound = new DrizzleAdapter(createAdapterOptions({ provider: 'sqlite' }));
         const query = new Query({});

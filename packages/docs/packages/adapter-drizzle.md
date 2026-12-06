@@ -146,7 +146,7 @@ const { config } = adapter.execute(query, {
 // where: { AND: [ { realm_id: ... }, { ...client filters } ] }
 ```
 
-An overriding `columns` replaces the baseline projection (a caller-owned projection is never widened), produced `with` entries join baseline ones, and `orderBy`/`limit`/`offset` follow the override. The merge rules are exported as `mergeConfig(base, override)` for use outside the adapter.
+An overriding `columns` replaces the baseline projection (a caller-owned projection is never widened), produced `with` entries join baseline ones, and `orderBy`/`limit`/`offset` follow the override. A produced `with` entry for a relation the fieldset selects replaces the baseline's entry of it; the columns and relations force-projected only for a [field condition](#parameter-mapping) extend the baseline instead (a baseline `true` stays whole, a baseline `columns` gains the operands), so they never narrow what the baseline loads. The merge rules are exported as `mergeConfig(base, override)` for use outside the adapter.
 
 ## Negation
 

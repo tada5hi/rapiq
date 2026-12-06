@@ -119,6 +119,36 @@ describe('src/adapter/module.ts', () => {
                 with: { items: true, realm: true },
             });
         });
+
+        describe('condition operands on a baseline relation (#1069)', () => {
+            const query = (operand: string) => new Query({ fields: new Fields([new Field('id'), new Field('email', undefined, eq(operand, 'master'))]) });
+
+            it('should keep a baseline relation selected whole', () => {
+                const { config } = new DrizzleAdapter(createAdapterOptions()).execute(query('realm.name'), { base: { with: { realm: true } } });
+
+                expect(config.with).toEqual({ realm: true });
+            });
+
+            it('should add the operand to the baseline columns of the relation', () => {
+                const { config } = new DrizzleAdapter(createAdapterOptions()).execute(query('realm.name'), { base: { with: { realm: { columns: { id: true } } } } });
+
+                expect(config.with).toEqual({ realm: { columns: { id: true, name: true } } });
+            });
+
+            it('should merge a nested baseline relation', () => {
+                const { config } = new DrizzleAdapter(createAdapterOptions()).execute(query('items.realm.name'), { base: { with: { items: { columns: { id: true }, with: { realm: { columns: { id: true } } } } } } });
+
+                expect(config.with).toEqual({ items: { columns: { id: true }, with: { realm: { columns: { id: true, name: true } } } } });
+            });
+
+            it('should let the fieldset of a relation replace the baseline entry', () => {
+                const fieldset = new Query({ fields: new Fields([new Field('id'), new Field('realm.id'), new Field('email', undefined, eq('realm.name', 'master'))]) });
+
+                const { config } = new DrizzleAdapter(createAdapterOptions()).execute(fieldset, { base: { with: { realm: true } } });
+
+                expect(config.with).toEqual({ realm: { columns: { id: true, name: true } } });
+            });
+        });
     });
 
     it('should hold no state between runs', () => {
