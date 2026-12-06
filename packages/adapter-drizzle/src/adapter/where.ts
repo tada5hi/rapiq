@@ -190,22 +190,9 @@ export class WhereRenderer {
 
     protected provider : ProviderOptions;
 
-    protected keyResolverRegistry : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
-
-    /**
-     * @param metadata
-     * @param provider
-     * @param keyResolverRegistry the key resolvers a build renders with
-     * by default: a leaf on a key one of them claims is rendered by it.
-     */
-    constructor(
-        metadata: IMetadata,
-        provider: ProviderOptions,
-        keyResolverRegistry?: KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>,
-    ) {
+    constructor(metadata: IMetadata, provider: ProviderOptions) {
         this.metadata = metadata;
         this.provider = provider;
-        this.keyResolverRegistry = keyResolverRegistry;
     }
 
     /**
@@ -216,8 +203,6 @@ export class WhereRenderer {
     keyContext(path = '') : DrizzleKeyContext {
         return {
             path,
-            ownerOf: (target) => this.metadata.getTable?.(target.length > 0 ? target : undefined),
-            hasField: (owner, name) => this.metadata.hasField?.(owner, name) === true,
             isNullable: (path) => this.metadata.isNullable(path),
             bindValue: (path, value) => this.bindValue(path, value),
             renderCondition: (condition, base) => this.buildRowCondition(condition, base),
@@ -256,13 +241,12 @@ export class WhereRenderer {
 
     /**
      * Render `condition` into a `where`; a leaf on a key a resolver of
-     * `keyResolverRegistry` (the read's, else the renderer's) claims is
-     * rendered by it.
+     * the read's `keyResolverRegistry` claims is rendered by it.
      */
     build(
         condition: ICondition,
         options: FiltersAdapterOptions = {},
-        keyResolverRegistry = this.keyResolverRegistry,
+        keyResolverRegistry?: KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>,
     ) : {
         where?: Where,
         impossible: boolean,

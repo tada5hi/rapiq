@@ -5,8 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { PathKey } from '@rapiq/adapter-kit';
-import type { KeyResolverMap, SchemaRegistry } from '@rapiq/core';
+import type { KeyResolverMap, PathKey, SchemaRegistry  } from '@rapiq/core';
 import type { DrizzleKeyHydrator, DrizzleKeyResolver } from '../keys';
 import type { IMetadata } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
@@ -110,9 +109,9 @@ export type DrizzleAdapterOptions = {
     /**
      * The name of the schema of the table's records and the registry the
      * schemas of its relations resolve through, for a query built by
-     * hand: a parsed query carries the schema it was parsed against
-     * (`readQuerySchema()`). Without either, no key resolver serves a key
-     * and a key one of them would claim is refused
+     * hand: a parsed query carries the name of the schema it was parsed
+     * against (`querySchemaLookup()`). A read with key resolvers but
+     * neither is refused as a whole
      * (`featureUnsupported('key-resolver:schema')`).
      */
     schema?: string,

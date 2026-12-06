@@ -607,6 +607,15 @@ describe('src/key-value (keyRelationResolver)', () => {
             expectFeature(() => adapter.execute(buildQuery({ fields: ['id', 'user.email'] })), 'key-resolver:overlap');
         });
 
+        it('should refuse a served name the table stores itself when its records are read whole', () => {
+            const adapter = createAdapter('users', resolvers({ ...settings, keys: ['email', 'theme'] }));
+
+            // the load would overwrite every email with the rows of `email`.
+            expectFeature(() => adapter.execute(buildQuery({})), 'key-resolver:overlap');
+            expectFeature(() => createAdapter('items', resolvers({ ...settings, keys: ['email'] }))
+                .execute(buildQuery({ relations: ['user'] })), 'key-resolver:overlap');
+        });
+
         it('should refuse two resolvers of one schema serving one name', () => {
             expectFeature(() => createAdapter('items', resolvers(
                 settings,

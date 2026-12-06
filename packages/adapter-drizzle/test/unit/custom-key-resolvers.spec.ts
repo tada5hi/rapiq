@@ -493,60 +493,47 @@ describe('custom key resolvers (drizzle)', () => {
             .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
     });
 
-    it('refuses a key of a query without schema information, and serves it with the schema options', async () => {
-        const query = buildCustomKeyResolverQuery({ fields: ['id', 'user.contact'] });
-        const without = new DrizzleAdapter({
-            provider: 'sqlite',
-            metadata: defineMetadata(keyValueDatamodel, 'items'),
-            keyResolvers: createKeyResolvers(createWeatherService()),
-        });
-
-        // a server configuration fault: no issue trace.
-        expect(() => without.execute(query)).toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
-
-        expect(createAdapter('items', createKeyResolvers(createWeatherService())).execute(query).config.columns)
-            .toEqual({ id: true });
-    });
-
-    it('serves no resolved key on a relation without a schema', () => {
-        const { registry } = createCustomKeyResolverSchema('items');
-
-        registry.drop('user');
-
-        const { config } = new DrizzleAdapter({
-            provider: 'sqlite',
-            metadata: defineMetadata(keyValueDatamodel, 'items'),
-            keyResolvers: createKeyResolvers(createWeatherService()),
-            schema: 'item',
-            registry,
-        }).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.contact'] }));
-
-        // a column of the user.
-        expect(config.with).toEqual({ user: { columns: { contact: true } } });
-    });
-
-    it('adds the resolvers of a read to the adapter\'s, for that read only', async () => {
+    it('binds every read to the schema of its query and its own resolvers', async () => {
         const service = createWeatherService();
+        const temperature = createRemoteKeys(temperatureKeys, service);
         const adapter = new DrizzleAdapter({
             provider: 'sqlite',
             metadata: defineMetadata(keyValueDatamodel, 'users'),
             model: engine.query.users,
-            keyResolvers: { user: [createRemoteKeys(temperatureKeys, service)] },
+            keyResolvers: { user: [temperature] },
             schema: 'user',
         });
         const query = buildCustomKeyResolverQuery({ fields: ['id', 'temperature', 'contact'], filters: eq('id', 1) });
-        const own = { keyResolvers: { user: [new ComputedKeys(contactKeys)] } };
 
-        expect(await adapter.findMany(query, own)).toEqual([{
-            id: 1, 
-            temperature: temperatureOf(1), 
-            contact: contactOf('1@example.com'), 
+        // the resolvers of a read serve that read only.
+        expect(await adapter.findMany(query, { keyResolvers: { user: [new ComputedKeys(contactKeys)] } })).toEqual([{
+            id: 1,
+            temperature: temperatureOf(1),
+            contact: contactOf('1@example.com'),
         }]);
-        // the next read without them knows no `contact`: a column of the
-        // table it is not.
+        // the next read knows no `contact`: a column of no user.
         expect(adapter.execute(query).config.columns).toEqual({ id: true, contact: true });
-        // two resolvers of one key, one the adapter's, one the read's.
-        expect(() => adapter.execute(query, { keyResolvers: { user: [createRemoteKeys(temperatureKeys, service)] } }))
-            .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
+
+        // a read with resolvers but no schema information is refused as a
+        // whole, whatever it names: a server configuration fault.
+        const without = new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: defineMetadata(keyValueDatamodel, 'users'),
+            keyResolvers: { user: [temperature] },
+        });
+
+        expect(() => without.execute(buildCustomKeyResolverQuery({ fields: ['id'] })))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
+        // an empty map registers no resolver.
+        expect(new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: defineMetadata(keyValueDatamodel, 'users'),
+            keyResolvers: {},
+        })
+            .execute(query).config.columns).toEqual({
+            id: true,
+            temperature: true,
+            contact: true,
+        });
     });
 });

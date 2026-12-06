@@ -58,7 +58,9 @@ export function assertSchemaMatchesTable<
     const invalid = new Set<string>();
 
     // the resolvers registered under the schema serve its records.
-    const served = createServedKeys(((schema.name && options.keyResolvers?.[schema.name]) || [])
+    const served = createServedKeys((schema.name && options.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
+        options.keyResolvers[schema.name]! :
+        [])
         .filter(isKeyRelationResolver)
         .map((resolver) => resolver.source.mount));
     const isServed = (key: string) => served.has(key);

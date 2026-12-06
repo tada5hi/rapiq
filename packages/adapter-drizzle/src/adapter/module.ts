@@ -5,18 +5,22 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoadAppendedKey, PathKey } from '@rapiq/adapter-kit';
+import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
     collectLoadKeys,
     createKeyRelationHydrator,
-    createKeySchemaLookup,
     planKeyRelationLoads,
     removePathKeys,
     stripFieldConditions,
 } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
-import type { IQuery, IQueryVisitor, KeyResolverMap } from '@rapiq/core';
+import type {
+    IQuery,
+    IQueryVisitor,
+    KeyResolverMap,
+    PathKey,
+} from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -89,7 +93,7 @@ export class DrizzleAdapter<
     /**
      * The adapter's own key resolvers, checked when it was constructed.
      */
-    protected keyResolverRegistry : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>;
 
     /**
      * With key resolvers (`keyResolvers`, or a read's own), the metadata
@@ -107,14 +111,25 @@ export class DrizzleAdapter<
 
         this.renderer = new WhereRenderer(options.metadata, resolveProviderOptions(options.provider));
 
-        const { keyResolvers } = options;
-        const registered = !!keyResolvers && Object.values(keyResolvers).some((items) => items.length > 0);
+        const { metadata } = options;
 
-        if (!keyResolvers || !registered) {
+        this.keyResolverRegistry = new KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers ?? {}, {
+            context: (path) => this.renderer.keyContext(path),
+            isRelationPath: (path) => metadata.isRelation(path) === true,
+            isStored: (key) => {
+                const table = metadata.getTable ? metadata.getTable(key.path.length > 0 ? key.path : undefined) : undefined;
+
+                return typeof table !== 'undefined' && !!metadata.hasField && metadata.hasField(table, key.name);
+            },
+        });
+
+        const empty = Object.values(this.keyResolverRegistry.resolvers).every((items) => items.length === 0);
+
+        if (empty) {
             return;
         }
 
-        this.keyResolverRegistry = this.createKeyResolverRegistry(keyResolvers);
+        this.assertKeyMetadata();
 
         // a resolver checks its declaration against the others of its
         // schema once: two key relation resolvers sharing a relation,
@@ -123,36 +138,26 @@ export class DrizzleAdapter<
     }
 
     /**
-     * The registry of `resolvers`, refused without a metadata naming
-     * tables and their fields.
+     * Refuse key resolvers without a metadata naming the table of a
+     * relation path and the fields of a table
+     * (`featureUnsupported('key-resolver:metadata')`).
      *
      * @internal
      */
-    protected createKeyResolverRegistry(resolvers: KeyResolverMap<DrizzleKeyResolver>) : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver> {
-        const { metadata } = this.options;
-
-        if (!metadata.getTable || !metadata.hasField) {
+    protected assertKeyMetadata() : void {
+        if (!this.options.metadata.getTable || !this.options.metadata.hasField) {
             throw AdapterError.featureUnsupported(
                 'key-resolver:metadata',
                 'Key resolvers need a metadata answering getTable and hasField.',
             );
         }
-
-        return new KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>(resolvers, {
-            context: (path) => this.renderer.keyContext(path),
-            isRelationPath: (path) => metadata.isRelation(path) === true,
-            isStored: (key) => {
-                const table = metadata.getTable!(key.path.length > 0 ? key.path : undefined);
-
-                return typeof table !== 'undefined' && metadata.hasField!(table, key.name);
-            },
-        });
     }
 
     /**
-     * The key resolvers of a read of `query`: the adapter's and the read's
-     * `resolvers`, bound to the schema of the query's records, else to the
-     * adapter's `schema` and `registry` options; undefined without
+     * The key resolvers of the read of `query`
+     * (`KeyResolverRegistry.forRead`): the adapter's and the read's
+     * `resolvers`, bound to the schema of the query's records, else to
+     * the adapter's `schema` and `registry` options; undefined without
      * resolvers.
      *
      * @internal
@@ -161,18 +166,18 @@ export class DrizzleAdapter<
         query: IQuery,
         resolvers?: KeyResolverMap<DrizzleKeyResolver>,
     ) : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver> | undefined {
-        const base = this.keyResolverRegistry ?? (resolvers ? this.createKeyResolverRegistry({}) : undefined);
+        const bound = this.keyResolverRegistry.forRead({
+            query,
+            resolvers,
+            schema: this.options.schema,
+            registry: this.options.registry,
+        });
 
-        if (!base) {
-            return undefined;
+        if (bound) {
+            this.assertKeyMetadata();
         }
 
-        const { schema, registry } = this.options;
-
-        return base.forRead({
-            ...(resolvers ? { resolvers } : {}),
-            schemaOf: createKeySchemaLookup(query, schema ? { schema, ...(registry ? { registry } : {}) } : undefined),
-        });
+        return bound;
     }
 
     // -----------------------------------------------------------
@@ -200,7 +205,7 @@ export class DrizzleAdapter<
     ) : {
         output: DrizzleAdapterOutput<CONFIG>, 
         impossible: boolean, 
-        operands: PathKey[] 
+        operands: PathKey[]
     } {
         // the relational-queries findMany config has no grouping;
         // grouped queries are not supported by this adapter.
