@@ -5,9 +5,17 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError, toIssuePath } from '@rapiq/core';
+import { AdapterError, isPropertySet, toIssuePath } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
 import type { KeyLoad } from './types';
+
+/**
+ * The own value of `key` on `record`: an inherited member (`toString`,
+ * `constructor`) is no value of the record.
+ */
+function readOwnValue(record: ObjectLiteral, key: string) : unknown {
+    return isPropertySet(record, key) ? record[key] : undefined;
+}
 
 /**
  * The parent id of `record` under `key`: the own value, or the one an
@@ -25,11 +33,15 @@ export function readParentKey(
         return undefined;
     }
 
-    if (typeof record[key] !== 'undefined') {
-        return record[key];
+    const value = readOwnValue(record, key);
+
+    if (typeof value !== 'undefined') {
+        return value;
     }
 
-    return dropped.get(record)?.[key];
+    const values = dropped.get(record);
+
+    return values ? readOwnValue(values, key) : undefined;
 }
 
 /**
@@ -42,7 +54,7 @@ export function stripKey(
     key: string,
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
 ) : void {
-    if (typeof record[key] === 'undefined') {
+    if (typeof readOwnValue(record, key) === 'undefined') {
         return;
     }
 
@@ -68,7 +80,7 @@ export function restoreKey(
 ) : void {
     const values = dropped.get(record);
 
-    if (!values || !Object.hasOwn(values, key) || typeof record[key] !== 'undefined') {
+    if (!values || !isPropertySet(values, key) || typeof readOwnValue(record, key) !== 'undefined') {
         return;
     }
 

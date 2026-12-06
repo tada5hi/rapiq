@@ -48,6 +48,8 @@ describe('src/keys', () => {
             expect(record).toEqual({ id: 1 });
             expect(readParentKey(record, 'user_id', dropped)).toEqual(7);
             expect(readParentKey({ user_id: undefined }, 'user_id', dropped)).toBeUndefined();
+            // an inherited member is no parent id of the record.
+            expect(readParentKey({}, 'toString', dropped)).toBeUndefined();
         });
 
         it('normalizes a parent id', () => {
@@ -155,6 +157,30 @@ describe('src/keys', () => {
             // each mount read the parent key, and no merge left it behind.
             expect(seen).toEqual([[1], [1], [1]]);
             expect(records).toEqual([{ name: 'a' }]);
+        });
+
+        it('restores a stored column named like an inherited member for every merge', () => {
+            const seen : unknown[] = [];
+            const read = () : Item => ({
+                load: { scope: '', requires: ['toString'] },
+                resolver: {
+                    mount: (entities) => {
+                        seen.push(entities.map((entity) => entity.toString));
+                    },
+                },
+            });
+            const set = new KeyLoadSet({ items: [read(), read()], appended: [{ scope: '', key: 'toString' }] });
+            const [first, second] = set.items as [Item, Item];
+            const records : ObjectLiteral[] = [{ id: 1, toString: 'stored' }];
+
+            set.merge(records, first, []);
+            set.merge(records, second, []);
+            // the first load again, in the next round.
+            set.merge(records, first, []);
+
+            expect(seen).toEqual([['stored'], ['stored'], ['stored']]);
+            expect(records).toEqual([{ id: 1 }]);
+            expect(Object.hasOwn(records[0]!, 'toString')).toBe(false);
         });
 
         it('keeps an appended key on a shared record a selecting scope reaches, across repeated merges', () => {
