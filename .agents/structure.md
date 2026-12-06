@@ -80,7 +80,7 @@ packages/core/src/
 │   └── module.ts         # Query, IQueryVisitor (queries are built via defineQuery or parsed)
 ├── build/                # typed build layer: defineQuery + per-parameter define* factories
 │   └── parameter/        # Build*Input types + defineFields/defineFilters/… (schema-free, direct-to-AST)
-├── key-resolver/         # the key resolver seam: SchemaKey, IKeyResolver (keyMount/has/condition/filter/planLoads/mount), KeyLoad/KeyLoaded/PortableKeyResolver, defineKeyResolvers (registration by schema name), resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage; portable.ts: computedKey/remoteKey (plain portable resolvers); mount.ts: flat/prefix mounts, isKeyValueMap, selectKeyValueRead, assertKeyValueOverlap, encodeReference; schema.ts: the parse stamp, querySchemaLookup, querySchemaObjectLookup
+├── key-resolver/         # the key resolver seam: SchemaKey, IKeyResolver (keyMount/has/condition/filter/planLoads/mount), KeyLoad/KeyLoaded/PortableKeyResolver, defineKeyResolvers (registration by schema name), resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage; portable.ts: computedKey/remoteKey (plain portable resolvers); mount.ts: flat/prefix mounts, isKeyMap, selectKeyRead, assertKeyMountOverlap, encodeReference; schema.ts: the parse stamp, querySchemaLookup, querySchemaObjectLookup
 ├── schema/               # Schema, defineSchema() (incl. the portable `keyResolvers` of its records), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)

@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueMount, KeyValueSelection, ObjectLiteral } from '@rapiq/core';
+import type { KeyMount, KeySelection, ObjectLiteral } from '@rapiq/core';
 import { normalizeReference } from '../keys/reference';
 
 
@@ -45,9 +45,9 @@ type KeyValueRowReader = {
  */
 export function mountKeyValueRows(
     records: ObjectLiteral[],
-    selection: KeyValueSelection,
+    selection: KeySelection,
     rows: ObjectLiteral[],
-    mount: KeyValueMount,
+    mount: KeyMount,
     reader: KeyValueRowReader,
     round?: WeakSet<ObjectLiteral>,
 ) : void {

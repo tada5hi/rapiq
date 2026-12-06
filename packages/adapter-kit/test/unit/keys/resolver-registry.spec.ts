@@ -8,7 +8,7 @@
 import type {
     IKeyResolver,
     KeyLoadRequest,
-    KeyValueMount,
+    KeyMount,
     PortableKeyResolver,
 } from '@rapiq/core';
 import {
@@ -16,8 +16,8 @@ import {
     SchemaRegistry,
     computedKey,
     defineSchema,
-    flatKeyValueMount,
-    prefixKeyValueMount,
+    flatKeyMount,
+    prefixKeyMount,
 } from '@rapiq/core';
 import { KeyResolverRegistry } from '../../../src';
 import { mergeKeyResolvers } from '../../../src/keys/resolver-registry';
@@ -287,14 +287,14 @@ describe('src/keys/resolver-registry', () => {
 
         it('checks the resolvers a schema declares with the adapter\'s of that schema', () => {
             const locale = computedKey({ name: 'locale', compute: () => 'de' });
-            const stored : IKeyResolver<Context> = { ...claim('locale'), keyMount: flatKeyValueMount(['locale']) };
+            const stored : IKeyResolver<Context> = { ...claim('locale'), keyMount: flatKeyMount(['locale']) };
             const bound = new KeyResolverRegistry({ user: [stored] }, base).bindRead({
                 query: new Query(),
                 schema: 'item',
                 registry: declaredOn([locale]),
             });
 
-            expectFeature(() => bound.resolve('user.locale'), 'key-value:overlap');
+            expectFeature(() => bound.resolve('user.locale'), 'key-resolver:overlap');
         });
 
         it('finds none without schema information: every key a column', () => {
@@ -365,9 +365,9 @@ describe('src/keys/resolver-registry', () => {
     });
 
     it('refuses a whole read mounting a name its records store, before any load is planned', () => {
-        const mountOf = (mount: KeyValueMount) : IKeyResolver<Context> => ({ ...claim('locale'), keyMount: mount });
-        const flat = mountOf(flatKeyValueMount(['email', 'theme']));
-        const prefix = mountOf(prefixKeyValueMount('profile'));
+        const mountOf = (mount: KeyMount) : IKeyResolver<Context> => ({ ...claim('locale'), keyMount: mount });
+        const flat = mountOf(flatKeyMount(['email', 'theme']));
+        const prefix = mountOf(prefixKeyMount('profile'));
         const isStored = (key: { path: string, name: string }) => key.path === 'user' && ['email', 'profile'].includes(key.name);
         const plan = (resolver: IKeyResolver<Context>) => new KeyResolverRegistry({ user: [resolver] }, { ...options, isStored })
             .planLoads([], ['user']);
@@ -375,6 +375,6 @@ describe('src/keys/resolver-registry', () => {
         expectFeature(() => plan(flat), 'key-resolver:overlap');
         expectFeature(() => plan(prefix), 'key-resolver:overlap');
         // a resolver serving no name its records store loads.
-        expect(plan(mountOf(flatKeyValueMount(['theme'])))).toHaveLength(1);
+        expect(plan(mountOf(flatKeyMount(['theme'])))).toHaveLength(1);
     });
 });

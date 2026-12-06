@@ -108,7 +108,7 @@ export interface IKeyResolver<
      * themselves. A resolver without it is only checked when a key is
      * read.
      */
-    readonly keyMount?: KeyValueMount;
+    readonly keyMount?: KeyMount;
 
     /**
      * Whether the resolver serves `key`; `false` leaves it a column.
@@ -331,7 +331,7 @@ export type PortableKeyResolver = Omit<IKeyResolver<unknown, never, KeyLoad[], K
  */
 export type KeyResolverMap<RESOLVER = IKeyResolver<any, any, any, any>> = Readonly<Record<string, readonly RESOLVER[]>>;
 
-type KeyValueMountBase = {
+type KeyMountBase = {
     /**
      * The stored name a requested name (relative to its records) reads,
      * undefined when the mount does not serve it. A prefix mount does not
@@ -348,14 +348,14 @@ type KeyValueMountBase = {
 };
 
 /**
- * How the names a key-value source stores mount onto an entity they are
- * read for: a closed set of flat `names`
- * (`flatKeyValueMount()`), or every key below a wildcard `prefix`
- * (`prefixKeyValueMount()`): its keys resolve as `<prefix>.<key>`, they
+ * How the names a resolver serves mount onto an entity they are read
+ * for: a closed set of flat `names`
+ * (`flatKeyMount()`), or every key below a wildcard `prefix`
+ * (`prefixKeyMount()`): its keys resolve as `<prefix>.<key>`, they
  * mount as a map under `<prefix>`, and a read of `<prefix>` loads every
  * key.
  */
-export type KeyValueMount = KeyValueMountBase & (
+export type KeyMount = KeyMountBase & (
     { names: string[], prefix?: undefined } |
     { prefix: string, names?: undefined }
 );
@@ -364,7 +364,7 @@ export type KeyValueMount = KeyValueMountBase & (
  * Which stored names a source loads for the records at one relation
  * path.
  */
-export type KeyValueSelection = {
+export type KeySelection = {
     /**
      * The stored names to load, the only names a load may narrow by
      * (`in (<names>)`, a superset of the exact names under any

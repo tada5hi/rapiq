@@ -5,10 +5,30 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError, flatKeyValueMount, prefixKeyValueMount } from '@rapiq/core';
+import {
+    AdapterError,
+    flatKeyMount,
+    isFreeFormKeyValid,
+    isWildcardPrefixValid,
+    prefixKeyMount,
+    toIssuePath,
+} from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
 
 import type { KeyValueOperand, KeyValueSource, KeyValueSourceOptions } from './types';
+
+/**
+ * The refusal of two key-value sources of one schema serving the key
+ * `name` (`featureUnsupported('key-value:overlap')`), for the overlap
+ * check of the storage resolvers (`assertKeyMountOverlap()` of
+ * `@rapiq/core`).
+ */
+export function refuseKeyValueOverlap(name: string) : AdapterError {
+    return AdapterError.featureUnsupported(
+        'key-value:overlap',
+        `Two key-value sources of one schema serve the key ${JSON.stringify(name)}.`,
+    );
+}
 
 /**
  * The default `encode`: a string as it is, a finite number, a bigint or
@@ -34,8 +54,8 @@ export function encodeKeyValueOperand(operand: unknown) : KeyValueOperand | unde
 
 /**
  * Apply the defaults of a key-value source declaration: the mount of
- * `keys` (`flatKeyValueMount()`) or of `prefix`
- * (`prefixKeyValueMount()`), the `name` / `value` columns, `decode`
+ * `keys` (`flatKeyMount()`) or of `prefix`
+ * (`prefixKeyMount()`), the `name` / `value` columns, `decode`
  * reading the value column and `encode` by
  * {@link encodeKeyValueOperand}. Declaring both `keys` and `prefix`, or
  * neither, is a configuration fault
@@ -54,12 +74,30 @@ export function defineKeyValueSource<ROW extends ObjectLiteral = ObjectLiteral>(
         throw AdapterError.featureUnsupported('key-value:keys-or-prefix');
     }
 
+    // a key-value source refuses its names with its own ids, before the
+    // mount of core would.
+    for (const name of hasKeys ? options.keys as string[] : []) {
+        if (!isFreeFormKeyValid(name) || toIssuePath(name).length !== 1) {
+            throw AdapterError.featureUnsupported(
+                'key-value:key',
+                `The key-value key ${JSON.stringify(name)} is no valid undotted key.`,
+            );
+        }
+    }
+
+    if (hasPrefix && !isWildcardPrefixValid(options.prefix as string)) {
+        throw AdapterError.featureUnsupported(
+            'key-value:prefix',
+            `The key-value prefix ${JSON.stringify(options.prefix)} is no valid wildcard prefix.`,
+        );
+    }
+
     const valueColumn = options.valueColumn || 'value';
 
     return {
         mount: hasKeys ?
-            flatKeyValueMount(options.keys as string[]) :
-            prefixKeyValueMount(options.prefix as string),
+            flatKeyMount(options.keys as string[]) :
+            prefixKeyMount(options.prefix as string),
         keyColumn: options.keyColumn || 'name',
         valueColumn,
         condition: options.condition,

@@ -8,5 +8,5 @@
 export { planKeyValueLeaf, renderKeyValueLeaf } from './leaf';
 export { BaseKeyValueResolver } from './resolver';
 export { createServedKeys } from './served';
-export { defineKeyValueSource } from './source';
+export { defineKeyValueSource, refuseKeyValueOverlap } from './source';
 export * from './types';

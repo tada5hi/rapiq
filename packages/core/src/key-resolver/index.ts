@@ -6,13 +6,13 @@
  */
 
 export {
-    assertKeyValueOverlap,
+    assertKeyMountOverlap,
     encodeReference,
-    flatKeyValueMount,
-    isKeyValueMap,
-    isKeyValueMountName,
-    prefixKeyValueMount,
-    selectKeyValueRead,
+    flatKeyMount,
+    isKeyMap,
+    isKeyMountName,
+    prefixKeyMount,
+    selectKeyRead,
 } from './mount';
 export { computedKey, remoteKey } from './portable';
 export { assertKeyUsage, defineKeyResolvers, resolveKey } from './module';

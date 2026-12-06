@@ -9,7 +9,7 @@ import type { ICondition, IField } from '@rapiq/core';
 import {
     and,
     elemMatch,
-    isKeyValueMap,
+    isKeyMap,
     isObject,
     isPropertySet,
 } from '@rapiq/core';
@@ -172,7 +172,7 @@ function redact(node: ConditionNode, input: unknown) : unknown {
     node.entries.forEach((entries, name) => {
         const map = input[name];
 
-        if (!isPropertySet(output, name) || !isKeyValueMap(map)) {
+        if (!isPropertySet(output, name) || !isKeyMap(map)) {
             return;
         }
 
@@ -194,7 +194,7 @@ function redact(node: ConditionNode, input: unknown) : unknown {
         // condition just deleted must stay deleted; descending via the
         // input would resurrect it in child-redacted form. A key-value map
         // holds literal entries, judged above.
-        if (!isPropertySet(output, segment) || isKeyValueMap(input[segment])) {
+        if (!isPropertySet(output, segment) || isKeyMap(input[segment])) {
             return;
         }
 

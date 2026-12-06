@@ -7,7 +7,7 @@
 
 import type {
     ConditionPlan,
-    KeyValueSelection,
+    KeySelection,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
@@ -26,7 +26,7 @@ class RowsResolver extends BaseKeyValueResolver<Context, string, KeyValueLoad> {
         return `${context.path}:${key.schema}.${key.name}:${condition.kind}`;
     }
 
-    protected buildLoad(selection: KeyValueSelection) : KeyValueLoad {
+    protected buildLoad(selection: KeySelection) : KeyValueLoad {
         return { reference: 'id', selection };
     }
 

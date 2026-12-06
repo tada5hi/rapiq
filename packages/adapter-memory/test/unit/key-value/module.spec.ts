@@ -23,6 +23,7 @@ import {
     Sort,
     Sorts,
     and,
+    computedKey,
     contains,
     defineKeyResolvers,
     defineSchema,
@@ -740,6 +741,30 @@ describe('src/key-value (keyRowsResolver)', () => {
                 keyResolvers: { ticket: [keyRowsResolver(settings())], member: [overlap()] },
                 schema: 'ticket',
             })).not.toThrow();
+        });
+
+        it('should refuse a portable resolver serving a name of a key rows resolver by its own id, naming the key', () => {
+            const locale = computedKey({ name: 'locale', compute: () => 'de' });
+
+            expect(() => compileQuery(new Query(), {
+                keyResolvers: { member: [locale, keyRowsResolver(settings())] },
+                schema: 'ticket',
+            })).toThrow(expect.objectContaining({
+                feature: 'key-resolver:overlap',
+                message: expect.stringContaining('"locale"'),
+            }));
+        });
+
+        it('should leave the overlap of two key rows resolvers to them, next to a portable resolver', () => {
+            const nickname = computedKey({ name: 'nickname', compute: () => 'x' });
+
+            expect(() => compileQuery(new Query(), {
+                keyResolvers: { member: [nickname, keyRowsResolver(settings()), keyRowsResolver({ ...flags(), keys: ['locale'] })] },
+                schema: 'ticket',
+            })).toThrow(expect.objectContaining({
+                feature: 'key-value:overlap',
+                message: expect.stringContaining('"locale"'),
+            }));
         });
 
         it('should refuse a declaration with both or neither of keys and prefix', () => {

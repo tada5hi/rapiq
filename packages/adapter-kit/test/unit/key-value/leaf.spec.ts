@@ -9,13 +9,13 @@ import type { ConditionPlan } from '@rapiq/core';
 import {
     ErrorCode,
     eq,
-    flatKeyValueMount,
+    flatKeyMount,
     gt,
     inArray,
     isBaseError,
     not,
     planCondition,
-    prefixKeyValueMount,
+    prefixKeyMount,
     startsWith,
 } from '@rapiq/core';
 import type { KeyValueLeaf } from '../../../src';
@@ -94,7 +94,7 @@ describe('src/key-value/leaf', () => {
 
 describe('src/key-value/served', () => {
     it('serves the flat names and the keys below a prefix', () => {
-        const served = createServedKeys([flatKeyValueMount(['locale']), prefixKeyValueMount('attributes')]);
+        const served = createServedKeys([flatKeyMount(['locale']), prefixKeyMount('attributes')]);
 
         expect(served.has('locale')).toBe(true);
         expect(served.has('attributes.app.theme')).toBe(true);

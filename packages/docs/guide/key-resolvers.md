@@ -52,7 +52,7 @@ const adapter = new TypeormAdapter({ queryBuilder, keyResolvers });
 const users = await adapter.findMany(query, { keyResolvers: { user: [auditKey] } });
 ```
 
-The map is frozen and holds no state, so one module-level map serves every read. A read may add a map of its own (`findMany`, `findManyAndCount`, `execute` and `executeGrouped`, and the options of memory's `applyQuery()`), which serves that read only. The resolvers of a path are those its schema declares, then the adapter's, then the read's, a resolver listed twice counting once; the overlap checks (two resolvers serving one name, `key-value:overlap`) run on that merged list. An empty map registers nothing.
+The map is frozen and holds no state, so one module-level map serves every read. A read may add a map of its own (`findMany`, `findManyAndCount`, `execute` and `executeGrouped`, and the options of memory's `applyQuery()`), which serves that read only. The resolvers of a path are those its schema declares, then the adapter's, then the read's, a resolver listed twice counting once; the overlap checks (two resolvers serving one name: `key-resolver:overlap`, or `key-value:overlap` between two key-value sources) run on that merged list. An empty map registers nothing.
 
 ### Where the schema of a path comes from
 
@@ -174,7 +174,7 @@ On sql, typeorm and memory a row points at its record through `foreignKey`, whic
 import type {
     ConditionPlan,
     ICondition,
-    KeyValueMount,
+    KeyMount,
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
@@ -206,7 +206,7 @@ interface IKeyResolver<CONTEXT = unknown, FRAGMENT = unknown, LOAD = unknown, LO
     // write what one load read onto its records
     mount(entities: ObjectLiteral[], loaded: LOADED): MaybeAsync<void>;
     // optional: the names it serves, for the overlap checks
-    readonly keyMount?: KeyValueMount;
+    readonly keyMount?: KeyMount;
     // optional: check itself against the resolvers of its schema, once
     validate?(resolvers: readonly IKeyResolver<CONTEXT>[], context: CONTEXT): void;
 }
@@ -344,4 +344,4 @@ const data = hasFieldConditions(query) ?
 
 The same pass applies a [field condition](/guide/fields#row-scoped-fields) of a named key below a prefix (`fields=attributes.department` with a condition verdict). A resolver mounts that key as an entry of the map (`attributes['app.theme']` for `attributes.app.theme`), so the condition is judged on the record carrying the map, never on the map: a failing one removes that entry alone, the other entries stay.
 
-The portable resolvers and the mounts every resolver shares (`flatKeyValueMount()`, `prefixKeyValueMount()`, `selectKeyValueRead()`, `assertKeyValueOverlap()`) live in `@rapiq/core`; the shared key resolver registry (`KeyResolverRegistry`), the filter pre-pass and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their factories on.
+The portable resolvers and the mounts every resolver shares (`flatKeyMount()`, `prefixKeyMount()`, `selectKeyRead()`, `assertKeyMountOverlap()`) live in `@rapiq/core`; the shared key resolver registry (`KeyResolverRegistry`), the filter pre-pass and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their factories on.

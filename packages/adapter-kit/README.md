@@ -45,6 +45,7 @@ pre-pass and keys stored as `(name, value)` rows of a side table. The portable r
 | `defineKeyValueSource(options)` | a source of `keys` (flat names) or a `prefix` (a wildcard map), its `name` / `value` columns, row `condition`, `decode` and `encode` |
 | `planKeyValueLeaf()` / `renderKeyValueLeaf()` | a filter leaf on a served key as an existence check over the rows of its stored name, the operands in their stored form |
 | `createServedKeys(mounts)` | the keys a set of mounts serves, for a check of a schema against its model or table |
+| `refuseKeyValueOverlap(name)` | the `key-value:overlap` refusal a storage resolver passes to `assertKeyMountOverlap()` of `@rapiq/core` |
 | `BaseKeyValueResolver` | the backend-independent half of an `IKeyResolver` over a key-value source |
 | `BaseKeyRelationResolver` / `planKeyRelationLoads()` / `createKeyRelationHydrator()` | a key resolver over the rows of a relation nested in the records (prisma, drizzle): relation filters, loads per relation path, and the `hydrate` step mounting each record once |
 

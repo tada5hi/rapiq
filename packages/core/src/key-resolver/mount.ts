@@ -11,8 +11,8 @@ import { isObject, toIssuePath } from '../utils';
 import { isFreeFormKeyValid, isWildcardPrefixValid } from '../utils/wildcard';
 import type {
     KeyLoadRequest,
-    KeyValueMount,
-    KeyValueSelection,
+    KeyMount,
+    KeySelection,
     SchemaKey,
 } from './types';
 
@@ -20,18 +20,18 @@ import type {
  * The brand of a map a prefix mount wrote, shared by every copy of the
  * package.
  */
-const KEY_VALUE_MAP = Symbol.for('@rapiq/core/key-value-map');
+const KEY_MAP = Symbol.for('@rapiq/core/key-map');
 
 /**
  * Whether `input` is a map a prefix mount wrote
- * (`prefixKeyValueMount()`), of this or another copy of the package: its
+ * (`prefixKeyMount()`), of this or another copy of the package: its
  * keys are literal entries (`app.theme` for `attributes.app.theme`) of
  * the record carrying it. The post-fetch pass reads a named key's
  * field condition through it: judged on that record, a failing one
  * removes the entry.
  */
-export function isKeyValueMap(input: unknown) : input is ObjectLiteral {
-    return isObject(input) && (input as Record<symbol, unknown>)[KEY_VALUE_MAP] === true;
+export function isKeyMap(input: unknown) : input is ObjectLiteral {
+    return isObject(input) && (input as Record<symbol, unknown>)[KEY_MAP] === true;
 }
 
 /**
@@ -58,14 +58,14 @@ function assignOwn(target: ObjectLiteral, key: string, value: unknown) : void {
  * same name (`locale`). Each name is one free-form key segment
  * (`isFreeFormKeyValid()`, undotted: a dotted name addresses a relation
  * path); any other is a configuration fault
- * (`featureUnsupported('key-value:key')`).
+ * (`featureUnsupported('key-resolver:name')`).
  */
-export function flatKeyValueMount(names: string[]) : KeyValueMount {
+export function flatKeyMount(names: string[]) : KeyMount {
     for (const name of names) {
         if (!isFreeFormKeyValid(name) || toIssuePath(name).length !== 1) {
             throw AdapterError.featureUnsupported(
-                'key-value:key',
-                `The key-value key ${JSON.stringify(name)} is no valid undotted key.`,
+                'key-resolver:name',
+                `The key ${JSON.stringify(name)} is no valid undotted key.`,
             );
         }
     }
@@ -89,17 +89,17 @@ export function flatKeyValueMount(names: string[]) : KeyValueMount {
  * name `<key>`, dots kept. `prefix` must be a valid wildcard prefix of a
  * schema (`isWildcardPrefixValid()`: one undotted, non-reserved property
  * name), else it is a configuration fault
- * (`featureUnsupported('key-value:prefix')`). A map the mount wrote in
+ * (`featureUnsupported('key-resolver:name')`). A map the mount wrote in
  * the current hydration round is extended by a later mount of the same
  * entity in that round (an entity two relation paths of a read reach
  * carries the keys of both); any other is replaced, so a repeated load
  * drops the keys its rows no longer hold.
  */
-export function prefixKeyValueMount(prefix: string) : KeyValueMount {
+export function prefixKeyMount(prefix: string) : KeyMount {
     if (!isWildcardPrefixValid(prefix)) {
         throw AdapterError.featureUnsupported(
-            'key-value:prefix',
-            `The key-value prefix ${JSON.stringify(prefix)} is no valid wildcard prefix.`,
+            'key-resolver:name',
+            `The key prefix ${JSON.stringify(prefix)} is no valid wildcard prefix.`,
         );
     }
 
@@ -123,7 +123,7 @@ export function prefixKeyValueMount(prefix: string) : KeyValueMount {
                 // a non-enumerable brand: a copy, a comparison or a
                 // serialization of the map never sees it.
                 map = {};
-                Object.defineProperty(map, KEY_VALUE_MAP, { value: true });
+                Object.defineProperty(map, KEY_MAP, { value: true });
             }
 
             for (const [key, value] of Object.entries(values)) {
@@ -145,7 +145,7 @@ export function prefixKeyValueMount(prefix: string) : KeyValueMount {
  * Whether `mount` serves the name `name` of a record: a name it resolves,
  * or for a prefix mount the prefix itself (a whole-prefix read).
  */
-export function isKeyValueMountName(mount: KeyValueMount, name: string) : boolean {
+export function isKeyMountName(mount: KeyMount, name: string) : boolean {
     if (typeof mount.prefix !== 'undefined' && name === mount.prefix) {
         return true;
     }
@@ -156,7 +156,7 @@ export function isKeyValueMountName(mount: KeyValueMount, name: string) : boolea
 /**
  * The distinct stored names `mount` serves among `keys`.
  */
-function resolveNames(mount: KeyValueMount, keys: SchemaKey[]) : string[] {
+function resolveNames(mount: KeyMount, keys: SchemaKey[]) : string[] {
     const names : string[] = [];
 
     for (const key of keys) {
@@ -171,15 +171,15 @@ function resolveNames(mount: KeyValueMount, keys: SchemaKey[]) : string[] {
 }
 
 /**
- * Pick what one key-value source loads for the records at one relation
- * path of a record read, by the rules every adapter shares; undefined
- * when it loads nothing there:
+ * Pick what one resolver serving the names of `mount` loads for the
+ * records at one relation path of a record read, by the rules every
+ * adapter shares; undefined when it loads nothing there:
  *
- * - A flat source loads the names the request includes; with none, the
+ * - A flat mount loads the names the request includes; with none, the
  *   records read without a fieldset (`request.whole`) load every served
  *   name minus the excluded; records narrowed to other fields, or only
  *   joined for a filter, load nothing.
- * - A prefix source loads every key of a whole-prefix read (`<prefix>`
+ * - A prefix mount loads every key of a whole-prefix read (`<prefix>`
  *   included); the excluded names ride along for the mount to skip.
  *   The read's name suffix condition stays out of the selection: the
  *   consumer's post-fetch pass enforces it. Otherwise it loads the keys
@@ -193,24 +193,24 @@ function resolveNames(mount: KeyValueMount, keys: SchemaKey[]) : string[] {
  * would drop a case variant (`SALARY`, `APP.secret`) the case-sensitive
  * mount and post-fetch pass keep.
  *
- * `request.keys` are the keys of the fieldset the source claims at the
- * path.
+ * `request.keys` are the keys of the fieldset the resolver claims at
+ * the path.
  */
-export function selectKeyValueRead(
-    mount: KeyValueMount,
+export function selectKeyRead(
+    mount: KeyMount,
     request: KeyLoadRequest,
-) : KeyValueSelection | undefined {
+) : KeySelection | undefined {
     return typeof mount.prefix === 'undefined' ?
         selectFlat(mount, mount.names, request.keys, request.whole) :
         selectPrefix(mount, mount.prefix, request.keys);
 }
 
 function selectFlat(
-    mount: KeyValueMount,
+    mount: KeyMount,
     served: string[],
     keys: SchemaKey[],
     whole: boolean,
-) : KeyValueSelection | undefined {
+) : KeySelection | undefined {
     const includes = keys.filter((key) => !key.excluded);
 
     if (includes.length > 0) {
@@ -232,10 +232,10 @@ function selectFlat(
 }
 
 function selectPrefix(
-    mount: KeyValueMount,
+    mount: KeyMount,
     prefix: string,
     keys: SchemaKey[],
-) : KeyValueSelection | undefined {
+) : KeySelection | undefined {
     const includes = keys.filter((key) => !key.excluded);
 
     const whole = includes.some((key) => key.name === prefix);
@@ -255,19 +255,22 @@ function selectPrefix(
 }
 
 /**
- * Two sources of one schema serving one name is a server configuration
- * fault, not a client error.
+ * Two resolvers of one schema serving the key `name` is a server
+ * configuration fault, not a client error.
  */
-function overlap() : AdapterError {
-    return AdapterError.featureUnsupported('key-value:overlap');
+function overlap(name: string) : AdapterError {
+    return AdapterError.featureUnsupported(
+        'key-resolver:overlap',
+        `Two key resolvers of one schema serve the key ${JSON.stringify(name)}.`,
+    );
 }
 
 /**
- * Refuse a collision among the mounts of one schema, one per source
+ * Refuse a collision among the mounts of one schema, one per resolver
  * entry. Entries are told apart by position, never by mount identity:
  * two entries sharing one mount instance collide like any two.
  */
-function assertGroup(mounts: KeyValueMount[]) : void {
+function assertGroup(mounts: KeyMount[], refuse: (name: string) => Error) : void {
     const others = (index: number) => mounts.filter((_, position) => position !== index);
 
     mounts.forEach((mount, index) => {
@@ -283,13 +286,13 @@ function assertGroup(mounts: KeyValueMount[]) : void {
             const shared = others(index).some((other) => typeof other.resolve(name) !== 'undefined');
 
             if (shared) {
-                throw overlap();
+                throw refuse(name);
             }
         }
 
         // a prefix mount serves its prefix as a whole: another mount
         // answering the prefix itself, or serving the same prefix, would
-        // split one key between two sources.
+        // split one key between two resolvers.
         const { prefix } = mount;
 
         if (typeof prefix === 'undefined') {
@@ -299,20 +302,20 @@ function assertGroup(mounts: KeyValueMount[]) : void {
         const split = others(index).some((other) => typeof other.resolve(prefix) !== 'undefined' || other.prefix === prefix);
 
         if (split) {
-            throw overlap();
+            throw refuse(prefix);
         }
     });
 }
 
 /**
- * Refuse sources registered under one schema that serve one name
- * (`featureUnsupported('key-value:overlap')`): two flat mounts listing
- * a name, a flat mount listing a prefix of another, or two mounts of
- * one prefix. Each item is one source, even when two share a mount
- * instance.
+ * Refuse resolvers registered under one schema that serve one name
+ * (`featureUnsupported('key-resolver:overlap')`, or the error `refuse`
+ * answers for the name): two flat mounts listing a name, a flat mount listing a
+ * prefix of another, or two mounts of one prefix. Each item is one
+ * resolver, even when two share a mount instance.
  */
-export function assertKeyValueOverlap(mounts: KeyValueMount[]) : void {
-    assertGroup(mounts);
+export function assertKeyMountOverlap(mounts: KeyMount[], refuse: (name: string) => Error = overlap) : void {
+    assertGroup(mounts, refuse);
 }
 
 /**
@@ -333,7 +336,7 @@ function toHex(value: Uint8Array) : string {
  * values of different types never meet (`1` and `'1'`, `1n` and `1`, a
  * date and its ISO string, a binary and its hex string) while equal
  * dates, binaries and bigints do. `widen` lets a numeric or binary value
- * meet its string form: a key-value row's foreign key is another column
+ * meet its string form: a stored row's foreign key is another column
  * than the reference it points at, and a driver may hand the same id back
  * as a number on one side and a string on the other (a pg int4 primary
  * key next to an int8 foreign key). Undefined for a value of any other

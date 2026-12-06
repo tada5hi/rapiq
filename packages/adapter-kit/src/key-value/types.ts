@@ -8,8 +8,8 @@
 import type {
     ICondition,
     KeyLoad,
-    KeyValueMount,
-    KeyValueSelection,
+    KeyMount,
+    KeySelection,
     ObjectLiteral,
 } from '@rapiq/core';
 
@@ -78,7 +78,7 @@ export type KeyValueSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> = {
  * A key-value source with its defaults applied.
  */
 export type KeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = {
-    mount: KeyValueMount,
+    mount: KeyMount,
     keyColumn: string,
     valueColumn: string,
     condition: ICondition | undefined,
@@ -91,7 +91,7 @@ export type KeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = {
  * records, it reads the rows of one selection.
  */
 export type KeyValueLoad = KeyLoad & {
-    selection: KeyValueSelection,
+    selection: KeySelection,
 };
 
 /**
@@ -130,7 +130,7 @@ export type KeyValueLeafRender<T> = {
 };
 
 /**
- * The keys a set of key-value mounts serves (`createServedKeys()`).
+ * The keys a set of mounts serves (`createServedKeys()`).
  */
 export type ServedKeys = {
     /**

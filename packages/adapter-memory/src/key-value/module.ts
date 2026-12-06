@@ -12,16 +12,17 @@ import {
     normalizeReference,
     planKeyValueLeaf,
     readKeyPath,
+    refuseKeyValueOverlap,
     renderKeyValueLeaf,
 } from '@rapiq/adapter-kit';
 import type {
     ConditionPlan,
     IKeyResolver,
-    KeyValueSelection,
+    KeySelection,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import { assertKeyValueOverlap, isObject } from '@rapiq/core';
+import { assertKeyMountOverlap, isObject } from '@rapiq/core';
 import { isValueEqual, normalizeValue, resolveProperty } from '../helpers';
 import type { MemoryKeyContext, MemoryKeyFragment } from '../keys';
 import type { Predicate } from '../types';
@@ -118,12 +119,12 @@ export class KeyRowsResolver<
      * schema serves (`featureUnsupported('key-value:overlap')`).
      */
     validate(resolvers: readonly IKeyResolver<MemoryKeyContext, any, any, any>[]) : void {
-        assertKeyValueOverlap([
+        assertKeyMountOverlap([
             this.source.mount,
             ...resolvers
                 .filter((other) => other !== this && isKeyRowsResolver(other))
                 .map((other) => (other as KeyRowsResolver).source.mount),
-        ]);
+        ], refuseKeyValueOverlap);
     }
 
     /**
@@ -159,7 +160,7 @@ export class KeyRowsResolver<
      * subtracts the excluded ones; a name suffix condition is left to
      * the projection, which hides the keys failing it.
      */
-    protected buildLoad(selection: KeyValueSelection, context: MemoryKeyContext) : KeyRowsLoad {
+    protected buildLoad(selection: KeySelection, context: MemoryKeyContext) : KeyRowsLoad {
         const admits = this.admits(context);
         const { keyColumn } = this.source;
 

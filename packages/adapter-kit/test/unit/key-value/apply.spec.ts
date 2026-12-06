@@ -6,7 +6,7 @@
  */
 
 import type { ObjectLiteral } from '@rapiq/core';
-import { flatKeyValueMount, prefixKeyValueMount } from '@rapiq/core';
+import { flatKeyMount, prefixKeyMount } from '@rapiq/core';
 import { mountKeyValueRows } from '../../../src/key-value/apply';
 
 const reader : Parameters<typeof mountKeyValueRows>[4] = {
@@ -32,7 +32,7 @@ describe('src/key-value/apply', () => {
                     name: 'salary', 
                     value: 1, 
                 },
-            ], flatKeyValueMount(['locale', 'theme']), reader);
+            ], flatKeyMount(['locale', 'theme']), reader);
 
             expect(records).toEqual([
                 {
@@ -70,7 +70,7 @@ describe('src/key-value/apply', () => {
                     name: 7, 
                     value: 'no name', 
                 },
-            ], prefixKeyValueMount('attributes'), reader);
+            ], prefixKeyMount('attributes'), reader);
 
             expect(records).toEqual([{ id: 1, attributes: { department: 'sales' } }]);
         });
@@ -98,8 +98,8 @@ describe('src/key-value/apply', () => {
             const attributes : ObjectLiteral[] = [{ id: 1 }];
             const settings : ObjectLiteral[] = [{ id: 2 }];
 
-            mountKeyValueRows(attributes, { names: ['department'] }, rows, prefixKeyValueMount('attributes'), reader);
-            mountKeyValueRows(settings, { names: ['locale'] }, rows, flatKeyValueMount(['locale']), reader);
+            mountKeyValueRows(attributes, { names: ['department'] }, rows, prefixKeyMount('attributes'), reader);
+            mountKeyValueRows(settings, { names: ['locale'] }, rows, flatKeyMount(['locale']), reader);
 
             expect(attributes).toEqual([{ id: 1, attributes: { department: 'sales' } }]);
             expect(settings).toEqual([{ id: 2, locale: null }]);
@@ -127,7 +127,7 @@ describe('src/key-value/apply', () => {
                     name: 'salary',
                     value: 1,
                 },
-            ], prefixKeyValueMount('attributes'), reader);
+            ], prefixKeyMount('attributes'), reader);
 
             expect(records).toEqual([{ id: 1, attributes: { DEPARTMENT: 'variant', SALARY: 2 } }]);
         });
@@ -135,7 +135,7 @@ describe('src/key-value/apply', () => {
         it('mounts an empty map for a record without rows', () => {
             const records : ObjectLiteral[] = [{ id: 1 }];
 
-            mountKeyValueRows(records, { names: ['a'] }, [], prefixKeyValueMount('attributes'), reader);
+            mountKeyValueRows(records, { names: ['a'] }, [], prefixKeyMount('attributes'), reader);
 
             expect(records).toEqual([{ id: 1, attributes: {} }]);
         });
@@ -159,7 +159,7 @@ describe('src/key-value/apply', () => {
                     name: 'locale', 
                     value: 'fr', 
                 },
-            ], flatKeyValueMount(['locale']), reader);
+            ], flatKeyMount(['locale']), reader);
 
             expect(records.map((record) => record.locale)).toEqual(['de', 'en', 'fr']);
         });
@@ -178,7 +178,7 @@ describe('src/key-value/apply', () => {
                     name: 'locale',
                     value: 'en',
                 },
-            ], flatKeyValueMount(['locale']), reader);
+            ], flatKeyMount(['locale']), reader);
 
             expect(records.map((record) => record.locale)).toEqual(['de', null]);
         });
@@ -197,7 +197,7 @@ describe('src/key-value/apply', () => {
                     name: 'locale',
                     value: 'orphan',
                 },
-            ], flatKeyValueMount(['locale']), reader);
+            ], flatKeyMount(['locale']), reader);
 
             expect(records.map((record) => record.locale)).toEqual([null, null, null]);
         });

@@ -26,7 +26,7 @@ The loads of a record read, whatever the storage: an adapter asks its resolvers 
 
 ## Key-value sources
 
-The mounts below, `assertKeyValueOverlap()` and the portable resolvers (`computedKey()`, `remoteKey()`) live in `@rapiq/core`, since a portable resolver serves its names through them; a resolver names what it serves through `IKeyResolver.keyMount`, which the registry, the overlap checks and the schema checks read.
+The mounts below, `assertKeyMountOverlap()` and the portable resolvers (`computedKey()`, `remoteKey()`) live in `@rapiq/core`, since a portable resolver serves its names through them; a resolver names what it serves through `IKeyResolver.keyMount`, which the registry, the overlap checks and the schema checks read. The mounts refuse a name with `key-resolver:name` and the overlap check with `key-resolver:overlap`; a key-value source refuses its own with the `key-value:*` ids below.
 
 Keys stored as `(name, value)` rows of a side table, at the root and on joined relations.
 
@@ -41,17 +41,18 @@ const source = defineKeyValueSource({ prefix: 'attributes' });
 | Export | Rule |
 |---|---|
 | `defineKeyValueSource(options)` | `keys` (flat names) or `prefix` (a wildcard map, `'attributes.*'`), the `name` / `value` columns, a row `condition`, `decode` and `encode` with defaults. A flat key must be one free-form key segment and a prefix a valid wildcard prefix, else `featureUnsupported('key-value:key')` / `key-value:prefix` |
-| `flatKeyValueMount(names)` (`@rapiq/core`) | flat properties of the record; a requested name without a row mounts `null` |
-| `prefixKeyValueMount(prefix)` (`@rapiq/core`) | a map under the prefix, every key below it (dots included); a key without a row is absent, a record without rows gets `{}`, and a record mounted twice in one round (reached through two relation paths) carries the keys of both, while a later round replaces the map |
-| `isKeyValueMap(value)` (`@rapiq/core`) | whether a value is a map a prefix mount wrote (of any copy of the package): the post-fetch pass of `@rapiq/adapter-memory` reads a named key of such a map (`attributes.app.theme`) as its literal entry `app.theme`, judged on the record carrying the map |
-| `selectKeyValueRead(mount, request)` (`@rapiq/core`) | which names a record read loads at one relation path (see below) |
+| `flatKeyMount(names)` (`@rapiq/core`) | flat properties of the record; a requested name without a row mounts `null` |
+| `prefixKeyMount(prefix)` (`@rapiq/core`) | a map under the prefix, every key below it (dots included); a key without a row is absent, a record without rows gets `{}`, and a record mounted twice in one round (reached through two relation paths) carries the keys of both, while a later round replaces the map |
+| `isKeyMap(value)` (`@rapiq/core`) | whether a value is a map a prefix mount wrote (of any copy of the package): the post-fetch pass of `@rapiq/adapter-memory` reads a named key of such a map (`attributes.app.theme`) as its literal entry `app.theme`, judged on the record carrying the map |
+| `selectKeyRead(mount, request)` (`@rapiq/core`) | which names a record read loads at one relation path (see below) |
 | `BaseKeyValueResolver` | `has` / `planLoads` / `mount` of an `IKeyResolver` over a source; a backend adds the filter fragment, its load form (a `KeyValueLoad`) and the reference a row points at (`referenceOfRow`) |
 | `planKeyValueLeaf(source, key, plan)` / `renderKeyValueLeaf(leaf, render)` | a filter leaf on a served key as an existence check over the rows of its stored name: `eq`, `ne`, `in`, `nin` and the null checks, the operands in their stored form (`encode`; `keyValueInvalid` for one it refuses), folding only an operand that was a string; every other operator `operatorUnsupported`, the prefix itself `filters:key-resolver-prefix` (traced at the key, like `keyValueInvalid`). `render` composes the leaf from `exists(operands, negated)`, `and` and `or`, so every negated form is the exact complement of its twin |
 | `createServedKeys(mounts)` | the keys a set of mounts serves, for a check of a schema against its entity, model or table: `has(key)` (a flat name, `<prefix>.<key>`) and `hasPrefix(name)` |
+| `refuseKeyValueOverlap(name)` | the refusal of two key-value sources of one schema serving the key `name` (`featureUnsupported('key-value:overlap')`), passed to `assertKeyMountOverlap(mounts, refuse)` by the `validate` of a storage resolver |
 
 ### What a record read loads
 
-`selectKeyValueRead()` of `@rapiq/core` applies the rules every adapter shares:
+`selectKeyRead()` of `@rapiq/core` applies the rules every adapter shares:
 
 - Records read **without a fieldset** (the root, or an included relation) load every flat name of a source serving them.
 - A **fieldset** loads only the names it requests; a fieldset of columns only loads none.

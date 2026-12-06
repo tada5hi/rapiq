@@ -10,7 +10,7 @@ import type {
     IKeyResolver,
     KeyLoad,
     KeyLoaded,
-    KeyValueSelection,
+    KeySelection,
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
@@ -140,5 +140,5 @@ export type KeyRelationSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> 
 export type KeyValueRelationLoad = KeyRelationLoad & {
     relation: string,
     args: ObjectLiteral | true,
-    selection: KeyValueSelection,
+    selection: KeySelection,
 };

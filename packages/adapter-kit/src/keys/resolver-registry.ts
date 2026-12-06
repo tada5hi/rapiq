@@ -8,8 +8,8 @@
 import type {
     IKeyResolver,
     KeyClaim,
+    KeyMount,
     KeyResolverMap,
-    KeyValueMount,
     ResolvedKey,
     Schema,
     SchemaRegistry,
@@ -61,11 +61,11 @@ export function mergeKeyResolvers<RESOLVER>(
  * The names a resolver serves (`IKeyResolver.keyMount`), undefined for
  * a resolver naming none.
  */
-function readKeyMount(resolver: unknown) : KeyValueMount | undefined {
+function readKeyMount(resolver: unknown) : KeyMount | undefined {
     const mount = isObject(resolver) ? (resolver as { keyMount?: unknown }).keyMount : undefined;
 
-    return isObject(mount) && typeof (mount as Partial<KeyValueMount>).resolve === 'function' ?
-        mount as KeyValueMount :
+    return isObject(mount) && typeof (mount as Partial<KeyMount>).resolve === 'function' ?
+        mount as KeyMount :
         undefined;
 }
 

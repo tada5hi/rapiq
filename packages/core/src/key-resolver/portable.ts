@@ -15,20 +15,20 @@ import {
     isWildcardPrefixValid,
 } from '../utils/wildcard';
 import {
-    assertKeyValueOverlap,
+    assertKeyMountOverlap,
     encodeReference,
-    flatKeyValueMount,
-    isKeyValueMountName,
-    prefixKeyValueMount,
-    selectKeyValueRead,
+    flatKeyMount,
+    isKeyMountName,
+    prefixKeyMount,
+    selectKeyRead,
 } from './mount';
 import type {
     ComputedKeyOptions,
     KeyLoad,
     KeyLoadRequest,
     KeyLoaded,
-    KeyValueMount,
-    KeyValueSelection,
+    KeyMount,
+    KeySelection,
     PortableKeyResolver,
     RemoteKeyOptions,
     SchemaKey,
@@ -41,7 +41,7 @@ import type {
  * remote key.
  */
 type PortableKeyLoad = KeyLoad & {
-    selection: KeyValueSelection,
+    selection: KeySelection,
     names?: string[],
 };
 
@@ -52,7 +52,7 @@ type PortableKeyLoad = KeyLoad & {
  * path: a server configuration fault
  * (`featureUnsupported('key-resolver:name')`).
  */
-function createMount(name: string) : KeyValueMount {
+function createMount(name: string) : KeyMount {
     const valid = isWildcardKey(name) ?
         isWildcardPrefixValid(getWildcardPrefix(name)!) :
         isFreeFormKeyValid(name) && toIssuePath(name).length === 1;
@@ -65,8 +65,8 @@ function createMount(name: string) : KeyValueMount {
     }
 
     return isWildcardKey(name) ?
-        prefixKeyValueMount(getWildcardPrefix(name)!) :
-        flatKeyValueMount([name]);
+        prefixKeyMount(getWildcardPrefix(name)!) :
+        flatKeyMount([name]);
 }
 
 /**
@@ -75,9 +75,9 @@ function createMount(name: string) : KeyValueMount {
  * value as `null`, a prefix as a map of its selected keys.
  */
 function applyValue(
-    mount: KeyValueMount,
+    mount: KeyMount,
     entity: ObjectLiteral,
-    selection: KeyValueSelection,
+    selection: KeySelection,
     value: unknown,
     round: WeakSet<ObjectLiteral> | undefined,
 ) : void {
@@ -107,24 +107,21 @@ function applyValue(
  * overlap check against the other resolvers of their schema, and a load
  * per relation path whose fieldset selects any of their names.
  */
-function createBase(mount: KeyValueMount) {
+function createBase(mount: KeyMount) {
     return {
         keyMount: mount,
-        has: (key: SchemaKey) => isKeyValueMountName(mount, key.name),
-        // two resolvers of one schema serving one name
-        // (`featureUnsupported('key-value:overlap')`).
-        validate: (resolvers: readonly { keyMount?: KeyValueMount }[]) => {
-            const mounts : KeyValueMount[] = [mount];
-
+        has: (key: SchemaKey) => isKeyMountName(mount, key.name),
+        // another resolver of its schema serving one of its names
+        // (`featureUnsupported('key-resolver:overlap')`); an overlap of
+        // two other resolvers is theirs to refuse.
+        validate: (resolvers: readonly { keyMount?: KeyMount }[]) => {
             for (const resolver of resolvers) {
                 if (resolver.keyMount && resolver.keyMount !== mount) {
-                    mounts.push(resolver.keyMount);
+                    assertKeyMountOverlap([mount, resolver.keyMount]);
                 }
             }
-
-            assertKeyValueOverlap(mounts);
         },
-        select: (request: KeyLoadRequest) => selectKeyValueRead(mount, request),
+        select: (request: KeyLoadRequest) => selectKeyRead(mount, request),
     };
 }
 
