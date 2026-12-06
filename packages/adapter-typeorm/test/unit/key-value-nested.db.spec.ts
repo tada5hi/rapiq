@@ -346,23 +346,24 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         expect(byTitle(entities, 'two').member.badge).toBeNull();
     });
 
-    it('should load nothing for a relation hydrated key-only', async () => {
+    it('should load no closed set for a relation hydrated key-only', async () => {
         const entities = await run(tickets(), buildQuery(['member']), { relations: { hydrationMode: 'key' } });
 
         expect(sideQueries()).toHaveLength(0);
         expect(definedKeys(byTitle(entities, 'one').member)).toEqual(['id']);
     });
 
-    it('should select no parent key of a relation hydrated key-only', async () => {
+    it('should load the named keys of a relation hydrated key-only, stripping a parent key beyond its primary key', async () => {
         const entities = await run(
             tickets(),
             buildQuery(['member'], ['title', 'member.badge']),
             { relations: { hydrationMode: 'key' } },
         );
 
-        expect(sideQueries()).toHaveLength(0);
+        expect(sideQueries()).toHaveLength(1);
         // `code`, the parent key of the flags, is no baseline key.
-        expect(definedKeys(byTitle(entities, 'one').member)).toEqual(['id']);
+        expect(definedKeys(byTitle(entities, 'one').member)).toEqual(['badge', 'id']);
+        expect(byTitle(entities, 'one').member.badge).toEqual('gold');
     });
 
     it('should filter on a served name of a relation joined for the filter only', async () => {

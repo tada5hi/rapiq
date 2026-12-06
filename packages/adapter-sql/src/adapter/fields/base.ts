@@ -142,7 +142,6 @@ export abstract class FieldsBaseAdapter<
             };
         }
 
-        const loadsRelations = this.loadsRelationKeys();
         const keyClaims = this.getKeyClaims();
 
         const included = new Set<string>();
@@ -176,11 +175,9 @@ export abstract class FieldsBaseAdapter<
             scopes.push('');
         }
 
-        if (loadsRelations) {
-            for (const path of this.relations.getIncludedPaths()) {
-                if (!isNarrowed(path)) {
-                    scopes.push(path);
-                }
+        for (const path of this.relations.getIncludedPaths()) {
+            if (!isNarrowed(path) && this.readsRelationWhole(path)) {
+                scopes.push(path);
             }
         }
 
@@ -189,16 +186,11 @@ export abstract class FieldsBaseAdapter<
         for (const resolver of this.keyResolverRegistry.resolvers as readonly RESOLVER[]) {
             const keys : ScopedKey[] = keyClaims
                 .filter((keyClaim) => keyClaim.resolver === resolver)
-                .map((keyClaim) => keyClaim.key)
-                .filter((key) => loadsRelations || key.scope.length === 0);
+                .map((keyClaim) => keyClaim.key);
 
             const loads = resolver.planLoads({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
 
             for (const load of loads) {
-                if (load.scope.length > 0 && !loadsRelations) {
-                    continue;
-                }
-
                 assertKeyLoadParentKey(load, this.readsRows(load));
 
                 items.push({ resolver, load });
@@ -273,12 +265,13 @@ export abstract class FieldsBaseAdapter<
     }
 
     /**
-     * Whether a joined relation loads the keys its resolvers serve. A
-     * backend hydrating every relation by its key alone answers false:
-     * the plan then neither loads for a relation nor appends a
-     * relation's columns.
+     * Whether an included relation the fieldset does not narrow is read
+     * whole, so its resolvers load every name they serve there (a
+     * closed set). A backend hydrating such a relation by its key alone
+     * answers false: the relation then loads only the keys the fieldset
+     * names.
      */
-    protected loadsRelationKeys() : boolean {
+    protected readsRelationWhole(_path: string) : boolean {
         return true;
     }
 

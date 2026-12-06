@@ -25,7 +25,10 @@ export type RelationsAdapterJoinType = 'left' | 'inner';
  *   `leftJoin` plus `addSelect(<alias>.<pk>)`, so the relation object is
  *   hydrated **id-only**. Use this to keep an `include`d relation defined
  *   under `GROUP BY <root>.id` on strict dialects (postgres), where the
- *   full subtree's non-grouped columns are rejected.
+ *   full subtree's non-grouped columns are rejected. Such a relation is
+ *   never read whole: its key resolvers load only the keys the fieldset
+ *   names (`user.locale`), like a narrowed relation, never every name
+ *   they serve.
  */
 export type RelationsAdapterHydrationMode = 'full' | 'key';
 

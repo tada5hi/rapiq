@@ -440,10 +440,11 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * A relation hydrated key-only loads no claimed key, so it needs no
-     * parent key either.
+     * A relation hydrated key-only (`hydrationMode: 'key'`) is no
+     * relation read whole: it loads only the keys the fieldset names,
+     * never every name its resolvers serve.
      */
-    protected override loadsRelationKeys() : boolean {
+    protected override readsRelationWhole(_path: string) : boolean {
         return !this.relations.hydratesKeysOnly();
     }
 

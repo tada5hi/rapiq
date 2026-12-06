@@ -257,6 +257,43 @@ describe('custom key resolvers (typeorm)', () => {
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
     });
 
+    it('loads the keys a fieldset names on a relation hydrated by its key, never its closed set', async () => {
+        const service = createWeatherService();
+        const named = await execute('items', defineQuery({
+            fields: ['id', 'user.temperature', 'user.contact'],
+            relations: ['user'],
+        }), createKeyResolvers(service), { hydrationMode: 'key' });
+
+        expect(named.slice(0, 2)).toEqual([
+            {
+                id: 1,
+                user: {
+                    id: 1, 
+                    temperature: 27, 
+                    contact: 'mailto:1@example.com', 
+                }, 
+            },
+            {
+                id: 2,
+                user: {
+                    id: 1, 
+                    temperature: 27, 
+                    contact: 'mailto:1@example.com', 
+                }, 
+            },
+        ]);
+
+        const closed = await execute('items', defineQuery({ relations: ['user'] }), createKeyResolvers(service), { hydrationMode: 'key' });
+
+        expect(closed[0]).toEqual({
+            id: 1, 
+            title: 'book', 
+            user_id: 1, 
+            user: { id: 1 }, 
+        });
+        expect(service.calls).toHaveLength(1);
+    });
+
     it('drops the appended keys from the entities when a fetch fails', async () => {
         const failing : WeatherService = {
             ...createWeatherService(),
