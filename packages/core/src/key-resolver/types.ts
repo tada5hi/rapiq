@@ -132,7 +132,10 @@ export interface IKeyResolver<
      *   none.
      * - A key of a related record that does not exist is null, like a
      *   column: the answer only holds on records that exist (their `id`
-     *   is not null), and a negated leaf matches an absent record.
+     *   is not null), and an absent record takes the verdict of the
+     *   positive leaf for null (a null check and a membership listing
+     *   null match it, a comparison does not), negated for a negated
+     *   leaf.
      * - Its fields are columns of the key's records, or of records
      *   reached through to-one relations; a field reading a claimed key
      *   or crossing a to-many relation, and a condition of the
