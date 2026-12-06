@@ -38,14 +38,14 @@ Layer 1 (depend on core):
 
 Layer 2:
   @rapiq/adapter-memory      (core + adapter-kit)
-  @rapiq/adapter-prisma      (core + adapter-kit)
-  @rapiq/adapter-drizzle     (core + adapter-kit)
   @rapiq/adapter-sql         (core + adapter-kit)
   @rapiq/parser-expression   (core + parser-simple)
   @rapiq/parser-mongo        (core + parser-simple)
 
 Layer 3:
-  @rapiq/adapter-typeorm     (core + adapter-kit + sql + typeorm)
+  @rapiq/adapter-typeorm     (core + adapter-kit + adapter-memory + sql + typeorm)
+  @rapiq/adapter-prisma      (core + adapter-kit + adapter-memory)
+  @rapiq/adapter-drizzle     (core + adapter-kit + adapter-memory)
   @rapiq/codec-url           (core + parser-simple + parser-expression)
 
 Layer 2, outside the query pipeline:

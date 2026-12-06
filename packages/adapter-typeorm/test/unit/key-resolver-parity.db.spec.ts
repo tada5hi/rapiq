@@ -6,8 +6,7 @@
  */
 
 import type { IQuery, ObjectLiteral } from '@rapiq/core';
-import { hasFieldConditions } from '@rapiq/core';
-import { applyFieldConditions, applyQuery, keyRowsResolver } from '@rapiq/adapter-memory';
+import { applyQuery, keyRowsResolver } from '@rapiq/adapter-memory';
 import type { DataSource, DataSourceOptions } from 'typeorm';
 import { TypeormAdapter, keyTableResolver } from '../../src';
 import {
@@ -162,12 +161,8 @@ describe('key resolver parity (typeorm vs memory)', () => {
             ],
         });
 
-        const { hydrate } = adapter.execute(query);
-        const records = await queryBuilder.getMany() as ObjectLiteral[];
-
-        await hydrate(records);
-
-        return hasFieldConditions(query) ? applyFieldConditions(query.fields, records) : records;
+        // the runner: execute, getMany, hydrate and the field condition pass
+        return adapter.findMany(query);
     };
 
     const runMemory = (root: KeyResolverParityCase['root'], query: IQuery) => {
