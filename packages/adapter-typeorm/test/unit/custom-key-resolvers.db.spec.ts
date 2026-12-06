@@ -408,15 +408,20 @@ describe('custom key resolvers (typeorm)', () => {
             realm: user.realm_id === null ? null : { name: `realm-${user.realm_id}` },
         }));
         const query = defineQuery({ fields: ['revision', 'realm.name'] });
+        // the read selects no column to order by, and engines return the
+        // rows in different orders (mysql): compare them by realm name.
+        const unordered = (records: ObjectLiteral[]) => (JSON.parse(JSON.stringify(records)) as ObjectLiteral[])
+            .sort((a, b) => String(a.realm?.name ?? '').localeCompare(String(b.realm?.name ?? '')));
 
-        expect(await execute('users', query, createKeyResolvers(createWeatherService()))).toEqual(expected);
+        expect(unordered(await execute('users', query, createKeyResolvers(createWeatherService()))))
+            .toEqual(unordered(expected));
 
         const adapter = new TypeormAdapter({
             queryBuilder: createQueryBuilder('users'),
             keyResolvers: createKeyResolvers(createWeatherService()),
         });
 
-        expect(JSON.parse(JSON.stringify(await adapter.findMany(query)))).toEqual(expected);
+        expect(unordered(await adapter.findMany(query))).toEqual(unordered(expected));
     });
 
     it('drops a primary key inside an embedded the root selects only for a key, the embedded with it', async () => {
