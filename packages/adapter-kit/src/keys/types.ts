@@ -5,7 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IKeyResolver, ObjectLiteral, PathKey } from '@rapiq/core';
+import type {
+    IKeyResolver,
+    IQuery,
+    KeyResolverMap,
+    ObjectLiteral,
+    PathKey,
+    SchemaRegistry,
+} from '@rapiq/core';
 
 /**
  * One batched load of a record read: what a resolver reads for the
@@ -121,6 +128,31 @@ export type KeyLoadPlan<
     selected?: KeyLoadSelectedKey[],
 };
 
+/**
+ * What an adapter binds its key resolvers to for a read
+ * (`KeyResolverRegistry.bindRead`).
+ */
+export type KeyResolverReadInput<RESOLVER = unknown> = {
+    /**
+     * The query read: the schema it was parsed against names the schema
+     * of its records.
+     */
+    query?: IQuery,
+    /**
+     * The read's own resolvers, by the name of the schema whose records
+     * they serve.
+     */
+    resolvers?: KeyResolverMap<RESOLVER>,
+    /**
+     * The adapter's `schema` option, for a query built by hand.
+     */
+    schema?: string,
+    /**
+     * The adapter's `registry` option, for a query built by hand.
+     */
+    registry?: SchemaRegistry,
+};
+
 export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
     /**
      * The context a resolver is asked in for the records at a relation
@@ -133,11 +165,19 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
     isRelationPath: (path: string) => boolean,
     /**
      * The name of the schema of the records at a relation path, set by
-     * {@link KeyResolverRegistry.forRead} for a read.
+     * {@link KeyResolverRegistry.bindRead} for a read.
      *
      * @internal
      */
     schemaOf?: (path: string) => string | undefined,
+    /**
+     * Whether the registry is bound to a read
+     * ({@link KeyResolverRegistry.bindRead}): a read bound through it
+     * continues that one.
+     *
+     * @internal
+     */
+    read?: boolean,
     /**
      * Whether the records at `key.path` store `key.name` themselves (a
      * column, a relation), from the adapter's metadata: `resolve()`

@@ -7,11 +7,9 @@
 
 import type {
     IKeyResolver,
-    IQuery,
     KeyClaim,
     KeyResolverMap,
     ResolvedKey,
-    SchemaRegistry,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -21,7 +19,7 @@ import {
     stringifyKey,
 } from '@rapiq/core';
 import type { KeyValueMount } from '../key-value/mount/types';
-import type { KeyResolverRegistryOptions } from './types';
+import type { KeyResolverReadInput, KeyResolverRegistryOptions } from './types';
 
 /**
  * The resolvers of `maps`, per schema in the order of the maps, each
@@ -115,33 +113,61 @@ export class KeyResolverRegistry<
     }
 
     /**
-     * This registry for the read of `query`, the one every entry point of
-     * an adapter reads keys through: `resolvers`, the read's own, added
-     * per schema after this registry's ones (a list registered by both
-     * counts once) and checked with them, and the schema of each
-     * relation path's records: the schema `query` was parsed against,
-     * else the adapter's `schema` and `registry`, else, for a read
-     * continuing this one, this read's. Undefined without any resolver:
-     * every key is a column. A read with resolvers but no schema
-     * information is refused as a whole, whatever it names
-     * (`featureUnsupported('key-resolver:schema')`, a server
+     * This registry for the read of `input.query`, the one the
+     * sub-adapters of every entry point read keys through: the answer of
+     * {@link bindRead}, undefined without any resolver (every key is a
+     * column).
+     */
+    forRead(input: KeyResolverReadInput<RESOLVER>) : KeyResolverRegistry<CONTEXT, RESOLVER> | undefined {
+        const output = this.bindRead(input);
+
+        return output.isEmpty() ? undefined : output;
+    }
+
+    /**
+     * This registry bound to the read of `input.query`, with or without
+     * resolvers: `input.resolvers`, the read's own, added per schema after
+     * this registry's ones (a list registered by both counts once) and
+     * checked with them, and the schema of each relation path's records,
+     * the schema the query was parsed against, else the adapter's
+     * `schema` and `registry` (`querySchemaLookup()`). A read with
+     * resolvers but no schema information is refused as a whole, whatever
+     * it names (`featureUnsupported('key-resolver:schema')`, a server
      * configuration fault: parse the query against a named schema, or
      * pass the adapter the schema of a query built by hand).
+     *
+     * Bound through the registry of a read, it continues that read (an
+     * adapter's `clear: false`): with its resolvers, and with its schema,
+     * which neither a schema the query carries nor the adapter's options
+     * replace. A read with resolvers continuing one parsed against
+     * another root schema (another name) is refused
+     * (`featureUnsupported('key-resolver:continuation')`, a server fault:
+     * a read cannot continue across roots); one continuing a read without
+     * schema information reads the schema its query carries.
      */
-    forRead(input: {
-        query?: IQuery,
-        resolvers?: KeyResolverMap<RESOLVER>,
-        schema?: string,
-        registry?: SchemaRegistry,
-    }) : KeyResolverRegistry<CONTEXT, RESOLVER> | undefined {
-        const resolvers = mergeKeyResolvers(this.resolvers, input.resolvers);
+    bindRead(input: KeyResolverReadInput<RESOLVER>) : KeyResolverRegistry<CONTEXT, RESOLVER> {
+        const resolvers = mergeKeyResolvers(this.resolvers, input.resolvers) ?? {};
+        let schemaOf : ((path: string) => string | undefined) | undefined;
+        let root : string | undefined;
 
-        if (!resolvers) {
-            return undefined;
+        if (this.options.read) {
+            const own = querySchemaLookup(input.query);
+
+            schemaOf = this.options.schemaOf ?? own;
+            root = this.options.schemaOf && own ? own('') : undefined;
+        } else {
+            schemaOf = querySchemaLookup(input.query, { schema: input.schema, registry: input.registry });
         }
 
-        const schemaOf = querySchemaLookup(input.query, { schema: input.schema, registry: input.registry }) ??
-            this.options.schemaOf;
+        const output = new KeyResolverRegistry<CONTEXT, RESOLVER>(resolvers, {
+            ...this.options,
+            schemaOf,
+            read: true,
+        });
+
+        if (output.isEmpty()) {
+            return output;
+        }
 
         if (!schemaOf) {
             throw AdapterError.featureUnsupported(
@@ -151,13 +177,29 @@ export class KeyResolverRegistry<
             );
         }
 
-        const output = new KeyResolverRegistry<CONTEXT, RESOLVER>(resolvers, { ...this.options, schemaOf });
+        const continued = schemaOf('');
+
+        if (root && root !== continued) {
+            throw AdapterError.featureUnsupported(
+                'key-resolver:continuation',
+                `The read continues a read of ${continued ? `the schema ${continued}` : 'records without a schema'}, ` +
+                `but its query was parsed against the schema ${root}: a read cannot continue across roots.`,
+            );
+        }
 
         if (input.resolvers) {
             output.validate();
         }
 
         return output;
+    }
+
+    /**
+     * Whether the registry has no resolver: a read through it reads
+     * every key as a column.
+     */
+    isEmpty() : boolean {
+        return Object.values(this.resolvers).every((items) => items.length === 0);
     }
 
     /**
