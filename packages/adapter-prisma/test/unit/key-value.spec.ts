@@ -39,6 +39,7 @@ import {
     buildModelSchemaName,
     defineMetadata,
     defineSchemaRegistryWithDatamodel,
+    defineSchemaWithModel,
     keyRelationResolver,
 } from '../../src';
 import { keyValueDatamodel } from '../data/datamodel';
@@ -751,6 +752,18 @@ describe('src/key-value (keyRelationResolver)', () => {
 
             expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers })).not.toThrow();
             expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User')).toThrow();
+        });
+
+        it('should accept the names of the keys the schema declares itself, a derived schema passing them through', () => {
+            const keyResolvers = [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })];
+            const schema = defineSchemaWithModel<any>(keyValueDatamodel, 'User', {
+                name: 'user',
+                fields: { allowed: ['id', 'fullName', 'weather.*'] },
+                keyResolvers,
+            });
+
+            expect(schema.keyResolvers).toEqual(keyResolvers);
+            expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User')).not.toThrow();
         });
 
         it('should accept a served prefix as a whole-prefix read of the fields, never as a filter or a sort key', () => {

@@ -36,6 +36,7 @@ import {
     contactOf,
     createCustomKeyResolverSchema,
     createCustomKeyResolvers,
+    createDeclaredKeyResolvers,
     createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
@@ -87,17 +88,23 @@ describe('custom key resolvers (prisma)', () => {
         await database.destroy();
     });
 
-    const createAdapter = (root: CustomKeyResolverCase['root'], keyResolvers: KeyResolverMap<PrismaKeyResolver>) => new PrismaAdapter({
+    const createAdapter = (
+        root: CustomKeyResolverCase['root'],
+        keyResolvers: KeyResolverMap<PrismaKeyResolver>,
+        registration = createCustomKeyResolverSchema(root),
+    ) => new PrismaAdapter({
         provider: database.provider,
         metadata: defineMetadata(keyValueDatamodel, root === 'users' ? 'User' : 'Item'),
         keyResolvers,
-        ...createCustomKeyResolverSchema(root),
+        ...registration,
     });
 
     it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
         const run = async () => {
-            const { args, hydrate } = createAdapter(item.root, createCustomKeyResolvers(service))
+            // A, B and C declared on the schema, E in the adapter's map.
+            const { keyResolvers, ...registration } = createDeclaredKeyResolvers(item.root, service);
+            const { args, hydrate } = createAdapter(item.root, keyResolvers, registration)
                 .execute(buildCustomKeyResolverQuery(item.input));
             const delegate = item.root === 'users' ? database.client.user : database.client.item;
             const records = await (delegate.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(args);
