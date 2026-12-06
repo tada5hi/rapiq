@@ -65,8 +65,8 @@ export class KeyLoadSet<
     protected round: WeakSet<ObjectLiteral>;
 
     /**
-     * Per item, the references of its records: a record answers the
-     * reference the last read of the item collected for it.
+     * Per item, the references of its records: one reference per
+     * distinct value or combination for the life of the set.
      *
      * @internal
      */
@@ -97,10 +97,11 @@ export class KeyLoadSet<
      * The distinct references of the records of the load's scope reached
      * from the root `records`, null and undefined skipped; none for a
      * load without a reference. For a reference of several columns, one
-     * object per distinct combination: the merge of the load hands its
-     * mount these very objects through `KeyLoaded.referenceOf`, also when
-     * the references of another page were read in between. An item the
-     * plan does not hold is refused (`key-load:item`).
+     * object per distinct combination, the same for every read of the
+     * set: the merge of the load hands its mount these very objects
+     * through `KeyLoaded.referenceOf`, whichever reads are outstanding and
+     * in whatever order they merge. An item the plan does not hold is
+     * refused (`key-load:item`).
      */
     referenceIds(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : unknown[] {
         this.assertItem(item);

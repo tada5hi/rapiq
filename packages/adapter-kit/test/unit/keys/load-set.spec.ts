@@ -828,6 +828,38 @@ describe('src/keys', () => {
             expect(second[0]!.handle).toEqual(JSON.stringify(secondReferences[0]));
         });
 
+        it.each<[string, string | string[], boolean]>([
+            ['one column, in read order', 'realm_id', false],
+            ['one column, the later read first', 'realm_id', true],
+            ['two columns, in read order', ['realm_id', 'email'], false],
+            ['two columns, the later read first', ['realm_id', 'email'], true],
+        ])('mounts a record two reads share by either read, merged in any order (%s)', (_name, reference, reversed) => {
+            const item : Item = {
+                load: { scope: '', reference },
+                resolver: {
+                    mount: (entities, { rows, referenceOf }) => {
+                        for (const entity of entities) {
+                            entity.handle = rows.find((row) => row.reference === referenceOf(entity))?.value ?? null;
+                        }
+                    },
+                },
+            };
+            const set = new KeyLoadSet({ items: [item], appended: [] });
+            const shared : ObjectLiteral = { realm_id: 1, email: 'a' };
+            // the later page holds the shared record and one equal to it by value.
+            const pages : ObjectLiteral[][] = [[shared], [{ realm_id: 1, email: 'a' }, shared]];
+            const reads = pages.map((page) => ({
+                page,
+                rows: set.referenceIds(page, item).map((reference) => ({ reference, value: 'x' })),
+            }));
+
+            for (const { page, rows } of reversed ? reads.reverse() : reads) {
+                set.merge(page, item, rows);
+
+                expect(page.map((record) => record.handle)).toEqual(page.map(() => 'x'));
+            }
+        });
+
         it('reads the references of the stripped columns for the documented loop', () => {
             const fetched : unknown[][] = [];
             const set = new KeyLoadSet({

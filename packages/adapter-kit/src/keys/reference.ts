@@ -331,16 +331,16 @@ export function collectLoadKeys(load: KeyLoad) : string[] {
  * one column its distinct values, for several one object per distinct
  * combination of their values (`{ lat, lon }`). Both compare a value by
  * its type and value alike (`1` and `'1'` are two references, two equal
- * dates one, the first met), and refuse a value that cannot be a
- * reference, an object say (`featureUnsupported('key-load:reference')`).
- * `collect()` remembers the reference it
- * answered for each record, and `of(record)` answers it, so a `Map`
- * keyed by the references a read received finds the value of a record
- * by identity, also when the references of another page were collected
- * between that read and the mount. `read` reads a column of a record by
- * its path (a stripped one included); by default its own value at the
- * path (`identity.id` a property of the embedded `identity`, `a\.b` the
- * one property `a.b`).
+ * dates one), and refuse a value that cannot be a reference, an object
+ * say (`featureUnsupported('key-load:reference')`). For the life of the
+ * index, a value or combination is one reference, the first met: every
+ * `collect()` answers it, and `of(record)` answers it for every record
+ * holding it, so a `Map` keyed by the references any read received
+ * finds the value of a record by identity, however many reads are
+ * outstanding and whichever merges first. `read` reads a column of a
+ * record by its path (a stripped one included); by default its own value
+ * at the path (`identity.id` a property of the embedded `identity`,
+ * `a\.b` the one property `a.b`).
  */
 export class ReferenceIndex {
     readonly keys: string[];
@@ -348,12 +348,12 @@ export class ReferenceIndex {
     protected read: (record: ObjectLiteral, key: string) => unknown;
 
     /**
-     * The reference each record answers, as `collect()` (or `of()`, for a
-     * record no read collected) found it.
+     * The one reference of each value or combination met, by its
+     * compared form.
      *
      * @internal
      */
-    protected recorded: WeakMap<ObjectLiteral, unknown>;
+    protected canonical: Map<string, unknown>;
 
     constructor(
         reference: string | string[] | undefined,
@@ -361,23 +361,19 @@ export class ReferenceIndex {
     ) {
         this.keys = toReferenceKeys(reference);
         this.read = read;
-        this.recorded = new WeakMap();
+        this.canonical = new Map();
     }
 
     /**
      * The distinct references of `records` in the order first met, null
      * and undefined skipped (for several columns: a combination holding
-     * one); none without a reference. Each record answers its reference
-     * through `of()` from now on.
+     * one); none without a reference.
      */
     collect(records: ObjectLiteral[]) : unknown[] {
-        const canonical = new Map<string, unknown>();
         const output = new Set<unknown>();
 
         for (const record of records) {
-            const reference = this.compute(record, canonical);
-
-            this.recorded.set(record, reference);
+            const reference = this.of(record);
 
             if (reference !== null && typeof reference !== 'undefined') {
                 output.add(reference);
@@ -388,31 +384,12 @@ export class ReferenceIndex {
     }
 
     /**
-     * The reference of `record`: the one `collect()` answered for it last,
-     * else the value of its one column (as read, null included), or the
-     * object of the combination of its values (undefined when one of
-     * them is null or undefined); undefined without a reference.
+     * The reference of `record`: the one reference of the value of its
+     * one column (null as read), or of the combination of its values
+     * (undefined when one of them is null or undefined); undefined
+     * without a reference.
      */
     of(record: ObjectLiteral) : unknown {
-        if (this.recorded.has(record)) {
-            return this.recorded.get(record);
-        }
-
-        const reference = this.compute(record, new Map());
-
-        this.recorded.set(record, reference);
-
-        return reference;
-    }
-
-    /**
-     * The reference of `record`: the first value met of those equal to
-     * its own (`canonical`, by their compared form), or of a combination
-     * of several columns the one object of it.
-     *
-     * @internal
-     */
-    protected compute(record: ObjectLiteral, canonical: Map<string, unknown>) : unknown {
         if (this.keys.length === 0) {
             return undefined;
         }
@@ -438,13 +415,13 @@ export class ReferenceIndex {
             id = JSON.stringify(values.map((value, index) => encodeReference(this.keys[index]!, value)));
         }
 
-        if (!canonical.has(id)) {
+        if (!this.canonical.has(id)) {
             // own properties, a column named `__proto__` included.
-            canonical.set(id, this.keys.length === 1 ?
+            this.canonical.set(id, this.keys.length === 1 ?
                 values[0] :
                 Object.fromEntries(this.keys.map((key, index) => [key, values[index]])));
         }
 
-        return canonical.get(id);
+        return this.canonical.get(id);
     }
 }
