@@ -155,7 +155,7 @@ export class KeyResolverRegistry<
      * `input.resolvers`, the read's own (a resolver listed twice counts
      * once), each list checked as a whole; and the schema of each
      * relation path's records, walked from the adapter's `schema` through
-     * its `registry` (`SchemaRegistry.lookup()`). A read with
+     * its `registry` (`SchemaRegistry.resolve()`). A read with
      * resolvers of a map but no `schema` is refused as a whole, whatever
      * it names (`featureUnsupported('key-resolver:schema')`, a server
      * configuration fault); without a `schema` no declared resolver is
@@ -178,7 +178,7 @@ export class KeyResolverRegistry<
             const root = typeof schema === 'string' ? schema : schema.name;
             const lookup = (path: string) : Schema<any> | undefined => {
                 if (registry) {
-                    return registry.lookup(schema, path);
+                    return registry.resolve(schema, path);
                 }
 
                 return path.length === 0 && typeof schema !== 'string' ? schema : undefined;

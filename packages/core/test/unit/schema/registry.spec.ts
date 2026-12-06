@@ -185,46 +185,29 @@ describe('src/schema/registry/*.ts', () => {
         });
     });
 
-    describe('lookup', () => {
+    describe('resolve from a schema object', () => {
         const local = new SchemaRegistry();
 
         local.add(defineSchema({ name: 'user' }));
         local.add(defineSchema({ name: 'realm', schemaMapping: { members: 'user' } }));
         local.add(defineSchema({ name: 'item' }));
 
-        it('reads the schema of each relation path from a root name', () => {
-            const lookup = (path: string) => local.lookup('item', path);
-
-            expect(lookup('')!.name).toEqual('item');
-            expect(lookup('user')!.name).toEqual('user');
-            expect(lookup('user.realm.members')!.name).toEqual('user');
-            // a relation the registry maps to no schema has none, nor do its relations.
-            expect(lookup('owner')).toBeUndefined();
-            expect(lookup('owner.realm')).toBeUndefined();
-        });
-
-        it('answers nothing for a root name the registry does not hold', () => {
-            expect(local.lookup('order', '')).toBeUndefined();
-            expect(local.lookup('order', 'user')).toBeUndefined();
-        });
-
         it('maps the relations of a schema object nobody registered through it', () => {
             // not registered, and the registered `item` maps no `author`.
             const item = defineSchema({ name: 'item', schemaMapping: { author: 'user' } });
-            const lookup = (path: string) => local.lookup(item, path);
 
-            expect(lookup('')).toBe(item);
-            expect(lookup('author')!.name).toEqual('user');
+            expect(local.resolve(item, '')).toBe(item);
+            expect(local.resolve(item, 'author')?.name).toEqual('user');
             // past the root, the related schemas resolve by name.
-            expect(lookup('author.realm.members')!.name).toEqual('user');
-            expect(lookup('owner')).toBeUndefined();
+            expect(local.resolve(item, 'author.realm.members')?.name).toEqual('user');
+            expect(local.resolve(item, 'owner')).toBeUndefined();
         });
 
         it('maps the relations of a schema object without a name', () => {
-            const lookup = (path: string) => local.lookup(defineSchema({ schemaMapping: { author: 'user' } }), path);
+            const unnamed = defineSchema({ schemaMapping: { author: 'user' } });
 
-            expect(lookup('')!.name).toBeUndefined();
-            expect(lookup('author')!.name).toEqual('user');
+            expect(local.resolve(unnamed)?.name).toBeUndefined();
+            expect(local.resolve(unnamed, 'author')?.name).toEqual('user');
         });
     });
 });
