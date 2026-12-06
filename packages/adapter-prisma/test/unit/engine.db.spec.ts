@@ -15,6 +15,8 @@ import {
     Filters as FiltersNode,
     Pagination,
     Query,
+    Relation,
+    Relations,
     Sort,
     SortDirection,
     Sorts,
@@ -295,8 +297,50 @@ describe('engine parity (prisma vs memory)', () => {
             pagination: new Pagination(2, 0),
         }));
 
-        expect(rows[0]).not.toHaveProperty('email');
-        expect(rows[1]!.email).toEqual('ashton.nel@gmail.com');
+        // `age` was selected only for the condition
+        expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'ashton.nel@gmail.com' }]);
+    });
+
+    it('should remove a relation selected only for a condition when running', async () => {
+        const bound = new PrismaAdapter({
+            model: database.client.user,
+            metadata: defineMetadata(datamodel, 'User'),
+        });
+
+        const rows = await bound.findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, eq('realm.name', 'master')),
+            ]),
+            sorts: new Sorts([new Sort('id', SortDirection.ASC)]),
+            pagination: new Pagination(2, 0),
+        }));
+
+        expect(rows).toEqual([{ id: 1, email: 'caleb.barrows@gmail.com' }, { id: 2 }]);
+    });
+
+    it('should remove an operand column of an included relation when running', async () => {
+        const bound = new PrismaAdapter({
+            model: database.client.user,
+            metadata: defineMetadata(datamodel, 'User'),
+        });
+
+        const rows = await bound.findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('realm.id'),
+                new Field('email', undefined, eq('realm.name', 'master')),
+            ]),
+            relations: new Relations([new Relation('realm')]),
+            sorts: new Sorts([new Sort('id', SortDirection.ASC)]),
+            pagination: new Pagination(1, 0),
+        }));
+
+        expect(rows).toEqual([{
+            id: 1, 
+            email: 'caleb.barrows@gmail.com', 
+            realm: { id: 1 }, 
+        }]);
     });
 
     it('should conjoin a baseline where when running', async () => {

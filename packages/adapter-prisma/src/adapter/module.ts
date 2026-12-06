@@ -5,7 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { KeyResolverRegistry, createKeyRelationHydrator, planKeyRelationLoads } from '@rapiq/adapter-kit';
+import {
+    KeyResolverRegistry,
+    createKeyRelationHydrator,
+    planKeyRelationLoads,
+    removeRecordKeys,
+} from '@rapiq/adapter-kit';
+import type { RecordKey } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { IQuery, IQueryVisitor, ISorts } from '@rapiq/core';
 import {
@@ -21,7 +27,7 @@ import type { IMetadata } from '../metadata';
 import { defineMetadata, resolveDelegateClient, resolveModelName } from '../metadata';
 import type { ProviderOptions } from '../provider';
 import { resolveClientProvider, resolveProviderOptions } from '../provider';
-import { buildSelection } from './fields';
+import { buildSelection, collectOperandKeys, stripFieldConditions } from './fields';
 import { mergeArgs } from './merge';
 import { collectRelationPaths } from './relations';
 import { buildOrderBy } from './sort';
@@ -252,17 +258,16 @@ export class PrismaAdapter<
             planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];
 
-        Object.assign(
-            produced,
-            buildSelection(query.fields, relationPaths, keyResolverRegistry ? {
-                claimed: (name) => {
-                    const resolved = keyResolverRegistry.resolve(name);
+        const keys = keyResolverRegistry ? {
+            claimed: (name: string) => {
+                const resolved = keyResolverRegistry.resolve(name);
 
-                    return resolved.resolver ? resolved.key : undefined;
-                },
-                loads: loads.map(({ load }) => load),
-            } : undefined),
-        );
+                return resolved.resolver ? resolved.key : undefined;
+            },
+            loads: loads.map(({ load }) => load),
+        } : undefined;
+
+        Object.assign(produced, buildSelection(query.fields, relationPaths, keys));
 
         guardSortRelationPaths(query.sorts, this.metadata);
 
@@ -298,10 +303,21 @@ export class PrismaAdapter<
                 { OR: [] };
         }
 
+        let operands : RecordKey[] = [];
+
+        if (hasFieldConditions(query.fields)) {
+            // what the same selection holds without the operands, merged
+            // with the same baseline
+            const plain = buildSelection(stripFieldConditions(query.fields), relationPaths, keys);
+
+            operands = collectOperandKeys(args, base ? mergeArgs(base, plain) : plain);
+        }
+
         return {
             args: args as ARGS,
             pagination: { limit, offset },
             hydrate: createKeyRelationHydrator(loads),
+            operands,
         };
     }
 
@@ -324,10 +340,10 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : Promise<T[]> {
-        const { args, hydrate } = this.execute(query, options);
-        const records = await this.delegate().findMany(args);
+        const output = this.execute(query, options);
+        const records = await this.delegate().findMany(output.args);
 
-        return this.complete<T>(query, records, hydrate, options);
+        return this.complete<T>(query, records, output, options);
     }
 
     /**
@@ -340,7 +356,8 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : Promise<[T[], number]> {
-        const { args, hydrate } = this.execute(query, options);
+        const output = this.execute(query, options);
+        const { args } = output;
         const delegate = this.delegate();
 
         const [records, total] = await Promise.all([
@@ -348,7 +365,7 @@ export class PrismaAdapter<
             delegate.count(args.where ? { where: args.where } : {}),
         ]);
 
-        return [await this.complete<T>(query, records, hydrate, options), total];
+        return [await this.complete<T>(query, records, output, options), total];
     }
 
     /**
@@ -365,24 +382,28 @@ export class PrismaAdapter<
     }
 
     /**
-     * Mount the keys of the key resolvers, then hide what the field
-     * conditions deny.
+     * Mount the keys of the key resolvers, hide what the field conditions
+     * deny, then remove the keys selected only as their operands.
      *
      * @internal
      */
     protected async complete<T>(
         query: IQuery,
         records: T[],
-        hydrate: PrismaAdapterOutput<ARGS>['hydrate'],
+        output: PrismaAdapterOutput<ARGS>,
         options: ExecuteOptions<ARGS>,
     ) : Promise<T[]> {
-        await hydrate(records as Record<string, any>[]);
+        await output.hydrate(records as Record<string, any>[]);
 
         if (!hasFieldConditions(query.fields)) {
             return records;
         }
 
-        return applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
+        const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
+
+        removeRecordKeys(redacted as Record<string, any>[], output.operands);
+
+        return redacted;
     }
 
     protected delegate() : Record<string, any> {

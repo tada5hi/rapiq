@@ -155,14 +155,21 @@ describe('src/adapter/module.ts (runners)', () => {
 
         const rows = await new PrismaAdapter({ model: client.user }).findMany(conditioned);
 
-        expect(rows).toEqual([
-            { id: 1, age: 17 },
-            {
-                id: 2, 
-                age: 18, 
-                email: 'adult@example.com', 
-            },
-        ]);
+        // `age` was selected only for the condition
+        expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'adult@example.com' }]);
+    });
+
+    it('should keep a requested column a condition reads', async () => {
+        const { client } = createRecordingClient([{ age: 17, email: 'minor@example.com' }]);
+
+        const rows = await new PrismaAdapter({ model: client.user }).findMany(new Query({
+            fields: new Fields([
+                new Field('age'),
+                new Field('email', undefined, gte('age', 18)),
+            ]),
+        }));
+
+        expect(rows).toEqual([{ age: 17 }]);
     });
 
     it('should apply the field conditions to the counted rows', async () => {
@@ -174,7 +181,7 @@ describe('src/adapter/module.ts (runners)', () => {
 
         const [rows] = await new PrismaAdapter({ model: client.user }).findManyAndCount(conditioned);
 
-        expect(rows).toEqual([{ id: 1, age: 17 }]);
+        expect(rows).toEqual([{ id: 1 }]);
     });
 
     it('should reject typed for a model object that cannot run', async () => {

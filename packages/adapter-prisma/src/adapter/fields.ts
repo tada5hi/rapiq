@@ -5,9 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { RecordKey } from '@rapiq/adapter-kit';
 import type { IFields } from '@rapiq/core';
 import {
+    Field,
     FieldOperator,
+    Fields,
     ITSELF,
     collectConditionFields,
     toIssuePath,
@@ -241,4 +244,55 @@ export function buildSelection(
     }
 
     return {};
+}
+
+/**
+ * The fields without their conditions: what the query selects when no
+ * operand is force-projected.
+ */
+export function stripFieldConditions(fields: IFields) : IFields {
+    return new Fields(fields.value.map((field) => new Field(field.name, field.operator)));
+}
+
+function levelEntries(level: unknown) : Record<string, unknown> | undefined {
+    if (typeof level !== 'object' || level === null) {
+        return undefined;
+    }
+
+    const { select, include } = level as Record<string, unknown>;
+
+    return (select ?? include) as Record<string, unknown> | undefined;
+}
+
+/**
+ * The keys a selection (`{ select | include }`, a level of `args`)
+ * holds that `plain`, the same selection without the force-projected
+ * condition operands, does not: the columns and relations selected only
+ * for the post-fetch pass of the field conditions (rapiq#830).
+ */
+export function collectOperandKeys(selection: unknown, plain: unknown, scope = '') : RecordKey[] {
+    const entries = levelEntries(selection);
+    const plainEntries = levelEntries(plain);
+
+    if (!entries || !plainEntries) {
+        return [];
+    }
+
+    const output : RecordKey[] = [];
+
+    for (const [key, entry] of Object.entries(entries)) {
+        if (!(key in plainEntries)) {
+            output.push({ scope, key });
+
+            continue;
+        }
+
+        output.push(...collectOperandKeys(
+            entry,
+            plainEntries[key],
+            scope.length > 0 ? `${scope}.${key}` : key,
+        ));
+    }
+
+    return output;
 }
