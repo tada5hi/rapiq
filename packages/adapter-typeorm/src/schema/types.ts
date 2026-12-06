@@ -9,6 +9,7 @@ import type {
     BaseSchemaOptions,
     FieldsOptions,
     FiltersOptions,
+    KeyResolverMap,
     ObjectLiteral,
     PaginationOptions,
     RelationsOptions,
@@ -63,11 +64,10 @@ export type SchemaRegistryWithDataSourceOptions = {
 
 export type AssertSchemaMatchesEntityOptions = {
     /**
-     * The key resolvers of the adapter (one global list may be passed
-     * for every entity). A key table resolver (`keyTableResolver()`)
-     * owned by another entity (`parent`, or inferred from its relation)
-     * is skipped; one without a resolvable owner is checked against
-     * every entity. The names a considered resolver serves (its `keys`,
+     * The key resolvers of the adapter by schema name
+     * (`defineKeyResolvers()`): the key table resolvers
+     * (`keyTableResolver()`) registered under the schema's name are
+     * considered. The names a considered resolver serves (its `keys`,
      * every key below its `prefix`, and the wildcard entry
      * `'<prefix>.*'`) are accepted as fields/filters keys and checked
      * against the schema and the entity; a problem of the resolver is
@@ -76,5 +76,5 @@ export type AssertSchemaMatchesEntityOptions = {
      * entry containing a dot is reported as `<TargetName>.mount:<name>`.
      * Other resolvers are not inspected.
      */
-    keyResolvers?: TypeormKeyResolver[],
+    keyResolvers?: KeyResolverMap<TypeormKeyResolver>,
 };

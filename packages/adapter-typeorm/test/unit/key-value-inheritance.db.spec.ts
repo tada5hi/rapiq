@@ -33,8 +33,9 @@ import {
     PersonSetting,
 } from '../data/entity/person';
 import { createDataSource, createDataSourceOptions } from '../data/factory';
+import { serveKeys, serveKeysOf } from '../data/key-resolvers';
 
-// owned by the parent entity of the hierarchy.
+// rows of every person, a lead included.
 const settings : TypeormKeyTableResolverOptions<PersonSetting> = {
     target: PersonSetting,
     foreignKey: 'personId',
@@ -43,7 +44,7 @@ const settings : TypeormKeyTableResolverOptions<PersonSetting> = {
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
-// owned by the child entity only.
+// rows of a lead only.
 const scores : TypeormKeyTableResolverOptions<LeadScore> = {
     target: LeadScore,
     foreignKey: 'leadId',
@@ -52,7 +53,14 @@ const scores : TypeormKeyTableResolverOptions<LeadScore> = {
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
-const tables = [settings, scores] as TypeormKeyTableResolverOptions[];
+/**
+ * The resolvers by schema: a lead is a person too, so the settings serve
+ * both schemas of the hierarchy.
+ */
+const resolvers = {
+    person: [keyTableResolver(settings)],
+    lead: [keyTableResolver(settings), keyTableResolver(scores)],
+};
 
 function buildQuery(
     relations: string[],
@@ -136,7 +144,10 @@ describe('src/adapter/module.ts (key-value tables of an inheritance hierarchy)',
         queryBuilder: SelectQueryBuilder<T>,
         query: Query,
     ) : Promise<ObjectLiteral[]> {
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: tables.map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            ...serveKeysOf(queryBuilder, [Person, resolvers.person], [Lead, resolvers.lead]),
+        });
         const output = adapter.execute(query);
         const entities = await queryBuilder.getMany();
 
@@ -183,15 +194,14 @@ describe('src/adapter/module.ts (key-value tables of an inheritance hierarchy)',
             .toEqual([[undefined, '10'], [undefined, null]]);
     });
 
-    it('should refuse a source of the parent entity serving a column of a child entity', () => {
-        const shadow : TypeormKeyTableResolverOptions<PersonSetting> = {
-            ...settings,
-            keys: ['company'],
-        };
+    it('should refuse a source serving a column of a child entity it serves when the key is read', () => {
+        const shadow = keyTableResolver<PersonSetting>({ ...settings, keys: ['company'] });
+        const queryBuilder = leads();
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeysOf(queryBuilder, [Person, [shadow]], [Lead, [shadow]]) });
 
         expectAdapterError(
-            () => new TypeormAdapter({ queryBuilder: persons(), keyResolvers: [shadow].map((item) => keyTableResolver(item)) }),
-            'key-value:overlap',
+            () => adapter.execute(buildQuery([], ['name', 'company'])),
+            'key-resolver:overlap',
         );
     });
 
@@ -200,14 +210,14 @@ describe('src/adapter/module.ts (key-value tables of an inheritance hierarchy)',
             defineSchema<ObjectLiteral>({ name: 'lead', fields: { allowed: ['id', 'name', 'locale', 'score'] } }),
             Lead,
             dataSource,
-            { keyResolvers: tables.map((item) => keyTableResolver(item)) },
+            { keyResolvers: resolvers },
         )).not.toThrow();
 
         expect(() => assertSchemaMatchesEntity(
             defineSchema<ObjectLiteral>({ name: 'person', fields: { allowed: ['id', 'name', 'score'] } }),
             Person,
             dataSource,
-            { keyResolvers: tables.map((item) => keyTableResolver(item)) },
+            { keyResolvers: resolvers },
         )).toThrow(SchemaEntityMismatchError);
     });
 });
@@ -246,7 +256,7 @@ describe('src/adapter/key-value/module.ts (a resolver reused across a re-initial
             const queryBuilder = dataSource.getRepository(Person)
                 .createQueryBuilder('person')
                 .orderBy('person.id', 'ASC');
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [resolver] });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [resolver]) });
             const output = adapter.execute(buildQuery([], ['name', 'locale'], eq('locale', 'de')));
             const entities = await queryBuilder.getMany();
 

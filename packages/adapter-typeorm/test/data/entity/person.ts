@@ -49,8 +49,8 @@ export class Lead extends Person {
 }
 
 /**
- * Rows of a person, owned through the many-to-one relation to the
- * parent entity: they serve a lead too.
+ * Rows of a person, joined by a many-to-one relation to the parent
+ * entity: a lead is a person too.
  */
 @Entity()
 export class PersonSetting {

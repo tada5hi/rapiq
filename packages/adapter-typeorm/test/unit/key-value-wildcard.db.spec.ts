@@ -5,9 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, IQuery, ObjectLiteral  } from '@rapiq/core';
+import type { 
+    AdapterError, 
+    ICondition, 
+    IQuery, 
+    ObjectLiteral, 
+} from '@rapiq/core';
 import {
-    AdapterError,
     ErrorCode,
     ITSELF,
     SchemaRegistry,
@@ -35,6 +39,7 @@ import { TypeormAdapter, keyTableResolver } from '../../src';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
 import { createDataSource, createDataSourceOptions } from '../data/factory';
+import { serveKeys } from '../data/key-resolvers';
 
 type LoggedQuery = {
     query: string,
@@ -192,7 +197,7 @@ describe('src/adapter/key-value (wildcard keys)', () => {
         const queryBuilder = build();
         const adapter = new TypeormAdapter({
             queryBuilder,
-            keyResolvers: [internal, custom].map((item) => keyTableResolver(item)),
+            ...serveKeys(queryBuilder, [internal, custom].map((item) => keyTableResolver(item))),
         });
         const output = adapter.execute(query);
 
@@ -291,24 +296,18 @@ describe('src/adapter/key-value (wildcard keys)', () => {
         expect(output.find((entity) => entity.first_name === 'alpha')!.attributes).toEqual({ 'app.theme': 'dark' });
     });
 
-    it('should refuse a prefix named like a relation of the owner holding other rows', () => {
+    it('should refuse a prefix named like a relation of its records holding other rows when it is read', () => {
         // `realm.name` would read as a key below the prefix, never as
         // the relation's column. A prefix named like the relation to its
         // own rows (`attributes`) reads those rows as a map.
-        let error : unknown;
+        const queryBuilder = build();
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            ...serveKeys(queryBuilder, [keyTableResolver({ ...custom, prefix: 'realm' })]),
+        });
 
-        try {
-            // eslint-disable-next-line no-new
-            new TypeormAdapter({
-                queryBuilder: build(),
-                keyResolvers: [keyTableResolver({ ...custom, prefix: 'realm' })],
-            });
-        } catch (e) {
-            error = e;
-        }
-
-        expect(error).toBeInstanceOf(AdapterError);
-        expect((error as AdapterError).feature).toEqual('key-value:overlap');
+        expect(() => adapter.execute(defineQuery<ObjectLiteral>({ fields: ['id', 'realm.name'] })))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
     });
 
     it('should never load a prefix for the default projection', async () => {
@@ -388,9 +387,10 @@ describe('src/adapter/key-value (wildcard keys)', () => {
             let error : unknown;
 
             try {
+                // the parsed query carries its schema.
                 new TypeormAdapter({
                     queryBuilder: build(),
-                    keyResolvers: [internal, custom].map((item) => keyTableResolver(item)),
+                    keyResolvers: { user: [internal, custom].map((item) => keyTableResolver(item)) },
                 }).execute(query);
             } catch (e) {
                 error = e;
@@ -411,7 +411,7 @@ describe('src/adapter/key-value (wildcard keys)', () => {
 
         try {
             const queryBuilder = build();
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [keyTableResolver(custom)] });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [keyTableResolver(custom)]) });
 
             adapter.execute(defineQuery<ObjectLiteral>({ filters: elemMatch('attributes', eq('name', 'department')) }));
 

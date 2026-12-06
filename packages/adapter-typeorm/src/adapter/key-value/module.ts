@@ -11,18 +11,12 @@ import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
 import { AdapterError, collectConditionFields } from '@rapiq/core';
 import type { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import { BaseKeyTableResolver, escapeTableName, isKeyTableResolver } from '@rapiq/adapter-sql';
-import type {
-    DataSource,
-    EntityMetadata,
-    EntityTarget,
-    SelectQueryBuilder,
-} from 'typeorm';
+import type { EntityMetadata, EntityTarget, SelectQueryBuilder } from 'typeorm';
 import { FiltersAdapter } from '../filters';
 import type { TypeormKeyContext, TypeormKeyLoad } from '../keys';
 import { RelationsAdapter } from '../relations';
 import { findKeyValueColumnName, findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from './column';
 import { findRelationPathMetadata } from '../metadata';
-import { expandKeyValueOwner, resolveKeyValueOwner } from './owner';
 import type { TypeormKeyTableResolverOptions } from './types';
 
 /**
@@ -42,23 +36,6 @@ function rootOf(queryBuilder: SelectQueryBuilder<any>) : EntityMetadata | undefi
 }
 
 /**
- * A readable name of an entity target, for an error message.
- */
-function nameOfTarget(target: EntityTarget<any>) : string {
-    if (typeof target === 'function') {
-        return target.name;
-    }
-
-    if (typeof target === 'string') {
-        return target;
-    }
-
-    const { options } = target as { options?: { name?: string } };
-
-    return options?.name ?? 'an entity schema';
-}
-
-/**
  * A load of a key table resolver of `@rapiq/adapter-typeorm`.
  */
 type TypeormKeyTableLoad = TypeormKeyLoad & KeyValueLoad;
@@ -72,91 +49,21 @@ export class TypeormKeyTableResolver<
 > extends BaseKeyTableResolver<TypeormKeyContext, TypeormKeyTableLoad, ROW> {
     readonly target: EntityTarget<ROW>;
 
-    readonly parent: EntityTarget<any> | undefined;
-
     readonly reference: string | undefined;
-
-    /**
-     * The owner and the entities inheriting from it, per metadata
-     * collection of a data source: `initialize()` builds a new one, so
-     * a re-initialized data source resolves its owners again.
-     */
-    protected owners: WeakMap<readonly EntityMetadata[], EntityMetadata[]>;
 
     constructor(options: TypeormKeyTableResolverOptions<ROW>) {
         super(defineKeyValueSource(options), options.foreignKey);
 
         this.target = options.target;
-        this.parent = options.parent;
         this.reference = options.reference;
-        this.owners = new WeakMap();
-    }
-
-    /**
-     * The entity owning the rows on `connection`: `parent` when set,
-     * else the target of the many-to-one relation of `target` joined on
-     * `foreignKey`. A resolver resolving neither is a configuration
-     * fault (`featureUnsupported('key-value:owner')`): without an owner
-     * it would claim its keys on every root.
-     */
-    ownerOf(connection: DataSource) : EntityMetadata {
-        return this.ownersOn(connection)[0] as EntityMetadata;
-    }
-
-    /**
-     * The owner and every entity inheriting from it, resolved once per
-     * metadata collection of the data source.
-     *
-     * @internal
-     */
-    protected ownersOn(connection: DataSource) : EntityMetadata[] {
-        // typeorm replaces the collection with new metadata objects on
-        // initialize(), and serves() compares entities by identity.
-        let owners = this.owners.get(connection.entityMetadatas);
-
-        if (!owners) {
-            const owner = resolveKeyValueOwner(connection, this);
-
-            if (!owner) {
-                throw AdapterError.featureUnsupported(
-                    'key-value:owner',
-                    `The key table resolver of ${nameOfTarget(this.target)} has no owner: ` +
-                    `${this.foreignKey} is the join column of no many-to-one relation, so declare its parent.`,
-                );
-            }
-
-            owners = expandKeyValueOwner(connection, owner);
-            this.owners.set(connection.entityMetadatas, owners);
-        }
-
-        return owners;
-    }
-
-    /**
-     * Whether the rows hang off the entities `scope` reaches: the owner
-     * or an entity inheriting from it. Without root metadata, the root
-     * only.
-     */
-    serves(scope: string, context: TypeormKeyContext) : boolean {
-        const root = rootOf(context.queryBuilder);
-
-        if (!root) {
-            return scope.length === 0;
-        }
-
-        const entity = findRelationPathMetadata(root, scope);
-
-        return !!entity && this.ownersOn(context.queryBuilder.connection).includes(entity);
     }
 
     /**
      * Check the resolver against the builder's metadata when the adapter
      * is constructed: a `foreignKey` must be a column property of the
-     * target, not a relation, and neither it nor `keyColumn` or
-     * `valueColumn` may be an embedded path; the owner must resolve; a
-     * resolver without `reference` correlates on its owner's single
-     * primary column. Then the overlap with the other key table
-     * resolvers and with the names the owner stores itself.
+     * target, not a relation, and neither it nor `keyColumn`,
+     * `valueColumn` or `reference` may be an embedded path. Then the
+     * overlap with the other key table resolvers of its schema.
      */
     override validate(resolvers: readonly IKeyResolver<TypeormKeyContext, any, any, any>[], context: TypeormKeyContext) : void {
         const { connection } = context.queryBuilder;
@@ -186,62 +93,34 @@ export class TypeormKeyTableResolver<
 
         assertReference(this.reference);
 
-        const owner = this.ownerOf(connection);
-
-        if (!this.reference) {
-            if (owner.primaryColumns.length !== 1) {
-                throw AdapterError.featureUnsupported('key-value:composite-key');
-            }
-
-            assertReference(owner.primaryColumns[0]!.propertyPath);
-        }
-
-        super.validate(resolvers, context);
+        super.validate(resolvers);
     }
 
     /**
-     * The owner and the entities inheriting from it.
+     * `reference`, else the single primary column of the entity at the
+     * context's path. Without metadata of that entity, `reference` is
+     * required (`featureUnsupported('key-value:reference')`).
      */
-    protected ownersOf(context: TypeormKeyContext) : unknown[] {
-        return this.ownersOn(context.queryBuilder.connection);
-    }
-
-    /**
-     * The columns and relations of an owner. A relation to the target
-     * holds the resolver's own rows: a prefix named like it reads those
-     * very rows as a map, so that one name is left to the prefix.
-     */
-    protected override ownedNames(owner: unknown, context: TypeormKeyContext) : string[] {
-        const metadata = owner as EntityMetadata;
-        const { connection } = context.queryBuilder;
-        const target = connection.hasMetadata(this.target) ? connection.getMetadata(this.target) : undefined;
-        const { prefix } = this.source.mount;
-
-        return [
-            ...metadata.columns.map((column) => column.propertyPath),
-            ...metadata.relations
-                .filter((relation) => relation.propertyName !== prefix || relation.inverseEntityMetadata !== target)
-                .map((relation) => relation.propertyName),
-        ];
-    }
-
-    /**
-     * `reference`, else the single primary column of the owner.
-     */
-    protected referenceOf(_scope: string, context: TypeormKeyContext) : string {
+    protected referenceOf(context: TypeormKeyContext) : string {
         if (this.reference) {
-            assertReference(this.reference);
-
             return this.reference;
         }
 
-        const owner = this.ownerOf(context.queryBuilder.connection);
+        const root = rootOf(context.queryBuilder);
+        const entity = root ? findRelationPathMetadata(root, context.path) : undefined;
 
-        if (owner.primaryColumns.length !== 1) {
+        if (!entity) {
+            throw AdapterError.featureUnsupported(
+                'key-value:reference',
+                'A key table resolver serving records without entity metadata needs a reference.',
+            );
+        }
+
+        if (entity.primaryColumns.length !== 1) {
             throw AdapterError.featureUnsupported('key-value:composite-key');
         }
 
-        const reference = owner.primaryColumns[0]!.propertyPath;
+        const reference = entity.primaryColumns[0]!.propertyPath;
 
         assertReference(reference);
 
@@ -278,13 +157,13 @@ export class TypeormKeyTableResolver<
      * discriminator values (its own and its children's), the restriction
      * typeorm adds to the `hydrate` query of that entity.
      */
-    protected override applyRowConditions(scope: FiltersBaseAdapter, alias: string, context: TypeormKeyContext) : void {
+    protected override applyRowConditions(rows: FiltersBaseAdapter, alias: string, context: TypeormKeyContext) : void {
         const metadata = this.metadata(context);
         const { deleteDateColumn, discriminatorColumn } = metadata;
         const { escapeField } = context;
 
         if (deleteDateColumn && !context.queryBuilder.expressionMap.withDeleted) {
-            scope.whereRaw(`${alias}.${escapeField(deleteDateColumn.databaseName)} IS NULL`);
+            rows.whereRaw(`${alias}.${escapeField(deleteDateColumn.databaseName)} IS NULL`);
         }
 
         if (!discriminatorColumn || !metadata.parentEntityMetadata) {
@@ -298,41 +177,38 @@ export class TypeormKeyTableResolver<
             metadata.discriminatorValue,
         ];
 
-        scope.whereRaw(
-            `${alias}.${escapeField(discriminatorColumn.databaseName)} IN (${scope.buildParamsPlaceholders(values).join(', ')})`,
+        rows.whereRaw(
+            `${alias}.${escapeField(discriminatorColumn.databaseName)} IN (${rows.buildParamsPlaceholders(values).join(', ')})`,
             ...values,
         );
     }
 
     /**
-     * One query per selection over the target entity
+     * One query over the target entity
      * (`foreignKey IN (ids)`), on the builder's connection and query
      * runner, so the loads join the caller's transaction. The query is
      * built right away, so a resolver `condition` the dialect cannot
      * express (`regex` on sqlite, say) is refused by `execute()` rather
      * than by `hydrate()`.
      */
-    protected buildLoads(selections: KeyValueSelection[], context: TypeormKeyContext) : TypeormKeyTableLoad[] {
+    protected buildLoad(selection: KeyValueSelection, context: TypeormKeyContext) : TypeormKeyTableLoad {
         // read at execute(), like the filters' soft-delete clause: a
         // later withDeleted() call must not make the loads disagree with
         // them.
         const { withDeleted } = context.queryBuilder.expressionMap;
+        const reference = this.referenceOf(context);
+        const { queryBuilder, foreignKey } = this.buildRowQuery(context, selection, withDeleted);
 
-        return selections.map((selection) => {
-            const { queryBuilder, foreignKey } = this.buildRowQuery(context, selection, withDeleted);
-
-            return {
-                scope: selection.scope,
-                reference: this.referenceOf(selection.scope, context),
-                names: selection.names,
-                selection,
-                // an array parameter stays bound on every driver; sqlite
-                // inlines a single numeric one.
-                fetch: (referenceIds) => queryBuilder.clone()
-                    .andWhere(`${foreignKey} IN (:...kv_ids)`, { kv_ids: referenceIds })
-                    .getMany(),
-            };
-        });
+        return {
+            reference,
+            names: selection.names,
+            selection,
+            // an array parameter stays bound on every driver; sqlite
+            // inlines a single numeric one.
+            fetch: (referenceIds) => queryBuilder.clone()
+                .andWhere(`${foreignKey} IN (:...kv_ids)`, { kv_ids: referenceIds })
+                .getMany(),
+        };
     }
 
     /**
@@ -386,12 +262,12 @@ export class TypeormKeyTableResolver<
 
         // fields are properties of the target, rendered as its columns.
         const filters = new FiltersAdapter(queryBuilder, new RelationsAdapter(queryBuilder));
-        const scope = this.createScope(filters, alias, { ...filters.keyContext(), queryBuilder });
+        const rows = this.createRowFilters(filters, alias, { ...filters.keyContext(), queryBuilder });
 
-        this.whereRows(scope, selection);
-        scope.execute();
+        this.whereRows(rows, selection);
+        rows.execute();
 
-        return { queryBuilder, foreignKey: scope.buildField(this.foreignKey) };
+        return { queryBuilder, foreignKey: rows.buildField(this.foreignKey) };
     }
 }
 
@@ -402,21 +278,23 @@ export class TypeormKeyTableResolver<
  */
 export function isTypeormKeyTableResolver(input: unknown) : input is TypeormKeyTableResolver {
     return isKeyTableResolver(input) &&
-        typeof (input as Partial<TypeormKeyTableResolver>).ownerOf === 'function';
+        typeof (input as Partial<TypeormKeyTableResolver>).target !== 'undefined';
 }
 
 /**
  * Serve keys from the `(name, value)` rows of an entity: the flat names
  * `keys` (`locale`, a requested name without a row mounts `null`) or
  * every key below the wildcard `prefix` (`attributes` for
- * `'attributes.*'`, mounted as a map), on every entity of its owner a
- * query reaches: the root and each joined relation path whose entity is
- * the owner or inherits from it (`user.locale`). The owner is `parent`,
- * else the target of the many-to-one relation of `target` joined on
- * `foreignKey`; a resolver resolving neither is refused when the
- * adapter is constructed. A filter on a served key renders as a
- * correlated `exists` (`eq`, `ne`, `in`, `nin` and null checks), a
- * selected one is loaded by `hydrate()`.
+ * `'attributes.*'`, mounted as a map), on every entity of the schema it
+ * is registered under (`defineKeyResolvers()`) a query reaches: the
+ * root of a query on it and each relation path reaching it
+ * (`user.locale`). `foreignKey` holds the `reference` of the entity a
+ * row hangs off, by default its single primary column. An entity
+ * inheriting from another (single-table inheritance) has a schema of
+ * its own: register the resolver under each schema whose records it
+ * serves (`{ person: [settings], lead: [settings] }`). A filter on a
+ * served key renders as a correlated `exists` (`eq`, `ne`, `in`, `nin`
+ * and null checks), a selected one is loaded by `hydrate()`.
  */
 export function keyTableResolver<ROW extends ObjectLiteral = ObjectLiteral>(
     options: TypeormKeyTableResolverOptions<ROW>,

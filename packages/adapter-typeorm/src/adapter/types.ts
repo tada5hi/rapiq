@@ -5,7 +5,7 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral } from '@rapiq/core';
+import type { KeyResolverMap, ObjectLiteral, SchemaRegistry } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import type { TypeormKeyResolver } from './keys';
@@ -65,16 +65,28 @@ export type TypeormAdapterOptions = {
     relations?: RelationsAdapterOptions,
     /**
      * Serve keys that are no columns of the entity (`keyTableResolver()`
-     * for `(name, value)` rows of another entity), at the root and on
-     * every joined relation whose entity owns them: a filter on a
-     * claimed key renders the resolver's fragment (a correlated
-     * `exists`), a selected one is loaded by `hydrate`, a sort, group or
-     * aggregate on one is refused. A key table resolver of an owner the
-     * query never reaches is ignored; two serving one name of one owner,
-     * or one serving a name its owner stores itself, are refused at
-     * construction.
+     * for `(name, value)` rows of another entity), by the name of the
+     * schema whose records they serve (`defineKeyResolvers()`), on every
+     * entity of that schema a query reaches: a filter on a claimed key
+     * renders the resolver's fragment (a correlated `exists`), a
+     * selected one is loaded by `hydrate`, a sort, group or aggregate on
+     * one is refused. Two key table resolvers serving one name of one
+     * schema are refused at construction, a resolver claiming a column
+     * or a relation of the entity when the key is read.
      */
-    keyResolvers?: TypeormKeyResolver[],
+    keyResolvers?: KeyResolverMap<TypeormKeyResolver>,
+
+    /**
+     * The name of the schema of the builder's root entity and the
+     * registry the schemas of its relations resolve through, for a query
+     * built by hand: a parsed query carries the schema it was parsed
+     * against (`readQuerySchema()`). Without either, no key resolver
+     * serves a key and a key one of them would claim is refused
+     * (`featureUnsupported('key-resolver:schema')`).
+     */
+    schema?: string,
+
+    registry?: SchemaRegistry,
 };
 
 export type TypeormAdapterOutput = {

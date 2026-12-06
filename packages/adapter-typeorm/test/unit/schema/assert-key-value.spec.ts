@@ -31,8 +31,6 @@ function createTable(
     return {
         target: UserAttribute,
         foreignKey: 'userId',
-        // declared: a broken foreignKey would leave no owner to infer.
-        parent: User,
         condition: eq('kind', 'internal'),
         keys: ['clientId', 'tokenUrl'],
         decode: (row) => row.value,
@@ -66,7 +64,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
     ) => () => assertSchemaMatchesEntity(
         defineSchema({ name: 'user', ...options }),
         dataSource.getMetadata(User),
-        { keyResolvers: keyValueTables?.map((item) => keyTableResolver(item)) },
+        { keyResolvers: { user: (keyValueTables ?? []).map((item) => keyTableResolver(item)) } },
     );
 
     it('should accept served names in fields and filters only with the table', () => {
@@ -89,7 +87,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             schema,
             User,
             dataSource,
-            { keyResolvers: [createTable()].map((item) => keyTableResolver(item)) },
+            { keyResolvers: { user: [keyTableResolver(createTable())] } },
         )).not.toThrow();
     });
 
@@ -168,7 +166,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             .toEqual(['UserAttribute.nope']);
     });
 
-    it('should report an unknown parent key, and refuse a resolver without keys or prefix', () => {
+    it('should report an unknown reference, and refuse a resolver without keys or prefix', () => {
         expect(grabKeys(run({}, [createTable({ reference: 'nope' })])))
             .toEqual(['User.nope']);
         expect(() => keyTableResolver(createTable({ keys: undefined }))).toThrow(AdapterError);
@@ -207,23 +205,25 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             defineSchema({ name: 'account' }),
             accounts.getMetadata(Account),
             {
-                keyResolvers: [{
-                    target: AccountFlag,
-                    foreignKey: 'account',
-                    keys: ['color'],
-                    decode: (row: ObjectLiteral) => row.value,
-                    encode: (operand: unknown) => ({ value: String(operand) }),
-                }].map((item) => keyTableResolver(item)),
+                keyResolvers: {
+                    account: [keyTableResolver({
+                        target: AccountFlag,
+                        foreignKey: 'account',
+                        keys: ['color'],
+                        decode: (row: ObjectLiteral) => row.value,
+                        encode: (operand: unknown) => ({ value: String(operand) }),
+                    })],
+                },
             },
         ))).toEqual(['AccountFlag.account']);
     });
 
-    it('should report a parent key inside an embedded', () => {
+    it('should report a reference inside an embedded', () => {
         expect(grabKeys(run({}, [createTable({ reference: 'profile.firstName' })])))
             .toEqual(['User.reference']);
     });
 
-    it('should report an inferred parent key inside an embedded', async () => {
+    it('should report a default reference inside an embedded', async () => {
         const badges = await createUnconnectedDataSource({
             type: 'better-sqlite3',
             database: ':memory:',
@@ -234,14 +234,15 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             defineSchema({ name: 'badge' }),
             badges.getMetadata(Badge),
             {
-                keyResolvers: [{
-                    target: AccountSecret,
-                    foreignKey: 'accountCode',
-                    parent: Badge,
-                    keys: ['apiKey'],
-                    decode: (row: ObjectLiteral) => row.value,
-                    encode: (operand: unknown) => ({ value: String(operand) }),
-                }].map((item) => keyTableResolver(item)),
+                keyResolvers: {
+                    badge: [keyTableResolver({
+                        target: AccountSecret,
+                        foreignKey: 'accountCode',
+                        keys: ['apiKey'],
+                        decode: (row: ObjectLiteral) => row.value,
+                        encode: (operand: unknown) => ({ value: String(operand) }),
+                    })],
+                },
             },
         ))).toEqual(['Badge.reference']);
     });

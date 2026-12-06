@@ -28,6 +28,7 @@ import type {
     DataSourceOptions,
     Logger,
     QueryRunner,
+    SelectQueryBuilder,
 } from 'typeorm';
 import type { TypeormKeyTableResolverOptions } from '../../src';
 import { TypeormAdapter, keyTableResolver } from '../../src';
@@ -49,6 +50,7 @@ import { Parcel, Shipment } from '../data/entity/shipment';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
 import { createDataSource, createDataSourceOptions, createUnconnectedDataSource } from '../data/factory';
+import { serveKeys, serveKeysOf } from '../data/key-resolvers';
 
 type HydratedUser = User & {
     clientId?: string | null,
@@ -108,7 +110,6 @@ const custom : TypeormKeyTableResolverOptions<UserAttribute> = {
 const setting : TypeormKeyTableResolverOptions<AccountSetting> = {
     target: AccountSetting,
     foreignKey: 'accountCode',
-    parent: Account,
     reference: 'code',
     keys: ['color'],
     decode: (row) => row.value,
@@ -306,7 +307,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         tables: TypeormKeyTableResolverOptions<UserAttribute>[] = [internal],
     ) => {
         const queryBuilder = build();
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: tables.map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, tables.map((item) => keyTableResolver(item))) });
         const output = adapter.execute(query);
         const entities = await queryBuilder.getMany();
 
@@ -431,7 +432,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
     it('should hydrate exactly the paged entities and keep the total', async () => {
         const queryBuilder = build();
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [internal].map((item) => keyTableResolver(item))) });
         const output = adapter.execute(defineQuery<ObjectLiteral>({
             fields: ['first_name', 'clientId', 'tokenUrl'],
             pagination: { limit: 2, offset: 1 },
@@ -475,7 +476,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
     it('should not query anything for no entities', async () => {
         const queryBuilder = build();
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [internal].map((item) => keyTableResolver(item))) });
         const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['clientId'] }));
 
         logger.queries = [];
@@ -512,7 +513,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             const queryBuilder = manager.getRepository(User)
                 .createQueryBuilder('user')
                 .where('user.id = :id', { id: beta.id });
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [internal].map((item) => keyTableResolver(item))) });
             const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['tokenUrl'] }));
             const entities = await queryBuilder.getMany();
 
@@ -527,7 +528,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         });
     });
 
-    describe('parent key differing from its column', () => {
+    describe('reference differing from its column', () => {
         const buildAccounts = () => dataSource.getRepository(Account)
             .createQueryBuilder('account')
             .where('account.code IN (:...codes)', { codes: ['acme', 'zeta'] })
@@ -535,7 +536,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
         it('should filter on the stored parent column', async () => {
             const queryBuilder = buildAccounts();
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [setting].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [setting].map((item) => keyTableResolver(item))) });
 
             adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('color', 'blue') }));
 
@@ -544,9 +545,9 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             expect(entities.map((entity) => entity.label)).toEqual(['Zeta']);
         });
 
-        it('should add the parent key for the load and strip it again', async () => {
+        it('should add the reference for the load and strip it again', async () => {
             const queryBuilder = buildAccounts();
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [setting].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [setting].map((item) => keyTableResolver(item))) });
             const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['label', 'color'] }));
             const entities = await queryBuilder.getMany();
 
@@ -558,11 +559,11 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             ]);
         });
 
-        it('should select a select: false parent key under an alias-wide select', async () => {
+        it('should select a select: false reference under an alias-wide select', async () => {
             const queryBuilder = dataSource.getRepository(Vault)
                 .createQueryBuilder('vault')
                 .orderBy('vault.label', 'ASC');
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [{ ...setting, parent: Vault }].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [keyTableResolver(setting)]) });
             const output = adapter.execute(defineQuery<ObjectLiteral>({}));
             const entities = await queryBuilder.getMany();
 
@@ -584,8 +585,9 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         });
 
         describe('of an included relation', () => {
-            const vault = { ...setting, parent: Vault };
-            const vaultKey = { ...setting, parent: VaultKey };
+            // the settings of a vault, or of a vault key, both keyed by
+            // their code like an account's.
+            const vault = (queryBuilder: SelectQueryBuilder<any>) => serveKeysOf(queryBuilder, [Vault, [keyTableResolver(setting)]]);
 
             const buildVaultKeys = () => dataSource.getRepository(VaultKey)
                 .createQueryBuilder('vaultKey')
@@ -600,13 +602,13 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 .filter((key) => key !== 'id')
                 .map((key) => [key, (entity.vault as ObjectLiteral)[key]]));
 
-            it('should select a select: false parent key under the alias-wide select of the join', async () => {
+            it('should select a select: false reference under the alias-wide select of the join', async () => {
                 // without fields the caller's select is kept; a root
                 // column replaces it. Either way the relation is
                 // selected whole.
                 for (const fields of [[], ['label']]) {
                     const queryBuilder = buildVaultKeys();
-                    const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [keyTableResolver(vault)] });
+                    const adapter = new TypeormAdapter({ queryBuilder, ...vault(queryBuilder) });
                     const output = adapter.execute(buildQuery(fields));
                     const entities = await queryBuilder.getMany();
 
@@ -621,7 +623,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 }
             });
 
-            it('should keep a hidden parent key the onJoin hook of the relation selects', async () => {
+            it('should keep a hidden reference the onJoin hook of the relation selects', async () => {
                 // without fields the caller's select is kept; a root
                 // column replaces it.
                 for (const fields of [[], ['label']]) {
@@ -639,7 +641,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                                 builder.addSelect(`${alias}.code`);
                             },
                         },
-                        keyResolvers: [keyTableResolver(vault)],
+                        ...vault(queryBuilder),
                     });
                     const output = adapter.execute(buildQuery(fields));
                     const entities = await queryBuilder.getMany();
@@ -656,9 +658,12 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 }
             });
 
-            it('should strip the hidden parent key of the relation when the root appends one of its name', async () => {
+            it('should strip the hidden reference of the relation when the root appends one of its name', async () => {
                 const queryBuilder = buildVaultKeys();
-                const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [vaultKey, vault].map((item) => keyTableResolver(item)) });
+                const adapter = new TypeormAdapter({
+                    queryBuilder,
+                    ...serveKeysOf(queryBuilder, [VaultKey, [keyTableResolver(setting)]], [Vault, [keyTableResolver(setting)]]),
+                });
                 const output = adapter.execute(buildQuery(['label', 'color']));
                 const entities = await queryBuilder.getMany();
 
@@ -677,12 +682,12 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 ]);
             });
 
-            it('should keep the hidden parent key on an entity the root selecting its name shares', async () => {
+            it('should keep the hidden reference on an entity the root selecting its name shares', async () => {
                 // a caller sharing an entity between the root and the
                 // relation (an identity map, say): the root reads its
                 // visible `code` on its own.
                 const queryBuilder = buildVaultKeys();
-                const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [keyTableResolver(vault)] });
+                const adapter = new TypeormAdapter({ queryBuilder, ...vault(queryBuilder) });
                 const output = adapter.execute(buildQuery([]));
                 const entities = await queryBuilder.getMany();
                 const one = entities[0]!;
@@ -695,9 +700,9 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             });
         });
 
-        it('should keep a requested parent key', async () => {
+        it('should keep a requested reference', async () => {
             const queryBuilder = buildAccounts();
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [setting].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [setting].map((item) => keyTableResolver(item))) });
             const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['code', 'color'] }));
             const entities = await queryBuilder.getMany();
 
@@ -714,7 +719,6 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         const secret : TypeormKeyTableResolverOptions<AccountSecret> = {
             target: AccountSecret,
             foreignKey: 'accountCode',
-            parent: Account,
             reference: 'code',
             condition: eq('scope', null),
             keys: ['apiKey'],
@@ -729,7 +733,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
         it('should hydrate a select: false value column of a null-scoped row', async () => {
             const queryBuilder = buildAccounts();
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [secret].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [secret].map((item) => keyTableResolver(item))) });
             const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['label', 'apiKey'] }));
             const entities = await queryBuilder.getMany();
 
@@ -744,7 +748,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         it('should filter on a null descriptor equality as is null', async () => {
             const labels = async (condition: string | null) => {
                 const queryBuilder = buildAccounts();
-                const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [secret].map((item) => keyTableResolver(item)) });
+                const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [secret].map((item) => keyTableResolver(item))) });
 
                 adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('apiKey', condition) }));
 
@@ -758,7 +762,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
         const readAndFilter = async (table: TypeormKeyTableResolverOptions<AccountSecret>, value: string) => {
             const queryBuilder = buildAccounts();
-            const output = new TypeormAdapter({ queryBuilder, keyResolvers: [table].map((item) => keyTableResolver(item)) })
+            const output = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [table].map((item) => keyTableResolver(item))) })
                 .execute(defineQuery<ObjectLiteral>({ fields: ['label', 'apiKey'] }));
             const entities = await queryBuilder.getMany();
 
@@ -766,7 +770,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
             const filtered = buildAccounts();
 
-            new TypeormAdapter({ queryBuilder: filtered, keyResolvers: [table].map((item) => keyTableResolver(item)) })
+            new TypeormAdapter({ queryBuilder: filtered, ...serveKeys(filtered, [table].map((item) => keyTableResolver(item))) })
                 .execute(defineQuery<ObjectLiteral>({ filters: eq('apiKey', value) }));
 
             return {
@@ -806,7 +810,6 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         const entry : TypeormKeyTableResolverOptions<AccountPublicEntry> = {
             target: AccountPublicEntry,
             foreignKey: 'accountCode',
-            parent: Account,
             reference: 'code',
             keys: ['motto'],
             decode: (row) => row.value,
@@ -822,7 +825,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             const labels = async (value: string | null) => {
                 const queryBuilder = buildAccounts();
 
-                new TypeormAdapter({ queryBuilder, keyResolvers: [entry].map((item) => keyTableResolver(item)) })
+                new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [entry].map((item) => keyTableResolver(item))) })
                     .execute(defineQuery<ObjectLiteral>({ filters: eq('motto', value) }));
 
                 return (await queryBuilder.getMany()).map((entity) => entity.label);
@@ -835,7 +838,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
         it('should hydrate only the rows of the target child entity', async () => {
             const queryBuilder = buildAccounts();
-            const output = new TypeormAdapter({ queryBuilder, keyResolvers: [entry].map((item) => keyTableResolver(item)) })
+            const output = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [entry].map((item) => keyTableResolver(item))) })
                 .execute(defineQuery<ObjectLiteral>({ fields: ['label', 'motto'] }));
             const entities = await queryBuilder.getMany();
 
@@ -857,7 +860,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             condition: Parameters<typeof eq>[1] | null,
             queryBuilder = buildAccounts(),
         ) => {
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [setting].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [setting].map((item) => keyTableResolver(item))) });
 
             adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('color', condition) }));
 
@@ -874,7 +877,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
 
         it('should not hydrate a soft-deleted row', async () => {
             const queryBuilder = buildAccounts();
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [setting].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [setting].map((item) => keyTableResolver(item))) });
             const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['label', 'color'] }));
             const entities = await queryBuilder.getMany();
 
@@ -891,7 +894,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             // the filters rendered their soft-delete clause at execute(): a
             // later withDeleted() must not make hydrate() read other rows.
             const queryBuilder = buildAccounts();
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [setting].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [setting].map((item) => keyTableResolver(item))) });
             const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['label', 'color'] }));
 
             queryBuilder.withDeleted();
@@ -911,7 +914,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             expect(await labels('gray', buildAccounts().withDeleted())).toEqual(['Omega']);
 
             const queryBuilder = buildAccounts().withDeleted();
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [setting].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [setting].map((item) => keyTableResolver(item))) });
             const output = adapter.execute(defineQuery<ObjectLiteral>({ fields: ['color'] }));
             const entities = await queryBuilder.getMany();
 
@@ -925,9 +928,9 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         });
     });
 
-    it('should add the parent key to a caller-owned select and strip it again', async () => {
+    it('should add the reference to a caller-owned select and strip it again', async () => {
         const queryBuilder = build().select(['user.first_name']);
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [internal].map((item) => keyTableResolver(item))) });
         const output = adapter.execute(defineQuery<ObjectLiteral>({}));
         const entities = await queryBuilder.getMany() as HydratedUser[];
 
@@ -943,9 +946,9 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         }
     });
 
-    it('should keep stripping an added parent key when the adapter executes again', async () => {
+    it('should keep stripping an added reference when the adapter executes again', async () => {
         const queryBuilder = build().select(['user.first_name']);
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [internal].map((item) => keyTableResolver(item))) });
 
         for (let i = 0; i < 2; i++) {
             const output = adapter.execute(defineQuery<ObjectLiteral>({}));
@@ -959,9 +962,9 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         }
     });
 
-    it('should keep a parent key the caller selects after the adapter added it', async () => {
+    it('should keep a reference the caller selects after the adapter added it', async () => {
         const queryBuilder = build().select(['user.first_name']);
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [internal].map((item) => keyTableResolver(item))) });
 
         const read = async () => {
             const output = adapter.execute(defineQuery<ObjectLiteral>({}));
@@ -978,7 +981,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             added.map(() => ['clientId', 'first_name', 'tokenUrl']),
         );
 
-        // the caller replaces the select, the parent key included.
+        // the caller replaces the select, the reference included.
         queryBuilder.select(['user.first_name', 'user.id']);
 
         const selected = await read();
@@ -991,9 +994,9 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
     });
 
     it('should hydrate the served field next to a joined include while paging', async () => {
-        // a deterministic page: order by the parent key (seeded in name order).
+        // a deterministic page: order by the reference (seeded in name order).
         const queryBuilder = build().orderBy('user.id', 'ASC');
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [internal].map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [internal].map((item) => keyTableResolver(item))) });
         const output = adapter.execute(defineQuery<ObjectLiteral>({
             fields: ['clientId'],
             relations: ['realm'],
@@ -1027,14 +1030,14 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         expect(sideQueries()[0]!.parameters).not.toContain('clientId');
     });
 
-    it('should refuse a parent key inside an embedded', () => {
+    it('should refuse a reference inside an embedded', () => {
         let error : unknown;
 
         try {
             // eslint-disable-next-line no-new
             new TypeormAdapter({
                 queryBuilder: build(),
-                keyResolvers: [{ ...internal, reference: 'profile.firstName' }].map((item) => keyTableResolver(item)),
+                keyResolvers: { user: [keyTableResolver({ ...internal, reference: 'profile.firstName' })] },
             });
         } catch (e) {
             error = e;
@@ -1044,32 +1047,20 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         expect((error as { feature?: string }).feature).toEqual('key-value:embedded-reference');
     });
 
-    it('should refuse a root with a composite primary key without reference', async () => {
+    it('should refuse a key of records with a composite primary key without reference when it is read', async () => {
         const unconnected = await createUnconnectedDataSource({
             type: 'better-sqlite3',
             database: ':memory:',
             entities: [Shipment, Parcel],
         });
+        const queryBuilder = unconnected.getRepository(Shipment).createQueryBuilder('shipment');
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            ...serveKeys(queryBuilder, [keyTableResolver({ ...internal, target: Parcel } as TypeormKeyTableResolverOptions)]),
+        });
 
-        let error : unknown;
-
-        try {
-            // eslint-disable-next-line no-new
-            new TypeormAdapter({
-                queryBuilder: unconnected.getRepository(Shipment).createQueryBuilder('shipment'),
-                keyResolvers: [{
-                    ...internal, 
-                    target: Parcel, 
-                    parent: Shipment, 
-                } as TypeormKeyTableResolverOptions].map((item) => keyTableResolver(item)),
-            });
-        } catch (e) {
-            error = e;
-        }
-
-        expect(isBaseError(error)).toBe(true);
-        expect((error as { code?: string }).code).toEqual(ErrorCode.FEATURE_UNSUPPORTED);
-        expect((error as { feature?: string }).feature).toEqual('key-value:composite-key');
+        expect(() => adapter.execute(defineQuery<ObjectLiteral>({ fields: ['clientId'] })))
+            .toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED, feature: 'key-value:composite-key' }));
     });
 
     it('should refuse a foreign key that is a relation, not a column property', async () => {
@@ -1082,7 +1073,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
         const attempt = (queryBuilder: () => unknown, table: TypeormKeyTableResolverOptions) => {
             try {
                 // eslint-disable-next-line no-new
-                new TypeormAdapter({ queryBuilder: queryBuilder() as any, keyResolvers: [table].map((item) => keyTableResolver(item)) });
+                new TypeormAdapter({ queryBuilder: queryBuilder() as any, keyResolvers: { record: [keyTableResolver(table)] } });
             } catch (e) {
                 return e;
             }
@@ -1122,7 +1113,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             // eslint-disable-next-line no-new
             new TypeormAdapter({
                 queryBuilder: build(),
-                keyResolvers: [{ ...internal, keyColumn: 'user' }].map((item) => keyTableResolver(item)),
+                keyResolvers: { user: [keyTableResolver({ ...internal, keyColumn: 'user' })] },
             });
         } catch (e) {
             error = e;
@@ -1140,7 +1131,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                 // eslint-disable-next-line no-new
                 new TypeormAdapter({
                     queryBuilder: build(),
-                    keyResolvers: [{ ...internal, [property]: 'meta.parentId' }].map((item) => keyTableResolver(item)),
+                    keyResolvers: { user: [keyTableResolver({ ...internal, [property]: 'meta.parentId' })] },
                 });
             } catch (e) {
                 error = e;
