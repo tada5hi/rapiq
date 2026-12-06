@@ -397,6 +397,23 @@ describe('custom key resolvers (typeorm)', () => {
         expect(service.calls).toHaveLength(1);
     });
 
+    it('selects the root primary key when the fieldset narrows the root to a key and picks only relation columns', async () => {
+        const expected = customKeyResolverData.users.map((user) => ({
+            revision: REVISION,
+            realm: user.realm_id === null ? null : { name: `realm-${user.realm_id}` },
+        }));
+        const query = defineQuery({ fields: ['revision', 'realm.name'] });
+
+        expect(await execute('users', query, createKeyResolvers(createWeatherService()))).toEqual(expected);
+
+        const adapter = new TypeormAdapter({
+            queryBuilder: createQueryBuilder('users'),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+        });
+
+        expect(JSON.parse(JSON.stringify(await adapter.findMany(query)))).toEqual(expected);
+    });
+
     it('hydrates the same entities again, leaving no appended key', async () => {
         const service = createWeatherService();
         const queryBuilder = createQueryBuilder('items');

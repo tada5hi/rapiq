@@ -385,6 +385,8 @@ describe('custom key resolvers (sql)', () => {
 
         expect(() => users.execute(defineQuery({ fields: ['revision'] }))).toThrow(primaryKey);
         expect(() => items.execute(defineQuery({ fields: ['id', 'user.revision'] }))).toThrow(primaryKey);
+        // a column of a relation is no column of the root.
+        expect(() => users.execute(defineQuery({ fields: ['revision', 'realm.name'] }))).toThrow(primaryKey);
         // a column of the level selected on its own is enough.
         expect(users.execute(defineQuery({ fields: ['email', 'revision'] })).columns).toEqual(['`users`.`email`']);
     });

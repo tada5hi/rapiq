@@ -248,21 +248,36 @@ export abstract class FieldsBaseAdapter<
             }
         }
 
+        // whether `columns` holds a column of the scope's own alias; a
+        // root without an alias owns every column of no relation alias.
+        const selectsColumnOf = (scope: string) => {
+            const alias = scope.length > 0 ? this.relations.buildAlias(scope) : this.rootAlias();
+
+            if (alias) {
+                const prefix = `${this.escapeField(alias)}.`;
+
+                return columns.some((column) => column.startsWith(prefix));
+            }
+
+            const prefixes = this.relations.getPaths()
+                .map((path) => `${this.escapeField(this.relations.buildAlias(path))}.`);
+
+            return columns.some((column) => prefixes.every((prefix) => !column.startsWith(prefix)));
+        };
+
         // a scope the fieldset narrows to claimed keys whose loads select
         // no column of it selects its primary key: a relation without a
-        // column is never joined, a root without one reads every column.
+        // column is never joined, a root without one reads every column,
+        // or none of its own next to the columns of a relation.
         for (const scope of included) {
-            const prefix = `${this.escapeField(this.relations.buildAlias(scope))}.`;
-            const unselected = columns.every((column) => !column.startsWith(prefix));
-
-            if (unselected) {
+            if (!selectsColumnOf(scope)) {
                 for (const key of this.primaryKeyOf(scope)) {
                     append(scope, key, this.buildField(`${scope}.${key}`, { projected: true }));
                 }
             }
         }
 
-        if (rootIncluded && columns.length === 0) {
+        if (rootIncluded && !selectsColumnOf('')) {
             for (const key of this.primaryKeyOf('')) {
                 append('', key, this.buildField(key));
             }
