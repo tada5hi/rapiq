@@ -14,7 +14,7 @@ import {
     removeScopedKeys,
 } from '../../../src';
 import type { KeyLoad, KeyLoadMounter, KeyLoadPlanItem } from '../../../src';
-import { readParentKey, stripKey } from '../../../src/keys/parent';
+import { readParentKey, restoreKey, stripKey } from '../../../src/keys/parent';
 import { expectFeature } from '../key-value/utils';
 
 type Item = KeyLoadPlanItem<KeyLoad, KeyLoadMounter>;
@@ -50,6 +50,23 @@ describe('src/keys', () => {
             expect(readParentKey({ user_id: undefined }, 'user_id', dropped)).toBeUndefined();
             // an inherited member is no parent id of the record.
             expect(readParentKey({}, 'toString', dropped)).toBeUndefined();
+        });
+
+        it('strips a key of an embedded by its path, the emptied embedded with it, and puts both back', () => {
+            const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
+            const record : ObjectLiteral = { identity: { id: 'b1' }, profile: { id: 7, name: 'x' } };
+
+            stripKey(record, 'identity.id', dropped);
+            stripKey(record, 'profile.id', dropped);
+
+            // an embedded holding another value stays.
+            expect(record).toEqual({ profile: { name: 'x' } });
+            expect(readParentKey(record, 'identity.id', dropped)).toEqual('b1');
+
+            restoreKey(record, 'identity.id', dropped);
+            restoreKey(record, 'profile.id', dropped);
+
+            expect(record).toEqual({ identity: { id: 'b1' }, profile: { id: 7, name: 'x' } });
         });
 
         it('normalizes a parent id', () => {

@@ -31,6 +31,7 @@ import {
     ParityUserAttribute,
     ParityUserSetting,
 } from '../data/entity/parity';
+import { Badge } from '../data/entity/account';
 import { createDataSource, createDataSourceOptions } from '../data/factory';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import {
@@ -235,7 +236,7 @@ describe('custom key resolvers (typeorm)', () => {
     beforeAll(async () => {
         dataSource = createDataSource({
             ...createDataSourceOptions(),
-            entities: [ParityRealm, ParityUser, ParityItem, ParityUserSetting, ParityUserAttribute],
+            entities: [ParityRealm, ParityUser, ParityItem, ParityUserSetting, ParityUserAttribute, Badge],
         } as DataSourceOptions);
         await dataSource.initialize();
         await dataSource.synchronize();
@@ -247,6 +248,10 @@ describe('custom key resolvers (typeorm)', () => {
         );
         await dataSource.getRepository(ParityUser).save(customKeyResolverData.users);
         await dataSource.getRepository(ParityItem).save(customKeyResolverData.items);
+        await dataSource.getRepository(Badge).save([
+            { identity: { id: 'b1' }, label: 'one' },
+            { identity: { id: 'b2' }, label: 'two' },
+        ]);
     });
 
     afterAll(async () => {
@@ -412,6 +417,33 @@ describe('custom key resolvers (typeorm)', () => {
         });
 
         expect(JSON.parse(JSON.stringify(await adapter.findMany(query)))).toEqual(expected);
+    });
+
+    it('drops a primary key inside an embedded the root selects only for a key, the embedded with it', async () => {
+        const revision : TypeormKeyResolver = {
+            has: (key) => key.scope === '' && key.name === 'revision',
+            planLoads: (request) => (request.keys.some((key) => !key.excluded) ? [{ scope: '' }] : []),
+            mount: (entities) => {
+                for (const entity of entities) {
+                    entity.revision = REVISION;
+                }
+            },
+        };
+        const read = async (fields: string[]) => {
+            const adapter = new TypeormAdapter({
+                queryBuilder: dataSource.getRepository(Badge).createQueryBuilder('badge'),
+                keyResolvers: [revision],
+            });
+
+            return JSON.parse(JSON.stringify(await adapter.findMany(defineQuery({ fields }))));
+        };
+
+        expect(await read(['revision'])).toEqual([{ revision: REVISION }, { revision: REVISION }]);
+        // the embedded stays when the fieldset picks it.
+        expect(await read(['identity.id', 'revision'])).toEqual([
+            { identity: { id: 'b1' }, revision: REVISION },
+            { identity: { id: 'b2' }, revision: REVISION },
+        ]);
     });
 
     it('hydrates the same entities again, leaving no appended key', async () => {
