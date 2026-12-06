@@ -169,7 +169,6 @@ export function compileGroupedQuery(
     assertGroupedQuery(query);
 
     const keyResolverRegistry = createKeyResolverRegistry({
-        query,
         resolvers: options.keyResolvers,
         schema: options.schema,
         registry: options.registry,

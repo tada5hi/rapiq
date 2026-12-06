@@ -387,9 +387,10 @@ describe('src/adapter/key-value (wildcard keys)', () => {
             let error : unknown;
 
             try {
-                // the parsed query carries its schema.
                 new TypeormAdapter({
                     queryBuilder: build(),
+                    schema: 'user',
+                    registry,
                     keyResolvers: { user: [internal, custom].map((item) => keyTableResolver(item)) },
                 }).execute(query);
             } catch (e) {

@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyResolverMap, PathKey, SchemaRegistry  } from '@rapiq/core';
+import type {
+    KeyResolverMap,
+    PathKey,
+    Schema,
+    SchemaRegistry,
+} from '@rapiq/core';
 import type { DrizzleKeyHydrator, DrizzleKeyResolver } from '../keys';
 import type { IMetadata } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
@@ -107,17 +112,19 @@ export type DrizzleAdapterOptions = {
     keyResolvers?: KeyResolverMap<DrizzleKeyResolver>,
 
     /**
-     * The name of the schema of the table's records and the registry the
-     * schemas of its relations resolve through, for a query built by
-     * hand. A parsed query carries the schema it was parsed
-     * against, which wins (`createQuerySchemaNameLookup()`): its relations map
-     * through that schema, and one without a name takes the name of its
-     * root records from here. A read with key resolvers but no schema
-     * information is refused as a whole
-     * (`featureUnsupported('key-resolver:schema')`).
+     * The schema of the table's records: a name in `registry`, or a schema
+     * object (registered or not). Key resolvers read the schema of the
+     * records at each relation path from it (`SchemaRegistry.createLookup()`):
+     * the schema declares its own resolvers, and its name selects those of
+     * `keyResolvers`. A read with key resolvers but no `schema` is refused
+     * as a whole (`featureUnsupported('key-resolver:schema')`).
      */
-    schema?: string,
+    schema?: Schema<any> | string,
 
+    /**
+     * The registry the schemas of its related records resolve
+     * through; without it only the root has a schema.
+     */
     registry?: SchemaRegistry,
 };
 

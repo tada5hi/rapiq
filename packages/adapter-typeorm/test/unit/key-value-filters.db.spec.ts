@@ -17,7 +17,6 @@ import {
     gt,
     inArray,
     isBaseError,
-    mergeQueries,
     ne,
     not,
 } from '@rapiq/core';
@@ -313,13 +312,16 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
             .map((row) => Object.values(row)[0])
             .sort();
 
-        it('should read keys through the schema a parsed query carries', async () => {
+        it('should read keys through the schema object the adapter is given', async () => {
             const registry = defineSchemaRegistryWithDataSource(dataSource);
-            // the stamp of a parse against `user`, carried by the merge.
-            const query = mergeQueries(new SimpleParser(registry).parse({}, { schema: 'user' }), grouped());
             const queryBuilder = build();
 
-            new TypeormAdapter({ queryBuilder, keyResolvers: { user: [keyTableResolver(table)] } }).executeGrouped(query);
+            new TypeormAdapter({
+                queryBuilder,
+                schema: registry.get('user')!,
+                registry,
+                keyResolvers: { user: [keyTableResolver(table)] },
+            }).executeGrouped(grouped());
 
             expect(await groupNames(queryBuilder)).toEqual(['both', 'client']);
         });

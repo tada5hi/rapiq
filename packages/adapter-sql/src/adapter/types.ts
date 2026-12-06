@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery, KeyResolverMap, SchemaRegistry } from '@rapiq/core';
+import type {
+    IQuery,
+    KeyResolverMap,
+    Schema,
+    SchemaRegistry,
+} from '@rapiq/core';
 import type { IFieldsAdapter } from './fields';
 import type { IFiltersAdapter } from './filters';
 import type { IPaginationAdapter } from './pagination';
@@ -26,11 +31,8 @@ export type ExecuteOptions<RESOLVER = SqlKeyResolver> = {
      * `true` (default) makes execute() self-contained and re-runnable;
      * pass `false` to accumulate across multiple execute() calls. A read
      * accumulating continues the previous one with its key resolvers
-     * and its schema, which neither the schema its query carries nor the
-     * adapter's options replace: its own `keyResolvers` add to them, so
-     * the keys the earlier reads claimed stay claimed. One with key
-     * resolvers whose query was parsed against another root schema is
-     * refused (`featureUnsupported('key-resolver:continuation')`).
+     * and its schema: its own `keyResolvers` add to them, so the keys the
+     * earlier reads claimed stay claimed.
      */
     clear?: boolean,
 
@@ -170,16 +172,18 @@ export type AdapterOptions = DialectOptions & {
     keyResolvers?: KeyResolverMap<SqlKeyResolver>,
 
     /**
-     * The name of the schema of the root records and the registry the
-     * schemas of their relations resolve through, for a query built by
-     * hand. A parsed query carries the schema it was parsed
-     * against, which wins (`createQuerySchemaNameLookup()`): its relations map
-     * through that schema, and one without a name takes the name of its
-     * root records from here. A read with key resolvers but no schema
-     * information is refused as a whole
-     * (`featureUnsupported('key-resolver:schema')`).
+     * The schema of the root records: a name in `registry`, or a schema
+     * object (registered or not). Key resolvers read the schema of the
+     * records at each relation path from it (`SchemaRegistry.createLookup()`):
+     * the schema declares its own resolvers, and its name selects those of
+     * `keyResolvers`. A read with key resolvers but no `schema` is refused
+     * as a whole (`featureUnsupported('key-resolver:schema')`).
      */
-    schema?: string,
+    schema?: Schema<any> | string,
 
+    /**
+     * The registry the schemas of their related records resolve
+     * through; without it only the root has a schema.
+     */
     registry?: SchemaRegistry,
 };

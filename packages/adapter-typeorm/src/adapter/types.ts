@@ -5,7 +5,12 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyResolverMap, ObjectLiteral, SchemaRegistry } from '@rapiq/core';
+import type {
+    KeyResolverMap,
+    ObjectLiteral,
+    Schema,
+    SchemaRegistry,
+} from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import type { TypeormKeyResolver } from './keys';
@@ -77,17 +82,19 @@ export type TypeormAdapterOptions = {
     keyResolvers?: KeyResolverMap<TypeormKeyResolver>,
 
     /**
-     * The name of the schema of the builder's root entity and the
-     * registry the schemas of its relations resolve through, for a query
-     * built by hand. A parsed query carries the schema it was parsed
-     * against, which wins (`createQuerySchemaNameLookup()`): its relations map
-     * through that schema, and one without a name takes the name of its
-     * root records from here. A read with key resolvers but no schema
-     * information is refused as a whole
-     * (`featureUnsupported('key-resolver:schema')`).
+     * The schema of the builder's root entity: a name in `registry`, or a schema
+     * object (registered or not). Key resolvers read the schema of the
+     * records at each relation path from it (`SchemaRegistry.createLookup()`):
+     * the schema declares its own resolvers, and its name selects those of
+     * `keyResolvers`. A read with key resolvers but no `schema` is refused
+     * as a whole (`featureUnsupported('key-resolver:schema')`).
      */
-    schema?: string,
+    schema?: Schema<any> | string,
 
+    /**
+     * The registry the schemas of its related records resolve
+     * through; without it only the root has a schema.
+     */
     registry?: SchemaRegistry,
 };
 

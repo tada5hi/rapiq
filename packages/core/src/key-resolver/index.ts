@@ -18,7 +18,5 @@ export type { KeyMount, KeyProjection } from './mount';
 export * from './generic';
 export { assertKeyUsage, resolveKey } from './resolve';
 export type * from './resolve/types';
-export { createQuerySchemaNameLookup, createQuerySchemaLookup, readQuerySchemaStamp } from './schema';
-export type * from './schema/types';
 export { defineKeyResolvers } from './module';
 export * from './types';

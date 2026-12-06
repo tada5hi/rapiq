@@ -184,4 +184,47 @@ describe('src/schema/registry/*.ts', () => {
             expect(registry.resolve('user.unknown-relation')).toBeUndefined();
         });
     });
+
+    describe('createLookup', () => {
+        const local = new SchemaRegistry();
+
+        local.add(defineSchema({ name: 'user' }));
+        local.add(defineSchema({ name: 'realm', schemaMapping: { members: 'user' } }));
+        local.add(defineSchema({ name: 'item' }));
+
+        it('reads the schema of each relation path from a root name', () => {
+            const lookup = local.createLookup('item');
+
+            expect(lookup('')!.name).toEqual('item');
+            expect(lookup('user')!.name).toEqual('user');
+            expect(lookup('user.realm.members')!.name).toEqual('user');
+            // a relation the registry maps to no schema has none, nor do its relations.
+            expect(lookup('owner')).toBeUndefined();
+            expect(lookup('owner.realm')).toBeUndefined();
+        });
+
+        it('answers nothing for a root name the registry does not hold', () => {
+            expect(local.createLookup('order')('')).toBeUndefined();
+            expect(local.createLookup('order')('user')).toBeUndefined();
+        });
+
+        it('maps the relations of a schema object nobody registered through it', () => {
+            // not registered, and the registered `item` maps no `author`.
+            const item = defineSchema({ name: 'item', schemaMapping: { author: 'user' } });
+            const lookup = local.createLookup(item);
+
+            expect(lookup('')).toBe(item);
+            expect(lookup('author')!.name).toEqual('user');
+            // past the root, the related schemas resolve by name.
+            expect(lookup('author.realm.members')!.name).toEqual('user');
+            expect(lookup('owner')).toBeUndefined();
+        });
+
+        it('maps the relations of a schema object without a name', () => {
+            const lookup = local.createLookup(defineSchema({ schemaMapping: { author: 'user' } }));
+
+            expect(lookup('')!.name).toBeUndefined();
+            expect(lookup('author')!.name).toEqual('user');
+        });
+    });
 });

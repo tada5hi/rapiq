@@ -704,13 +704,13 @@ describe('custom key resolvers (sql)', () => {
         expect(output.loads!.map((load) => load.names)).toEqual([['contact']]);
     });
 
-    it('continues a parsed read with its schema, never the adapter\'s, and refuses one across roots', () => {
+    it('continues a read with its key resolvers and its schema', () => {
         const { registry } = createCustomKeyResolverSchema('items');
         const parser = new SimpleParser(registry);
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            schema: 'item',
+            schema: 'user',
             registry,
         });
         const keyResolvers = { user: [contactKey] };
@@ -725,9 +725,5 @@ describe('custom key resolvers (sql)', () => {
 
         expect(adapter.execute(defineQuery({ fields: ['contact'] }), { clear: false, keyResolvers }).loads!.map((load) => load.names))
             .toEqual([['contact']]);
-
-        // a server fault, not the request's: no issue trace.
-        expect(() => adapter.execute(parser.parse({ fields: ['id'] }, { schema: 'item' }), { clear: false }))
-            .toThrow(expect.objectContaining({ feature: 'key-resolver:continuation', issues: [] }));
     });
 });

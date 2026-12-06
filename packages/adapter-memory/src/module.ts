@@ -56,7 +56,6 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
         // the resolvers check their declarations against the others of
         // their schema: two key rows resolvers serving one name, say.
         const keyResolverRegistry = createKeyResolverRegistry({
-            query: expr,
             resolvers: this.options.keyResolvers,
             schema: this.options.schema,
             registry: this.options.registry,

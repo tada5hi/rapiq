@@ -12,7 +12,6 @@ import type {
     KeyMount,
 } from '@rapiq/core';
 import {
-    Query,
     SchemaRegistry,
     defineComputedKey,
     defineSchema,
@@ -125,15 +124,6 @@ describe('src/keys/resolver-registry', () => {
 
         const { schemaOf: _schemaOf, ...base } = options;
 
-        // a query as a parse against the registered schema `name` leaves it.
-        const parsed = (name: string) => {
-            const query = new Query();
-
-            Object.defineProperty(query, Symbol.for('@rapiq/core/query-schema'), { value: { schema: registry.get(name), registry } });
-
-            return query;
-        };
-
         it('adds the resolvers of a read after its own and checks them together', () => {
             const calls : unknown[] = [];
             const own : IKeyResolver<Context> = {
@@ -170,10 +160,31 @@ describe('src/keys/resolver-registry', () => {
             expect(read.resolve('locale')).toMatchObject({ resolver: locale });
         });
 
-        it('reads the schema a query was parsed against before the adapter\'s', () => {
-            const read = new KeyResolverRegistry({ user: [claim('locale')] }, base).forRead({ query: parsed('user'), schema: 'item' })!;
+        it('reads the schema given as a schema object as one given by its name', () => {
+            const read = new KeyResolverRegistry({ user: [claim('locale')] }, base).forRead({ schema: registry.get('item')!, registry })!;
 
-            expect(read.resolve('locale')).toMatchObject({ key: { schema: 'user', name: 'locale' } });
+            expect(read.resolve('user.locale')).toMatchObject({ path: 'user', key: { schema: 'user', name: 'locale' } });
+            expect(read.resolve('locale')).toEqual({ path: '', name: 'locale' });
+        });
+
+        it('reads a schema object nobody registered, its relations through the registry', () => {
+            const order = defineSchema({ name: 'order', schemaMapping: { buyer: 'user' } });
+            const adapter = new KeyResolverRegistry({ order: [claim('number')], user: [claim('locale')] }, {
+                ...base,
+                isRelationPath: (path: string) => path === 'buyer',
+            });
+            const read = adapter.forRead({
+                schema: order,
+                registry,
+            })!;
+
+            expect(read.resolve('number')).toMatchObject({ key: { schema: 'order', name: 'number' } });
+            expect(read.resolve('buyer.locale')).toMatchObject({ path: 'buyer', key: { schema: 'user', name: 'locale' } });
+
+            // without a registry only the root has a schema.
+            const alone = adapter.forRead({ schema: order })!;
+
+            expect(alone.resolve('buyer.locale')).toEqual({ path: 'buyer', name: 'locale' });
         });
 
         it('serves no key on a read without resolvers, an empty list being none', () => {
@@ -186,7 +197,7 @@ describe('src/keys/resolver-registry', () => {
             // a server configuration fault: no issue trace.
             const refusal = expect.objectContaining({ feature: 'key-resolver:schema', issues: [] });
 
-            expect(() => adapter.forRead({ query: new Query() })).toThrow(refusal);
+            expect(() => adapter.forRead({})).toThrow(refusal);
             expect(() => adapter.forRead({ registry })).toThrow(refusal);
             expect(() => new KeyResolverRegistry({}, base).forRead({ resolvers: { user: [claim('locale')] } })).toThrow(refusal);
         });
@@ -202,7 +213,7 @@ describe('src/keys/resolver-registry', () => {
             const locale = claim('locale');
             const theme = claim('theme');
             const first = new KeyResolverRegistry({}, base).forRead({ resolvers: { user: [locale] }, schema: 'user' })!;
-            const next = first.forRead({ query: new Query(), resolvers: { user: [theme] } })!;
+            const next = first.forRead({ resolvers: { user: [theme] } })!;
 
             expect(next.resolvers).toEqual({ user: [locale, theme] });
             expect(next.resolve('locale')).toMatchObject({ resolver: locale });
@@ -211,41 +222,25 @@ describe('src/keys/resolver-registry', () => {
         it('continues a read with the schema of the read it continues, never the adapter\'s', () => {
             const locale = claim('locale');
             const adapter = new KeyResolverRegistry({}, base);
-            const fallback = { schema: 'item', registry };
             const first = adapter.forRead({
-                query: parsed('user'),
-                resolvers: { user: [locale] },
-                ...fallback,
+                resolvers: { user: [locale] }, 
+                schema: 'user', 
+                registry, 
             })!;
 
-            expect(first.forRead({ query: new Query(), ...fallback })!.resolve('locale'))
+            expect(first.forRead({ schema: 'item', registry })!.resolve('locale'))
                 .toMatchObject({ key: { schema: 'user', name: 'locale' }, resolver: locale });
 
             // a read without resolvers is continued alike.
-            const plain = adapter.bindRead({ query: parsed('user'), ...fallback });
+            const plain = adapter.bindRead({ schema: 'user', registry });
 
             expect(plain.isEmpty()).toBe(true);
             expect(plain.forRead({
-                query: new Query(),
-                resolvers: { user: [locale] },
-                ...fallback,
+                resolvers: { user: [locale] }, 
+                schema: 'item', 
+                registry, 
             })!.resolve('locale'))
                 .toMatchObject({ key: { schema: 'user', name: 'locale' }, resolver: locale });
-        });
-
-        it('refuses a read with resolvers continuing a read of another root schema', () => {
-            const first = new KeyResolverRegistry({ user: [claim('locale')] }, base).forRead({
-                query: parsed('user'),
-                schema: 'item',
-                registry,
-            })!;
-
-            // a server configuration fault: no issue trace.
-            expect(() => first.forRead({ query: parsed('item') }))
-                .toThrow(expect.objectContaining({ feature: 'key-resolver:continuation', issues: [] }));
-            expect(first.forRead({ query: parsed('user') })!.resolve('locale')).toMatchObject({ key: { schema: 'user' } });
-            // without resolvers, the schema plays no part.
-            expect(new KeyResolverRegistry({}, base).bindRead({ query: parsed('user') }).forRead({ query: parsed('item') })).toBeUndefined();
         });
     });
 
@@ -271,7 +266,6 @@ describe('src/keys/resolver-registry', () => {
             const title = claim('title');
             const registry = declaredOn([locale, theme]);
             const bound = new KeyResolverRegistry({ user: [theme, nickname] }, base).bindRead({
-                query: new Query(),
                 resolvers: { user: [nickname, title] },
                 schema: 'item',
                 registry,
@@ -289,7 +283,6 @@ describe('src/keys/resolver-registry', () => {
             const locale = defineComputedKey({ name: 'locale', compute: () => 'de' });
             const stored : IKeyResolver<Context> = { ...claim('locale'), keyMount: flatKeyMount(['locale']) };
             const bound = new KeyResolverRegistry({ user: [stored] }, base).bindRead({
-                query: new Query(),
                 schema: 'item',
                 registry: declaredOn([locale]),
             });
@@ -300,10 +293,8 @@ describe('src/keys/resolver-registry', () => {
         it('finds none without schema information: every key a column', () => {
             const registry = new KeyResolverRegistry({}, base);
 
-            expect(registry.forRead({ query: new Query() })).toBeUndefined();
-            // a query built by hand names its schema through the options.
+            expect(registry.forRead({})).toBeUndefined();
             expect(registry.forRead({
-                query: new Query(),
                 schema: 'user',
                 registry: declaredOn([defineComputedKey({ name: 'locale', compute: () => 'de' })]),
             }))

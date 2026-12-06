@@ -83,11 +83,10 @@ packages/core/src/
 ├── key-resolver/         # the key resolver seam: SchemaKey, IKeyResolver (keyMount/has/condition/filter/planLoads/mount), KeyLoad/KeyLoaded (types.ts), defineKeyResolvers (registration by schema name, module.ts)
 │   ├── mount/            # flat/prefix mounts, isKeyMap, projectKeyRead, assertKeyMountOverlap, encodeReference; KeyMount/KeyProjection
 │   ├── generic/          # defineComputedKey/defineRemoteKey (plain generic resolvers); GenericKeyResolver
-│   ├── resolve/          # resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage
-│   └── schema/           # the parse stamp, createQuerySchemaNameLookup, createQuerySchemaLookup
+│   └── resolve/          # resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage
 ├── schema/               # Schema, defineSchema() (incl. the generic `keyResolvers` of its records), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
-│   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
+│   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution, createLookup: the schema of each relation path from a root)
 │   ├── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution, wildcard keys)
 │   └── wildcard.ts       # definition-time checks of wildcard allow-list entries ('<prefix>.*')
 ├── parser/               # BaseParser + per-parameter parse-option types & error classes

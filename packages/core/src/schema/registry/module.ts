@@ -6,8 +6,10 @@
  */
 
 import { SchemaError } from '../../errors';
-import { Schema } from '../module';
 import type { ObjectLiteral } from '../../types';
+import { toIssuePath } from '../../utils';
+import { Schema } from '../module';
+import type { SchemaLookup } from './types';
 
 export class SchemaRegistry<CONTEXT = any> {
     protected entities : Map<string, Schema<any, CONTEXT>>;
@@ -65,6 +67,34 @@ export class SchemaRegistry<CONTEXT = any> {
      */
     getAll() : Schema<any, CONTEXT>[] {
         return Array.from(this.entities.values());
+    }
+
+    /**
+     * The lookup of the schema of the records each relation path reaches
+     * from `root` (`''` for the root itself): a relation maps to the
+     * schema its parent's `schemaMapping` names, else to the schema of its
+     * own name, the way a parse resolves it. `root` is a registered name
+     * or a schema object, registered or not; the lookup answers undefined
+     * for a path reaching records without a registered schema.
+     */
+    createLookup(root: Schema<any, CONTEXT> | string) : SchemaLookup {
+        return (path) => {
+            let schema : Schema<any> | undefined = this.get(root);
+
+            if (path.length === 0) {
+                return schema;
+            }
+
+            for (const segment of toIssuePath(path)) {
+                if (!schema) {
+                    return undefined;
+                }
+
+                schema = this.get(schema.mapSchema(segment));
+            }
+
+            return schema;
+        };
     }
 
     // ----------------------------------------------------

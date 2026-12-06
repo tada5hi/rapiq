@@ -134,14 +134,11 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     }
 
     /**
-     * Bind the key resolvers to the read of `query`
-     * (`KeyResolverRegistry.bindRead`), in every entry point: the
-     * adapter's and the read's `keyResolvers`, the schema of the query's
-     * entities, else the adapter's `schema` and `registry` options. A
-     * read with `clear: false` continues the previous one, with its key
-     * resolvers and its schema, never the adapter's options, and is
-     * refused when parsed against another root schema
-     * (`key-resolver:continuation`). The sub-adapters read keys through
+     * Bind the key resolvers to a read (`KeyResolverRegistry.bindRead`),
+     * in every entry point: the adapter's and the read's `keyResolvers`,
+     * and the adapter's `schema` and `registry` options. A read with
+     * `clear: false` continues the previous one, with its key resolvers
+     * and its schema. The sub-adapters read keys through
      * the answer (a relation path a resolver claims is loaded, never
      * joined), undefined without resolvers; nothing of a read survives
      * the next one.
@@ -149,12 +146,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * @internal
      */
     protected bindKeyResolverRegistry(
-        query: IQuery,
         options: ExecuteOptions<TypeormKeyResolver>,
     ) : KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver> | undefined {
         const base = (options.clear === false ? this.readKeyResolverRegistry : undefined) ?? this.keyResolverRegistry;
         const read = base.bindRead({
-            query,
             resolvers: options.keyResolvers,
             schema: this.options.schema,
             registry: this.options.registry,
@@ -206,7 +201,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const keyResolverRegistry = this.bindKeyResolverRegistry(query, options);
+        const keyResolverRegistry = this.bindKeyResolverRegistry(options);
 
         if (keyResolverRegistry) {
             assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));
@@ -375,7 +370,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
             throw AdapterError.featureUnsupported('groups:builder');
         }
 
-        this.bindKeyResolverRegistry(query, options);
+        this.bindKeyResolverRegistry(options);
 
         if (options.clear ?? true) {
             this.clear();

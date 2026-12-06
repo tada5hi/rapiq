@@ -102,25 +102,20 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     }
 
     /**
-     * Bind the key resolvers to the read of `query`
-     * (`KeyResolverRegistry.bindRead`): the adapter's and the read's
-     * `keyResolvers`, the schema of the query's records, else the
-     * adapter's `schema` and `registry` options. A read with `clear:
-     * false` continues the previous one, with its key resolvers and its
-     * schema, never the adapter's options, and is refused when parsed
-     * against another root schema (`key-resolver:continuation`). The
-     * sub-adapters read keys through the answer, undefined without
+     * Bind the key resolvers to a read (`KeyResolverRegistry.bindRead`):
+     * the adapter's and the read's `keyResolvers`, and the adapter's
+     * `schema` and `registry` options. A read with `clear: false`
+     * continues the previous one, with its key resolvers and its schema.
+     * The sub-adapters read keys through the answer, undefined without
      * resolvers; nothing of a read survives the next one.
      *
      * @internal
      */
     protected bindKeyResolverRegistry(
-        query: IQuery,
         options: ExecuteOptions,
     ) : KeyResolverRegistry<SqlKeyContext, SqlKeyResolver> | undefined {
         const base = (options.clear === false ? this.readKeyResolverRegistry : undefined) ?? this.keyResolverRegistry;
         const read = base.bindRead({
-            query,
             resolvers: options.keyResolvers,
             schema: this.options.schema,
             registry: this.options.registry,
@@ -176,7 +171,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const keyResolverRegistry = this.bindKeyResolverRegistry(query, options);
+        const keyResolverRegistry = this.bindKeyResolverRegistry(options);
 
         if (keyResolverRegistry) {
             assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));
@@ -266,7 +261,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
      * it as a semi-join instead.
      */
     executeGrouped(query: IQuery, options: ExecuteOptions = {}) : GroupedSqlFragments {
-        this.bindKeyResolverRegistry(query, options);
+        this.bindKeyResolverRegistry(options);
 
         if (options.clear ?? true) {
             this.clear();
