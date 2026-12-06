@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { filterKey, isPlanNegated, placeKeyCondition } from '@rapiq/adapter-kit';
+import { filterKey, planKeyFilters } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     CompoundPlan,
@@ -25,8 +25,6 @@ import type {
 import {
     AdapterError,
     interpretPlan,
-    isCondition,
-    planCondition,
 } from '@rapiq/core';
 import type { IFiltersAdapter } from '../adapter';
 import { LIKE_ESCAPE_CHARACTER, escapeLikePattern } from '../helpers';
@@ -73,7 +71,13 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
     }
 
     protected run(expr: ICondition) : IFiltersAdapter {
-        const plan = planCondition(expr, { caseSensitive: this.options.caseSensitive });
+        const { adapter } = this;
+        const plan = planKeyFilters(expr, {
+            caseSensitive: this.options.caseSensitive,
+            ...(adapter.resolveKey && adapter.keyContext ? { resolve: (name: string) => adapter.resolveKey!(name) } : {}),
+            context: (path) => (adapter.keyContext ? adapter.keyContext(path) : undefined),
+            ...(adapter.isToManyPath ? { isToMany: (path: string) => adapter.isToManyPath!(path) } : {}),
+        });
 
         if (!plan) {
             return this.adapter;
@@ -283,9 +287,10 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
 
     /**
      * Hand a leaf on a key a resolver claims to that resolver: its
-     * fragment is the condition (`IKeyResolver.filter`), and a condition
-     * it answers is placed at the key's relation path
-     * (`placeKeyCondition()`) and rendered like the filter around it.
+     * fragment (`IKeyResolver.filter`), a statement and its parameters,
+     * is the condition; a condition it answers was planned in its place
+     * before (`planKeyFilters()`). An answer that is no fragment is
+     * refused (`featureUnsupported('filters:key-resolver-fragment')`).
      * False for a column.
      */
     protected whereKey(
@@ -297,25 +302,14 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             return false;
         }
 
-        const answer = filterKey(claimed.resolver, claimed.key, plan, this.adapter.keyContext(claimed.path), claimed.path);
-
-        if (isCondition(answer)) {
-            const condition = placeKeyCondition(answer, {
-                path: claimed.path,
-                name: claimed.name,
-                negated: isPlanNegated(plan),
-                isClaimed: (field) => !!this.adapter.resolveKey?.(field)?.resolver,
-            });
-            const lowered = planCondition(condition, { caseSensitive: this.options.caseSensitive });
-
-            if (lowered) {
-                interpretPlan(lowered, this);
-            }
-
-            return true;
-        }
-
-        const [sql, params] = answer;
+        const [sql, params] = filterKey(
+            claimed.resolver,
+            claimed.key!,
+            plan,
+            this.adapter.keyContext(claimed.path),
+            claimed.path,
+            (input) => Array.isArray(input) && typeof input[0] === 'string' && Array.isArray(input[1]),
+        );
 
         this.adapter.whereRaw(sql, ...params);
 

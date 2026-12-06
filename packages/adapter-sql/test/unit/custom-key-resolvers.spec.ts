@@ -40,7 +40,13 @@ import {
     sqlite,
 } from '../../src';
 import type { WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
-import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
+import { createKeyResolverParitySchema, keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
+import {
+    buildKeyConditionQuery,
+    createKeyConditionResolvers,
+    expectKeyConditionRefusal,
+    keyConditionCases,
+} from '../../../adapter-memory/test/data/key-conditions';
 import { describeMatrix, matrixSettings } from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     buildCustomKeyResolverQuery,
@@ -73,15 +79,18 @@ function createDatabase() : Database.Database {
     const db = new Database(':memory:');
 
     db.exec(`
+        create table realms (id integer primary key, name text not null);
         create table users (id integer primary key, email text not null, realm_id integer);
         create table items (id integer primary key, title text not null, user_id integer not null);
         create table user_settings (id integer primary key, user_id integer, kind text, name text, value text);
     `);
 
+    const insertRealm = db.prepare('insert into realms values (?, ?)');
     const insertUser = db.prepare('insert into users values (?, ?, ?)');
     const insertItem = db.prepare('insert into items values (?, ?, ?)');
     const insertSetting = db.prepare('insert into user_settings values (?, ?, ?, ?, ?)');
 
+    keyResolverParityData.realms.forEach((realm) => insertRealm.run(realm.id, realm.name));
     customKeyResolverData.users.forEach((user) => insertUser.run(user.id, user.email, user.realm_id));
     customKeyResolverData.items.forEach((item) => insertItem.run(item.id, item.title, item.user_id));
     keyResolverParityData.user_settings.forEach((row) => insertSetting.run(row.id, row.user_id, row.kind, row.name, row.value));
@@ -160,6 +169,51 @@ async function execute(
     }
 
     return records;
+}
+
+/**
+ * The joins of the relation paths the key condition cases reach: the
+ * table of each relation and its join on the parent's alias.
+ */
+const JOINS : Record<string, Record<string, { table: string, on: (alias: string, parent: string) => string }>> = {
+    users: { realm: { table: 'realms', on: (alias, parent) => `\`${alias}\`.\`id\` = \`${parent}\`.\`realm_id\`` } },
+    realms: { users: { table: 'users', on: (alias, parent) => `\`${alias}\`.\`realm_id\` = \`${parent}\`.\`id\`` } },
+    items: { user: { table: 'users', on: (alias, parent) => `\`${alias}\`.\`id\` = \`${parent}\`.\`user_id\`` } },
+};
+
+/**
+ * The ids of the root records a filter matches, the caller joining
+ * every relation path the fragments name (a to-many join repeats a
+ * root row, so the ids are distinct).
+ */
+function executeIds(
+    db: Database.Database,
+    root: 'users' | 'items',
+    query: IQuery,
+    keyResolvers: KeyResolverMap<SqlKeyResolver>,
+    caseSensitive?: string[],
+) : number[] {
+    const adapter = new Adapter({
+        ...sqlite,
+        rootAlias: root,
+        keyResolvers,
+        ...createKeyResolverParitySchema(root),
+    });
+    const fragments = adapter.execute(query, caseSensitive ? { caseSensitive } : {});
+    const tables = new Map<string, string>([['', root]]);
+    const joins = [...fragments.relations].sort((a, b) => a.length - b.length).map((path) => {
+        const index = path.lastIndexOf('.');
+        const parent = index === -1 ? '' : path.substring(0, index);
+        const join = JOINS[tables.get(parent)!]![path.substring(index + 1)]!;
+
+        tables.set(path, join.table);
+
+        return `left join ${join.table} \`${buildRelationAlias(path)}\` on ${join.on(buildRelationAlias(path), parent ? buildRelationAlias(parent) : root)}`;
+    });
+    const sql = `select distinct \`${root}\`.\`id\` as id from ${root} \`${root}\` ${joins.join(' ')}` +
+        `${fragments.where ? ` where ${fragments.where}` : ''} order by \`${root}\`.\`id\``;
+
+    return (db.prepare(sql).all(...fragments.params as unknown[]) as { id: number }[]).map((row) => row.id);
 }
 
 // -----------------------------------------------------------
@@ -247,6 +301,36 @@ describe('custom key resolvers (sql)', () => {
 
         expect(projectCustomKeyRecords(await run(), item.root)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    describe('the condition a key filter answers', () => {
+        it.each(keyConditionCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+            const run = () => executeIds(db, item.root, buildKeyConditionQuery(item), createKeyConditionResolvers(), item.caseSensitive);
+
+            if (item.skipSql) {
+                return;
+            }
+
+            if (!Array.isArray(item.expected)) {
+                await expectKeyConditionRefusal(run, item.expected);
+
+                return;
+            }
+
+            expect(run()).toEqual(item.expected);
+        });
+
+        it('refuses a fragment that is no statement and its parameters', () => {
+            const broken : SqlKeyResolver = {
+                has: (key: SchemaKey) => key.name === 'contact',
+                filter: () => 'email = 1' as never,
+                planLoads: () => [],
+                mount: () => undefined,
+            };
+
+            expect(() => executeIds(db, 'users', defineQuery({ filters: eq('contact', 'x') }), { user: [broken] }))
+                .toThrow(expect.objectContaining({ feature: 'filters:key-resolver-fragment', issues: [] }));
+        });
     });
 
     const primaryKey = 'plain SQL knows no primary key: a level narrowed to a load reading and requiring nothing ' +

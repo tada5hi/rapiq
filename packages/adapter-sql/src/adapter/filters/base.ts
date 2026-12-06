@@ -325,6 +325,19 @@ export abstract class FiltersBaseAdapter<
     }
 
     /**
+     * Whether a relation path from the root is a to-many relation, which
+     * the condition a key resolver answers may not cross. The standalone
+     * adapter cannot see cardinality, so it answers `false`: keep such a
+     * condition on to-one relations. A backend reading metadata
+     * overrides it.
+     *
+     * @experimental
+     */
+    isToManyPath(_path: string) : boolean {
+        return false;
+    }
+
+    /**
      * The context a key resolver renders a filter leaf of this adapter
      * on the records at `path` in. Backends extend it with what their
      * resolvers read.
