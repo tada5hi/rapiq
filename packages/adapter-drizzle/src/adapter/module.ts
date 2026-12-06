@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
     createKeyRelationHydrator,
@@ -22,9 +23,14 @@ import {
     isGroupedQuery,
 } from '@rapiq/core';
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
-import { isRelationSelected } from '../keys';
+import { isColumnSelected, isRelationSelected } from '../keys';
 import { resolveProviderOptions } from '../provider';
-import { buildSelection, collectOperandKeys, extendSelection } from './fields';
+import {
+    buildSelection,
+    collectOperandKeys,
+    extendSelection,
+    requireBaselineColumns,
+} from './fields';
 import { mergeConfig } from './merge';
 import { collectRelationPaths } from './relations';
 import { buildOrderBy } from './sort';
@@ -35,6 +41,7 @@ import type {
     DrizzleTableQuery,
     ExecuteOptions,
     FindManyConfig,
+    SelectionKeys,
 } from './types';
 
 /**
@@ -88,7 +95,10 @@ export class DrizzleAdapter<
      * `IMetadata.hasField`, both answered by `defineMetadata`): a resolver
      * serves the records of its table wherever a query reaches them.
      * Without either the adapter is refused
-     * (`featureUnsupported('key-resolver:metadata')`).
+     * (`featureUnsupported('key-resolver:metadata')`). A resolver
+     * without a `validate` hook claiming a column or relation of the
+     * table of its scope is refused when the key is read
+     * (`key-resolver:overlap`).
      */
     constructor(options: DrizzleAdapterOptions) {
         this.options = options;
@@ -106,6 +116,11 @@ export class DrizzleAdapter<
             this.keyResolverRegistry = new KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers, {
                 context: () => this.renderer.keyContext(),
                 isRelationPath: (path) => metadata.isRelation(path) === true,
+                isStored: (key) => {
+                    const table = metadata.getTable!(key.scope.length > 0 ? key.scope : undefined);
+
+                    return typeof table !== 'undefined' && metadata.hasField!(table, key.name);
+                },
             });
         }
 
@@ -176,21 +191,48 @@ export class DrizzleAdapter<
         const loads = keyResolverRegistry ?
             planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];
+        // the columns selected only for the loads; one the caller's base
+        // selects stays.
+        const appended : KeyLoadAppendedKey[] = [];
 
-        const keys = keyResolverRegistry ? {
+        const keys : SelectionKeys | undefined = keyResolverRegistry ? {
             claimed: (name: string) => {
                 const resolved = keyResolverRegistry.resolve(name);
 
                 return resolved.resolver ? resolved.key : undefined;
             },
             loads: loads.map(({ load }) => load),
+            append: (scope, key) => {
+                if (!isColumnSelected(base, scope, key)) {
+                    appended.push({ scope, key });
+                }
+            },
+            primaryKey: (scope) => this.primaryKeyOf(scope),
         } : undefined;
 
         const selection = buildSelection(query.fields, relationPaths, this.options.metadata, keys);
+        // the columns the plain selection selects only for the loads
+        const plainAppended : KeyLoadAppendedKey[] = [];
         // the same selection without the force-projected condition
-        // operands (rapiq#830), for a baseline or a runner
+        // operands (rapiq#830), for a baseline or a runner. A level only
+        // the operands keep from selecting no column selects its primary
+        // key here if the metadata names one, and nothing otherwise,
+        // rather than refusing a query the selection serves.
         const plain = (base || operands) && hasFieldConditions(query.fields) ?
-            buildSelection(stripFieldConditions(query.fields), relationPaths, this.options.metadata, keys) :
+            buildSelection(
+                stripFieldConditions(query.fields),
+                relationPaths,
+                this.options.metadata,
+                keys ? {
+                    ...keys,
+                    append: (scope, key) => {
+                        if (!isColumnSelected(base, scope, key)) {
+                            plainAppended.push({ scope, key });
+                        }
+                    },
+                    primaryKey: (scope) => this.findPrimaryKey(scope) || [],
+                } : undefined,
+            ) :
             undefined;
 
         const orderBy = buildOrderBy(query.sorts);
@@ -226,6 +268,16 @@ export class DrizzleAdapter<
             config = mergeConfig(base, { ...produced, ...selection });
         }
 
+        if (base) {
+            const required = loads
+                .filter(({ load }) => load.scope.length === 0)
+                .flatMap(({ load }) => load.requires || []);
+
+            for (const key of requireBaselineColumns(config, required)) {
+                appended.push({ scope: '', key });
+            }
+        }
+
         if (filters.impossible) {
             // the filter object has no dialect-free `1 = 0` literal
             // (an empty group is stripped, not falsified), so an
@@ -240,15 +292,22 @@ export class DrizzleAdapter<
 
         if (operands && plain) {
             // what the selection holds without the operands, merged with
-            // the same baseline
-            operandKeys = collectOperandKeys(config, base ? mergeConfig(base, plain) : plain);
+            // the same baseline, and a column a load requires that an
+            // operand selects already: `hydrate` leaves it for the
+            // post-fetch pass.
+            operandKeys = [
+                ...collectOperandKeys(config, base ? mergeConfig(base, plain) : plain),
+                ...plainAppended
+                    .filter((item) => appended.every((other) => other.scope !== item.scope || other.key !== item.key))
+                    .map((item) => ({ scope: item.scope, name: item.key })),
+            ];
         }
 
         return {
             output: {
                 config: config as CONFIG,
                 pagination: { limit, offset },
-                hydrate: createKeyRelationHydrator(loads),
+                hydrate: createKeyRelationHydrator(loads, appended),
             },
             impossible: filters.impossible,
             operands: operandKeys,
@@ -358,6 +417,47 @@ export class DrizzleAdapter<
         }
 
         return this.options.model;
+    }
+
+    /**
+     * The primary key columns of the table of the relation path `scope`
+     * (`IMetadata.getPrimaryKey`), selected for a level the fieldset
+     * narrows to claimed keys whose loads select nothing of it; a
+     * metadata naming none refuses such a level
+     * (`featureUnsupported('key-load:primary-key')`).
+     *
+     * @internal
+     */
+    protected primaryKeyOf(scope: string) : string[] {
+        const columns = this.findPrimaryKey(scope);
+
+        if (!columns) {
+            throw AdapterError.featureUnsupported(
+                'key-load:primary-key',
+                `The fieldset narrows the level "${scope}" to keys whose loads select nothing of it, ` +
+                'and the metadata names no primary key to select: declare it (primary) or let a load require a column.',
+            );
+        }
+
+        return columns;
+    }
+
+    /**
+     * The primary key columns of the table of the relation path `scope`,
+     * if the metadata names them.
+     *
+     * @internal
+     */
+    protected findPrimaryKey(scope: string) : string[] | undefined {
+        const { metadata } = this.options;
+        const table = metadata.getTable ?
+            metadata.getTable(scope.length > 0 ? scope : undefined) :
+            undefined;
+        const columns = table && metadata.getPrimaryKey ?
+            metadata.getPrimaryKey(table) :
+            undefined;
+
+        return columns && columns.length > 0 ? columns : undefined;
     }
 }
 

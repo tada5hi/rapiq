@@ -6,12 +6,13 @@
  */
 
 import type { KeyLoadPlanItem } from '@rapiq/adapter-kit';
-import { KeyResolverRegistry, collectScopeRecords } from '@rapiq/adapter-kit';
+import { KeyResolverRegistry, assertKeyLoad, collectScopeRecords } from '@rapiq/adapter-kit';
 import type {
     ICondition,
     IField,
     IRelation,
     KeyClaim,
+    MaybeAsync,
     ObjectLiteral,
     ScopedKey,
 } from '@rapiq/core';
@@ -26,6 +27,7 @@ import {
 import { resolveProperty } from '../helpers';
 import type { Predicate } from '../types';
 import type {
+    KeyMounter,
     MemoryKeyContext,
     MemoryKeyLoad,
     MemoryKeyRegistry,
@@ -190,6 +192,8 @@ export function planKeyLoads(
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
+            assertKeyLoad(load, typeof load.fetch === 'function');
+
             items.push({ resolver, load });
         }
     }
@@ -223,19 +227,28 @@ function cloneAlong(input: unknown, node: CloneNode) : unknown {
     return output;
 }
 
+function refuseAsync(pending: PromiseLike<unknown>) : never {
+    void Promise.resolve(pending).catch(() => undefined);
+
+    throw AdapterError.featureUnsupported(
+        'key-resolver:async-mount',
+        'A key resolver fetched or mounted asynchronously: use applyAsync() or applyQueryAsync().',
+    );
+}
+
 /**
  * Compile the loads of a record read into a step mounting them onto a
  * page of records: copies of the records (along every scope a load
  * mounts onto, so the input is never mutated, and a record two scopes
- * reach is copied for each) with the loaded keys mounted, each load
- * reading the rows of the parent ids of its scope when it runs. Undefined
- * when the read loads nothing. A resolver's mount must answer
- * synchronously; a Promise is refused with
- * `featureUnsupported('key-resolver:async-mount')`.
+ * reach is copied for each) with the loaded keys mounted, one load after
+ * the other in plan order, each fetching the rows of the parent ids its
+ * scope carries once the earlier loads mounted (a load without `fetch`,
+ * or without parent ids, mounts with no rows). Undefined when the read
+ * loads nothing.
  *
  * @internal
  */
-export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : ((records: T[]) => T[]) | undefined {
+export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> | undefined {
     if (items.length === 0) {
         return undefined;
     }
@@ -257,35 +270,80 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : ((records: T[]
         }
     }
 
-    return (records) => {
-        const output = records.map((record) => cloneAlong(record, root)) as ObjectLiteral[];
+    // the records of the load's scope, and the rows of their parent ids.
+    const prepare = (output: ObjectLiteral[], { load }: MemoryKeyLoadItem) => {
+        const entities = collectScopeRecords(output, load.scope);
+        const { parentKey } = load;
+        const parentOf = (record: ObjectLiteral) => (typeof parentKey === 'undefined' ?
+            undefined :
+            resolveProperty(record, parentKey));
+        const ids = new Set<unknown>();
 
-        for (const { resolver, load } of items) {
-            const entities = collectScopeRecords(output, load.scope);
-            const parentOf = (record: ObjectLiteral) => resolveProperty(record, load.parentKey);
-            const ids = new Set<unknown>();
+        for (const entity of entities) {
+            const id = parentOf(entity);
 
-            for (const entity of entities) {
-                const id = parentOf(entity);
-
-                if (id !== null && typeof id !== 'undefined') {
-                    ids.add(id);
-                }
-            }
-
-            const pending = resolver.mount(entities, {
-                load,
-                rows: ids.size > 0 ? load.read([...ids]) : [],
-                parentOf,
-            });
-
-            if (isPromiseLike(pending)) {
-                void Promise.resolve(pending).catch(() => undefined);
-
-                throw AdapterError.featureUnsupported('key-resolver:async-mount');
+            if (id !== null && typeof id !== 'undefined') {
+                ids.add(id);
             }
         }
 
-        return output as T[];
+        const rows : MaybeAsync<ObjectLiteral[]> = ids.size > 0 && load.fetch ?
+            load.fetch([...ids]) :
+            [];
+
+        return {
+            entities,
+            parentOf,
+            rows,
+        };
+    };
+
+    return {
+        mount: (records) => {
+            const output = records.map((record) => cloneAlong(record, root)) as ObjectLiteral[];
+
+            for (const item of items) {
+                const {
+                    entities,
+                    parentOf,
+                    rows,
+                } = prepare(output, item);
+
+                if (isPromiseLike(rows)) {
+                    refuseAsync(rows);
+                }
+
+                const pending = item.resolver.mount(entities, {
+                    load: item.load,
+                    rows,
+                    parentOf,
+                });
+
+                if (isPromiseLike(pending)) {
+                    refuseAsync(pending);
+                }
+            }
+
+            return output as T[];
+        },
+        mountAsync: async (records) => {
+            const output = records.map((record) => cloneAlong(record, root)) as ObjectLiteral[];
+
+            for (const item of items) {
+                const {
+                    entities,
+                    parentOf,
+                    rows,
+                } = prepare(output, item);
+
+                await item.resolver.mount(entities, {
+                    load: item.load,
+                    rows: await rows,
+                    parentOf,
+                });
+            }
+
+            return output as T[];
+        },
     };
 }

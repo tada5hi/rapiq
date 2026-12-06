@@ -6,7 +6,7 @@
  */
 
 import type { IKeyResolver, ResolvedKey } from '@rapiq/core';
-import { resolveKey } from '@rapiq/core';
+import { AdapterError, resolveKey, stringifyKey } from '@rapiq/core';
 import type { KeyResolverRegistryOptions } from './types';
 
 /**
@@ -51,12 +51,34 @@ export class KeyResolverRegistry<
 
     /**
      * The scoped key `name` reads as and the resolver claiming it;
-     * `resolver` is undefined for a column.
+     * `resolver` is undefined for a column. A resolver without its own
+     * `validate` hook claiming a key its records store themselves
+     * (`isStored`: a column, a relation) would serve it in the column's
+     * place, a configuration fault like two resolvers of one key: it is
+     * refused with `featureUnsupported('key-resolver:overlap')`. A
+     * resolver with its own check knows its names better (a prefix named
+     * like the relation of its rows, say).
      */
     resolve(name: string, context: CONTEXT = this.options.context()) : ResolvedKey<RESOLVER> {
-        return resolveKey(this.resolvers, name, {
+        const resolved = resolveKey(this.resolvers, name, {
             context,
             isRelationPath: this.options.isRelationPath,
         });
+        const { isStored } = this.options;
+
+        if (
+            resolved.resolver &&
+            !resolved.resolver.validate &&
+            isStored &&
+            isStored(resolved.key)
+        ) {
+            throw AdapterError.featureUnsupported(
+                'key-resolver:overlap',
+                `A key resolver claims the key ${stringifyKey({ path: resolved.key.scope, name: resolved.key.name })}, ` +
+                'which its records store themselves.',
+            );
+        }
+
+        return resolved;
     }
 }

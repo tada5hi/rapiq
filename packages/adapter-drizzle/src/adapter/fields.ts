@@ -10,40 +10,61 @@ import {
     FieldOperator,
     ITSELF,
     collectConditionFields,
+    isPropertySet,
     toIssuePath,
 } from '@rapiq/core';
 import type { IMetadata } from '../metadata';
-import type { Selection, SelectionKeys, SelectionNode } from './types';
+import type {
+    FindManyConfig,
+    Selection,
+    SelectionKeys,
+    SelectionNode,
+} from './types';
 
-function createNode() : SelectionNode {
+function createNode(path = '') : SelectionNode {
     return {
         picks: new Set(),
         children: new Map(),
         operands: new Set(),
         claimed: new Set(),
+        required: new Set(),
+        path,
         whole: false,
         refined: false,
     };
+}
+
+function childOf(node: SelectionNode, segment: string) : SelectionNode {
+    let child = node.children.get(segment);
+
+    if (!child) {
+        child = createNode(node.path ? `${node.path}.${segment}` : segment);
+        node.children.set(segment, child);
+    }
+
+    return child;
 }
 
 function descend(node: SelectionNode, segments: string[]) : SelectionNode {
     let current = node;
 
     for (const segment of segments) {
-        let child = current.children.get(segment);
-
-        if (!child) {
-            child = createNode();
-            current.children.set(segment, child);
-        }
-
-        current = child;
+        current = childOf(current, segment);
     }
 
     return current;
 }
 
-function buildColumns(node: SelectionNode) : Record<string, boolean> {
+/**
+ * The keys resolvers claim, reporting a column selected only for them.
+ */
+type Keys = SelectionKeys | undefined;
+
+/**
+ * The `columns` of a level; `traverses` when it loads a relation through
+ * `with` as well.
+ */
+function buildColumns(node: SelectionNode, keys: Keys, traverses: boolean) : Record<string, boolean> {
     const columns : Record<string, boolean> = {};
 
     node.picks.forEach((pick) => {
@@ -57,16 +78,43 @@ function buildColumns(node: SelectionNode) : Record<string, boolean> {
         columns[operand] = true;
     });
 
+    // a column a key load reads, selected for it alone.
+    node.required.forEach((key) => {
+        // own: a column named like an inherited member (`toString`)
+        if (isPropertySet(columns, key)) {
+            return;
+        }
+
+        columns[key] = true;
+
+        if (keys && keys.append) {
+            keys.append(node.path, key);
+        }
+    });
+
+    // a level narrowed to claimed keys whose loads select nothing of it
+    // selects its primary key for them: the engine refuses a level
+    // selecting no column and loading no relation.
+    if (keys && node.claimed.size > 0 && !traverses && Object.keys(columns).length === 0) {
+        for (const key of keys.primaryKey(node.path)) {
+            columns[key] = true;
+
+            if (keys.append) {
+                keys.append(node.path, key);
+            }
+        }
+    }
+
     return columns;
 }
 
-function materializeChildren(node: SelectionNode) : Record<string, any> {
+function materializeChildren(node: SelectionNode, keys: Keys) : Record<string, any> {
     const output : Record<string, any> = {};
 
     node.children.forEach((child, name) => {
         output[name] = node.picks.has(name) ?
-            materializeWhole(child) :
-            materialize(child);
+            materializeWhole(child, keys) :
+            materialize(child, keys);
     });
 
     return output;
@@ -79,22 +127,22 @@ function materializeChildren(node: SelectionNode) : Record<string, any> {
  * relations selected below it stay (the relation of rows a key resolver
  * loads, say): `with` alone keeps every scalar alongside them.
  */
-function materializeWhole(node: SelectionNode) : true | Record<string, any> {
+function materializeWhole(node: SelectionNode, keys: Keys) : true | Record<string, any> {
     if (node.args) {
-        return materialize(node);
+        return materialize(node, keys);
     }
 
-    const children = materializeChildren(node);
+    const children = materializeChildren(node, keys);
 
     return Object.keys(children).length > 0 ? { with: children } : true;
 }
 
-function materialize(node: SelectionNode) : true | Record<string, any> {
+function materialize(node: SelectionNode, keys: Keys) : true | Record<string, any> {
     if (node.args) {
         return Object.keys(node.args).length > 0 ? node.args : true;
     }
 
-    const children = materializeChildren(node);
+    const children = materializeChildren(node, keys);
     const hasChildren = Object.keys(children).length > 0;
 
     // an explicitly included relation without direct picks is
@@ -114,7 +162,7 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
         // only to traverse deeper (or narrowed away entirely) keeps
         // no scalar of its own, matching the sparse `select` the
         // prisma adapter emits.
-        const output : Record<string, any> = { columns: buildColumns(node) };
+        const output : Record<string, any> = { columns: buildColumns(node, keys, hasChildren) };
 
         if (hasChildren) {
             output.with = children;
@@ -137,7 +185,10 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
  *
  * A key a resolver claims (`keys`) is no column: it narrows the level of
  * its scope like a pick, and its resolver's loads add the relations of
- * rows it is mounted from to `with`.
+ * rows it is mounted from to `with` and, on a level projected sparsely,
+ * the columns they require to `columns`; a level they leave without a
+ * column and a relation selects its primary key (`keys.primaryKey`).
+ * Each column selected only for them is reported through `keys.append`.
  */
 export function buildSelection(
     fields: IFields,
@@ -163,15 +214,8 @@ export function buildSelection(
         let current = root;
 
         for (const segment of segments) {
-            let child = current.children.get(segment);
-
-            if (!child) {
-                child = createNode();
-                current.children.set(segment, child);
-            }
-
-            child.refined = true;
-            current = child;
+            current = childOf(current, segment);
+            current.refined = true;
         }
 
         if (key) {
@@ -235,16 +279,21 @@ export function buildSelection(
     }
 
     // a relation of rows is a load's own: the planner refused a query
-    // selecting one itself.
+    // selecting one itself. The columns a load requires are selected on
+    // a level projected sparsely; a level read whole has them anyway.
     for (const load of keys ? keys.loads : []) {
         const node = descend(root, toIssuePath(load.scope));
-        const child = createNode();
 
-        child.args = load.args === true ? {} : load.args;
-        node.children.set(load.relation, child);
+        if (typeof load.relation !== 'undefined') {
+            const child = childOf(node, load.relation);
+
+            child.args = load.args === true || typeof load.args === 'undefined' ? {} : load.args;
+        }
+
+        (load.requires || []).forEach((key) => node.required.add(key));
     }
 
-    const children = materializeChildren(root);
+    const children = materializeChildren(root, keys);
     const hasChildren = Object.keys(children).length > 0;
 
     const output : Selection = {};
@@ -255,7 +304,7 @@ export function buildSelection(
         // the sparse root `select` of the prisma adapter. A root that
         // was never refined projects whole, which covers any condition
         // operands on it.
-        output.columns = buildColumns(root);
+        output.columns = buildColumns(root, keys, hasChildren);
     }
 
     if (hasChildren) {
@@ -311,6 +360,54 @@ export function extendSelection(level: unknown, extra: unknown) : unknown {
     }
 
     return output;
+}
+
+/**
+ * Make the root of the merged `config` hold the columns `keys` its loads
+ * require where the caller's base narrows it with `columns` and the
+ * query left it to the base (no fieldset): `columns` selecting some
+ * gains them, `columns` excluding some (`false` entries only) stops
+ * excluding them. A root the query narrows carries them already (see
+ * `buildSelection()`), a root read whole every column, and a column the
+ * base selects itself is no addition. Answers the columns added for the
+ * loads alone. The base's own objects are never changed.
+ */
+export function requireBaselineColumns(config: FindManyConfig, keys: string[]) : string[] {
+    const added : string[] = [];
+
+    for (const key of keys) {
+        const { columns } = config;
+
+        if (!isLevel(columns)) {
+            break;
+        }
+
+        const values = Object.values(columns);
+        const own = isPropertySet(columns, key);
+
+        // drizzle reads `{}` as no column at all, and `false` entries
+        // as exclusions only while no entry is `true`.
+        if (values.length === 0 || values.includes(true)) {
+            if (!own || columns[key] !== true) {
+                config.columns = { ...columns, [key]: true };
+                added.push(key);
+            }
+        } else if (own && columns[key] === false) {
+            const rest = { ...columns };
+
+            delete rest[key];
+
+            if (Object.keys(rest).length > 0) {
+                config.columns = rest;
+            } else {
+                delete config.columns;
+            }
+
+            added.push(key);
+        }
+    }
+
+    return added;
 }
 
 /**

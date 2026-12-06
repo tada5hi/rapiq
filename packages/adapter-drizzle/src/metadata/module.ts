@@ -130,6 +130,15 @@ export class Metadata implements IMetadata {
             (!!item.relations && Object.hasOwn(item.relations, name));
     }
 
+    getPrimaryKey(table: string) : string[] | undefined {
+        const item = Object.hasOwn(this.tables, table) ? this.tables[table] : undefined;
+        const output = Object.entries(item?.columns || {})
+            .filter(([, column]) => typeof column !== 'string' && column.primary === true)
+            .map(([name]) => name);
+
+        return output.length > 0 ? output : undefined;
+    }
+
     // -----------------------------------------------------------
 
     /**

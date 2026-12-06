@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery, ObjectLiteral } from '@rapiq/core';
+import type { IQuery, ObjectLiteral, ScopedKey } from '@rapiq/core';
 import {
     AdapterError,
     assertGroupedQuery,
@@ -28,6 +28,7 @@ import type { SelectQueryBuilder } from 'typeorm';
 import { DriverUtils } from 'typeorm/driver/DriverUtils.js';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import { resolveQueryDialect } from '../dialect';
+import { findRelationPathMetadata } from './metadata';
 import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
@@ -35,6 +36,26 @@ import type { TypeormKeyContext, TypeormKeyResolver } from './keys';
 import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
 import { PaginationAdapter } from './pagination';
+
+/**
+ * Whether the entities of the relation path `key.scope` of the builder's
+ * root store `key.name` themselves: a column (an embedded one by its
+ * property path) or a relation.
+ */
+function isStoredKey(queryBuilder: SelectQueryBuilder<any>, key: ScopedKey) : boolean {
+    const { mainAlias } = queryBuilder.expressionMap;
+
+    if (!mainAlias || !mainAlias.hasMetadata) {
+        return false;
+    }
+
+    const metadata = findRelationPathMetadata(mainAlias.metadata, key.scope);
+
+    return !!metadata && (
+        !!metadata.findColumnWithPropertyPath(key.name) ||
+        !!metadata.findRelationWithPropertyPath(key.name)
+    );
+}
 
 export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     public readonly relations : RelationsAdapter;
@@ -74,6 +95,9 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         this.keyResolverRegistry = new KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver>(options.keyResolvers, {
             context: () => this.filters.keyContext(),
             isRelationPath: (path) => this.relations.isRelationPath(path),
+            // a resolver without its own check claiming a column or a
+            // relation of an entity is refused when the key is read.
+            isStored: (key) => isStoredKey(options.queryBuilder, key),
         });
 
         // a resolver checks its declaration against the builder's
@@ -247,10 +271,13 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     }
 
     /**
-     * Build `hydrate()`: the key loads of the last execute(), run one
-     * after the other on the bound builder's connection and query runner
-     * with the parent ids of the entities each scope reaches from the
-     * root entities, each mounted by its resolver.
+     * Build `hydrate()`: the key loads of the last execute(), one after
+     * the other, each read (`fetch`, on the bound builder's connection and
+     * query runner for a key table) with the parent ids of the entities
+     * its scope reaches from the root entities once the earlier loads
+     * mounted, then mounted by its resolver. A failing read or mount
+     * drops the keys appended to the select for the loads from the
+     * entities.
      */
     protected buildHydrate() : TypeormAdapterOutput['hydrate'] {
         if (!this.keyResolverRegistry) {
@@ -259,7 +286,9 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const set = new KeyLoadSet(this.fields.getKeyLoadPlan());
 
-        return (entities) => set.hydrate(entities, (item, parentIds) => item.load.fetch(parentIds));
+        return (entities) => set.hydrate(entities, async (item, parentIds) => (item.load.fetch ?
+            item.load.fetch(parentIds) :
+            []));
     }
 
     /**

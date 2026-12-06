@@ -85,14 +85,14 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
 
         // the loaded keys mount onto copies of the records before any
         // projection.
-        const mount = keyResolverRegistry ?
+        const mounter = keyResolverRegistry ?
             createKeyMounter<T>(planKeyLoads(keyResolverRegistry, expr.fields.value, expr.relations.value)) :
             undefined;
         const fieldsProjector = projector;
 
-        if (mount) {
+        if (mounter) {
             projector = (input) => {
-                const [output] = mount([input]);
+                const [output] = mounter.mount([input]);
 
                 return fieldsProjector ? fieldsProjector(output as T) : output as T;
             };
@@ -108,7 +108,7 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
             predicate: expr.filters.accept(new FiltersVisitor({ caseSensitive: this.options.caseSensitive }, keyResolverRegistry)),
             comparator,
             projector,
-            mount,
+            ...(mounter ? { mount: mounter.mount, mountAsync: mounter.mountAsync } : {}),
             ...(keyResolverRegistry ? { evaluate: keyResolverRegistry.evaluate } : {}),
             fieldsProjector,
             slicer: expr.pagination.accept(new PaginationVisitor()),
@@ -140,6 +140,19 @@ export function applyQuery<T = Record<string, any>>(
     options: QueryVisitorOptions = {},
 ) : ApplyOutput<T> {
     return compileQuery<T>(query, options).apply(data);
+}
+
+/**
+ * Apply `query` like {@link applyQuery}, awaiting the key resolvers that
+ * fetch or mount asynchronously (a remote source): see
+ * `CompiledQuery.applyAsync`.
+ */
+export async function applyQueryAsync<T = Record<string, any>>(
+    query: IQuery,
+    data: T[],
+    options: QueryVisitorOptions = {},
+) : Promise<ApplyOutput<T>> {
+    return compileQuery<T>(query, options).applyAsync(data);
 }
 
 export function compileFilters(

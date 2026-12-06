@@ -25,7 +25,10 @@ export type RelationsAdapterJoinType = 'left' | 'inner';
  *   `leftJoin` plus `addSelect(<alias>.<pk>)`, so the relation object is
  *   hydrated **id-only**. Use this to keep an `include`d relation defined
  *   under `GROUP BY <root>.id` on strict dialects (postgres), where the
- *   full subtree's non-grouped columns are rejected.
+ *   full subtree's non-grouped columns are rejected. Such a relation is
+ *   never read whole: its key resolvers load only the keys the fieldset
+ *   names (`user.locale`), like a narrowed relation, never every name
+ *   they serve.
  */
 export type RelationsAdapterHydrationMode = 'full' | 'key';
 
@@ -85,13 +88,15 @@ export type TypeormAdapterOutput = {
     },
     /**
      * Load the claimed keys of the fetched entities and mount them: one
-     * query per load, on the bound builder's connection and query
-     * runner, for the root entities and the entities of each joined
-     * relation the resolvers serve. A flat key without a row mounts
-     * `null`; a prefix mounts a map per entity, `{}` without rows and a
-     * requested key without a row absent. A parent key added to the
-     * select only for the loads is removed from each entity again. A
-     * no-op when nothing claimed was requested. A whole-prefix read
+     * read per load (`TypeormKeyLoad.fetch`; a query on the bound
+     * builder's connection and query runner for a key table), for the
+     * root entities and the entities of each joined relation the
+     * resolvers serve, one load after the other. A flat key without a
+     * row mounts `null`; a prefix mounts a map per entity, `{}` without
+     * rows and a requested key without a row absent. A parent key, or a
+     * column a load requires, added to the select only for the loads is
+     * removed from each entity again, also when a read or a mount fails.
+     * A no-op when nothing claimed was requested. A whole-prefix read
      * mounts every key its load read: its name suffix condition may
      * narrow the load, but hiding the keys failing it is the post-fetch
      * pass, so run `applyFieldConditions` of `@rapiq/adapter-memory`

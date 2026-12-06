@@ -5,9 +5,10 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral } from '@rapiq/core';
+import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
 import {
     Field,
+    FieldOperator,
     Fields,
     Query,
     Relation,
@@ -15,7 +16,12 @@ import {
     eq,
     planCondition,
 } from '@rapiq/core';
-import type { KeyRelationContext, KeyRelationSourceOptions } from '../../../src';
+import type {
+    KeyRelationContext,
+    KeyRelationLoad,
+    KeyRelationLoaded,
+    KeyRelationSourceOptions,
+} from '../../../src';
 import {
     BaseKeyRelationResolver,
     KeyResolverRegistry,
@@ -192,6 +198,200 @@ describe('src/key-relation', () => {
         );
     });
 
+    it('refuses a relation of rows the request selects with an issue trace, the server\'s own selections without', () => {
+        const keyResolverRegistry = createKeyResolverRegistry();
+        const fieldset = (...fields: Field[]) => new Query({ fields: new Fields(fields) });
+        const refuse = (fn: () => unknown) => {
+            try {
+                fn();
+            } catch (e) {
+                return e;
+            }
+
+            return expect.unreachable();
+        };
+
+        expect(refuse(() => planKeyRelationLoads(keyResolverRegistry, new Query({ relations: new Relations([new Relation('settings')]) }), ['settings']))).toMatchObject({
+            feature: 'key-value:relation-selected',
+            issues: [expect.objectContaining({ meta: { parameter: 'relations' }, path: ['settings'] })],
+        });
+        expect(refuse(() => planKeyRelationLoads(keyResolverRegistry, fieldset(new Field('locale'), new Field('settings.name')), [])))
+            .toMatchObject({
+                feature: 'key-value:relation-selected',
+                issues: [expect.objectContaining({ meta: { parameter: 'fields' }, path: ['settings', 'name'] })],
+            });
+
+        // a field condition is the server's own, so is the caller's base.
+        const conditioned = new Field('email', FieldOperator.INCLUDE, eq('settings.name', 'x'));
+
+        expect(refuse(() => planKeyRelationLoads(keyResolverRegistry, fieldset(new Field('locale'), conditioned), [])))
+            .toMatchObject({ feature: 'key-value:relation-selected', issues: [] });
+        expect(refuse(() => planKeyRelationLoads(keyResolverRegistry, fieldset(new Field('locale')), [], () => true)))
+            .toMatchObject({ feature: 'key-value:relation-selected', issues: [] });
+    });
+
+    /**
+     * A custom resolver serving `label` from the record's own `email`
+     * and `tags` from the rows of the `tagRows` relation.
+     */
+    function createCustomResolver(log: KeyRelationLoaded[]) : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> {
+        return {
+            has: (key) => key.scope === '' && (key.name === 'label' || key.name === 'tags'),
+            planLoads: (request) => request.keys.map((key) => (key.name === 'label' ?
+                { scope: '', requires: ['email'] } :
+                { scope: '', relation: 'tagRows' })),
+            mount: (entities, loaded) => {
+                log.push(loaded);
+
+                for (const entity of entities) {
+                    if (loaded.load.relation) {
+                        entity.tags = loaded.rows
+                            .filter((row) => loaded.recordOf(row) === entity)
+                            .map((row) => row.name);
+                    } else {
+                        entity.label = `<${entity.email}>`;
+                    }
+                }
+            },
+        };
+    }
+
+    it('mounts a load without a relation with no rows, and hands a relation load its rows', () => {
+        const log : KeyRelationLoaded[] = [];
+        const registry = new KeyResolverRegistry([createCustomResolver(log)], {
+            context: () => context,
+            isRelationPath: () => false,
+        });
+        const query = new Query({ fields: new Fields([new Field('id'), new Field('label'), new Field('tags')]) });
+        const items = planKeyRelationLoads(registry, query, []);
+
+        expect(items.map(({ load }) => load)).toEqual([{ scope: '', requires: ['email'] }, { scope: '', relation: 'tagRows' }]);
+
+        const hydrate = createKeyRelationHydrator(items, [{ scope: '', key: 'email' }]);
+        const first : ObjectLiteral = {
+            id: 1, 
+            email: 'a@x', 
+            tagRows: [{ name: 'red' }, { name: 'blue' }], 
+        };
+        const second : ObjectLiteral = {
+            id: 2, 
+            email: 'b@x', 
+            tagRows: [], 
+        };
+
+        hydrate([first, second]);
+
+        expect(log[0]).toMatchObject({ rows: [] });
+        expect(log[1]!.rows).toEqual([{ name: 'red' }, { name: 'blue' }]);
+        // the column the load required is dropped once every load mounted.
+        expect([first, second]).toEqual([
+            {
+                id: 1, 
+                label: '<a@x>', 
+                tags: ['red', 'blue'], 
+            },
+            {
+                id: 2, 
+                label: '<b@x>', 
+                tags: [], 
+            },
+        ]);
+    });
+
+    it('strips the required columns when a mount fails, and puts them back for the retry', () => {
+        let failures = 1;
+        const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
+            has: (key) => key.name === 'label',
+            planLoads: () => [{ scope: '', requires: ['email'] }],
+            mount: (entities) => {
+                if (failures-- > 0) {
+                    throw new Error('unavailable');
+                }
+
+                for (const entity of entities) {
+                    entity.label = `<${entity.email}>`;
+                }
+            },
+        };
+        const registry = new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: () => false });
+        const hydrate = createKeyRelationHydrator(
+            planKeyRelationLoads(registry, new Query({ fields: new Fields([new Field('label')]) }), []),
+            [{ scope: '', key: 'email' }],
+        );
+        const records : ObjectLiteral[] = [{ email: 'a@x' }];
+
+        expect(() => hydrate(records)).toThrow('unavailable');
+        // a caller answering the failed records anyway leaks no column.
+        expect(records).toEqual([{}]);
+
+        hydrate(records);
+
+        expect(records).toEqual([{ label: '<a@x>' }]);
+    });
+
+    it('keeps the required columns of a record two roots share until no mount can read them', async () => {
+        const { promise: delay, resolve: release } = Promise.withResolvers<void>();
+        let calls = 0;
+        const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
+            has: (key) => key.scope === 'realm' && key.name === 'label',
+            planLoads: () => [{ scope: 'realm', requires: ['code'] }],
+            mount: (entities) => {
+                calls += 1;
+
+                const write = () => {
+                    for (const entity of entities) {
+                        entity.label = `<${entity.code}>`;
+                    }
+                };
+
+                // the first mount answers once released, any later one at once.
+                if (calls === 1) {
+                    return delay.then(write);
+                }
+
+                write();
+
+                return undefined;
+            },
+        };
+        const registry = new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: (path) => path === 'realm' });
+        const hydrate = createKeyRelationHydrator(
+            planKeyRelationLoads(registry, new Query({ fields: new Fields([new Field('realm.label')]) }), []),
+            [{ scope: 'realm', key: 'code' }],
+        );
+        // one realm nested under the records of two calls.
+        const realm : ObjectLiteral = { code: 'r1' };
+
+        const first = hydrate([{ id: 1, realm }]);
+        const second = hydrate([{ id: 2, realm }]);
+
+        release();
+
+        await Promise.all([first, second]);
+
+        expect(realm).toEqual({ label: '<r1>' });
+
+        // a later call reaching the realm mounts nothing onto it again.
+        await hydrate([{ id: 3, realm }]);
+
+        expect(realm).toEqual({ label: '<r1>' });
+        expect(calls).toEqual(1);
+    });
+
+    it('refuses a load requiring a column that is no field of its records', () => {
+        const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
+            has: (key) => key.name === 'label',
+            planLoads: () => [{ scope: '', requires: ['realm.name'] }],
+            mount: () => undefined,
+        };
+        const registry = new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: () => false });
+
+        expectFeature(
+            () => planKeyRelationLoads(registry, new Query({ fields: new Fields([new Field('label')]) }), []),
+            'key-load:requires',
+        );
+    });
+
     it('hydrates each record once and removes the relation of rows', () => {
         const keyResolverRegistry = createKeyResolverRegistry();
         const hydrate = createKeyRelationHydrator(planKeyRelationLoads(keyResolverRegistry, new Query({ fields: new Fields([new Field('locale')]) }), []));
@@ -211,8 +411,8 @@ describe('src/key-relation', () => {
 
         expect(() => hydrate(records)).toThrow('unavailable');
 
-        // the relations of rows stay for the retry.
-        expect(records[0]).toHaveProperty('attributeRows');
+        // the relations of rows are removed, and put back for the retry.
+        expect(records).toEqual([{ locale: 'de' }]);
 
         hydrate(records);
 
@@ -228,6 +428,8 @@ describe('src/key-relation', () => {
         const records = buildRecords();
 
         await expect(hydrate(records)).rejects.toThrow('unavailable');
+
+        expect(records).toEqual([{ locale: 'de' }]);
 
         await hydrate(records);
 

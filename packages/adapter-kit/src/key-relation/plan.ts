@@ -20,8 +20,9 @@ import {
     isObject,
     isPromiseLike,
 } from '@rapiq/core';
-import type { KeyResolverRegistry } from '../keys';
-import { collectScopeRecords } from '../keys';
+import type { KeyLoadAppendedKey, KeyResolverRegistry } from '../keys';
+import { assertKeyLoad, collectScopeRecords } from '../keys';
+import { restoreKey, stripKey } from '../keys/parent';
 import type {
     KeyRelationHydrator,
     KeyRelationLoadItem,
@@ -60,7 +61,11 @@ function pickScope(name: string) : string {
  * is refused with `featureUnsupported('key-value:relation-selected')`,
  * since the load would replace the caller's selection (a condition
  * would see only the rows of the requested names) and `hydrate` remove
- * it.
+ * it. The refusal of an include or a field the request named carries an
+ * issue trace at it (a 400, `AdapterError.keyResolverRelationSelected`);
+ * a field condition's and the base's are the server's own (a 500). A
+ * load without a relation selects none. A load requiring a column that
+ * is no field of its records is refused (`key-load:requires`).
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
     keyResolverRegistry: KeyResolverRegistry<CONTEXT, RESOLVER>,
@@ -109,9 +114,29 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
     const scopes = ['', ...relationPaths].filter((scope) => !narrowed.has(scope));
 
     const covers = (path: string, item: string) => item === path || item.startsWith(`${path}.`);
-    const requests = (path: string) => relationPaths.some((item) => covers(path, item)) ||
-        operands.some((item) => covers(path, item)) ||
-        fields.some((field) => field.operator !== FieldOperator.EXCLUDE && covers(path, field.name));
+
+    // the request selecting the relation itself is the client's to fix
+    // (a 400); a field condition and the caller's base are the server's.
+    const assertNotSelected = (scope: string, relation: string) => {
+        const path = join(scope, relation);
+        const include = relationPaths.find((item) => covers(path, item));
+
+        if (typeof include !== 'undefined') {
+            throw AdapterError.keyResolverRelationSelected('relations', include);
+        }
+
+        const field = fields.find((item) => item.operator !== FieldOperator.EXCLUDE && covers(path, item.name));
+
+        if (field) {
+            throw AdapterError.keyResolverRelationSelected('fields', field.name);
+        }
+
+        const operand = operands.some((item) => covers(path, item));
+
+        if (operand || isSelected(scope, relation)) {
+            throw AdapterError.featureUnsupported('key-value:relation-selected');
+        }
+    };
 
     const items : KeyRelationLoadItem<RESOLVER>[] = [];
 
@@ -121,8 +146,12 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
-            if (requests(join(load.scope, load.relation)) || isSelected(load.scope, load.relation)) {
-                throw AdapterError.featureUnsupported('key-value:relation-selected');
+            // a load reads the rows of its relation off the records: it
+            // correlates on no parent key.
+            assertKeyLoad(load, false);
+
+            if (typeof load.relation !== 'undefined') {
+                assertNotSelected(load.scope, load.relation);
             }
 
             items.push({ resolver, load });
@@ -133,64 +162,118 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 }
 
 /**
+ * The rows of the relation `relation` read off `entities` (an array of a
+ * to-many relation, the object of a to-one), with the record each row
+ * was read off.
+ */
+function readRelationRows(entities: ObjectLiteral[], relation: string | undefined) : {
+    rows: ObjectLiteral[],
+    parents: Map<ObjectLiteral, ObjectLiteral>,
+} {
+    const rows : ObjectLiteral[] = [];
+    const parents = new Map<ObjectLiteral, ObjectLiteral>();
+
+    if (typeof relation === 'undefined') {
+        return { rows, parents };
+    }
+
+    for (const entity of entities) {
+        const value = entity[relation];
+        const elements = Array.isArray(value) ? value : [value];
+
+        for (const element of elements) {
+            if (isObject(element)) {
+                rows.push(element);
+                parents.set(element, entity);
+            }
+        }
+    }
+
+    return { rows, parents };
+}
+
+/**
  * Compile the loads of a record read into the `hydrate` step of an
  * execute result: each load mounts onto the records of its scope reached
- * from the root records, one after the other; the relations of rows are
- * removed once every load has mounted. A record is hydrated once every
- * load mounted onto it and its relations of rows are removed: a repeated
- * call skips it, a call overlapping one in progress waits for that one
- * and then hydrates what it left. A mount failing (a throw or a
- * rejection) fails the call and leaves its records for a later call,
- * which mounts only the loads that did not mount onto them yet.
+ * from the root records, one after the other, with the rows of its
+ * relation read off them (`KeyRelationLoaded`); the relations of rows
+ * and the fields `appended` to the selection only for the loads (a
+ * load's `requires` the fieldset did not pick) are removed once every
+ * load has mounted. A record is hydrated once every load mounted onto
+ * it and both are removed: a repeated call skips it, and a record of a
+ * scope that two root records share takes each load once. A call made
+ * while another is in progress waits for that one and then hydrates
+ * what it left, since the records of both may share a record of a
+ * scope whose appended fields a pending mount still reads. A mount
+ * failing (a throw or a rejection) fails the call and removes both from
+ * its records as well, so a caller answering them anyway leaks neither;
+ * a later call puts them back and mounts only the loads that did not
+ * mount onto them yet.
  */
 export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
     items: KeyRelationLoadItem<RESOLVER>[],
+    appended: KeyLoadAppendedKey[] = [],
 ) : KeyRelationHydrator {
     if (items.length === 0) {
         return () => undefined;
     }
 
     const hydrated = new WeakSet<ObjectLiteral>();
-    // per load, the records it mounted onto.
+    // per load, the records of its scope it mounted onto.
     const mounted = items.map(() => new WeakSet<ObjectLiteral>());
-    const running = new WeakMap<ObjectLiteral, Promise<unknown>>();
+    // the call in progress.
+    let running : Promise<unknown> | undefined;
+    // what a hydrate removes from the records of a scope: the relations
+    // of rows, then the appended fields; a failed call keeps their
+    // values here for the retry.
+    const removed : KeyLoadAppendedKey[] = [
+        ...items
+            .filter(({ load }) => typeof load.relation !== 'undefined')
+            .map(({ load }) => ({ scope: load.scope, key: load.relation as string })),
+        ...appended,
+    ];
+    const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
+    const strip = (targets: ObjectLiteral[]) => {
+        for (const { scope, key } of removed) {
+            for (const entity of collectScopeRecords(targets, scope)) {
+                stripKey(entity, key, dropped);
+            }
+        }
+    };
 
     const hydrate : KeyRelationHydrator = (input) : MaybeAsync<void> => {
         const records = new Set<ObjectLiteral>();
-        const waits = new Set<Promise<unknown>>();
 
         for (const record of input) {
-            if (!isObject(record) || hydrated.has(record)) {
-                continue;
-            }
-
-            const pending = running.get(record);
-
-            if (pending) {
-                waits.add(pending);
-            } else {
+            if (isObject(record) && !hydrated.has(record)) {
                 records.add(record);
             }
-        }
-
-        if (waits.size > 0) {
-            return Promise.allSettled(waits).then(() => hydrate(input));
         }
 
         if (records.size === 0) {
             return undefined;
         }
 
+        if (running) {
+            return Promise.allSettled([running]).then(() => hydrate(input));
+        }
+
         const targets = [...records];
         const steps = items.map((item, index) => () : MaybeAsync<void> => {
-            const owners = targets.filter((record) => !mounted[index]!.has(record));
-            const done = () => owners.forEach((record) => mounted[index]!.add(record));
+            const entities = collectScopeRecords(targets, item.load.scope)
+                .filter((entity) => !mounted[index]!.has(entity));
+            const done = () => entities.forEach((entity) => mounted[index]!.add(entity));
 
-            if (owners.length === 0) {
+            if (entities.length === 0) {
                 return undefined;
             }
 
-            const output = item.resolver.mount(collectScopeRecords(owners, item.load.scope), { load: item.load });
+            const { rows, parents } = readRelationRows(entities, item.load.relation);
+            const output = item.resolver.mount(entities, {
+                load: item.load,
+                rows,
+                recordOf: (row) => parents.get(row),
+            });
 
             if (isPromiseLike(output)) {
                 return Promise.resolve(output).then(done);
@@ -201,29 +284,42 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
             return undefined;
         });
         const settle = () => {
-            for (const item of items) {
-                for (const entity of collectScopeRecords(targets, item.load.scope)) {
-                    delete entity[item.load.relation];
+            for (const { scope, key } of removed) {
+                for (const entity of collectScopeRecords(targets, scope)) {
+                    delete entity[key];
                 }
             }
 
             targets.forEach((record) => hydrated.add(record));
         };
 
+        // a retry reads what a failed call removed.
+        for (const { scope, key } of removed) {
+            for (const entity of collectScopeRecords(targets, scope)) {
+                restoreKey(entity, key, dropped);
+            }
+        }
+
         let pending : Promise<unknown> | undefined;
 
-        for (const step of steps) {
-            if (pending) {
-                pending = pending.then(step);
+        try {
+            for (const step of steps) {
+                if (pending) {
+                    pending = pending.then(step);
 
-                continue;
+                    continue;
+                }
+
+                const output = step();
+
+                if (isPromiseLike(output)) {
+                    pending = Promise.resolve(output);
+                }
             }
+        } catch (error) {
+            strip(targets);
 
-            const output = step();
-
-            if (isPromiseLike(output)) {
-                pending = Promise.resolve(output);
-            }
+            throw error;
         }
 
         if (!pending) {
@@ -232,14 +328,18 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
             return undefined;
         }
 
-        const work = pending.then(settle);
-        const release = () => targets.forEach((record) => {
-            if (running.get(record) === work) {
-                running.delete(record);
-            }
-        });
+        const work = pending.then(settle, (error: unknown) => {
+            strip(targets);
 
-        targets.forEach((record) => running.set(record, work));
+            throw error;
+        });
+        const release = () => {
+            if (running === work) {
+                running = undefined;
+            }
+        };
+
+        running = work;
 
         return work.then(release, (error: unknown) => {
             release();

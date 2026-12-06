@@ -126,6 +126,26 @@ export class Metadata implements IMetadata {
         return !!item && item.fields.some((field) => field.name === name);
     }
 
+    getPrimaryKey(model: string) : string[] | undefined {
+        const item = this.models.get(model);
+
+        if (!item) {
+            return undefined;
+        }
+
+        const ids = item.fields
+            .filter((field) => field.isId === true)
+            .map((field) => field.name);
+
+        if (ids.length > 0) {
+            return ids;
+        }
+
+        return item.primaryKey && item.primaryKey.fields.length > 0 ?
+            [...item.primaryKey.fields] :
+            undefined;
+    }
+
     // -----------------------------------------------------------
 
     /**

@@ -19,7 +19,7 @@ import { ErrorMessage } from './messages';
  */
 function buildKeyRefusal(
     feature: string,
-    parameter: 'filters' | 'sorts' | 'groups' | 'aggregates' | 'relations',
+    parameter: 'fields' | 'filters' | 'sorts' | 'groups' | 'aggregates' | 'relations',
     key: string,
     message: string,
 ) : AdapterErrorOptions {
@@ -137,13 +137,14 @@ export class AdapterError extends BaseError {
 
     /**
      * A key a key resolver claims, named by the request where only a
-     * column works (a sort, a group, a measure) or as an include, a key
-     * being no relation: `featureUnsupported('<parameter>:key-resolver')`.
-     * A claimed key is only mounted onto the record after the record was
+     * column works (a sort, a group, a measure), as an include, a key
+     * being no relation, or by a filter while its resolver has no
+     * `filter`: `featureUnsupported('<parameter>:key-resolver')`. A
+     * claimed key is only mounted onto the record after the record was
      * read. The key came from the request, so the error carries an issue
      * trace and is answered with a 400, like a `*:map-key` refusal.
      */
-    static keyResolverUnsupported(parameter: 'sorts' | 'groups' | 'aggregates' | 'relations', key: string) {
+    static keyResolverUnsupported(parameter: 'filters' | 'sorts' | 'groups' | 'aggregates' | 'relations', key: string) {
         return new this(buildKeyRefusal(
             `${parameter}:key-resolver`,
             parameter,
@@ -180,6 +181,24 @@ export class AdapterError extends BaseError {
             'filters',
             key,
             ErrorMessage.keyResolverPrefixUnsupported(key),
+        ));
+    }
+
+    /**
+     * The relation a key resolver loads its keys from, requested by the
+     * request itself: an include of it (`parameter` `relations`) or a
+     * field below it (`fields`), so `key` names the include or the field
+     * (`featureUnsupported('key-value:relation-selected')`). The load
+     * would replace the selection, and the adapter removes the relation
+     * after mounting. Traced at the key, like
+     * {@link keyResolverUnsupported}.
+     */
+    static keyResolverRelationSelected(parameter: 'fields' | 'relations', key: string) {
+        return new this(buildKeyRefusal(
+            'key-value:relation-selected',
+            parameter,
+            key,
+            ErrorMessage.keyResolverRelationSelected(key),
         ));
     }
 

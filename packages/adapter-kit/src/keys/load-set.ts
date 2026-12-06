@@ -7,7 +7,7 @@
 
 import { AdapterError, isPromiseLike } from '@rapiq/core';
 import type { MaybeAsync, ObjectLiteral } from '@rapiq/core';
-import { readParentKey, stripParentKey } from './parent';
+import { readParentKey, restoreKey, stripKey } from './parent';
 import { collectScopeRecords } from './scope';
 import type {
     KeyLoad,
@@ -21,22 +21,27 @@ import type {
 /**
  * The loads of one record read (a {@link KeyLoadPlan}): the parent ids
  * each load reads for, the merge of its rows through the resolver it
- * came from (`IKeyResolver.mount` with a `KeyLoaded`), and the parent
- * keys appended to the selection only for the loads, removed once every
- * load has merged, in whatever order. A record keeps its parent id
- * readable for a repeated merge after that.
+ * came from (`IKeyResolver.mount` with a `KeyLoaded`), and the keys
+ * appended to the selection only for the loads (parent keys, required
+ * columns). Every merge puts the appended keys back onto the records
+ * for its mount and removes them again afterwards, whether the mount
+ * succeeded or failed; `parentIds` and `KeyLoaded.parentOf` read a
+ * removed parent key all the same.
  *
  * The merges up to a repeated one form a hydration round (`hydrate()`
  * is one): what two loads of a round mount onto one record adds up, a
- * later round replaces it. The appended parent keys stay on the records
- * of a round until its last load merged.
+ * later round replaces it. A merge failing (its rows rejecting, its
+ * mount throwing or rejecting) leaves the round as it was before that
+ * merge, a repeated load's included: the next merge of another load
+ * joins it, and the repeated load starts the next round again when it
+ * merges next.
  *
  * `items` are the plan's own items: `merge` takes one of them (from
  * `items` or from the plan) and refuses any other with
  * `featureUnsupported('key-load:item')`. The merges of one set run one
- * at a time: while an asynchronous mount of the set is unfinished, or
- * a `hydrate()` of it is running, a merge (and `hydrate()`) is refused
- * with `featureUnsupported('key-load:overlap')`.
+ * at a time: while a merge of the set is unfinished (its rows or its
+ * mount pending), or a `hydrate()` of it is running, a merge (and
+ * `hydrate()`) is refused with `featureUnsupported('key-load:overlap')`.
  */
 export class KeyLoadSet<
     LOAD extends KeyLoad = KeyLoad,
@@ -47,8 +52,6 @@ export class KeyLoadSet<
     protected appended: KeyLoadAppendedKey[];
 
     protected selected: KeyLoadSelectedKey[];
-
-    protected pending: Set<KeyLoadPlanItem<LOAD, RESOLVER>>;
 
     protected dropped: WeakMap<ObjectLiteral, ObjectLiteral>;
 
@@ -66,7 +69,6 @@ export class KeyLoadSet<
         this.selected = plan.selected ?
             plan.selected.map((item) => ({ ...item })) :
             this.assumeSelected();
-        this.pending = new Set(this.items);
         this.dropped = new WeakMap();
         this.merged = new Set();
         this.round = new WeakSet();
@@ -76,7 +78,8 @@ export class KeyLoadSet<
 
     /**
      * The distinct parent ids of the records of the load's scope reached
-     * from the root `records`, null and undefined skipped.
+     * from the root `records`, null and undefined skipped; none for a
+     * load without a parent key.
      */
     parentIds(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : unknown[] {
         const ids = new Set<unknown>();
@@ -93,41 +96,77 @@ export class KeyLoadSet<
     }
 
     /**
-     * Mount the rows of a load onto the records of its scope reached
-     * from the root `records`; the last load to merge strips the
-     * appended parent keys. A Promise only when the resolver's mount
-     * answers with one.
+     * Mount the rows of a load (or the rows a Promise answers) onto the
+     * records of its scope reached from the root `records`, the appended
+     * keys put back for the mount and removed again after it. A Promise
+     * only when the rows or the resolver's mount answer with one.
      */
-    merge(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>, rows: ObjectLiteral[]) : MaybeAsync<void> {
+    merge(
+        records: ObjectLiteral[],
+        item: KeyLoadPlanItem<LOAD, RESOLVER>,
+        rows: MaybeAsync<ObjectLiteral[]>,
+    ) : MaybeAsync<void> {
         // a running hydrate() owns the set until it finished.
         this.assertNotHydrating();
 
-        return this.mergeItem(records, item, rows);
+        if (!isPromiseLike(rows)) {
+            return this.mergeItem(records, item, rows);
+        }
+
+        this.assertItem(item);
+        this.assertIdle();
+        this.mounting = true;
+
+        // settled in the same callback, so no merge slips in between.
+        return Promise.resolve(rows).then(
+            (value) => {
+                this.mounting = false;
+
+                return this.mergeItem(records, item, value);
+            },
+            (error: unknown) => {
+                this.mounting = false;
+                this.strip(records);
+
+                throw error;
+            },
+        );
     }
 
     protected mergeItem(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>, rows: ObjectLiteral[]) : MaybeAsync<void> {
-        if (!this.items.includes(item)) {
-            throw AdapterError.featureUnsupported(
-                'key-load:item',
-                'A load set merges only the items of its own plan.',
-            );
-        }
-
+        this.assertItem(item);
         this.assertIdle();
+
+        // a failed merge leaves the round as it was.
+        const { merged, round } = this;
+        const fail = (error: unknown) => {
+            this.merged = merged;
+            this.round = round;
+            this.strip(records);
+
+            throw error;
+        };
 
         if (this.merged.has(item)) {
             this.startRound();
         }
 
-        this.merged.add(item);
+        // the mount reads what an earlier merge stripped.
+        this.restore(records);
 
         const { load } = item;
-        const output = item.resolver.mount(collectScopeRecords(records, load.scope), {
-            load,
-            rows,
-            parentOf: (record) => readParentKey(record, load.parentKey, this.dropped),
-            round: this.round,
-        });
+        let output : MaybeAsync<void>;
+
+        try {
+            output = item.resolver.mount(collectScopeRecords(records, load.scope), {
+                load,
+                rows,
+                parentOf: (record) => readParentKey(record, load.parentKey, this.dropped),
+                round: this.round,
+            });
+        } catch (error) {
+            return fail(error);
+        }
 
         if (isPromiseLike(output)) {
             this.mounting = true;
@@ -136,25 +175,29 @@ export class KeyLoadSet<
             return Promise.resolve(output).then(
                 () => {
                     this.mounting = false;
-                    this.settle(records, item);
+                    this.merged.add(item);
+                    this.strip(records);
                 },
                 (error: unknown) => {
                     this.mounting = false;
 
-                    throw error;
+                    return fail(error);
                 },
             );
         }
 
-        this.settle(records, item);
+        this.merged.add(item);
+        this.strip(records);
 
         return undefined;
     }
 
     /**
-     * Run every load in order, `fetch` reading the rows of one for the
-     * parent ids of its scope (skipped without parent ids), and merge
-     * it before the next one starts, as one hydration round.
+     * Run every load as one hydration round, in plan order: `fetch`
+     * reads the rows of a load for the parent ids of its scope once every
+     * earlier load merged (skipped without parent ids), then the load
+     * merges. A read or a merge failing fails the call, the appended
+     * keys removed.
      */
     async hydrate(
         records: ObjectLiteral[],
@@ -181,7 +224,15 @@ export class KeyLoadSet<
 
             for (const item of this.items) {
                 const ids = this.parentIds(records, item);
-                const rows = ids.length > 0 ? await fetch(item, ids) : [];
+                let rows : ObjectLiteral[];
+
+                try {
+                    rows = ids.length > 0 ? await fetch(item, ids) : [];
+                } catch (error) {
+                    this.strip(records);
+
+                    throw error;
+                }
 
                 await this.mergeItem(records, item, rows);
             }
@@ -191,8 +242,21 @@ export class KeyLoadSet<
     }
 
     /**
-     * Refuse a merge while an asynchronous mount of the set is
-     * unfinished: it still reads the appended parent keys of its round.
+     * Refuse an item the plan does not hold.
+     *
+     * @internal
+     */
+    protected assertItem(item: KeyLoadPlanItem<LOAD, RESOLVER>) : void {
+        if (!this.items.includes(item)) {
+            throw AdapterError.featureUnsupported(
+                'key-load:item',
+                'A load set merges only the items of its own plan.',
+            );
+        }
+    }
+
+    /**
+     * Refuse a merge while a hydrate() of the set is running.
      */
     protected assertNotHydrating() : void {
         if (this.hydrating) {
@@ -203,56 +267,74 @@ export class KeyLoadSet<
         }
     }
 
+    /**
+     * Refuse a merge while another merge of the set is unfinished: it
+     * still reads the appended keys of its round.
+     */
     protected assertIdle() : void {
         if (this.mounting) {
             throw AdapterError.featureUnsupported(
                 'key-load:overlap',
-                'A load set merges one load at a time; an asynchronous mount of it is still unfinished.',
+                'A load set merges one load at a time; a merge of it is still unfinished.',
             );
-        }
-    }
-
-    protected settle(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : void {
-        this.pending.delete(item);
-
-        // a caller builds the next load from the records' parent keys,
-        // so only the last merge drops the appended ones.
-        if (this.pending.size === 0) {
-            this.strip(records);
         }
     }
 
     protected startRound() : void {
         this.merged = new Set();
-        this.pending = new Set(this.items);
         this.round = new WeakSet();
     }
 
     /**
-     * Remove each appended parent key from the records of its scope. A
-     * record is one object wherever it is reached: one a scope selecting
-     * the key on its own reaches keeps it.
+     * Remove each appended key from the records of its scope. A record
+     * is one object wherever it is reached: one a scope selecting the
+     * key on its own reaches keeps it.
      */
     protected strip(records: ObjectLiteral[]) : void {
         for (const { scope, key } of this.appended) {
-            const kept = new Set<ObjectLiteral>();
-
-            for (const item of this.selected) {
-                if (item.key !== key) {
-                    continue;
-                }
-
-                for (const record of collectScopeRecords(records, item.scope)) {
-                    kept.add(record);
-                }
-            }
+            const kept = this.collectKept(records, key);
 
             for (const record of collectScopeRecords(records, scope)) {
                 if (!kept.has(record)) {
-                    stripParentKey(record, key, this.dropped);
+                    stripKey(record, key, this.dropped);
                 }
             }
         }
+    }
+
+    /**
+     * Put each appended key an earlier strip removed back onto the
+     * records of its scope.
+     *
+     * @internal
+     */
+    protected restore(records: ObjectLiteral[]) : void {
+        for (const { scope, key } of this.appended) {
+            for (const record of collectScopeRecords(records, scope)) {
+                restoreKey(record, key, this.dropped);
+            }
+        }
+    }
+
+    /**
+     * The records a scope selecting `key` on its own reaches.
+     *
+     * @internal
+     */
+    protected collectKept(records: ObjectLiteral[], key: string) : Set<ObjectLiteral> {
+        const kept = new Set<ObjectLiteral>();
+
+        for (const item of this.selected) {
+            if (item.key !== key) {
+                continue;
+            }
+
+            for (const record of collectScopeRecords(records, item.scope)) {
+                kept.add(record);
+            }
+        }
+
+        return kept;
     }
 
     /**

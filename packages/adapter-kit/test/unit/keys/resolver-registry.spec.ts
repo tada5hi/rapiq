@@ -7,6 +7,7 @@
 
 import type { IKeyResolver } from '@rapiq/core';
 import { KeyResolverRegistry } from '../../../src';
+import { expectFeature } from '../key-value/utils';
 
 type Context = { paths: string[] };
 
@@ -45,5 +46,38 @@ describe('src/keys/resolver-registry', () => {
         new KeyResolverRegistry(resolvers, { context: () => ({ paths: [''] }), isRelationPath: () => false }).validate();
 
         expect(calls).toEqual([[resolvers, { paths: [''] }]]);
+    });
+
+    it('refuses a resolver without its own check claiming a key the records store themselves, when the key is read', () => {
+        const stored : unknown[] = [];
+        const checked : IKeyResolver<Context> = {
+            ...claim('id'),
+            validate: () => undefined,
+        };
+        const email = claim('email');
+        const registry = new KeyResolverRegistry([locale, checked, email], {
+            context: () => ({ paths: ['', 'user'] }),
+            isRelationPath: (path) => path === 'user',
+            isStored: (key) => {
+                stored.push(key);
+
+                return (key.scope === '' && key.name === 'id') ||
+                    (key.scope === 'user' && key.name === 'email');
+            },
+        });
+
+        // constructing and validating the adapter reads no key.
+        registry.validate();
+        expect(stored).toEqual([]);
+
+        expectFeature(() => registry.resolve('user.email'), 'key-resolver:overlap');
+        // a key no resolver claims, or one claimed but not stored, is no overlap.
+        expect(registry.resolve('email')).toEqual({ key: { scope: '', name: 'email' }, resolver: email });
+        expect(registry.resolve('user.locale')).toEqual({ key: { scope: 'user', name: 'locale' }, resolver: locale });
+        expect(registry.resolve('name')).toEqual({ key: { scope: '', name: 'name' }, resolver: undefined });
+        // a resolver with its own check (claiming `id`) is left to it.
+        expect(registry.resolve('id')).toEqual({ key: { scope: '', name: 'id' }, resolver: checked });
+        // only a claimed key without its resolver's check is looked up.
+        expect(stored).toEqual([{ scope: 'user', name: 'email' }, { scope: '', name: 'email' }, { scope: 'user', name: 'locale' }]);
     });
 });

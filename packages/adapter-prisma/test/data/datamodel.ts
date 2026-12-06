@@ -13,6 +13,7 @@ const scalar = (name: string, type: string, isRequired = true) => ({
     isList: false,
     isRequired,
     type,
+    ...(name === 'id' ? { isId: true } : {}),
 });
 
 const relation = (name: string, type: string, isList: boolean, isRequired = true) => ({

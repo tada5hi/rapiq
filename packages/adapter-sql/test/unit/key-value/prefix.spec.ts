@@ -146,7 +146,7 @@ describe('src/adapter/key-value (prefix)', () => {
             expect(output.loads).toHaveLength(1);
             expect(output.loads![0]!.names).toBeUndefined();
 
-            const load = output.loads![0]!.build([1, 2]);
+            const load = output.loads![0]!.build!([1, 2]);
 
             expect(load.sql).toEqual('select * from "user_attributes" where "user_id" in ($1, $2)');
 
@@ -177,7 +177,7 @@ describe('src/adapter/key-value (prefix)', () => {
             // columns, which then carry the parent key for the load.
             expect(output.columns).toEqual(['"user"."id"']);
             expect(output.loads![0]!.names).toEqual(['department']);
-            expect(output.loads![0]!.build([1]).sql).toEqual(
+            expect(output.loads![0]!.build!([1]).sql).toEqual(
                 'select * from "user_attributes" where "user_id" in ($1) and "name" in ($2)',
             );
 
@@ -232,8 +232,9 @@ describe('src/adapter/key-value (prefix)', () => {
             const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
 
             output.loads![0]!.merge(records, rows);
-            // the parent key survives until the last load merged.
-            expect(records[0]!.id).toEqual(1);
+            // every merge drops the parent key; the next load still reads it.
+            expect(records[0]).not.toHaveProperty('id');
+            expect(output.loads![1]!.parentIds(records)).toEqual([1]);
             output.loads![1]!.merge(records, [{
                 user_id: 1, 
                 name: 'clientId', 

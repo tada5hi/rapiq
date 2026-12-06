@@ -15,6 +15,11 @@
 export type DatamodelColumn = {
     dataType?: string,
     nullable?: boolean,
+    /**
+     * The column is (part of) the table's primary key, like a drizzle
+     * column's `primary`.
+     */
+    primary?: boolean,
 };
 
 export type DatamodelColumnInput = DatamodelColumn | string;
@@ -107,4 +112,14 @@ export interface IMetadata {
      * refused (`key-value:overlap`).
      */
     hasField?(table: string, name: string): boolean;
+
+    /**
+     * The columns of the primary key of `table`, `undefined` when
+     * unknown.
+     *
+     * Optional: a key resolver whose loads select nothing of a level the
+     * fieldset narrows to its keys selects the primary key there;
+     * without it such a level is refused (`key-load:primary-key`).
+     */
+    getPrimaryKey?(table: string): string[] | undefined;
 }

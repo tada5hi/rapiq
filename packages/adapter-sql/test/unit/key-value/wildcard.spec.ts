@@ -108,7 +108,7 @@ describe('src/adapter/key-value (wildcard keys)', () => {
         expect(output.columns).toEqual(['"user_role"."id"']);
         expect(output.loads).toHaveLength(1);
         expect(output.loads![0]!.names).toBeUndefined();
-        expect(output.loads![0]!.build([1])).toEqual({
+        expect(output.loads![0]!.build!([1])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1)',
             params: [1],
         });
@@ -129,7 +129,7 @@ describe('src/adapter/key-value (wildcard keys)', () => {
 
         // under a case-insensitive collation or LIKE, a negation would
         // drop a case variant the post-fetch pass keeps.
-        expect(output.loads![0]!.build([1])).toEqual({
+        expect(output.loads![0]!.build!([1])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1)',
             params: [1],
         });
@@ -153,7 +153,7 @@ describe('src/adapter/key-value (wildcard keys)', () => {
         });
         const output = adapter.execute(new Query({ fields: new Fields([new Field('id'), new Field('attributes', undefined, undefined, regex(ITSELF, '^app'))]) }));
 
-        expect(output.loads![0]!.build([1])).toEqual({
+        expect(output.loads![0]!.build!([1])).toEqual({
             sql: 'select * from `user_attributes` where `user_id` in (?)',
             params: [1],
         });

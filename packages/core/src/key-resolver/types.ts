@@ -95,8 +95,12 @@ export interface IKeyResolver<
     /**
      * The backend fragment of a filter leaf on a claimed key. A leaf the
      * resolver cannot express is refused with a typed `AdapterError`.
+     * Without it, no filter reads the resolver's keys (a value fetched
+     * from a remote source, say): the adapter refuses a filter leaf on
+     * one with `AdapterError.keyResolverUnsupported('filters', key)`,
+     * traced at the key, so it is answered with a 400.
      */
-    filter(key: ScopedKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
+    filter?(key: ScopedKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
 
     /**
      * Plan the batched loads a record read needs from the resolver,

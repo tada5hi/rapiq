@@ -44,28 +44,59 @@ export type SqlKeyFragment = [string, unknown[]];
 
 /**
  * One batched load a record read needs from a resolver: the generic
- * load shape (`scope`, `parentKey`) and the statement reading its rows.
+ * load shape (`scope`, `parentKey`, `requires`) and how its rows are
+ * read: a statement the caller runs (`build`), or a `fetch` reading them
+ * itself (a remote source, say), which wins over `build`. A load with
+ * neither reads no rows and mounts with none (a key computed from the
+ * columns it `requires`). `fetch` is never called without parent ids.
  */
 export type SqlKeyLoad = KeyLoad & {
     /**
      * The stored names to load; undefined loads every one.
      */
-    names: string[] | undefined,
+    names?: string[],
     /**
      * The statement reading the rows of the parent ids.
      */
-    build(parentIds: unknown[]): { sql: string, params: unknown[] },
+    build?(parentIds: unknown[]): { sql: string, params: unknown[] },
+    /**
+     * Read the rows of the parent ids without a statement, at once or
+     * asynchronously.
+     */
+    fetch?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
 };
+
+/**
+ * What `IKeyResolver.mount` receives for one load of a key resolver of
+ * `@rapiq/adapter-sql`.
+ */
+export type SqlKeyLoaded<LOAD extends SqlKeyLoad = SqlKeyLoad> = KeyLoaded<LOAD>;
 
 /**
  * A key resolver of `@rapiq/adapter-sql`.
  */
-export type SqlKeyResolver = IKeyResolver<SqlKeyContext, SqlKeyFragment, SqlKeyLoad[], KeyLoaded<SqlKeyLoad>>;
+export type SqlKeyResolver = IKeyResolver<SqlKeyContext, SqlKeyFragment, SqlKeyLoad[], SqlKeyLoaded>;
 
 /**
  * One follow-up read for a page of records (`SqlFragments.loads`). The
- * caller runs `build(parentIds(records))` with the fetched root records
- * and hands the rows to `merge(records, rows)`.
+ * caller reads the rows of `parentIds(records)` with the fetched root
+ * records, through `fetch` when the load has one, else by running the
+ * statement `build` returns, and hands them to `merge(records, rows)`:
+ *
+ * ```typescript
+ * for (const load of fragments.loads ?? []) {
+ *     const parentIds = load.parentIds(records);
+ *
+ *     await load.merge(records, load.fetch ? load.fetch(parentIds) : run(load.build(parentIds)));
+ * }
+ * ```
+ *
+ * `merge` takes the rows or a Promise of them. The keys the adapter
+ * appended to the selection only for the loads (parent keys, required
+ * columns) are put back onto the records for each mount and dropped
+ * again after it, also when the merge fails (the rows rejecting, a
+ * mount throwing or rejecting): read the parent ids through
+ * `parentIds`, never off the records.
  *
  * For a load of a joined relation (`scope` not `''`), the caller
  * assembles the root records with each related record nested under its
@@ -83,21 +114,35 @@ export type SqlLoadStatement = {
     /**
      * The stored names to load; undefined loads every one.
      */
-    names: string[] | undefined,
+    names?: string[],
     /**
      * The distinct parent ids of the scope's records reached from the
-     * root `records` (null and undefined skipped).
+     * root `records` (null and undefined skipped); none for a load
+     * without a parent key.
      */
     parentIds(records: ObjectLiteral[]): unknown[],
-    build(parentIds: unknown[]): { sql: string, params: unknown[] },
     /**
-     * Mount the rows onto the scope's records reached from the root
-     * `records`. The last merge of an execute()'s loads, in whatever
-     * order they run, drops the parent keys the adapter appended to the
-     * selection only for the loads; until then the records keep them for
-     * the next `build`. The merge answers with a Promise when a
-     * resolver mounts asynchronously; await it before the records are
+     * Mount the rows (or the rows a Promise answers) onto the scope's
+     * records reached from the root `records`: the keys the adapter
+     * appended to the selection only for the loads are put back for the
+     * mount and dropped again after it, also when the merge fails. The
+     * merge answers with a Promise when the rows or a resolver's mount
+     * do; await it before the next merge and before the records are
      * read.
      */
-    merge(records: ObjectLiteral[], rows: ObjectLiteral[]): MaybeAsync<void>,
-};
+    merge(records: ObjectLiteral[], rows: MaybeAsync<ObjectLiteral[]>): MaybeAsync<void>,
+} & ({
+    /**
+     * The statement reading the rows of the parent ids.
+     */
+    build(parentIds: unknown[]): { sql: string, params: unknown[] },
+    fetch?: undefined,
+} | {
+    /**
+     * Read the rows of the parent ids (the load's own `fetch`, skipped
+     * without parent ids); a load reading no rows answers none, and one
+     * whose `fetch` throws a rejected Promise, for `merge` to fail with.
+     */
+    fetch(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
+    build?: undefined,
+});

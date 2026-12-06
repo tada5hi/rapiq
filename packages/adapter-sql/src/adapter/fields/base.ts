@@ -13,7 +13,8 @@ import type {
     KeyLoadSelectedKey,
     KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
-import { FieldOperator, resolveKey } from '@rapiq/core';
+import { assertKeyLoad } from '@rapiq/adapter-kit';
+import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
 import type { IKeyResolver, KeyClaim, ScopedKey } from '@rapiq/core';
 import { parseField } from '../../helpers';
 import type { RelationsBaseAdapter } from '../relations';
@@ -113,14 +114,19 @@ export abstract class FieldsBaseAdapter<
      *   whole name without narrowing the root.
      *
      * Records carry the parent id under the bare parent key, so the
-     * parent key column of a scope is appended to `columns` (mutating it)
-     * when the fieldset narrows the scope and lacks it; the appended keys
-     * are listed per scope, to be stripped after the loads. A relation's
-     * parent key is appended before the root's, so it narrows the root
-     * like any column pick of the relation. Every scope whose selection
-     * reads an appended key on its own (read without a fieldset, or
-     * picking its column) is listed as selecting it: a record it reaches
-     * keeps the key, though another scope appended it.
+     * parent key column of a scope, and every column a load of it
+     * requires, is appended to `columns` (mutating it) when the fieldset
+     * narrows the scope and lacks it; the appended keys are listed per
+     * scope, to be stripped after the loads. A relation's columns are
+     * appended before the root's, so they narrow the root like any
+     * column pick of the relation. Every scope whose selection reads an
+     * appended key on its own (read without a fieldset, or picking its
+     * column) is listed as selecting it: a record it reaches keeps the
+     * key, though another scope appended it. A scope narrowed to claimed
+     * keys whose loads select no column of it selects its primary key
+     * (`primaryKeyOf()`), appended likewise. A load reading rows without
+     * a parent key is refused (`featureUnsupported('key-load:parent-key')`),
+     * as is one requiring a dotted column (`key-load:requires`).
      *
      * @experimental
      */
@@ -139,7 +145,6 @@ export abstract class FieldsBaseAdapter<
             };
         }
 
-        const loadsRelations = this.loadsRelationKeys();
         const keyClaims = this.getKeyClaims();
 
         const included = new Set<string>();
@@ -173,11 +178,9 @@ export abstract class FieldsBaseAdapter<
             scopes.push('');
         }
 
-        if (loadsRelations) {
-            for (const path of this.relations.getIncludedPaths()) {
-                if (!isNarrowed(path)) {
-                    scopes.push(path);
-                }
+        for (const path of this.relations.getIncludedPaths()) {
+            if (!isNarrowed(path) && this.readsRelationWhole()) {
+                scopes.push(path);
             }
         }
 
@@ -186,15 +189,12 @@ export abstract class FieldsBaseAdapter<
         for (const resolver of this.keyResolverRegistry.resolvers as readonly RESOLVER[]) {
             const keys : ScopedKey[] = keyClaims
                 .filter((keyClaim) => keyClaim.resolver === resolver)
-                .map((keyClaim) => keyClaim.key)
-                .filter((key) => loadsRelations || key.scope.length === 0);
+                .map((keyClaim) => keyClaim.key);
 
             const loads = resolver.planLoads({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
 
             for (const load of loads) {
-                if (load.scope.length > 0 && !loadsRelations) {
-                    continue;
-                }
+                assertKeyLoad(load, this.readsRows(load));
 
                 items.push({ resolver, load });
             }
@@ -230,17 +230,56 @@ export abstract class FieldsBaseAdapter<
 
         for (const { load } of items) {
             if (load.scope.length > 0 && included.has(load.scope)) {
-                append(load.scope, load.parentKey, this.buildField(`${load.scope}.${load.parentKey}`, { projected: true }));
+                for (const key of this.collectLoadColumns(load)) {
+                    append(load.scope, key, this.buildField(`${load.scope}.${key}`, { projected: true }));
+                }
             }
         }
 
         // a claimed root key included, or columns picked: the root
-        // selection is narrowed and must carry the parent key.
+        // selection is narrowed and must carry the load columns.
         if (rootIncluded || columns.length > 0) {
             for (const { load } of items) {
                 if (load.scope.length === 0) {
-                    append('', load.parentKey, this.buildField(load.parentKey));
+                    for (const key of this.collectLoadColumns(load)) {
+                        append('', key, this.buildField(key));
+                    }
                 }
+            }
+        }
+
+        // whether `columns` holds a column of the scope's own alias; a
+        // root without an alias owns every column of no relation alias.
+        const selectsColumnOf = (scope: string) => {
+            const alias = scope.length > 0 ? this.relations.buildAlias(scope) : this.rootAlias();
+
+            if (alias) {
+                const prefix = `${this.escapeField(alias)}.`;
+
+                return columns.some((column) => column.startsWith(prefix));
+            }
+
+            const prefixes = this.relations.getPaths()
+                .map((path) => `${this.escapeField(this.relations.buildAlias(path))}.`);
+
+            return columns.some((column) => prefixes.every((prefix) => !column.startsWith(prefix)));
+        };
+
+        // a scope the fieldset narrows to claimed keys whose loads select
+        // no column of it selects its primary key: a relation without a
+        // column is never joined, a root without one reads every column,
+        // or none of its own next to the columns of a relation.
+        for (const scope of included) {
+            if (!selectsColumnOf(scope)) {
+                for (const key of this.primaryKeyOf(scope)) {
+                    append(scope, key, this.buildField(`${scope}.${key}`, { projected: true }));
+                }
+            }
+        }
+
+        if (rootIncluded && !selectsColumnOf('')) {
+            for (const key of this.primaryKeyOf('')) {
+                append('', key, this.buildField(key));
             }
         }
 
@@ -264,13 +303,60 @@ export abstract class FieldsBaseAdapter<
     }
 
     /**
-     * Whether a joined relation loads the keys its resolvers serve. A
-     * backend hydrating every relation by its key alone answers false:
-     * the plan then neither loads for a relation nor appends a
-     * relation's parent key.
+     * Whether an included relation the fieldset does not narrow is read
+     * whole, so its resolvers load every name they serve there (a
+     * closed set). A backend hydrating such a relation by its key alone
+     * answers false: the relation then loads only the keys the fieldset
+     * names.
      */
-    protected loadsRelationKeys() : boolean {
+    protected readsRelationWhole() : boolean {
         return true;
+    }
+
+    /**
+     * The primary key columns of the records of `scope` (`''` for the
+     * root), selected for a scope the fieldset narrows to claimed keys
+     * whose loads select no column of it, and dropped after the loads.
+     * Plain SQL knows no primary key: such a scope is refused
+     * (`featureUnsupported('key-load:primary-key')`), so a load reading
+     * nothing there names a column in `requires`. A backend knowing its
+     * columns answers them.
+     */
+    protected primaryKeyOf(scope: string) : string[] {
+        throw AdapterError.featureUnsupported(
+            'key-load:primary-key',
+            `The fieldset narrows the scope "${scope}" to keys whose loads select no column of it, ` +
+            'and plain SQL knows no primary key to select: let a load of it require a column.',
+        );
+    }
+
+    /**
+     * Whether a load reads rows (a statement or a fetch), so it needs a
+     * parent key to read them for.
+     *
+     * @internal
+     */
+    protected readsRows(load: KeyLoad) : boolean {
+        const { build, fetch } = load as { build?: unknown, fetch?: unknown };
+
+        return typeof build === 'function' || typeof fetch === 'function';
+    }
+
+    /**
+     * The columns of the records of its scope a load reads: its parent
+     * key and the columns it requires. A narrowed selection gains those
+     * it lacks, dropped again after the loads.
+     */
+    protected collectLoadColumns(load: KeyLoad) : string[] {
+        const output = typeof load.parentKey === 'undefined' ? [] : [load.parentKey];
+
+        for (const key of load.requires || []) {
+            if (!output.includes(key)) {
+                output.push(key);
+            }
+        }
+
+        return output;
     }
 
     // -----------------------------------------------------------

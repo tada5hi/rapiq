@@ -123,8 +123,8 @@ export class RelationsAdapter extends RelationsBaseAdapter {
 
     /**
      * Whether every hydrated relation is narrowed to its primary key
-     * (`hydrationMode: 'key'`): such a relation loads no key-value
-     * names.
+     * (`hydrationMode: 'key'`): such a relation is never read whole, so
+     * its key resolvers load only the keys the fieldset names.
      *
      * @internal
      */

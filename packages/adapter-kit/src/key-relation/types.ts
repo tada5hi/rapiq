@@ -17,7 +17,9 @@ import type { KeyValueSelection, KeyValueSourceOptions } from '../key-value';
  * One load of a record read of a backend nesting relations in the
  * records it returns (prisma `include`, drizzle `with`): a to-many
  * relation of the records of `scope`, selected with `args`, for the
- * resolver to mount from.
+ * resolver to mount from. A load without a relation reads no rows: its
+ * mount works on the records themselves (a key computed from their
+ * columns, a value fetched from a remote source).
  */
 export type KeyRelationLoad = {
     /**
@@ -26,21 +28,34 @@ export type KeyRelationLoad = {
      */
     scope: string,
     /**
-     * The relation of those records holding the rows.
+     * The relation of those records holding the rows, selected with the
+     * records and removed by `hydrate` after mounting.
      */
-    relation: string,
+    relation?: string,
     /**
-     * Its arguments (`{ where }`), or `true` for every row.
+     * The arguments of `relation` (`{ where }`), or `true` (the default)
+     * for every row.
      */
-    args: ObjectLiteral | true,
+    args?: ObjectLiteral | true,
+    /**
+     * Fields of the records of `scope` the resolver's mount reads (`id`
+     * for a remote lookup, the columns of a computed key): a level the
+     * fieldset narrows selects them too, and `hydrate` drops them after
+     * mounting unless the fieldset picked them itself.
+     */
+    requires?: string[],
 };
 
 /**
  * What a hydrate step hands to `IKeyResolver.mount` for one load: the
- * rows are read off the records themselves (`record[load.relation]`).
+ * rows of the load's relation read off the records of its scope (none
+ * without a relation), and `recordOf(row)`, the record a row was read
+ * off.
  */
 export type KeyRelationLoaded<LOAD extends KeyRelationLoad = KeyRelationLoad> = {
     load: LOAD,
+    rows: ObjectLiteral[],
+    recordOf: (row: ObjectLiteral) => ObjectLiteral | undefined,
 };
 
 /**
@@ -129,5 +144,7 @@ export type KeyRelationSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> 
  * selected for one selection of names.
  */
 export type KeyValueRelationLoad = KeyRelationLoad & {
+    relation: string,
+    args: ObjectLiteral | true,
     selection: KeyValueSelection,
 };

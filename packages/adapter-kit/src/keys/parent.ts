@@ -5,7 +5,54 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import {
+    AdapterError,
+    isObject,
+    isPropertySet,
+    toIssuePath,
+} from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
+import type { KeyLoad } from './types';
+
+/**
+ * The own value of `key` on `record`: an inherited member (`toString`,
+ * `constructor`) is no value of the record.
+ */
+function readOwnValue(record: ObjectLiteral, key: string) : unknown {
+    return isPropertySet(record, key) ? record[key] : undefined;
+}
+
+/**
+ * The objects along the path `key` names below `record`, `record` first,
+ * and the name of the property the last one holds: a key of an embedded
+ * is a dotted path (`identity.id`, a primary key typeorm hydrates as a
+ * nested object). Undefined when an object of the path is missing.
+ */
+function walkKey(record: ObjectLiteral, key: string) : { holders: ObjectLiteral[], name: string } | undefined {
+    const segments = toIssuePath(key);
+    const holders = [record];
+
+    for (const segment of segments.slice(0, -1)) {
+        const next = readOwnValue(holders[holders.length - 1]!, segment);
+
+        if (!isObject(next)) {
+            return undefined;
+        }
+
+        holders.push(next);
+    }
+
+    return { holders, name: segments[segments.length - 1]! };
+}
+
+/**
+ * The own value at the path `key` below `record`.
+ */
+function readKey(record: ObjectLiteral, key: string) : unknown {
+    const path = walkKey(record, key);
+
+    return path ? readOwnValue(path.holders[path.holders.length - 1]!, path.name) : undefined;
+}
 
 /**
  * The parent id of `record` under `key`: the own value, or the one an
@@ -16,27 +63,46 @@ import type { ObjectLiteral } from '@rapiq/core';
  */
 export function readParentKey(
     record: ObjectLiteral,
-    key: string,
+    key: string | undefined,
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
 ) : unknown {
-    if (typeof record[key] !== 'undefined') {
-        return record[key];
+    if (typeof key === 'undefined') {
+        return undefined;
     }
 
-    return dropped.get(record)?.[key];
+    const value = readKey(record, key);
+
+    if (typeof value !== 'undefined') {
+        return value;
+    }
+
+    const values = dropped.get(record);
+
+    return values ? readOwnValue(values, key) : undefined;
 }
 
 /**
- * Remove a parent key the adapter selected only for a load from
- * `record`, keeping its value in `dropped` for a later load of the same
- * record.
+ * Remove a key the adapter selected only for a load (a parent key, a
+ * required column, a relation of rows, a primary key) from `record`,
+ * keeping its value in `dropped` for a later load of the same record.
+ * A key of an embedded (`identity.id`) is removed from the embedded, and
+ * an embedded left holding no value goes with it.
  */
-export function stripParentKey(
+export function stripKey(
     record: ObjectLiteral,
     key: string,
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
 ) : void {
-    if (typeof record[key] === 'undefined') {
+    const path = walkKey(record, key);
+
+    if (!path) {
+        return;
+    }
+
+    const { holders, name } = path;
+    const value = readOwnValue(holders[holders.length - 1]!, name);
+
+    if (typeof value === 'undefined') {
         return;
     }
 
@@ -47,8 +113,80 @@ export function stripParentKey(
         dropped.set(record, values);
     }
 
-    values[key] = record[key];
-    delete record[key];
+    values[key] = value;
+    delete holders[holders.length - 1]![name];
+
+    const segments = toIssuePath(key);
+
+    for (let i = holders.length - 1; i > 0; i--) {
+        const holding = Object.values(holders[i]!).some((item) => typeof item !== 'undefined');
+
+        if (holding) {
+            break;
+        }
+
+        delete holders[i - 1]![segments[i - 1]!];
+    }
+}
+
+/**
+ * Put a key an earlier strip removed back onto `record` (an embedded it
+ * removed as well), so a later load reads it off the record again (a
+ * column its mount requires).
+ */
+export function restoreKey(
+    record: ObjectLiteral,
+    key: string,
+    dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
+) : void {
+    const values = dropped.get(record);
+
+    if (!values || !isPropertySet(values, key) || typeof readKey(record, key) !== 'undefined') {
+        return;
+    }
+
+    const segments = toIssuePath(key);
+    let holder = record;
+
+    for (const segment of segments.slice(0, -1)) {
+        let next = readOwnValue(holder, segment);
+
+        if (!isObject(next)) {
+            next = {};
+            holder[segment] = next;
+        }
+
+        holder = next as ObjectLiteral;
+    }
+
+    holder[segments[segments.length - 1]!] = values[key];
+}
+
+/**
+ * Refuse a load an adapter cannot run, when it is planned: one reading
+ * rows (`reads`: it has a fetch, a statement or a relation) without a
+ * parent key to read them for (`featureUnsupported('key-load:parent-key')`:
+ * it would never read), and one requiring a column that is no property
+ * of the records of its scope, a dotted path say
+ * (`featureUnsupported('key-load:requires')`: a backend selects and
+ * strips a property of the records only).
+ */
+export function assertKeyLoad(load: KeyLoad, reads: boolean) : void {
+    if (reads && typeof load.parentKey === 'undefined') {
+        throw AdapterError.featureUnsupported(
+            'key-load:parent-key',
+            `A load of the scope "${load.scope}" reads rows but names no parentKey to read them for.`,
+        );
+    }
+
+    for (const key of load.requires || []) {
+        if (toIssuePath(key).length !== 1) {
+            throw AdapterError.featureUnsupported(
+                'key-load:requires',
+                `A load of the scope "${load.scope}" requires "${key}", which is no property of its records.`,
+            );
+        }
+    }
 }
 
 /**

@@ -5,12 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
+import type { IKeyResolver, ObjectLiteral, ScopedKey } from '@rapiq/core';
 
 /**
  * One batched load of a record read: it mounts onto the records of
  * `scope` (`''` for the root), correlated on their `parentKey`. A backend
- * extends it with what it needs to run the load (a statement, a fetch).
+ * extends it with what it needs to run the load (a statement, a fetch);
+ * a load without one reads no rows and mounts with none (a key computed
+ * from the record, say).
  */
 export type KeyLoad = {
     /**
@@ -19,16 +21,28 @@ export type KeyLoad = {
     scope: string,
     /**
      * The property of those records holding the parent id the load
-     * correlates on.
+     * correlates on. A load reading rows names it (else it is refused
+     * with `featureUnsupported('key-load:parent-key')`); one reading
+     * none leaves it out.
      */
-    parentKey: string,
+    parentKey?: string,
+    /**
+     * Columns of the records of `scope` the resolver's mount reads
+     * (`first_name`, `last_name` for a computed `fullName`, `id` for a
+     * remote lookup), each a property of them (a dotted path is refused
+     * with `featureUnsupported('key-load:requires')`): a read whose
+     * fieldset narrows the scope selects them too and drops them from
+     * the records again after the loads, unless the fieldset picked them
+     * itself.
+     */
+    requires?: string[],
 };
 
 /**
  * What a load set hands to `IKeyResolver.mount` for one load: the load,
  * the rows it read, how a record of its scope names its parent id
- * (also after the parent key was stripped) and the hydration round it
- * belongs to.
+ * (also after the parent key was stripped; undefined without a parent
+ * key) and the hydration round it belongs to.
  */
 export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
     load: LOAD,
@@ -50,8 +64,8 @@ export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
 export type KeyLoadMounter<LOAD extends KeyLoad = KeyLoad> = Pick<IKeyResolver<any, any, any, KeyLoaded<LOAD>>, 'mount'>;
 
 /**
- * A parent key the adapter added to the selection of a scope only for
- * the loads.
+ * A parent key, or a column a load requires, the adapter added to the
+ * selection of a scope only for the loads.
  */
 export type KeyLoadAppendedKey = {
     scope: string,
@@ -109,4 +123,12 @@ export type KeyResolverRegistryOptions<CONTEXT> = {
      * Whether a dotted head of a key is a relation path of the root.
      */
     isRelationPath: (path: string) => boolean,
+    /**
+     * Whether the records of `key.scope` store `key.name` themselves (a
+     * column, a relation), from the adapter's metadata: `resolve()`
+     * refuses a resolver without its own `validate` hook claiming such a
+     * key (`featureUnsupported('key-resolver:overlap')`). Without it, a
+     * resolver claiming a column serves it in its place.
+     */
+    isStored?: (key: ScopedKey) => boolean,
 };
