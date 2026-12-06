@@ -187,7 +187,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             if (load.fetch) {
                 const { fetch } = load;
 
-                return { ...statement, fetch: (parentIds) => fetch.call(load, parentIds) };
+                // no parent ids, nothing to read.
+                return { ...statement, fetch: (parentIds) => (parentIds.length > 0 ? fetch.call(load, parentIds) : []) };
             }
 
             if (load.build) {
@@ -197,7 +198,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             }
 
             // a load reading no rows: a key computed from the record.
-            return { ...statement, fetch: () => Promise.resolve([]) };
+            return { ...statement, fetch: () => [] };
         });
     }
 

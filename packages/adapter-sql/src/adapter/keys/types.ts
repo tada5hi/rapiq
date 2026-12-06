@@ -48,7 +48,7 @@ export type SqlKeyFragment = [string, unknown[]];
  * read: a statement the caller runs (`build`), or a `fetch` reading them
  * itself (a remote source, say), which wins over `build`. A load with
  * neither reads no rows and mounts with none (a key computed from the
- * columns it `requires`).
+ * columns it `requires`). `fetch` is never called without parent ids.
  */
 export type SqlKeyLoad = KeyLoad & {
     /**
@@ -60,9 +60,10 @@ export type SqlKeyLoad = KeyLoad & {
      */
     build?(parentIds: unknown[]): { sql: string, params: unknown[] },
     /**
-     * Read the rows of the parent ids without a statement.
+     * Read the rows of the parent ids without a statement, at once or
+     * asynchronously.
      */
-    fetch?(parentIds: unknown[]): Promise<ObjectLiteral[]>,
+    fetch?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
 };
 
 /**
@@ -138,9 +139,9 @@ export type SqlLoadStatement = {
     fetch?: undefined,
 } | {
     /**
-     * Read the rows of the parent ids (the load's own `fetch`); a load
-     * reading no rows answers none.
+     * Read the rows of the parent ids (the load's own `fetch`, skipped
+     * without parent ids); a load reading no rows answers none.
      */
-    fetch(parentIds: unknown[]): Promise<ObjectLiteral[]>,
+    fetch(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
     build?: undefined,
 });

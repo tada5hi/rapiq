@@ -41,6 +41,7 @@ import {
     requireContactColumns,
     selectCustomKeyReads,
     temperatureKeys,
+    temperatureOf,
     weatherKeys,
     writeCustomKeys,
 } from '../../../adapter-memory/test/data/custom-key-resolvers';
@@ -292,6 +293,85 @@ describe('custom key resolvers (sql)', () => {
         await load!.merge(records, load!.fetch!([]));
 
         expect(records).toEqual([{ id: 1, contact: 'mailto:a@x' }]);
+    });
+
+    it('skips the fetch of a load without parent ids', async () => {
+        const service = createWeatherService();
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: createKeyResolvers([''], service),
+        });
+        const [load] = adapter.execute(defineQuery({ fields: ['email', 'temperature'] })).loads!;
+        const records : ObjectLiteral[] = [{ email: '1@example.com', id: null }];
+
+        expect(load!.parentIds(records)).toEqual([]);
+
+        await load!.merge(records, load!.fetch!(load!.parentIds(records)));
+
+        expect(service.calls).toEqual([]);
+        expect(records).toEqual([{ email: '1@example.com', temperature: null }]);
+    });
+
+    it('merges the rows a synchronous fetch answers synchronously', () => {
+        const resolver : SqlKeyResolver = {
+            has: (key) => key.scope === '' && key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{
+                scope: '',
+                parentKey: 'id',
+                fetch: (ids: unknown[]) => ids.map((id) => ({ user_id: id, code: `c${String(id)}` })),
+            }] : []),
+            mount: (entities, { rows, parentOf }) => {
+                for (const entity of entities) {
+                    entity.code = rows.find((row) => row.user_id === parentOf(entity))?.code ?? null;
+                }
+            },
+        };
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: [resolver],
+        });
+        const [load] = adapter.execute(defineQuery({ fields: ['email', 'code'] })).loads!;
+        const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
+
+        expect(load!.merge(records, load!.fetch!(load!.parentIds(records)))).toBeUndefined();
+        expect(records).toEqual([{ email: '1@example.com', code: 'c1' }]);
+    });
+
+    it('leaks no appended key when the loop merges its loads at once', async () => {
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: createKeyResolvers([''], createWeatherService()),
+        });
+        const { loads } = adapter.execute(defineQuery({ fields: ['email', 'temperature', 'weather.humidity'] }));
+        const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
+        const merges : unknown[] = [];
+
+        // the second merge is refused while the first one's rows are pending.
+        expect(() => loads!.map((load) => merges.push(load.merge(records, load.fetch!(load.parentIds(records))))))
+            .toThrow(expect.objectContaining({ feature: 'key-load:overlap' }));
+
+        await Promise.all(merges);
+
+        expect(records).toEqual([{ email: '1@example.com', temperature: temperatureOf(1) }]);
+    });
+
+    it('refuses a load requiring a dotted column when it is planned', () => {
+        const resolver : SqlKeyResolver = {
+            has: (key) => key.scope === '' && key.name === 'label',
+            planLoads: () => [{ scope: '', requires: ['realm.name'] }],
+            mount: () => undefined,
+        };
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: [resolver],
+        });
+
+        expect(() => adapter.execute(defineQuery({ fields: ['id', 'label'] })))
+            .toThrow(expect.objectContaining({ feature: 'key-load:requires' }));
     });
 
     it('drops the appended keys from the records when a fetch fails', async () => {

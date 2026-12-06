@@ -6,7 +6,7 @@
  */
 
 import type { KeyLoad, KeyLoaded } from '@rapiq/adapter-kit';
-import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
+import type { IKeyResolver, MaybeAsync, ObjectLiteral } from '@rapiq/core';
 import type { SqlKeyContext, SqlKeyFragment } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 
@@ -32,9 +32,10 @@ export type TypeormKeyLoad = KeyLoad & {
      */
     names?: string[],
     /**
-     * Read the rows of the parent ids.
+     * Read the rows of the parent ids, at once or asynchronously; never
+     * called without parent ids.
      */
-    fetch?(parentIds: unknown[]): Promise<ObjectLiteral[]>,
+    fetch?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
 };
 
 /**
