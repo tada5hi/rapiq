@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.7.0](https://github.com/tada5hi/rapiq/compare/adapter-sql-v2.6.0...adapter-sql-v2.7.0) (2026-12-06)
+
+
+### Features
+
+* **adapter-sql:** resolve keys through key resolvers in adapter-sql and adapter-typeorm ([#1056](https://github.com/tada5hi/rapiq/issues/1056)) ([a81f643](https://github.com/tada5hi/rapiq/commit/a81f6436081072b43b88308ccefb32fbc1b5a30c))
+* add findMany and findManyAndCount runners to the typeorm, prisma and drizzle adapters ([#1070](https://github.com/tada5hi/rapiq/issues/1070)) ([7e5aff9](https://github.com/tada5hi/rapiq/commit/7e5aff9490e28ed6f3e01c89720d2f5843b56e9e))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+* declare portable key resolvers on the schema and filter them through conditions ([#1078](https://github.com/tada5hi/rapiq/issues/1078)) ([625ae77](https://github.com/tada5hi/rapiq/commit/625ae7791b26856cb6d34d9700a2aee11638c0b6))
+* let a key load reference several columns and fetch on every adapter ([#1076](https://github.com/tada5hi/rapiq/issues/1076)) ([dddb246](https://github.com/tada5hi/rapiq/commit/dddb246a31a946a4bba29024fc094d9a8f5f6efd))
+* let key resolvers serve any source ([#1073](https://github.com/tada5hi/rapiq/issues/1073)) ([a682353](https://github.com/tada5hi/rapiq/commit/a68235322b5ff5a728e5096c24ed3084430fad33))
+* register key resolvers by schema and read keys relative to it ([#1077](https://github.com/tada5hi/rapiq/issues/1077)) ([6829a51](https://github.com/tada5hi/rapiq/commit/6829a510a9f472bfd590458c265396a6750de52e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-kit bumped from ^2.6.0 to ^0.1.0
+    * @rapiq/adapter-memory bumped from ^2.6.0 to ^2.7.0
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/adapter-sql-v2.5.1...adapter-sql-v2.6.0) (2026-12-04)
 
 

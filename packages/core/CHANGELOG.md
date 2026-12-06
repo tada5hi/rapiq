@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.7.0](https://github.com/tada5hi/rapiq/compare/core-v2.6.0...core-v2.7.0) (2026-12-06)
+
+
+### Features
+
+* **core:** accept a map-typed key-value relation in a typed schema ([#1042](https://github.com/tada5hi/rapiq/issues/1042)) ([0b0ecfe](https://github.com/tada5hi/rapiq/commit/0b0ecfe1464e8c740f91c0abb4d8e497429b909e)), closes [#1039](https://github.com/tada5hi/rapiq/issues/1039)
+* **core:** add the key resolver seam and @rapiq/adapter-kit ([#1055](https://github.com/tada5hi/rapiq/issues/1055)) ([dbdaea6](https://github.com/tada5hi/rapiq/commit/dbdaea6969577e2d496def0674e89ebe21de1997))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+* **core:** give client-caused adapter and codec errors an issue trace ([#1045](https://github.com/tada5hi/rapiq/issues/1045)) ([4dc1655](https://github.com/tada5hi/rapiq/commit/4dc16558f2b80b84273a602c4bb4ec422c509979))
+* declare portable key resolvers on the schema and filter them through conditions ([#1078](https://github.com/tada5hi/rapiq/issues/1078)) ([625ae77](https://github.com/tada5hi/rapiq/commit/625ae7791b26856cb6d34d9700a2aee11638c0b6))
+* let key resolvers serve any source ([#1073](https://github.com/tada5hi/rapiq/issues/1073)) ([a682353](https://github.com/tada5hi/rapiq/commit/a68235322b5ff5a728e5096c24ed3084430fad33))
+* register key resolvers by schema and read keys relative to it ([#1077](https://github.com/tada5hi/rapiq/issues/1077)) ([6829a51](https://github.com/tada5hi/rapiq/commit/6829a510a9f472bfd590458c265396a6750de52e))
+
+
+### Bug Fixes
+
+* **core:** stop resolving a relation path below an unknown segment ([#1080](https://github.com/tada5hi/rapiq/issues/1080)) ([69dade5](https://github.com/tada5hi/rapiq/commit/69dade5b31e6a253f066884caf77e6ff105016c4))
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/core-v2.5.1...core-v2.6.0) (2026-12-04)
 
 

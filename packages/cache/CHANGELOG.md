@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.3](https://github.com/tada5hi/rapiq/compare/cache-v0.2.2...cache-v0.2.3) (2026-12-06)
+
+
+### Features
+
+* **core:** add the key resolver seam and @rapiq/adapter-kit ([#1055](https://github.com/tada5hi/rapiq/issues/1055)) ([dbdaea6](https://github.com/tada5hi/rapiq/commit/dbdaea6969577e2d496def0674e89ebe21de1997))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+* register key resolvers by schema and read keys relative to it ([#1077](https://github.com/tada5hi/rapiq/issues/1077)) ([6829a51](https://github.com/tada5hi/rapiq/commit/6829a510a9f472bfd590458c265396a6750de52e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+
 ## [0.2.2](https://github.com/tada5hi/rapiq/compare/cache-v0.2.1...cache-v0.2.2) (2026-12-04)
 
 
