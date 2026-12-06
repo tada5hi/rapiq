@@ -31,6 +31,12 @@ import { Badge } from '../data/entity/account';
 import { createDataSource, createDataSourceOptions } from '../data/factory';
 import type { CustomKeyResolverCase, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
+import {
+    buildKeyConditionQuery,
+    createKeyConditionResolvers,
+    expectKeyConditionRefusal,
+    keyConditionCases,
+} from '../../../adapter-memory/test/data/key-conditions';
 import { MATRIX_BASE_COLUMNS, describeMatrix, matrixSettings } from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     REVISION,
@@ -146,6 +152,34 @@ describe('custom key resolvers (typeorm)', () => {
         // a relation's reference appended for a load is dropped again.
         expect(dropIncludeKeys(projectCustomKeyRecords(await run(), item.root), item.input)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    describe('the condition a key filter answers', () => {
+        it.each(keyConditionCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+            const run = async () => {
+                const queryBuilder = createQueryBuilder(item.root);
+                const adapter = new TypeormAdapter({
+                    queryBuilder,
+                    keyResolvers: createKeyConditionResolvers(),
+                    ...createCustomKeyResolverSchema(item.root),
+                });
+
+                adapter.execute(buildKeyConditionQuery(item), item.caseSensitive ? { caseSensitive: item.caseSensitive } : {});
+
+                return (await queryBuilder.getMany() as ObjectLiteral[]).map((entity) => Number(entity.id));
+            };
+
+            if (!Array.isArray(item.expected)) {
+                await expectKeyConditionRefusal(run, item.expected);
+
+                return;
+            }
+
+            // mysql's default *_ci collation compares text case-insensitively.
+            const insensitive = dataSource.options.type === 'mysql' && item.expectedCaseInsensitive;
+
+            expect(await run()).toEqual(insensitive || item.expected);
+        });
     });
 
     describe('runners', () => {
