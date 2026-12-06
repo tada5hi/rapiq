@@ -30,9 +30,13 @@ import {
     contactKeys,
     createWeatherService,
     customKeyResolverCases,
+    customKeyResolverConditionCases,
+    customKeyResolverPage,
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
+    pageCustomKeyCalls,
+    pageCustomKeyRecords,
     planContactLeaf,
     projectCustomKeyRecords,
     readCustomKeyName,
@@ -166,7 +170,9 @@ function createKeyResolvers(paths: string[], service: WeatherService) : MemoryKe
 }
 
 describe('custom key resolvers (memory)', () => {
-    it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+    const cases = [...customKeyResolverCases, ...customKeyResolverConditionCases];
+
+    it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
         const run = () => applyQueryAsync(
             buildCustomKeyResolverQuery(item.input),
@@ -184,6 +190,20 @@ describe('custom key resolvers (memory)', () => {
 
         expect(projectCustomKeyRecords(output.data, item.root)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    it.each(cases.filter((item) => Array.isArray(item.expected)).map((item) => [item.id, item.label, item] as const))('%s: %s (a page)', async (_id, _label, item) => {
+        const service = createWeatherService();
+        const output = await applyQueryAsync(
+            buildCustomKeyResolverQuery(item.input, customKeyResolverPage),
+            buildCustomKeyResolverRecords(item.root),
+            { keyResolvers: createKeyResolvers(customKeyResolverPaths[item.root], service) },
+        );
+        const expected = item.expected as ObjectLiteral[];
+
+        expect(projectCustomKeyRecords(output.data, item.root)).toEqual(pageCustomKeyRecords(expected));
+        expect(output.total).toBe(expected.length);
+        expect(service.sortedCalls()).toEqual(pageCustomKeyCalls(item));
     });
 
     it('applies a synchronous resolver synchronously, and refuses an asynchronous read there', () => {

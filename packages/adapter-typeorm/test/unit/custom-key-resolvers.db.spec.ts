@@ -38,11 +38,16 @@ import {
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
+    contactOf,
     createWeatherService,
     customKeyResolverCases,
+    customKeyResolverConditionCases,
     customKeyResolverData,
+    customKeyResolverPage,
     displayKeys,
     expectCustomKeyRefusal,
+    pageCustomKeyCalls,
+    pageCustomKeyRecords,
     planContactLeaf,
     projectCustomKeyRecords,
     readCustomKeyName,
@@ -285,6 +290,74 @@ describe('custom key resolvers (typeorm)', () => {
         // a relation's parent key appended for a load is dropped again.
         expect(dropIncludeKeys(projectCustomKeyRecords(await run(), item.root), item.input)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    describe('runners', () => {
+        const cases = [...customKeyResolverCases, ...customKeyResolverConditionCases];
+        const createAdapter = (root: CustomKeyResolverCase['root'], service: WeatherService) => new TypeormAdapter({
+            queryBuilder: createQueryBuilder(root),
+            keyResolvers: createKeyResolvers(service),
+        });
+        const serialize = (records: ObjectLiteral[]) => JSON.parse(JSON.stringify(records)) as ObjectLiteral[];
+
+        it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s (findMany)', async (_id, _label, item) => {
+            const service = createWeatherService();
+            const run = () => createAdapter(item.root, service).findMany(buildCustomKeyResolverQuery(item.input));
+
+            if (!Array.isArray(item.expected)) {
+                await expectCustomKeyRefusal(run, item.expected);
+
+                return;
+            }
+
+            expect(dropIncludeKeys(projectCustomKeyRecords(serialize(await run()), item.root), item.input)).toEqual(item.expected);
+            expect(service.sortedCalls()).toEqual(item.calls ?? []);
+        });
+
+        it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s (findManyAndCount, a page)', async (_id, _label, item) => {
+            const service = createWeatherService();
+            const run = () => createAdapter(item.root, service)
+                .findManyAndCount(buildCustomKeyResolverQuery(item.input, customKeyResolverPage));
+
+            if (!Array.isArray(item.expected)) {
+                await expectCustomKeyRefusal(run, item.expected);
+
+                return;
+            }
+
+            const [records, total] = await run();
+
+            expect(dropIncludeKeys(projectCustomKeyRecords(serialize(records), item.root), item.input))
+                .toEqual(pageCustomKeyRecords(item.expected));
+            // the matches before pagination
+            expect(total).toBe(item.expected.length);
+            expect(service.sortedCalls()).toEqual(pageCustomKeyCalls(item));
+        });
+
+        it('answers the call after a failed fetch on the same builder', async () => {
+            const service = createWeatherService();
+            let failures = 1;
+            const flaky : WeatherService = {
+                ...service,
+                read: async (ids) => {
+                    if (failures-- > 0) {
+                        throw new Error('remote down');
+                    }
+
+                    return service.read(ids);
+                },
+            };
+            const adapter = createAdapter('users', flaky);
+            const query = buildCustomKeyResolverQuery({ fields: ['email', 'temperature', 'contact'] });
+
+            await expect(adapter.findMany(query)).rejects.toThrow('remote down');
+
+            expect(projectCustomKeyRecords(serialize(await adapter.findMany(query)), 'users')).toEqual(customKeyResolverData.users.map((user) => ({
+                email: user.email,
+                temperature: temperatureOf(user.id),
+                contact: contactOf(user.email),
+            })));
+        });
     });
 
     it('loads the keys a fieldset names on a relation hydrated by its key, never its closed set', async () => {

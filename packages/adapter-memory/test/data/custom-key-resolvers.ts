@@ -17,6 +17,8 @@ import {
     Field,
     FieldOperator,
     Fields,
+    ITSELF,
+    Pagination,
     Query,
     Relation,
     Relations,
@@ -51,6 +53,12 @@ import { keyResolverParityData } from './key-resolver-parity';
  *   with a 400 (`filters:key-resolver`).
  * - E `revision`: the same value on every user, computed from nothing:
  *   its load reads no rows and requires no column.
+ *
+ * {@link customKeyResolverConditionCases} add field conditions, which
+ * the post-fetch pass (`applyFieldConditions`) enforces after the keys
+ * are mounted: `@rapiq/adapter-memory` while projecting, the
+ * `findMany()` and `findManyAndCount()` runners of the typeorm, prisma
+ * and drizzle adapters after `hydrate()`.
  */
 export const customKeyResolverData = {
     users: keyResolverParityData.users,
@@ -286,6 +294,11 @@ export type CustomKeyResolverCase = {
          * Field names, a leading `-` marking an exclusion.
          */
         fields?: string[],
+        /**
+         * The condition and the name suffix condition of a field of
+         * `fields`, by its name.
+         */
+        conditions?: Record<string, { condition?: ICondition, nameSuffixCondition?: ICondition }>,
         filters?: ICondition,
     },
     /**
@@ -536,22 +549,118 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
     },
 ];
 
+/**
+ * Field conditions on the served keys: the post-fetch pass hides a key
+ * whose condition fails and the keys below a prefix its name suffix
+ * condition fails, after the keys are mounted. A column selected only as
+ * an operand is dropped again, also one a load requires.
+ */
+export const customKeyResolverConditionCases : CustomKeyResolverCase[] = [
+    {
+        id: 'F1',
+        label: 'B computed key with a condition reading the column its load requires',
+        root: 'users',
+        input: {
+            fields: ['id', 'contact'],
+            conditions: { contact: { condition: eq('email', '1@example.com') } },
+        },
+        expected: users.map((user) => (user.id === 1 ?
+            { id: user.id, contact: contactOf(user.email) } :
+            { id: user.id })),
+    },
+    {
+        id: 'F2',
+        label: 'C remote prefix read whole, with a name suffix condition',
+        root: 'users',
+        input: {
+            fields: ['id', 'weather'],
+            conditions: { weather: { nameSuffixCondition: not(eq(ITSELF, 'temperature')) } },
+        },
+        expected: users.map((user) => ({ id: user.id, weather: { humidity: humidityOf(user.id) } })),
+        calls: ALL_USERS,
+    },
+    {
+        id: 'F3',
+        label: 'A remote key of a joined relation, with a condition reading a column of the relation',
+        root: 'items',
+        input: {
+            fields: ['id', 'user.temperature'],
+            conditions: { 'user.temperature': { condition: eq('realm_id', 1) } },
+        },
+        expected: items.map((item) => ({
+            id: item.id,
+            user: userOf(item).realm_id === 1 ? { temperature: temperatureOf(item.user_id) } : {},
+        })),
+        calls: ALL_USERS,
+    },
+    {
+        id: 'F4',
+        label: 'E key narrowing the root alone, with a condition reading a column',
+        root: 'users',
+        // a column unique per user: TypeORM merges the entities of rows
+        // alike in every selected column when the primary key is not.
+        input: {
+            fields: ['revision'],
+            conditions: { revision: { condition: eq('email', '4@example.com') } },
+        },
+        expected: users.map((user) => (user.id === 4 ? { revision: REVISION } : {})),
+    },
+];
+
 // -----------------------------------------------------------
 
 /**
- * The query of a case input, sorted by `id`.
+ * The query of a case input, sorted by `id`, on the page `pagination`
+ * if given.
  */
-export function buildCustomKeyResolverQuery(input: CustomKeyResolverCase['input']) : Query {
-    const fields = (input.fields || []).map((name) => (name.startsWith('-') ?
-        new Field(name.substring(1), FieldOperator.EXCLUDE) :
-        new Field(name)));
+export function buildCustomKeyResolverQuery(
+    input: CustomKeyResolverCase['input'],
+    pagination?: { limit: number, offset: number },
+) : Query {
+    const fields = (input.fields || []).map((name) => {
+        if (name.startsWith('-')) {
+            return new Field(name.substring(1), FieldOperator.EXCLUDE);
+        }
+
+        const conditions = input.conditions ? input.conditions[name] : undefined;
+
+        return new Field(name, undefined, conditions?.condition, conditions?.nameSuffixCondition);
+    });
 
     return new Query({
         relations: new Relations((input.relations || []).map((name) => new Relation(name))),
         fields: new Fields(fields),
         sorts: new Sorts([new Sort('id')]),
         ...(input.filters ? { filters: and(input.filters) } : {}),
+        ...(pagination ? { pagination: new Pagination(pagination.limit, pagination.offset) } : {}),
     });
+}
+
+/**
+ * The page a paginated run of a case reads: the second and third record.
+ */
+export const customKeyResolverPage = { limit: 2, offset: 1 };
+
+/**
+ * The records of {@link customKeyResolverPage}.
+ */
+export function pageCustomKeyRecords<T>(records: T[]) : T[] {
+    const { limit, offset } = customKeyResolverPage;
+
+    return records.slice(offset, offset + limit);
+}
+
+/**
+ * The calls of the remote service on {@link customKeyResolverPage}:
+ * each reads the users of the page only. Every case calling the service
+ * reads unfiltered records.
+ */
+export function pageCustomKeyCalls(item: CustomKeyResolverCase) : number[][] {
+    const records = pageCustomKeyRecords(buildCustomKeyResolverRecords(item.root));
+    const ids = [...new Set(records.map((record) => Number(item.root === 'users' ? record.id : record.user_id)))]
+        .sort((a, b) => a - b);
+
+    return (item.calls ?? []).map(() => ids);
 }
 
 /**

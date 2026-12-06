@@ -30,10 +30,16 @@ import {
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
+    contactOf,
     createWeatherService,
     customKeyResolverCases,
+    customKeyResolverConditionCases,
+    customKeyResolverData,
+    customKeyResolverPage,
     displayKeys,
     expectCustomKeyRefusal,
+    pageCustomKeyCalls,
+    pageCustomKeyRecords,
     planContactLeaf,
     projectCustomKeyRecords,
     readCustomKeyName,
@@ -185,6 +191,88 @@ describe('custom key resolvers (drizzle)', () => {
 
         expect(projectCustomKeyRecords(await run(), item.root)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    describe('runners', () => {
+        const cases = [...customKeyResolverCases, ...customKeyResolverConditionCases];
+        const createBoundAdapter = (root: CustomKeyResolverCase['root'], service: WeatherService) => new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: defineMetadata(keyValueDatamodel, root),
+            model: engine.query[root],
+            keyResolvers: createKeyResolvers(service),
+        });
+
+        it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s (findMany)', async (_id, _label, item) => {
+            const service = createWeatherService();
+            const run = () => createBoundAdapter(item.root, service).findMany<ObjectLiteral>(buildCustomKeyResolverQuery(item.input));
+
+            if (!Array.isArray(item.expected)) {
+                await expectCustomKeyRefusal(run, item.expected);
+
+                return;
+            }
+
+            expect(projectCustomKeyRecords(await run(), item.root)).toEqual(item.expected);
+            expect(service.sortedCalls()).toEqual(item.calls ?? []);
+        });
+
+        it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s (findManyAndCount, a page)', async (_id, _label, item) => {
+            const service = createWeatherService();
+            const run = () => createBoundAdapter(item.root, service)
+                .findManyAndCount<ObjectLiteral>(buildCustomKeyResolverQuery(item.input, customKeyResolverPage));
+
+            if (!Array.isArray(item.expected)) {
+                await expectCustomKeyRefusal(run, item.expected);
+
+                return;
+            }
+
+            const [records, total] = await run();
+
+            expect(projectCustomKeyRecords(records, item.root)).toEqual(pageCustomKeyRecords(item.expected));
+            // the matches before pagination
+            expect(total).toBe(item.expected.length);
+            expect(service.sortedCalls()).toEqual(pageCustomKeyCalls(item));
+        });
+
+        it('removes the operands of a level narrowed to a key reading nothing, the metadata naming no primary key', async () => {
+            const metadata = defineMetadata(keyValueDatamodel, 'users');
+            const adapter = new DrizzleAdapter({
+                provider: 'sqlite',
+                metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
+                model: engine.query.users,
+                keyResolvers: createKeyResolvers(createWeatherService()),
+            });
+            const item = customKeyResolverConditionCases.find((entry) => entry.id === 'F4')!;
+
+            expect(projectCustomKeyRecords(await adapter.findMany<ObjectLiteral>(buildCustomKeyResolverQuery(item.input)), 'users'))
+                .toEqual(item.expected);
+        });
+
+        it('answers the call after a failed fetch', async () => {
+            const service = createWeatherService();
+            let failures = 1;
+            const flaky : WeatherService = {
+                ...service,
+                read: async (ids) => {
+                    if (failures-- > 0) {
+                        throw new Error('remote down');
+                    }
+
+                    return service.read(ids);
+                },
+            };
+            const adapter = createBoundAdapter('users', flaky);
+            const query = buildCustomKeyResolverQuery({ fields: ['email', 'temperature', 'contact'] });
+
+            await expect(adapter.findMany(query)).rejects.toThrow('remote down');
+
+            expect(projectCustomKeyRecords(await adapter.findMany<ObjectLiteral>(query), 'users')).toEqual(customKeyResolverData.users.map((user) => ({
+                email: user.email,
+                temperature: temperatureOf(user.id),
+                contact: contactOf(user.email),
+            })));
+        });
     });
 
     it('selects the columns a load requires on a level narrowed by claimed keys alone', () => {
