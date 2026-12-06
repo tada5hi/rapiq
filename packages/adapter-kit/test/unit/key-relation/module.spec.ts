@@ -100,18 +100,29 @@ const owners : Record<string, string> = {
 };
 
 const context : KeyRelationContext<Where> = {
-    ownerOf: (scope) => owners[scope],
+    path: '',
+    ownerOf: (path) => owners[path],
     hasField: (owner, name) => owner === 'User' && ['id', 'email', 'settings', 'realm'].includes(name),
     isNullable: () => true,
     bindValue: (_path, value) => value,
     renderCondition: (condition) => JSON.parse(JSON.stringify(condition)),
 };
 
-function createResolverRegistry(resolvers: RowsRelationResolver[]) {
-    const keyResolverRegistry = new KeyResolverRegistry(resolvers, {
-        context: () => context,
+/**
+ * A registry of resolvers by schema; the schema of the records at a path
+ * is their model.
+ */
+function registryOf<RESOLVER extends IKeyResolver<KeyRelationContext<Where>, any, any, any>>(resolvers: Record<string, RESOLVER[]>) {
+    return new KeyResolverRegistry<KeyRelationContext<Where>, RESOLVER>(resolvers, {
+        context: (path) => ({ ...context, path }),
         isRelationPath: (path) => path in owners && path !== '',
+        schemaOf: (path) => owners[path],
+        isStored: (key) => context.hasField(owners[key.path]!, key.name),
     });
+}
+
+function createResolverRegistry(resolvers: RowsRelationResolver[]) {
+    const keyResolverRegistry = registryOf({ User: resolvers });
 
     keyResolverRegistry.validate();
 
@@ -120,7 +131,6 @@ function createResolverRegistry(resolvers: RowsRelationResolver[]) {
 
 function createKeyResolverRegistry(...options: KeyRelationSourceOptions[]) {
     return createResolverRegistry((options.length > 0 ? options : [{
-        owner: 'User',
         relation: 'settings',
         keys: ['locale', 'theme'],
     }])
@@ -128,13 +138,11 @@ function createKeyResolverRegistry(...options: KeyRelationSourceOptions[]) {
 }
 
 const settingsSource : KeyRelationSourceOptions = {
-    owner: 'User',
     relation: 'settings',
     keys: ['locale', 'theme'],
 };
 
 const attributesSource : KeyRelationSourceOptions = {
-    owner: 'User',
     relation: 'attributeRows',
     prefix: 'attributes',
 };
@@ -148,33 +156,30 @@ const buildRecords = () : ObjectLiteral[] => [{
 
 describe('src/key-relation', () => {
     it('renders a filter leaf as a relation filter, its negation as the exact complement', () => {
-        const [resolver] = createKeyResolverRegistry().resolvers;
+        const [resolver] = createKeyResolverRegistry().resolvers.User!;
         const plan = planCondition(eq('locale', 'de'))!;
 
-        expect(resolver!.filter({ scope: '', name: 'locale' }, plan, context))
+        expect(resolver!.filter({ schema: 'User', name: 'locale' }, plan, context))
             .toEqual({ settings: { some: { AND: [{ name: 'locale' }, { value: { equals: 'de' } }] } } });
-        expect(resolver!.filter({ scope: '', name: 'locale' }, planCondition(eq('locale', null))!, context))
+        expect(resolver!.filter({ schema: 'User', name: 'locale' }, planCondition(eq('locale', null))!, context))
             .toEqual({ settings: { none: { AND: [{ name: 'locale' }, { value: { not: null } }] } } });
     });
 
-    it('refuses two resolvers of one owner reading one relation, and a name the owner stores itself', () => {
+    it('refuses two resolvers of one schema reading one relation, and a name its records store when the key is read', () => {
         expectFeature(() => createKeyResolverRegistry(
             {
-                owner: 'User', 
                 relation: 'settings', 
                 keys: ['locale'], 
             },
             {
-                owner: 'User', 
                 relation: 'settings', 
                 keys: ['theme'], 
             },
         ), 'key-value:relation-shared');
         expectFeature(() => createKeyResolverRegistry({
-            owner: 'User', 
-            relation: 'settings', 
-            keys: ['email'], 
-        }), 'key-value:overlap');
+            relation: 'settings',
+            keys: ['email'],
+        }).resolve('email'), 'key-resolver:overlap');
     });
 
     it('plans a load per level, refusing a relation of rows the query or the base selects itself', () => {
@@ -184,7 +189,7 @@ describe('src/key-relation', () => {
             relations: new Relations(relations.map((name) => new Relation(name))),
         });
 
-        expect(planKeyRelationLoads(keyResolverRegistry, read(['id', 'locale', 'realm.users.theme']), ['realm', 'realm.users']).map(({ load }) => [load.scope, load.args]))
+        expect(planKeyRelationLoads(keyResolverRegistry, read(['id', 'locale', 'realm.users.theme']), ['realm', 'realm.users']).map(({ load, path }) => [path, load.args]))
             .toEqual([
                 ['', { where: { name: { in: ['locale'] } } }],
                 ['realm.users', { where: { name: { in: ['theme'] } } }],
@@ -193,7 +198,7 @@ describe('src/key-relation', () => {
         expectFeature(() => planKeyRelationLoads(keyResolverRegistry, read([], ['settings']), ['settings']), 'key-value:relation-selected');
         expectFeature(() => planKeyRelationLoads(keyResolverRegistry, read(['locale', 'settings.name']), []), 'key-value:relation-selected');
         expectFeature(
-            () => planKeyRelationLoads(keyResolverRegistry, read(['locale']), [], (scope, relation) => scope === '' && relation === 'settings'),
+            () => planKeyRelationLoads(keyResolverRegistry, read(['locale']), [], (path, relation) => path === '' && relation === 'settings'),
             'key-value:relation-selected',
         );
     });
@@ -236,10 +241,10 @@ describe('src/key-relation', () => {
      */
     function createCustomResolver(log: KeyRelationLoaded[]) : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> {
         return {
-            has: (key) => key.scope === '' && (key.name === 'label' || key.name === 'tags'),
+            has: (key) => key.name === 'label' || key.name === 'tags',
             planLoads: (request) => request.keys.map((key) => (key.name === 'label' ?
-                { scope: '', requires: ['email'] } :
-                { scope: '', relation: 'tagRows' })),
+                { requires: ['email'] } :
+                { relation: 'tagRows' })),
             mount: (entities, loaded) => {
                 log.push(loaded);
 
@@ -258,16 +263,13 @@ describe('src/key-relation', () => {
 
     it('mounts a load without a relation with no rows, and hands a relation load its rows', () => {
         const log : KeyRelationLoaded[] = [];
-        const registry = new KeyResolverRegistry([createCustomResolver(log)], {
-            context: () => context,
-            isRelationPath: () => false,
-        });
+        const registry = registryOf({ User: [createCustomResolver(log)] });
         const query = new Query({ fields: new Fields([new Field('id'), new Field('label'), new Field('tags')]) });
         const items = planKeyRelationLoads(registry, query, []);
 
-        expect(items.map(({ load }) => load)).toEqual([{ scope: '', requires: ['email'] }, { scope: '', relation: 'tagRows' }]);
+        expect(items.map(({ load, path }) => [path, load])).toEqual([['', { requires: ['email'] }], ['', { relation: 'tagRows' }]]);
 
-        const hydrate = createKeyRelationHydrator(items, [{ scope: '', key: 'email' }]);
+        const hydrate = createKeyRelationHydrator(items, [{ path: '', key: 'email' }]);
         const first : ObjectLiteral = {
             id: 1, 
             email: 'a@x', 
@@ -302,7 +304,7 @@ describe('src/key-relation', () => {
         let failures = 1;
         const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
             has: (key) => key.name === 'label',
-            planLoads: () => [{ scope: '', requires: ['email'] }],
+            planLoads: () => [{ requires: ['email'] }],
             mount: (entities) => {
                 if (failures-- > 0) {
                     throw new Error('unavailable');
@@ -313,10 +315,10 @@ describe('src/key-relation', () => {
                 }
             },
         };
-        const registry = new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: () => false });
+        const registry = registryOf({ User: [resolver] });
         const hydrate = createKeyRelationHydrator(
             planKeyRelationLoads(registry, new Query({ fields: new Fields([new Field('label')]) }), []),
-            [{ scope: '', key: 'email' }],
+            [{ path: '', key: 'email' }],
         );
         const records : ObjectLiteral[] = [{ email: 'a@x' }];
 
@@ -333,8 +335,8 @@ describe('src/key-relation', () => {
         const { promise: delay, resolve: release } = Promise.withResolvers<void>();
         let calls = 0;
         const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
-            has: (key) => key.scope === 'realm' && key.name === 'label',
-            planLoads: () => [{ scope: 'realm', requires: ['code'] }],
+            has: (key) => key.name === 'label',
+            planLoads: () => [{ requires: ['code'] }],
             mount: (entities) => {
                 calls += 1;
 
@@ -354,10 +356,10 @@ describe('src/key-relation', () => {
                 return undefined;
             },
         };
-        const registry = new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: (path) => path === 'realm' });
+        const registry = registryOf({ Realm: [resolver] });
         const hydrate = createKeyRelationHydrator(
             planKeyRelationLoads(registry, new Query({ fields: new Fields([new Field('realm.label')]) }), []),
-            [{ scope: 'realm', key: 'code' }],
+            [{ path: 'realm', key: 'code' }],
         );
         // one realm nested under the records of two calls.
         const realm : ObjectLiteral = { code: 'r1' };
@@ -382,14 +384,13 @@ describe('src/key-relation', () => {
         type FetchResolver = IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded>;
 
         // a remote value per user, read in one call for the references
-        // of the records of a scope.
+        // of the records at a path.
         const remote = (reads: unknown[][], options: { failures?: number, reference?: string | string[] } = {}) : FetchResolver => {
             let { failures = 0 } = options;
 
             return {
                 has: (key) => key.name === 'score',
-                planLoads: (request) => request.keys.map((key) => ({
-                    scope: key.scope,
+                planLoads: (request) => request.keys.map(() => ({
                     reference: options.reference ?? 'id',
                     fetch: (references: unknown[]) => {
                         reads.push(references);
@@ -418,14 +419,14 @@ describe('src/key-relation', () => {
             };
         };
         const plan = (resolver: FetchResolver, fields: string[]) => planKeyRelationLoads(
-            new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: (path) => path === 'realm' }),
+            registryOf({ User: [resolver], Realm: [resolver] }),
             new Query({ fields: new Fields(fields.map((name) => new Field(name))) }),
             [],
         );
 
         it('reads the rows for the distinct references of the records, and hands referenceOf to the mount', () => {
             const reads : unknown[][] = [];
-            const hydrate = createKeyRelationHydrator(plan(remote(reads), ['email', 'score']), [{ scope: '', key: 'id' }]);
+            const hydrate = createKeyRelationHydrator(plan(remote(reads), ['email', 'score']), [{ path: '', key: 'id' }]);
             const records : ObjectLiteral[] = [
                 { id: 1, email: 'a' },
                 { id: 1, email: 'b' },
@@ -446,7 +447,7 @@ describe('src/key-relation', () => {
             const reads : unknown[][] = [];
             const hydrate = createKeyRelationHydrator(
                 plan(remote(reads, { reference: ['realm_id', 'email'] }), ['score']),
-                [{ scope: '', key: 'realm_id' }, { scope: '', key: 'email' }],
+                [{ path: '', key: 'realm_id' }, { path: '', key: 'email' }],
             );
             const records : ObjectLiteral[] = [
                 { realm_id: 1, email: 'a' },
@@ -466,7 +467,7 @@ describe('src/key-relation', () => {
 
         it('never reads without references', () => {
             const reads : unknown[][] = [];
-            const hydrate = createKeyRelationHydrator(plan(remote(reads), ['realm.score']), [{ scope: 'realm', key: 'id' }]);
+            const hydrate = createKeyRelationHydrator(plan(remote(reads), ['realm.score']), [{ path: 'realm', key: 'id' }]);
             const records : ObjectLiteral[] = [{ realm: null }, { realm: { name: 'x' } }];
 
             hydrate(records);
@@ -477,7 +478,7 @@ describe('src/key-relation', () => {
 
         it('strips the reference when the read fails, and reads it again for the retry', async () => {
             const reads : unknown[][] = [];
-            const hydrate = createKeyRelationHydrator(plan(remote(reads, { failures: 1 }), ['score']), [{ scope: '', key: 'id' }]);
+            const hydrate = createKeyRelationHydrator(plan(remote(reads, { failures: 1 }), ['score']), [{ path: '', key: 'id' }]);
             const records : ObjectLiteral[] = [{ id: 7 }];
 
             await expect(hydrate(records)).rejects.toThrow('unavailable');
@@ -498,9 +499,8 @@ describe('src/key-relation', () => {
             });
             const fetch = () => [];
 
-            expectFeature(() => plan(resolver({ scope: '', fetch }), ['score']), 'key-load:reference');
+            expectFeature(() => plan(resolver({ fetch }), ['score']), 'key-load:reference');
             expectFeature(() => plan(resolver({
-                scope: '',
                 reference: 'id',
                 relation: 'scoreRows',
                 fetch,
@@ -511,10 +511,10 @@ describe('src/key-relation', () => {
     it('refuses a load requiring a column that is no field of its records', () => {
         const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
             has: (key) => key.name === 'label',
-            planLoads: () => [{ scope: '', requires: ['realm.name'] }],
+            planLoads: () => [{ requires: ['realm.name'] }],
             mount: () => undefined,
         };
-        const registry = new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: () => false });
+        const registry = registryOf({ User: [resolver] });
 
         expectFeature(
             () => planKeyRelationLoads(registry, new Query({ fields: new Fields([new Field('label')]) }), []),

@@ -8,7 +8,6 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import { eq } from '@rapiq/core';
 import {
-    assertKeyValueNames,
     assertKeyValueOverlap,
     defineKeyValueSource,
     flatKeyValueMount,
@@ -75,7 +74,7 @@ describe('src/key-value/mount', () => {
         });
 
         it('extends the map it wrote in the same round, and replaces it in another', () => {
-            // an entity two scopes of a read reach (the root and a
+            // an entity two relation paths of a read reach (the root and a
             // relation) carries the keys of both reads.
             const mount = prefixKeyValueMount('attributes');
             const entity : ObjectLiteral = { id: 1 };
@@ -159,78 +158,36 @@ describe('src/key-value/mount', () => {
     describe('overlap', () => {
         const locale = flatKeyValueMount(['locale']);
 
-        it('refuses two mounts of one owner serving one name', () => {
-            expectFeature(() => assertKeyValueOverlap([
-                { mount: locale, owners: [''] },
-                { mount: flatKeyValueMount(['locale', 'theme']), owners: [''] },
-            ]), 'key-value:overlap');
-        });
-
-        it('refuses an overlap at one of several owners', () => {
-            expectFeature(() => assertKeyValueOverlap([
-                { mount: locale, owners: ['', 'user'] },
-                { mount: flatKeyValueMount(['locale']), owners: ['user'] },
-            ]), 'key-value:overlap');
+        it('refuses two mounts of one schema serving one name', () => {
+            expectFeature(() => assertKeyValueOverlap([locale, flatKeyValueMount(['locale', 'theme'])]), 'key-value:overlap');
         });
 
         it('refuses two entries sharing one mount instance', () => {
-            expectFeature(() => assertKeyValueOverlap([
-                { mount: locale, owners: [''] },
-                { mount: locale, owners: [''] },
-            ]), 'key-value:overlap');
+            expectFeature(() => assertKeyValueOverlap([locale, locale]), 'key-value:overlap');
 
             const attributes = prefixKeyValueMount('attributes');
 
-            expectFeature(() => assertKeyValueOverlap([
-                { mount: attributes, owners: [''] },
-                { mount: attributes, owners: [''] },
-            ]), 'key-value:overlap');
-        });
-
-        it('accepts one entry listing an owner twice', () => {
-            expect(() => assertKeyValueOverlap([
-                { mount: locale, owners: ['', ''] },
-                { mount: prefixKeyValueMount('attributes'), owners: ['', ''] },
-            ])).not.toThrow();
-        });
-
-        it('accepts one name served for different owners', () => {
-            expect(() => assertKeyValueOverlap([
-                { mount: locale, owners: [''] },
-                { mount: flatKeyValueMount(['locale']), owners: ['user'] },
-            ])).not.toThrow();
+            expectFeature(() => assertKeyValueOverlap([attributes, attributes]), 'key-value:overlap');
         });
 
         it('refuses two mounts of one prefix, or a prefix another mount serves as a name', () => {
             expectFeature(() => assertKeyValueOverlap([
-                { mount: prefixKeyValueMount('attributes'), owners: [''] },
-                { mount: prefixKeyValueMount('attributes'), owners: [''] },
+                prefixKeyValueMount('attributes'),
+                prefixKeyValueMount('attributes'),
             ]), 'key-value:overlap');
 
             expectFeature(() => assertKeyValueOverlap([
-                { mount: prefixKeyValueMount('attributes'), owners: [''] },
-                { mount: flatKeyValueMount(['attributes']), owners: [''] },
+                prefixKeyValueMount('attributes'),
+                flatKeyValueMount(['attributes']),
             ]), 'key-value:overlap');
         });
 
         it('accepts prefixes sharing a leading substring, and a prefix next to a flat mount', () => {
             expect(() => assertKeyValueOverlap([
-                { mount: prefixKeyValueMount('attr'), owners: [''] },
-                { mount: prefixKeyValueMount('attributes'), owners: [''] },
-                { mount: locale, owners: [''] },
+                prefixKeyValueMount('attr'),
+                prefixKeyValueMount('attributes'),
+                locale,
             ])).not.toThrow();
-        });
-
-        it('refuses a mount serving a name its owner stores itself', () => {
-            expectFeature(() => assertKeyValueNames(locale, ['id', 'locale']), 'key-value:overlap');
-            expectFeature(() => assertKeyValueNames(prefixKeyValueMount('attributes'), ['attributes.x']), 'key-value:overlap');
-            expect(() => assertKeyValueNames(prefixKeyValueMount('attributes'), ['id', 'name'])).not.toThrow();
-        });
-
-        it('refuses a prefix named like a column or a relation of its owner', () => {
-            // the prefix would take over the keys of that relation
-            // (`user.name` read as the key `name` below a prefix `user`).
-            expectFeature(() => assertKeyValueNames(prefixKeyValueMount('user'), ['id', 'user']), 'key-value:overlap');
         });
     });
 });

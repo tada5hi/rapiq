@@ -10,7 +10,7 @@ import type {
     IKeyResolver,
     KeyLoadRequest,
     ObjectLiteral,
-    ScopedKey,
+    SchemaKey,
 } from '@rapiq/core';
 import { AdapterError, isObject } from '@rapiq/core';
 import type { KeyValueLeafOperand, KeyValueSource } from '../key-value';
@@ -19,7 +19,7 @@ import {
     defineKeyValueSource,
     planKeyValueLeaf,
     renderKeyValueLeaf,
-    selectKeyValueReads,
+    selectKeyValueRead,
 } from '../key-value';
 import { mountKeyValueRows } from '../key-value/apply';
 import { isKeyValueMountName } from '../key-value/mount/module';
@@ -88,10 +88,11 @@ export function orWhere<WHERE extends ObjectLiteral>(parts: (WHERE | boolean)[])
 
 /**
  * A key resolver over the `(name, value)` rows of a to-many relation of
- * an owner, for a backend nesting relations in the records it returns
- * (prisma, drizzle): a filter leaf on a served key is a relation filter
- * over the rows, a load selects the relation under the records of a
- * scope, and the mount reads the rows off each record. A backend adds the
+ * the records of the schema it is registered under, for a backend
+ * nesting relations in the records it returns (prisma, drizzle): a
+ * filter leaf on a served key is a relation filter over the rows, a load
+ * selects the relation under the records at a relation path, and the
+ * mount reads the rows off each record. A backend adds the
  * shape of a relation filter, of an equality on the stored name and on
  * the value, and of a non-null check; its `where` combines with
  * `{ AND }` and `{ OR }`.
@@ -105,13 +106,10 @@ export abstract class BaseKeyRelationResolver<
 
     readonly source: KeyValueSource<ROW>;
 
-    readonly owner: string;
-
     readonly relation: string;
 
     protected constructor(options: KeyRelationSourceOptions<ROW>) {
         const {
-            owner,
             relation,
             keyField,
             valueField,
@@ -123,7 +121,6 @@ export abstract class BaseKeyRelationResolver<
             ...(keyField ? { keyColumn: keyField } : {}),
             ...(valueField ? { valueColumn: valueField } : {}),
         });
-        this.owner = owner;
         this.relation = relation;
     }
 
@@ -156,51 +153,34 @@ export abstract class BaseKeyRelationResolver<
 
     // -----------------------------------------------------------
 
-    /**
-     * Whether the rows hang off the records `scope` reaches: those of
-     * the owner.
-     */
-    serves(scope: string, context: CONTEXT) : boolean {
-        return context.ownerOf(scope) === this.owner;
-    }
-
-    has(key: ScopedKey, context: CONTEXT) : boolean {
-        return isKeyValueMountName(this.source.mount, key.name) &&
-            this.serves(key.scope, context);
+    has(key: SchemaKey) : boolean {
+        return isKeyValueMountName(this.source.mount, key.name);
     }
 
     /**
      * Refuse, when the adapter is constructed, a resolver another one of
-     * the owner shares its relation with
+     * its schema shares its relation with
      * (`featureUnsupported('key-value:relation-shared')`: a level selects
      * a relation once) or serves one of its names with
-     * (`key-value:overlap`), and a name, or a prefix, its owner has a
-     * field of (`key-value:overlap`).
+     * (`key-value:overlap`). A name the records store themselves is
+     * refused when a key is read (`KeyResolverRegistry.resolve()`).
      */
-    validate(resolvers: readonly IKeyResolver<CONTEXT, any, any, any>[], context: CONTEXT) : void {
+    validate(resolvers: readonly IKeyResolver<CONTEXT, any, any, any>[]) : void {
+        const mounts = [this.source.mount];
+
         for (const other of resolvers) {
             if (other === this || !isKeyRelationResolver(other)) {
                 continue;
             }
 
-            if (other.owner === this.owner && other.relation === this.relation) {
+            if (other.relation === this.relation) {
                 throw AdapterError.featureUnsupported('key-value:relation-shared');
             }
 
-            assertKeyValueOverlap([
-                { mount: this.source.mount, owners: [this.owner] },
-                { mount: other.source.mount, owners: [other.owner] },
-            ]);
+            mounts.push(other.source.mount);
         }
 
-        const { mount } = this.source;
-        const names = typeof mount.prefix === 'undefined' ? mount.names : [mount.prefix];
-
-        for (const name of names) {
-            if (context.hasField(this.owner, name)) {
-                throw AdapterError.featureUnsupported('key-value:overlap');
-            }
-        }
+        assertKeyValueOverlap(mounts);
     }
 
     // -----------------------------------------------------------
@@ -212,9 +192,9 @@ export abstract class BaseKeyRelationResolver<
      * relation filter. An existence check is two-valued, so each negated
      * form is the exact complement of its positive twin.
      */
-    filter(key: ScopedKey, plan: ConditionPlan, context: CONTEXT) : WHERE | boolean {
+    filter(key: SchemaKey, plan: ConditionPlan, context: CONTEXT) : WHERE | boolean {
         const leaf = planKeyValueLeaf(this.source, key, plan);
-        const base = join(key.scope, this.relation);
+        const base = join(context.path, this.relation);
 
         return renderKeyValueLeaf<WHERE | boolean>(leaf, {
             exists: (operands, negated) => {
@@ -232,46 +212,48 @@ export abstract class BaseKeyRelationResolver<
     }
 
     /**
-     * One load per selection (`selectKeyValueReads()`): the relation at
-     * the selection's scope, restricted to the rows the `condition`
-     * admits and, for a read of named keys, to those names. A whole-prefix
-     * read is never narrowed by its exclusions or its name suffix
-     * condition: the mount subtracts the excluded names, the consumer's
-     * post-fetch pass hides the keys the condition fails.
+     * The load of the selection of the records at the context's path
+     * (`selectKeyValueRead()`): the relation under them, restricted to
+     * the rows the `condition` admits and, for a read of named keys, to
+     * those names. A whole-prefix read is never narrowed by its
+     * exclusions or its name suffix condition: the mount subtracts the
+     * excluded names, the consumer's post-fetch pass hides the keys the
+     * condition fails.
      */
     planLoads(request: KeyLoadRequest, context: CONTEXT) : KeyValueRelationLoad[] {
         const { keyColumn, condition } = this.source;
+        const selection = selectKeyValueRead(this.source.mount, request);
 
-        return selectKeyValueReads(this.source.mount, request, (scope) => this.serves(scope, context))
-            .map((selection) => {
-                const parts : (WHERE | boolean)[] = [];
+        if (!selection) {
+            return [];
+        }
 
-                if (condition) {
-                    parts.push(context.renderCondition(condition, join(selection.scope, this.relation)));
-                }
+        const parts : (WHERE | boolean)[] = [];
 
-                if (selection.names) {
-                    parts.push({ [keyColumn]: { in: selection.names } } as unknown as WHERE);
-                }
+        if (condition) {
+            parts.push(context.renderCondition(condition, join(context.path, this.relation)));
+        }
 
-                const where = andWhere(parts);
-                let args : ObjectLiteral | true = true;
+        if (selection.names) {
+            parts.push({ [keyColumn]: { in: selection.names } } as unknown as WHERE);
+        }
 
-                if (where === false) {
-                    // a nested empty `OR` is stripped by the backends,
-                    // not false: an empty `in` matches nothing instead.
-                    args = { where: { [keyColumn]: { in: [] } } };
-                } else if (where !== true) {
-                    args = { where };
-                }
+        const where = andWhere(parts);
+        let args : ObjectLiteral | true = true;
 
-                return {
-                    scope: selection.scope,
-                    relation: this.relation,
-                    args,
-                    selection,
-                };
-            });
+        if (where === false) {
+            // a nested empty `OR` is stripped by the backends,
+            // not false: an empty `in` matches nothing instead.
+            args = { where: { [keyColumn]: { in: [] } } };
+        } else if (where !== true) {
+            args = { where };
+        }
+
+        return [{
+            relation: this.relation,
+            args,
+            selection,
+        }];
     }
 
     /**

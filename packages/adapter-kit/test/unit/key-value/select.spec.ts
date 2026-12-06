@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ScopedKey } from '@rapiq/core';
+import type { SchemaKey } from '@rapiq/core';
 import {
     ITSELF,
     ne,
@@ -15,17 +15,15 @@ import {
 import {
     flatKeyValueMount,
     prefixKeyValueMount,
-    selectKeyValueReads,
+    selectKeyValueRead,
 } from '../../../src';
 
 const settings = flatKeyValueMount(['locale', 'theme']);
 const attributes = prefixKeyValueMount('attributes');
-const paths = ['', 'user'];
-const serves = (scope: string) => paths.includes(scope);
 
-function read(name: string, scope = '', extra: Partial<ScopedKey> = {}) : ScopedKey {
+function read(name: string, extra: Partial<SchemaKey> = {}) : SchemaKey {
     return {
-        scope,
+        schema: 'user',
         name,
         ...extra,
     };
@@ -33,49 +31,30 @@ function read(name: string, scope = '', extra: Partial<ScopedKey> = {}) : Scoped
 
 describe('src/key-value/select', () => {
     describe('flat', () => {
-        it('loads every served name of a scope read without a fieldset', () => {
-            expect(selectKeyValueReads(settings, { keys: [], scopes: ['', 'user'] }, serves)).toEqual([
-                { scope: '', names: ['locale', 'theme'] },
-                { scope: 'user', names: ['locale', 'theme'] },
-            ]);
+        it('loads every served name of records read without a fieldset', () => {
+            expect(selectKeyValueRead(settings, { keys: [], whole: true })).toEqual({ names: ['locale', 'theme'] });
         });
 
-        it('loads only the requested names of a scope', () => {
-            expect(selectKeyValueReads(settings, {
-                keys: [read('locale'), read('theme', 'user')],
-                scopes: ['user'],
-            }, serves)).toEqual([
-                { scope: '', names: ['locale'] },
-                { scope: 'user', names: ['theme'] },
-            ]);
+        it('loads only the requested names', () => {
+            expect(selectKeyValueRead(settings, { keys: [read('theme')], whole: true })).toEqual({ names: ['theme'] });
         });
 
-        it('loads nothing for a scope narrowed to other fields', () => {
-            expect(selectKeyValueReads(settings, { keys: [], scopes: [] }, serves)).toEqual([]);
+        it('loads nothing for records narrowed to other fields', () => {
+            expect(selectKeyValueRead(settings, { keys: [], whole: false })).toBeUndefined();
         });
 
         it('subtracts exclusions', () => {
-            expect(selectKeyValueReads(settings, {
-                keys: [read('theme', '', { excluded: true }), read('locale', 'user', { excluded: true })],
-                scopes: ['', 'user'],
-            }, serves)).toEqual([
-                { scope: '', names: ['locale'] },
-                { scope: 'user', names: ['theme'] },
-            ]);
+            expect(selectKeyValueRead(settings, {
+                keys: [read('theme', { excluded: true })],
+                whole: true,
+            })).toEqual({ names: ['locale'] });
         });
 
         it('loads nothing when every served name is excluded', () => {
-            expect(selectKeyValueReads(settings, {
-                keys: [read('theme', '', { excluded: true }), read('locale', '', { excluded: true })],
-                scopes: [''],
-            }, serves)).toEqual([]);
-        });
-
-        it('skips a scope the source does not serve', () => {
-            expect(selectKeyValueReads(settings, { keys: [], scopes: ['', 'role'] }, serves)).toEqual([
-                { scope: '', names: ['locale', 'theme'] },
-            ]);
-            expect(selectKeyValueReads(settings, { keys: [], scopes: ['user'] }, (scope) => scope === '')).toEqual([]);
+            expect(selectKeyValueRead(settings, {
+                keys: [read('theme', { excluded: true }), read('locale', { excluded: true })],
+                whole: true,
+            })).toBeUndefined();
         });
     });
 
@@ -85,36 +64,28 @@ describe('src/key-value/select', () => {
             // collation `not like 'app.%'` or `not in ('salary')` would
             // drop `APP.secret` or `SALARY`, which the case-sensitive
             // post-fetch pass keeps.
-            expect(selectKeyValueReads(attributes, {
+            expect(selectKeyValueRead(attributes, {
                 keys: [
-                    read('attributes', '', { nameSuffixCondition: not(startsWith(ITSELF, 'app.')) }),
-                    read('attributes', '', { nameSuffixCondition: ne(ITSELF, 'salary') }),
-                    read('attributes.salary', '', { excluded: true }),
+                    read('attributes', { nameSuffixCondition: not(startsWith(ITSELF, 'app.')) }),
+                    read('attributes', { nameSuffixCondition: ne(ITSELF, 'salary') }),
+                    read('attributes.salary', { excluded: true }),
                 ],
-                scopes: [],
-            }, serves)).toEqual([{
-                scope: '',
+                whole: false,
+            })).toEqual({
                 names: undefined,
                 excluded: ['salary'],
-            }]);
+            });
         });
 
         it('loads the requested keys, dots kept', () => {
-            expect(selectKeyValueReads(attributes, {
+            expect(selectKeyValueRead(attributes, {
                 keys: [read('attributes.department'), read('attributes.app.theme')],
-                scopes: [''],
-            }, serves)).toEqual([{ scope: '', names: ['department', 'app.theme'] }]);
+                whole: true,
+            })).toEqual({ names: ['department', 'app.theme'] });
         });
 
         it('never loads a prefix for a read without a fieldset', () => {
-            expect(selectKeyValueReads(attributes, { keys: [], scopes: [''] }, serves)).toEqual([]);
-        });
-
-        it('serves a prefix below the root', () => {
-            expect(selectKeyValueReads(attributes, {
-                keys: [read('attributes.department', 'user')],
-                scopes: ['user'],
-            }, serves)).toEqual([{ scope: 'user', names: ['department'] }]);
+            expect(selectKeyValueRead(attributes, { keys: [], whole: true })).toBeUndefined();
         });
     });
 });

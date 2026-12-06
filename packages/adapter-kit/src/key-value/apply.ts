@@ -15,7 +15,7 @@ import type { KeyValueSelection } from './types';
  */
 type KeyValueRowReader = {
     /**
-     * The reference of a record of the scope.
+     * The reference of a record.
      */
     referenceOf(record: ObjectLiteral): unknown,
     /**
@@ -33,8 +33,8 @@ type KeyValueRowReader = {
 };
 
 /**
- * Mount the rows of one load onto `records`, the records of the
- * selection's scope: each record gets the decoded values of the rows
+ * Mount the rows of one load onto `records`, the records it was read
+ * for: each record gets the decoded values of the rows
  * pointing at its reference (compared by `normalizeReference()`),
  * restricted to the selected names and without the excluded ones. A
  * null or undefined reference, of a row or of a record, matches nothing.

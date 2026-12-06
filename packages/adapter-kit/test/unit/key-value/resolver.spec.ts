@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ConditionPlan, ObjectLiteral, ScopedKey } from '@rapiq/core';
+import type { ConditionPlan, ObjectLiteral, SchemaKey } from '@rapiq/core';
 import { resolveKey } from '@rapiq/core';
 import type {
     KeyLoadPlanItem,
@@ -15,27 +15,19 @@ import type {
 } from '../../../src';
 import { BaseKeyValueResolver, KeyLoadSet, defineKeyValueSource } from '../../../src';
 
-type Context = { paths: string[] };
+type Context = { path: string };
 
 class RowsResolver extends BaseKeyValueResolver<Context, string, KeyValueLoad> {
     constructor(options: KeyValueSourceOptions) {
         super(defineKeyValueSource(options));
     }
 
-    serves(scope: string, context: Context) : boolean {
-        return context.paths.includes(scope);
+    filter(key: SchemaKey, condition: ConditionPlan, context: Context) : string {
+        return `${context.path}:${key.schema}.${key.name}:${condition.kind}`;
     }
 
-    filter(key: ScopedKey, condition: ConditionPlan) : string {
-        return `${key.scope}:${key.name}:${condition.kind}`;
-    }
-
-    protected buildLoads(selections: KeyValueSelection[]) : KeyValueLoad[] {
-        return selections.map((selection) => ({
-            scope: selection.scope, 
-            reference: 'id',
-            selection, 
-        }));
+    protected buildLoad(selection: KeyValueSelection) : KeyValueLoad {
+        return { reference: 'id', selection };
     }
 
     protected referenceOfRow(row: ObjectLiteral) : unknown {
@@ -44,43 +36,46 @@ class RowsResolver extends BaseKeyValueResolver<Context, string, KeyValueLoad> {
 }
 
 describe('src/key-value/resolver', () => {
-    const context : Context = { paths: ['', 'user'] };
+    const context : Context = { path: '' };
     const settings = new RowsResolver({ keys: ['locale'] });
     const attributes = new RowsResolver({ prefix: 'attributes' });
 
-    it('claims its names in the scopes it serves', () => {
-        expect(settings.has({ scope: 'user', name: 'locale' }, context)).toBe(true);
-        expect(settings.has({ scope: 'role', name: 'locale' }, context)).toBe(false);
-        expect(settings.has({ scope: '', name: 'email' }, context)).toBe(false);
-        expect(attributes.has({ scope: '', name: 'attributes' }, context)).toBe(true);
-        expect(attributes.has({ scope: '', name: 'attributes.app.theme' }, context)).toBe(true);
+    it('claims its names on the records of its schema', () => {
+        expect(settings.has({ schema: 'user', name: 'locale' })).toBe(true);
+        expect(settings.has({ schema: 'user', name: 'email' })).toBe(false);
+        expect(attributes.has({ schema: 'user', name: 'attributes' })).toBe(true);
+        expect(attributes.has({ schema: 'user', name: 'attributes.app.theme' })).toBe(true);
     });
 
     it('is read through the seam like any resolver', () => {
-        const options = { context, isRelationPath: (path: string) => path === 'user' };
+        const options = {
+            resolvers: { user: [settings, attributes] },
+            context: (path: string) => ({ path }),
+            isRelationPath: (path: string) => path === 'user',
+            schemaOf: (path: string) => (path === 'user' ? 'user' : 'item'),
+        };
 
-        expect(resolveKey([settings, attributes], 'user.attributes.app.theme', options)).toEqual({
-            key: { scope: 'user', name: 'attributes.app.theme' },
+        expect(resolveKey('user.attributes.app.theme', options)).toEqual({
+            path: 'user',
+            name: 'attributes.app.theme',
+            key: { schema: 'user', name: 'attributes.app.theme' },
             resolver: attributes,
         });
-        expect(resolveKey([settings, attributes], 'user.email', options).resolver).toBeUndefined();
+        expect(resolveKey('user.email', options).resolver).toBeUndefined();
     });
 
-    it('loads the selections of a record read', () => {
-        expect(settings.planLoads({ keys: [], scopes: ['', 'user', 'role'] }, context).map((load) => load.selection)).toEqual([
-            { scope: '', names: ['locale'] },
-            { scope: 'user', names: ['locale'] },
-        ]);
+    it('loads the selection of the records at a path', () => {
+        expect(settings.planLoads({ keys: [], whole: true }, context).map((load) => load.selection)).toEqual([{ names: ['locale'] }]);
+        expect(settings.planLoads({ keys: [], whole: false }, context)).toEqual([]);
     });
 
-    it('mounts a load onto the records of its scope', () => {
+    it('mounts a load onto its records', () => {
         const records : ObjectLiteral[] = [{ id: 1 }, { id: 2 }];
 
         settings.mount(records, {
             load: {
-                scope: '', 
                 reference: 'id',
-                selection: { scope: '', names: ['locale'] }, 
+                selection: { names: ['locale'] },
             },
             rows: [{
                 user_id: 1, 
@@ -94,13 +89,13 @@ describe('src/key-value/resolver', () => {
     });
 
     describe('a prefix mounted by a load set', () => {
-        const item = (scope: string, names?: string[]) : KeyLoadPlanItem<KeyValueLoad, RowsResolver> => ({
+        const item = (path: string, names?: string[]) : KeyLoadPlanItem<KeyValueLoad, RowsResolver> => ({
             resolver: attributes,
             load: {
-                scope,
                 reference: 'id',
-                selection: { scope, names },
+                selection: { names },
             },
+            path,
         });
         const row = (name: string, value: string) => ({
             user_id: 1,

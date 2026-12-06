@@ -90,9 +90,9 @@ export function flatKeyValueMount(names: string[]) : KeyValueMount {
  * name), else it is a configuration fault
  * (`featureUnsupported('key-value:prefix')`). A map the mount wrote in
  * the current hydration round is extended by a later mount of the same
- * entity in that round (an entity two scopes of a read reach carries
- * the keys of both); any other is replaced, so a repeated load drops
- * the keys its rows no longer hold.
+ * entity in that round (an entity two relation paths of a read reach
+ * carries the keys of both); any other is replaced, so a repeated load
+ * drops the keys its rows no longer hold.
  */
 export function prefixKeyValueMount(prefix: string) : KeyValueMount {
     if (!isWildcardPrefixValid(prefix)) {
@@ -141,7 +141,7 @@ export function prefixKeyValueMount(prefix: string) : KeyValueMount {
 }
 
 /**
- * Whether `mount` serves the name `name` of a scope: a name it resolves,
+ * Whether `mount` serves the name `name` of a record: a name it resolves,
  * or for a prefix mount the prefix itself (a whole-prefix read).
  *
  * @internal

@@ -7,19 +7,17 @@
 
 import { AdapterError } from '@rapiq/core';
 import type { KeyValueMount } from './mount';
-import type { KeyValueOwnedMount } from './types';
 
 /**
- * Two sources of one owner serving one name, or a source serving a
- * name its owner stores itself, is a server configuration fault, not a
- * client error.
+ * Two sources of one schema serving one name is a server configuration
+ * fault, not a client error.
  */
 function overlap() : AdapterError {
     return AdapterError.featureUnsupported('key-value:overlap');
 }
 
 /**
- * Refuse a collision among the mounts of one owner, one per source
+ * Refuse a collision among the mounts of one schema, one per source
  * entry. Entries are told apart by position, never by mount identity:
  * two entries sharing one mount instance collide like any two.
  */
@@ -61,43 +59,12 @@ function assertGroup(mounts: KeyValueMount[]) : void {
 }
 
 /**
- * Refuse sources of one owner that serve one name
+ * Refuse sources registered under one schema that serve one name
  * (`featureUnsupported('key-value:overlap')`): two flat mounts listing
  * a name, a flat mount listing a prefix of another, or two mounts of
  * one prefix. Each item is one source, even when two share a mount
- * instance; an owner an item lists twice counts once.
+ * instance.
  */
-export function assertKeyValueOverlap(items: KeyValueOwnedMount[]) : void {
-    const groups = new Map<unknown, KeyValueMount[]>();
-
-    for (const item of items) {
-        for (const owner of new Set(item.owners)) {
-            const group = groups.get(owner);
-
-            if (group) {
-                group.push(item.mount);
-            } else {
-                groups.set(owner, [item.mount]);
-            }
-        }
-    }
-
-    for (const group of groups.values()) {
-        assertGroup(group);
-    }
-}
-
-/**
- * Refuse a mount serving a name its owner stores itself (a column or a
- * relation of the owner, `names`)
- * (`featureUnsupported('key-value:overlap')`): a name the mount
- * resolves, or the prefix of a prefix mount, which would take over the
- * column or the relation of that name.
- */
-export function assertKeyValueNames(mount: KeyValueMount, names: string[]) : void {
-    for (const name of names) {
-        if (name === mount.prefix || typeof mount.resolve(name) !== 'undefined') {
-            throw overlap();
-        }
-    }
+export function assertKeyValueOverlap(mounts: KeyValueMount[]) : void {
+    assertGroup(mounts);
 }

@@ -13,7 +13,7 @@ import {
     restoreKey,
     stripKey,
 } from './reference';
-import { collectScopeRecords } from './scope';
+import { collectPathRecords } from './path';
 import type {
     KeyLoad,
     KeyLoadAppendedKey,
@@ -94,7 +94,7 @@ export class KeyLoadSet<
     }
 
     /**
-     * The distinct references of the records of the load's scope reached
+     * The distinct references of the records at the load's path reached
      * from the root `records`, null and undefined skipped; none for a
      * load without a reference. For a reference of several columns, one
      * object per distinct combination, the same for every read of the
@@ -106,12 +106,12 @@ export class KeyLoadSet<
     referenceIds(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : unknown[] {
         this.assertItem(item);
 
-        return this.referenceIndex(item).collect(collectScopeRecords(records, item.load.scope));
+        return this.referenceIndex(item).collect(collectPathRecords(records, item.path));
     }
 
     /**
      * Mount the rows of a load (or the rows a Promise answers) onto the
-     * records of its scope reached from the root `records`, the appended
+     * records at its path reached from the root `records`, the appended
      * keys put back for the mount and removed again after it. A Promise
      * only when the rows or the resolver's mount answer with one.
      */
@@ -172,7 +172,7 @@ export class KeyLoadSet<
         let output : MaybeAsync<void>;
 
         try {
-            output = item.resolver.mount(collectScopeRecords(records, load.scope), {
+            output = item.resolver.mount(collectPathRecords(records, item.path), {
                 load,
                 rows,
                 referenceOf: (record) => this.referenceIndex(item).of(record),
@@ -208,7 +208,7 @@ export class KeyLoadSet<
 
     /**
      * Run every load as one hydration round, in plan order: `fetch`
-     * reads the rows of a load for the references of its scope once every
+     * reads the rows of a load for the references of its records once every
      * earlier load merged (skipped without references), then the load
      * merges. A reference refused, a read or a merge failing fails the
      * call, the appended keys removed.
@@ -310,15 +310,15 @@ export class KeyLoadSet<
     }
 
     /**
-     * Remove each appended key from the records of its scope. A record
-     * is one object wherever it is reached: one a scope selecting the
+     * Remove each appended key from the records at its path. A record
+     * is one object wherever it is reached: one a path selecting the
      * key on its own reaches keeps it.
      */
     protected strip(records: ObjectLiteral[]) : void {
-        for (const { scope, key } of this.appended) {
+        for (const { path, key } of this.appended) {
             const kept = this.collectKept(records, key);
 
-            for (const record of collectScopeRecords(records, scope)) {
+            for (const record of collectPathRecords(records, path)) {
                 if (!kept.has(record)) {
                     stripKey(record, key, this.dropped);
                 }
@@ -328,20 +328,20 @@ export class KeyLoadSet<
 
     /**
      * Put each appended key an earlier strip removed back onto the
-     * records of its scope.
+     * records at its path.
      *
      * @internal
      */
     protected restore(records: ObjectLiteral[]) : void {
-        for (const { scope, key } of this.appended) {
-            for (const record of collectScopeRecords(records, scope)) {
+        for (const { path, key } of this.appended) {
+            for (const record of collectPathRecords(records, path)) {
                 restoreKey(record, key, this.dropped);
             }
         }
     }
 
     /**
-     * The records a scope selecting `key` on its own reaches.
+     * The records a path selecting `key` on its own reaches.
      *
      * @internal
      */
@@ -353,7 +353,7 @@ export class KeyLoadSet<
                 continue;
             }
 
-            for (const record of collectScopeRecords(records, item.scope)) {
+            for (const record of collectPathRecords(records, item.path)) {
                 kept.add(record);
             }
         }
@@ -362,24 +362,24 @@ export class KeyLoadSet<
     }
 
     /**
-     * The selecting scopes of a plan naming none: the root and the scope
+     * The selecting paths of a plan naming none: the root and the path
      * of each load or append, for every appended key it did not append.
      */
     protected assumeSelected() : KeyLoadSelectedKey[] {
-        const scopes = new Set([
+        const paths = new Set([
             '',
-            ...this.items.map((item) => item.load.scope),
-            ...this.appended.map((item) => item.scope),
+            ...this.items.map((item) => item.path),
+            ...this.appended.map((item) => item.path),
         ]);
         const keys = new Set(this.appended.map((item) => item.key));
         const output : KeyLoadSelectedKey[] = [];
 
         for (const key of keys) {
-            for (const scope of scopes) {
-                const selects = this.appended.every((item) => item.scope !== scope || item.key !== key);
+            for (const path of paths) {
+                const selects = this.appended.every((item) => item.path !== path || item.key !== key);
 
                 if (selects) {
-                    output.push({ scope, key });
+                    output.push({ path, key });
                 }
             }
         }
