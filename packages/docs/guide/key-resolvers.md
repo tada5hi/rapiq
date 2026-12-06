@@ -245,11 +245,16 @@ function readEmail(value: unknown, caseFold: boolean) : string | undefined {
 
 const contact : SqlKeyResolver = {
     has: (key: SchemaKey) => key.name === 'contact',
-    filter: (key: SchemaKey, plan: ConditionPlan, { filters }: SqlKeyContext) : SqlKeyFragment => {
-        // eq and ne with null arrive as a `null-check` plan: a computed
-        // contact is never null
+    filter: (key: SchemaKey, plan: ConditionPlan, { filters, path }: SqlKeyContext) : SqlKeyFragment => {
+        // the email of the records the key belongs to: the root, or a
+        // joined relation (`buildField` registers the join)
+        const field = filters.buildField(path ? `${path}.email` : 'email');
+
+        // eq and ne with null arrive as a `null-check` plan. `email` is
+        // NOT NULL: it is null only on a related record the join misses,
+        // whose contact is null too
         if (plan.kind === 'null-check') {
-            return [plan.negated ? '1 = 1' : '1 = 0', []];
+            return [`${field} is ${plan.negated ? 'not ' : ''}null`, []];
         }
 
         // eq and ne arrive as a `compare` plan, in and nin as `one-of`;
@@ -271,11 +276,12 @@ const contact : SqlKeyResolver = {
 
         // no `mailto:` operand: the leaf matches no record
         const sql = emails.length > 0 ?
-            `${fold(filters.buildField('email'))} in (${filters.buildParamsPlaceholders(emails).map(fold).join(', ')})` :
+            `${fold(field)} in (${filters.buildParamsPlaceholders(emails).map(fold).join(', ')})` :
             '1 = 0';
 
-        // `email` is never null, so not() is the exact complement
-        return [plan.negated ? `not (${sql})` : sql, emails];
+        // the null-inclusive complement: a related record the join
+        // misses matches, where not (<leaf>) would drop it
+        return [plan.negated ? `case when ${sql} then 1 else 0 end = 0` : sql, emails];
     },
     // read when the fieldset names it, or reads the records without a
     // fieldset, unless it excludes it
@@ -293,7 +299,7 @@ const contact : SqlKeyResolver = {
 };
 ```
 
-Any other operator is refused with `operatorUnsupported`, as the factories refuse one (a 500 unless a filters `validate` hook turns it away first, see [errors](/guide/errors#mapping-to-http-responses)). The complement is exact because `email` is never null; a fragment of a key of a joined relation keeps the records the left join misses in its complement, rendering `case when <leaf> then 1 else 0 end = 0` rather than `not (<leaf>)`, which drops them.
+Any other operator is refused with `operatorUnsupported`, as the factories refuse one (a 500 unless a filters `validate` hook turns it away first, see [errors](/guide/errors#mapping-to-http-responses)). A fragment reads the columns of the records at `path`, the root or a joined relation, and a key of a related record the left join misses is null: the null check matches it, and the complement keeps it, rendering `case when <leaf> then 1 else 0 end = 0` rather than `not (<leaf>)`, which drops it. On the root, where `email` is never null, both read as usual.
 
 ## Rules every adapter shares
 

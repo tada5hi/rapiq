@@ -237,11 +237,16 @@ function readEmail(value: unknown, caseFold: boolean) : string | undefined {
 
 const docsContact : SqlKeyResolver = {
     has: (key: SchemaKey) => key.name === 'contact',
-    filter: (key: SchemaKey, plan: ConditionPlan, { filters }: SqlKeyContext) : SqlKeyFragment => {
-        // eq and ne with null arrive as a `null-check` plan: a computed
-        // contact is never null
+    filter: (key: SchemaKey, plan: ConditionPlan, { filters, path }: SqlKeyContext) : SqlKeyFragment => {
+        // the email of the records the key belongs to: the root, or a
+        // joined relation (`buildField` registers the join)
+        const field = filters.buildField(path ? `${path}.email` : 'email');
+
+        // eq and ne with null arrive as a `null-check` plan. `email` is
+        // NOT NULL: it is null only on a related record the join misses,
+        // whose contact is null too
         if (plan.kind === 'null-check') {
-            return [plan.negated ? '1 = 1' : '1 = 0', []];
+            return [`${field} is ${plan.negated ? 'not ' : ''}null`, []];
         }
 
         // eq and ne arrive as a `compare` plan, in and nin as `one-of`;
@@ -263,11 +268,12 @@ const docsContact : SqlKeyResolver = {
 
         // no `mailto:` operand: the leaf matches no record
         const sql = emails.length > 0 ?
-            `${fold(filters.buildField('email'))} in (${filters.buildParamsPlaceholders(emails).map(fold).join(', ')})` :
+            `${fold(field)} in (${filters.buildParamsPlaceholders(emails).map(fold).join(', ')})` :
             '1 = 0';
 
-        // `email` is never null, so not() is the exact complement
-        return [plan.negated ? `not (${sql})` : sql, emails];
+        // the null-inclusive complement: a related record the join
+        // misses matches, where not (<leaf>) would drop it
+        return [plan.negated ? `case when ${sql} then 1 else 0 end = 0` : sql, emails];
     },
     // read when the fieldset names it, or reads the records without a
     // fieldset, unless it excludes it
@@ -432,6 +438,17 @@ describe('custom key resolvers (sql)', () => {
         const output = await execute(db, 'users', defineQuery({ fields: ['id', 'contact'], filters: eq('id', 1) }), { user: [docsContact] });
 
         expect(output).toEqual([{ id: 1, contact: 'mailto:1@example.com' }]);
+    });
+
+    it('renders the computed key of the docs on a relation path, an absent related record reading null', () => {
+        const ids = (filters: ICondition) => executeIds(db, 'users', defineQuery({ filters }), { user: [docsContact] });
+
+        // the members of each user's realm; the user 2 has none.
+        expect(ids(eq('realm.users.contact', 'mailto:1@example.com'))).toEqual([1, 4]);
+        expect(ids(ne('realm.users.contact', 'mailto:1@example.com'))).toEqual([1, 2, 3, 4]);
+        expect(ids(eq('realm.users.contact', null))).toEqual([2]);
+        expect(ids(ne('realm.users.contact', null))).toEqual([1, 3, 4]);
+        expect(ids(nin('realm.users.contact', ['mailto:1@example.com', 'mailto:4@example.com']))).toEqual([2, 3]);
     });
 
     it('selects the columns a load requires, the reference of a fetch included', () => {
