@@ -10,6 +10,7 @@ import {
     createKeyRelationHydrator,
     planKeyRelationLoads,
     removeRecordKeys,
+    stripFieldConditions,
 } from '@rapiq/adapter-kit';
 import type { RecordKey } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
@@ -27,7 +28,7 @@ import type { IMetadata } from '../metadata';
 import { defineMetadata, resolveDelegateClient, resolveModelName } from '../metadata';
 import type { ProviderOptions } from '../provider';
 import { resolveClientProvider, resolveProviderOptions } from '../provider';
-import { buildSelection, collectOperandKeys, stripFieldConditions } from './fields';
+import { buildSelection, collectOperandKeys } from './fields';
 import { mergeArgs } from './merge';
 import { collectRelationPaths } from './relations';
 import { buildOrderBy } from './sort';
@@ -227,6 +228,21 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : PrismaAdapterOutput<ARGS> {
+        return this.serialize(query, options).output;
+    }
+
+    /**
+     * `execute()`, plus for a runner (`operands: true`) the keys the
+     * selection holds only as field condition operands, removed after
+     * the post-fetch pass.
+     *
+     * @internal
+     */
+    protected serialize(
+        query: IQuery,
+        options: ExecuteOptions<ARGS>,
+        operands = false,
+    ) : { output: PrismaAdapterOutput<ARGS>, operands: RecordKey[] } {
         // prisma's groupBy is a different call with a different result
         // shape; grouped queries are not supported by this adapter.
         // findMany() and count() serialize through here.
@@ -303,21 +319,23 @@ export class PrismaAdapter<
                 { OR: [] };
         }
 
-        let operands : RecordKey[] = [];
+        let operandKeys : RecordKey[] = [];
 
-        if (hasFieldConditions(query.fields)) {
+        if (operands && hasFieldConditions(query.fields)) {
             // what the same selection holds without the operands, merged
             // with the same baseline
             const plain = buildSelection(stripFieldConditions(query.fields), relationPaths, keys);
 
-            operands = collectOperandKeys(args, base ? mergeArgs(base, plain) : plain);
+            operandKeys = collectOperandKeys(args, base ? mergeArgs(base, plain) : plain);
         }
 
         return {
-            args: args as ARGS,
-            pagination: { limit, offset },
-            hydrate: createKeyRelationHydrator(loads),
-            operands,
+            output: {
+                args: args as ARGS,
+                pagination: { limit, offset },
+                hydrate: createKeyRelationHydrator(loads),
+            },
+            operands: operandKeys,
         };
     }
 
@@ -340,10 +358,10 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : Promise<T[]> {
-        const output = this.execute(query, options);
+        const { output, operands } = this.serialize(query, options, true);
         const records = await this.delegate().findMany(output.args);
 
-        return this.complete<T>(query, records, output, options);
+        return this.complete<T>(query, records, output, operands, options);
     }
 
     /**
@@ -356,16 +374,17 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : Promise<[T[], number]> {
-        const output = this.execute(query, options);
+        const { output, operands } = this.serialize(query, options, true);
         const { args } = output;
         const delegate = this.delegate();
 
-        const [records, total] = await Promise.all([
-            delegate.findMany(args),
-            delegate.count(args.where ? { where: args.where } : {}),
-        ]);
+        // one after the other: prisma advises against parallel queries
+        // inside an interactive transaction, the binding for a
+        // consistent snapshot.
+        const records = await delegate.findMany(args);
+        const total = await delegate.count(args.where ? { where: args.where } : {});
 
-        return [await this.complete<T>(query, records, output, options), total];
+        return [await this.complete<T>(query, records, output, operands, options), total];
     }
 
     /**
@@ -391,6 +410,7 @@ export class PrismaAdapter<
         query: IQuery,
         records: T[],
         output: PrismaAdapterOutput<ARGS>,
+        operands: RecordKey[],
         options: ExecuteOptions<ARGS>,
     ) : Promise<T[]> {
         await output.hydrate(records as Record<string, any>[]);
@@ -401,7 +421,7 @@ export class PrismaAdapter<
 
         const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
 
-        removeRecordKeys(redacted as Record<string, any>[], output.operands);
+        removeRecordKeys(redacted as Record<string, any>[], operands);
 
         return redacted;
     }

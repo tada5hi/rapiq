@@ -5,7 +5,6 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { RecordKey } from '@rapiq/adapter-kit';
 import type { ScopedKey } from '@rapiq/core';
 import type { PrismaKeyHydrator, PrismaKeyResolver } from '../keys';
 import type { IMetadata, ModelInput } from '../metadata';
@@ -176,15 +175,6 @@ export type PrismaAdapterOutput<ARGS extends Args = Args> = {
      * only for a fetch of your own.
      */
     hydrate: PrismaKeyHydrator,
-
-    /**
-     * The keys selected only as field condition operands, which the
-     * runners remove after the post-fetch pass; empty without field
-     * conditions.
-     *
-     * @internal
-     */
-    operands: RecordKey[],
 };
 
 

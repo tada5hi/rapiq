@@ -8,9 +8,7 @@
 import type { RecordKey } from '@rapiq/adapter-kit';
 import type { IFields } from '@rapiq/core';
 import {
-    Field,
     FieldOperator,
-    Fields,
     ITSELF,
     collectConditionFields,
     toIssuePath,
@@ -244,14 +242,6 @@ export function buildSelection(
     }
 
     return {};
-}
-
-/**
- * The fields without their conditions: what the query selects when no
- * operand is force-projected.
- */
-export function stripFieldConditions(fields: IFields) : IFields {
-    return new Fields(fields.value.map((field) => new Field(field.name, field.operator)));
 }
 
 function levelEntries(level: unknown) : Record<string, unknown> | undefined {
