@@ -99,9 +99,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     protected readonly keyResolverRegistry : KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver>;
 
     /**
-     * The key resolvers of the last read, bound to the schema of its
-     * entities and shared by every sub-adapter and by the filters of the
-     * to-many `EXISTS` subquery.
+     * The last read, bound to the schema of its entities with or without
+     * key resolvers: the read a `clear: false` read continues. Its key
+     * resolvers are shared by every sub-adapter and by the filters of
+     * the to-many `EXISTS` subquery.
      *
      * @internal
      */
@@ -134,14 +135,16 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
     /**
      * Bind the key resolvers to the read of `query`
-     * (`KeyResolverRegistry.forRead`), in every entry point: the
+     * (`KeyResolverRegistry.bindRead`), in every entry point: the
      * adapter's and the read's `keyResolvers`, the schema of the query's
      * entities, else the adapter's `schema` and `registry` options. A
      * read with `clear: false` continues the previous one, with its key
-     * resolvers and schema. The sub-adapters read keys through the answer
-     * (a relation path a resolver claims is loaded, never joined),
-     * undefined without resolvers; nothing of a read survives the next
-     * one.
+     * resolvers and its schema, never the adapter's options, and is
+     * refused when parsed against another root schema
+     * (`key-resolver:continuation`). The sub-adapters read keys through
+     * the answer (a relation path a resolver claims is loaded, never
+     * joined), undefined without resolvers; nothing of a read survives
+     * the next one.
      *
      * @internal
      */
@@ -150,14 +153,15 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         options: ExecuteOptions<TypeormKeyResolver>,
     ) : KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver> | undefined {
         const base = (options.clear === false ? this.readKeyResolverRegistry : undefined) ?? this.keyResolverRegistry;
-        const bound = base.forRead({
+        const read = base.bindRead({
             query,
             resolvers: options.keyResolvers,
             schema: this.options.schema,
             registry: this.options.registry,
         });
+        const bound = read.isEmpty() ? undefined : read;
 
-        this.readKeyResolverRegistry = bound;
+        this.readKeyResolverRegistry = read;
         this.relations.setKeyResolverRegistry(bound);
         this.fields.setKeyResolverRegistry(bound);
         this.filters.setKeyResolverRegistry(bound);
@@ -334,7 +338,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * entities.
      */
     protected buildHydrate() : TypeormAdapterOutput['hydrate'] {
-        if (!this.readKeyResolverRegistry) {
+        if (!this.readKeyResolverRegistry || this.readKeyResolverRegistry.isEmpty()) {
             return async () => {};
         }
 
@@ -588,13 +592,16 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         }
 
         const relations = new RelationsAdapter(queryBuilder, this.options.relations);
+        const keyResolverRegistry = this.readKeyResolverRegistry && !this.readKeyResolverRegistry.isEmpty() ?
+            this.readKeyResolverRegistry :
+            undefined;
 
-        relations.setKeyResolverRegistry(this.readKeyResolverRegistry);
+        relations.setKeyResolverRegistry(keyResolverRegistry);
 
         const filters = new FiltersAdapter(queryBuilder, relations);
 
         // claimed keys correlate with this builder's own alias.
-        filters.setKeyResolverRegistry(this.readKeyResolverRegistry);
+        filters.setKeyResolverRegistry(keyResolverRegistry);
 
         query.filters.accept(new FiltersVisitor(filters, { caseSensitive: options.caseSensitive }));
 

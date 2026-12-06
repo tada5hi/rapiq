@@ -18,6 +18,7 @@ import type {
 import { defineKeyResolvers, defineQuery, eq } from '@rapiq/core';
 import { applyQueryAsync } from '@rapiq/adapter-memory';
 import type { SqlKeyFragment } from '@rapiq/adapter-sql';
+import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource, DataSourceOptions } from 'typeorm';
 import type {
     TypeormKeyContext,
@@ -596,5 +597,44 @@ describe('custom key resolvers (typeorm)', () => {
         // an empty map registers no resolver.
         expect(() => new TypeormAdapter({ queryBuilder: createQueryBuilder('items'), keyResolvers: {} }).execute(defineQuery({ fields: ['id'] })))
             .not.toThrow();
+    });
+
+    it('continues a parsed read with its schema, never the adapter\'s, and refuses one across roots', async () => {
+        const { registry } = createCustomKeyResolverSchema('items');
+        const parser = new SimpleParser(registry);
+        const queryBuilder = createQueryBuilder('users');
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            schema: 'item',
+            registry,
+        });
+        const keyResolvers = { user: [new ComputedKeys(contactKeys)] };
+        // the user 1 of a read, as plain data.
+        const readUser = async (hydrate: (entities: ObjectLiteral[]) => Promise<void>) => {
+            const entities = await queryBuilder.getMany();
+
+            await hydrate(entities);
+
+            return JSON.parse(JSON.stringify(entities.find((entity) => entity.id === 1)));
+        };
+
+        adapter.execute(parser.parse({ fields: ['id', 'contact'] }, { schema: 'user' }), { keyResolvers });
+
+        expect(await readUser(adapter.execute(defineQuery({ fields: ['email'] }), { clear: false }).hydrate))
+            .toEqual({
+                id: 1,
+                email: '1@example.com',
+                contact: contactOf('1@example.com'),
+            });
+
+        // a read without resolvers is continued alike.
+        adapter.execute(parser.parse({ fields: ['id'] }, { schema: 'user' }));
+
+        expect(await readUser(adapter.execute(defineQuery({ fields: ['contact'] }), { clear: false, keyResolvers }).hydrate))
+            .toEqual({ id: 1, contact: contactOf('1@example.com') });
+
+        // a server fault, not the request's: no issue trace.
+        expect(() => adapter.execute(parser.parse({ fields: ['id'] }, { schema: 'item' }), { clear: false }))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:continuation', issues: [] }));
     });
 });
