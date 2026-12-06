@@ -6,8 +6,7 @@
  */
 
 import { collectLoadKeys } from '@rapiq/adapter-kit';
-import type { PathKey } from '@rapiq/adapter-kit';
-import type { IFields, ObjectLiteral } from '@rapiq/core';
+import type { IFields, ObjectLiteral, PathKey  } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,

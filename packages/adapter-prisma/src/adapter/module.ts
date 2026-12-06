@@ -5,12 +5,11 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoadAppendedKey, PathKey } from '@rapiq/adapter-kit';
+import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
     collectLoadKeys,
     createKeyRelationHydrator,
-    createKeySchemaLookup,
     planKeyRelationLoads,
     removePathKeys,
     stripFieldConditions,
@@ -21,6 +20,7 @@ import type {
     IQueryVisitor,
     ISorts,
     KeyResolverMap,
+    PathKey,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -177,7 +177,7 @@ export class PrismaAdapter<
     /**
      * The adapter's own key resolvers, checked when it was constructed.
      */
-    protected keyResolverRegistry : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>;
 
     /**
      * With key resolvers (`keyResolvers`, or a read's own), the metadata
@@ -211,14 +211,25 @@ export class PrismaAdapter<
 
         this.renderer = new WhereRenderer(this.metadata, provider);
 
-        const { keyResolvers } = options;
-        const registered = !!keyResolvers && Object.values(keyResolvers).some((items) => items.length > 0);
+        const { metadata } = this;
 
-        if (!keyResolvers || !registered) {
+        this.keyResolverRegistry = new KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>(options.keyResolvers ?? {}, {
+            context: (path) => this.renderer.keyContext(path),
+            isRelationPath: (path) => metadata.isRelation(path) === true,
+            isStored: (key) => {
+                const model = metadata.getModel ? metadata.getModel(key.path.length > 0 ? key.path : undefined) : undefined;
+
+                return typeof model !== 'undefined' && !!metadata.hasField && metadata.hasField(model, key.name);
+            },
+        });
+
+        const empty = Object.values(this.keyResolverRegistry.resolvers).every((items) => items.length === 0);
+
+        if (empty) {
             return;
         }
 
-        this.keyResolverRegistry = this.createKeyResolverRegistry(keyResolvers);
+        this.assertKeyMetadata();
 
         // a resolver checks its declaration against the others of its
         // schema once: two key relation resolvers sharing a relation,
@@ -227,36 +238,26 @@ export class PrismaAdapter<
     }
 
     /**
-     * The registry of `resolvers`, refused without a metadata naming
-     * models and their fields.
+     * Refuse key resolvers without a metadata naming the model of a
+     * relation path and the fields of a model
+     * (`featureUnsupported('key-resolver:metadata')`).
      *
      * @internal
      */
-    protected createKeyResolverRegistry(resolvers: KeyResolverMap<PrismaKeyResolver>) : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver> {
-        const { metadata } = this;
-
-        if (!metadata.getModel || !metadata.hasField) {
+    protected assertKeyMetadata() : void {
+        if (!this.metadata.getModel || !this.metadata.hasField) {
             throw AdapterError.featureUnsupported(
                 'key-resolver:metadata',
                 'Key resolvers need a metadata answering getModel and hasField.',
             );
         }
-
-        return new KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>(resolvers, {
-            context: (path) => this.renderer.keyContext(path),
-            isRelationPath: (path) => metadata.isRelation(path) === true,
-            isStored: (key) => {
-                const model = metadata.getModel!(key.path.length > 0 ? key.path : undefined);
-
-                return typeof model !== 'undefined' && metadata.hasField!(model, key.name);
-            },
-        });
     }
 
     /**
-     * The key resolvers of a read of `query`: the adapter's and the read's
-     * `resolvers`, bound to the schema of the query's records, else to the
-     * adapter's `schema` and `registry` options; undefined without
+     * The key resolvers of the read of `query`
+     * (`KeyResolverRegistry.forRead`): the adapter's and the read's
+     * `resolvers`, bound to the schema of the query's records, else to
+     * the adapter's `schema` and `registry` options; undefined without
      * resolvers.
      *
      * @internal
@@ -265,18 +266,18 @@ export class PrismaAdapter<
         query: IQuery,
         resolvers?: KeyResolverMap<PrismaKeyResolver>,
     ) : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver> | undefined {
-        const base = this.keyResolverRegistry ?? (resolvers ? this.createKeyResolverRegistry({}) : undefined);
+        const bound = this.keyResolverRegistry.forRead({
+            query,
+            resolvers,
+            schema: this.options.schema,
+            registry: this.options.registry,
+        });
 
-        if (!base) {
-            return undefined;
+        if (bound) {
+            this.assertKeyMetadata();
         }
 
-        const { schema, registry } = this.options;
-
-        return base.forRead({
-            ...(resolvers ? { resolvers } : {}),
-            schemaOf: createKeySchemaLookup(query, schema ? { schema, ...(registry ? { registry } : {}) } : undefined),
-        });
+        return bound;
     }
 
     // -----------------------------------------------------------
