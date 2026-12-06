@@ -22,6 +22,12 @@ import type {
 import { DrizzleAdapter, defineMetadata, keyRelationResolver } from '../../src';
 import { createKeyValueEngine, keyValueDatamodel } from '../data/key-value';
 import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
+import {
+    buildKeyConditionQuery,
+    createKeyConditionResolvers,
+    expectKeyConditionRefusal,
+    keyConditionCases,
+} from '../../../adapter-memory/test/data/key-conditions';
 import type { CustomKeyResolverCase, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import { MATRIX_BASE_COLUMNS, describeMatrix, matrixSettings } from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
@@ -76,6 +82,27 @@ describe('custom key resolvers (drizzle)', () => {
 
         expect(projectCustomKeyRecords(await run(), item.root)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    describe('the condition a key filter answers', () => {
+        it.each(keyConditionCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+            const run = async () => {
+                const { config } = createAdapter(item.root, createKeyConditionResolvers())
+                    .execute(buildKeyConditionQuery(item), item.caseSensitive ? { caseSensitive: item.caseSensitive } : {});
+                const records = await (engine.query[item.root].findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
+
+                return records.map((record) => Number(record.id));
+            };
+
+            if (!Array.isArray(item.expected)) {
+                await expectKeyConditionRefusal(run, item.expected);
+
+                return;
+            }
+
+            // sqlite's equality never folds case.
+            expect(await run()).toEqual(item.expectedCaseSensitive ?? item.expected);
+        });
     });
 
     describe('runners', () => {

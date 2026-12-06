@@ -6,7 +6,7 @@
  */
 
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
-import { filterKey, isPlanNegated, placeKeyCondition } from '@rapiq/adapter-kit';
+import { filterKey, planKeyFilters } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     ConditionPlan,
@@ -21,7 +21,7 @@ import {
     AdapterError,
     ITSELF,
     distributeNegation,
-    isCondition,
+    isObject,
     planCondition,
     toDate,
     toIssuePath,
@@ -67,11 +67,6 @@ type Context = {
      */
     raw?: boolean,
 
-    /**
-     * The case policy of the filter (`planCondition`), which the
-     * condition a key resolver answers is planned with too.
-     */
-    caseSensitive?: string[] | boolean,
 
     /**
      * The key resolvers of the read: a leaf on a key one of them claims
@@ -258,7 +253,12 @@ export class WhereRenderer {
         where?: Where,
         impossible: boolean,
     } {
-        const plan = planCondition(condition, { caseSensitive: options.caseSensitive });
+        const plan = planKeyFilters(condition, {
+            caseSensitive: options.caseSensitive,
+            ...(keyResolverRegistry ? { resolve: (name: string) => keyResolverRegistry.resolve(name, (path) => this.keyContext(path)) } : {}),
+            context: (path) => this.keyContext(path),
+            isToMany: (path) => this.metadata.isToMany(path) === true,
+        });
 
         if (!plan) {
             return { impossible: false };
@@ -269,7 +269,6 @@ export class WhereRenderer {
             provider: this.provider,
             base: '',
             strip: '',
-            ...(typeof options.caseSensitive !== 'undefined' ? { caseSensitive: options.caseSensitive } : {}),
             ...(keyResolverRegistry ? { keyResolverRegistry } : {}),
         });
 
@@ -718,21 +717,14 @@ export class WhereRenderer {
             hops = toIssuePath(ctx.base ? path.substring(ctx.base.length + 1) : path);
         }
 
-        const answer = filterKey(resolver, key, plan, this.keyContext(path), path);
-
-        if (isCondition(answer)) {
-            // a condition on the records of the key, placed at its path:
-            // rendered like the filter around it, hops included.
-            const condition = placeKeyCondition(answer, {
-                path,
-                name: claimed.name,
-                negated: isPlanNegated(plan),
-                isClaimed: (field) => !!ctx.keyResolverRegistry && !!ctx.keyResolverRegistry.resolve(field).resolver,
-            });
-            const lowered = planCondition(condition, { caseSensitive: ctx.caseSensitive });
-
-            return lowered ? this.render(distributeNegation(lowered), ctx) : true;
-        }
+        const answer = filterKey(
+            resolver,
+            key,
+            plan,
+            this.keyContext(path),
+            path,
+            (input) => typeof input === 'boolean' || isObject(input),
+        );
 
         return this.wrapToOne(
             hops,
