@@ -63,8 +63,8 @@ The factories below serve `(name, value)` rows. Any other source is a resolver y
 
 | Load member | Meaning |
 |---|---|
-| a read | `fetch(parentIds)` on memory, sql and typeorm (the rows, or a Promise of them; never called without parent ids), or on sql `build(parentIds)` (a statement the caller runs); on prisma and drizzle a `relation` (with `args`) selected with the records. A load without one reads no rows and mounts with none. |
-| `parentKey` | The property of the records the read correlates on (`id`). A load reading rows names it (a sql, typeorm or memory load without one is refused with `key-load:parent-key` when the read is planned); one reading none leaves it out. |
+| a read | `fetch(referenceIds)` on memory, sql and typeorm (the rows, or a Promise of them; never called without references), or on sql `build(referenceIds)` (a statement the caller runs); on prisma and drizzle a `relation` (with `args`) selected with the records. A load without one reads no rows and mounts with none. |
+| `reference` | The property of the records the rows of the read point at (`id`): the read runs for its distinct values. A load reading rows names it (a sql, typeorm or memory load without one is refused with `key-load:reference` when the read is planned); one reading none leaves it out. A read whose fieldset narrows the scope selects it and drops it from the records again after the loads, unless the fieldset picked it itself. |
 | `requires` | Columns of the records the `mount` reads (`email` for a computed `contact`), each a property of them (a dotted path is refused with `key-load:requires`). A read whose fieldset narrows the scope selects them too and drops them from the records again after the loads, unless the fieldset picked them itself. Memory records keep every property, so it has no effect there. |
 
 A **computed key** (`contact` as `mailto:<email>`) reads no rows: its load names the columns it derives from, and the mount computes. A filter on it renders the backend fragment of an equality on that column, through the context (`filters.buildField`, `buildParamsPlaceholders` and `caseFold` on sql and typeorm, `buildMode` on prisma, `buildEquality` on drizzle, a predicate over the record on memory). The plan of a leaf says which comparison to render: its `kind` and `op`, `negated` for `ne`, `nin` and a `not()` around them, `caseFold` for the case policy:
@@ -136,7 +136,7 @@ const contact : SqlKeyResolver = {
 
 Any other operator is refused with `operatorUnsupported`, as the factories below refuse one (a 500 unless a filters `validate` hook turns it away first, see [errors](/guide/errors#mapping-to-http-responses)). The complement is exact because the root's `email` is never null. A resolver serving a key of a joined relation keeps the records the left join misses in its complement: it renders `case when <leaf> then 1 else 0 end = 0` rather than `not (<leaf>)`, which drops them.
 
-A **remote key** (a `temperature` per user from another service) is read for the parent ids of a page in one batched call: the load's `fetch` on memory, sql and typeorm (on memory, run the query with `applyQueryAsync()` or `CompiledQuery.applyAsync()` when it answers a Promise; the synchronous `apply()` refuses it with `key-resolver:async-mount`). Prisma and drizzle select relations only, so the load requires the parent's `id` and an asynchronous `mount` fetches:
+A **remote key** (a `temperature` per user from another service) is read for the references of a page (the ids of its users) in one batched call: the load's `fetch` on memory, sql and typeorm (on memory, run the query with `applyQueryAsync()` or `CompiledQuery.applyAsync()` when it answers a Promise; the synchronous `apply()` refuses it with `key-resolver:async-mount`). Prisma and drizzle select relations only, so the load requires the parent's `id` and an asynchronous `mount` fetches:
 
 ```typescript
 import type { TypeormKeyLoad, TypeormKeyLoaded, TypeormKeyResolver } from '@rapiq/adapter-typeorm';
@@ -151,15 +151,15 @@ const temperature : TypeormKeyResolver = {
     // no filter: a remote value is only known after the records were read
     planLoads: (request) => selectReads(request).map((read) => ({
         scope: read.scope,
-        parentKey: 'id',
+        reference: 'id',
         names: read.names,
         fetch: (ids) => weather.temperatures(ids), // rows of { user_id, temperature }
     })),
-    mount: (entities, { rows, parentOf }: TypeormKeyLoaded<TemperatureLoad>) => {
+    mount: (entities, { rows, referenceOf }: TypeormKeyLoaded<TemperatureLoad>) => {
         const values = new Map(rows.map((row) => [String(row.user_id), row.temperature]));
 
         for (const entity of entities) {
-            entity.temperature = values.get(String(parentOf(entity))) ?? null;
+            entity.temperature = values.get(String(referenceOf(entity))) ?? null;
         }
     },
 };
@@ -182,7 +182,7 @@ const [users, total] = await adapter.findManyAndCount(query);
 
 The `findMany()` and `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run `hydrate` with the semantics below, then the post-fetch pass of the [field conditions](#hidden-keys-are-hidden-after-the-fetch), and return what the fieldset selects: a column selected only for a load or a condition is dropped again. The total counts the records the filters match before pagination. A failing read or mount rejects the call; a second call reads again.
 
-The loads of a record read run one after the other in plan order: a load reads for the parent ids its scope carries once every earlier load mounted, and its mount sees what the earlier ones mounted; a typeorm `hydrate` holds one connection at a time. A `parentKey` (sql, typeorm) and a column in `requires` (sql, typeorm, prisma, drizzle) still name a stored column, since a read the fieldset narrows selects them; only memory, whose records keep every property, lets a load correlate on a property an earlier load mounts. A remote source answering several loads at once batches inside its own `fetch` (or `mount`). The keys appended to the selection only for the loads are put back for each mount and dropped again after it. A read or a mount failing fails the call and drops them as well (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); a failed prisma or drizzle `hydrate` also drops the relations of rows, and a retry puts both back and mounts only the loads that did not mount yet.
+The loads of a record read run one after the other in plan order: a load reads for the references its scope carries once every earlier load mounted, and its mount sees what the earlier ones mounted; a typeorm `hydrate` holds one connection at a time. A `reference` (sql, typeorm) and a column in `requires` (sql, typeorm, prisma, drizzle) still name a stored column, since a read the fieldset narrows selects them; only memory, whose records keep every property, lets a load correlate on a property an earlier load mounts. A remote source answering several loads at once batches inside its own `fetch` (or `mount`). The keys appended to the selection only for the loads are put back for each mount and dropped again after it. A read or a mount failing fails the call and drops them as well (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); a failed prisma or drizzle `hydrate` also drops the relations of rows, and a retry puts both back and mounts only the loads that did not mount yet.
 
 A load reading no rows and requiring no column (a constant, say) still narrows its level when the fieldset names only its keys there (a column of a relation is no column of the root): `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` select the level's primary key for it and drop it after the loads (prisma and drizzle with a metadata answering `getPrimaryKey`; one naming none refuses the level with `key-load:primary-key`). `@rapiq/adapter-sql` knows no primary key and refuses such a level the same way: let the load require a column.
 

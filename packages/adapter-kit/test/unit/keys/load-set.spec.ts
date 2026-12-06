@@ -10,11 +10,11 @@ import {
     KeyLoadSet,
     assertKeyLoad,
     collectScopeRecords,
-    normalizeParentKey,
+    normalizeReference,
     removeScopedKeys,
 } from '../../../src';
 import type { KeyLoad, KeyLoadMounter, KeyLoadPlanItem } from '../../../src';
-import { readParentKey, restoreKey, stripKey } from '../../../src/keys/parent';
+import { readLoadKey, restoreKey, stripKey } from '../../../src/keys/reference';
 import { expectFeature } from '../key-value/utils';
 
 type Item = KeyLoadPlanItem<KeyLoad, KeyLoadMounter>;
@@ -22,13 +22,13 @@ type Item = KeyLoadPlanItem<KeyLoad, KeyLoadMounter>;
 /**
  * A load of `scope` whose mount counts the rows of each record.
  */
-function item(scope: string, parentKey: string, log: string[]) : Item {
+function item(scope: string, reference: string, log: string[]) : Item {
     return {
-        load: { scope, parentKey },
+        load: { scope, reference },
         resolver: {
-            mount: (entities, { rows, parentOf }) => {
+            mount: (entities, { rows, referenceOf }) => {
                 for (const entity of entities) {
-                    entity[`${scope || 'root'}Rows`] = rows.filter((row) => row.parent === parentOf(entity)).length;
+                    entity[`${scope || 'root'}Rows`] = rows.filter((row) => row.parent === referenceOf(entity)).length;
                 }
 
                 log.push(scope);
@@ -38,18 +38,18 @@ function item(scope: string, parentKey: string, log: string[]) : Item {
 }
 
 describe('src/keys', () => {
-    describe('parent keys', () => {
-        it('strips a parent key and reads it back for a later load', () => {
+    describe('references', () => {
+        it('strips a reference column and reads it back for a later load', () => {
             const dropped = new WeakMap<ObjectLiteral, ObjectLiteral>();
             const record : ObjectLiteral = { id: 1, user_id: 7 };
 
             stripKey(record, 'user_id', dropped);
 
             expect(record).toEqual({ id: 1 });
-            expect(readParentKey(record, 'user_id', dropped)).toEqual(7);
-            expect(readParentKey({ user_id: undefined }, 'user_id', dropped)).toBeUndefined();
-            // an inherited member is no parent id of the record.
-            expect(readParentKey({}, 'toString', dropped)).toBeUndefined();
+            expect(readLoadKey(record, 'user_id', dropped)).toEqual(7);
+            expect(readLoadKey({ user_id: undefined }, 'user_id', dropped)).toBeUndefined();
+            // an inherited member is no reference of the record.
+            expect(readLoadKey({}, 'toString', dropped)).toBeUndefined();
         });
 
         it('strips a key of an embedded by its path, the emptied embedded with it, and puts both back', () => {
@@ -61,7 +61,7 @@ describe('src/keys', () => {
 
             // an embedded holding another value stays.
             expect(record).toEqual({ profile: { name: 'x' } });
-            expect(readParentKey(record, 'identity.id', dropped)).toEqual('b1');
+            expect(readLoadKey(record, 'identity.id', dropped)).toEqual('b1');
 
             restoreKey(record, 'identity.id', dropped);
             restoreKey(record, 'profile.id', dropped);
@@ -69,11 +69,11 @@ describe('src/keys', () => {
             expect(record).toEqual({ identity: { id: 'b1' }, profile: { id: 7, name: 'x' } });
         });
 
-        it('normalizes a parent id', () => {
-            expect(normalizeParentKey(7)).toEqual('7');
-            expect(normalizeParentKey(7n)).toEqual('7');
-            expect(normalizeParentKey(new Uint8Array([1, 171]))).toEqual('01ab');
-            expect(normalizeParentKey('x')).toEqual('x');
+        it('normalizes a reference', () => {
+            expect(normalizeReference(7)).toEqual('7');
+            expect(normalizeReference(7n)).toEqual('7');
+            expect(normalizeReference(new Uint8Array([1, 171]))).toEqual('01ab');
+            expect(normalizeReference('x')).toEqual('x');
         });
     });
 
@@ -124,7 +124,7 @@ describe('src/keys', () => {
     });
 
     describe('KeyLoadSet', () => {
-        it('reads the parent ids of each scope and strips the appended keys after every merge', () => {
+        it('reads the references of each scope and strips the appended keys after every merge', () => {
             const log : string[] = [];
             const root = item('', 'id', log);
             const user = item('user', 'uid', log);
@@ -135,27 +135,27 @@ describe('src/keys', () => {
             const [rootItem, userItem] = set.items as [Item, Item];
             const records : ObjectLiteral[] = [{ id: 1, user: { uid: 7 } }, { id: 2, user: { uid: 7 } }, { id: null }];
 
-            expect(set.parentIds(records, rootItem)).toEqual([1, 2]);
-            expect(set.parentIds(records, userItem)).toEqual([7]);
+            expect(set.referenceIds(records, rootItem)).toEqual([1, 2]);
+            expect(set.referenceIds(records, userItem)).toEqual([7]);
 
             set.merge(records, userItem, [{ parent: 7 }]);
 
             expect(records[0]).toEqual({ user: { userRows: 1 } });
-            // the next load still finds the parent ids on the stripped records.
-            expect(set.parentIds(records, rootItem)).toEqual([1, 2]);
+            // the next load still finds the references on the stripped records.
+            expect(set.referenceIds(records, rootItem)).toEqual([1, 2]);
 
             set.merge(records, rootItem, [{ parent: 1 }]);
 
             expect(records[0]).toEqual({ rootRows: 1, user: { userRows: 1 } });
-            // a repeated load still finds the parent ids.
-            expect(set.parentIds(records, rootItem)).toEqual([1, 2]);
+            // a repeated load still finds the references.
+            expect(set.referenceIds(records, rootItem)).toEqual([1, 2]);
             expect(log).toEqual(['user', '']);
         });
 
         it('strips the appended keys again when a load repeats after a finished round', () => {
             const seen : unknown[] = [];
             const watch = (scope: string) : Item => ({
-                load: { scope, parentKey: 'id' },
+                load: { scope, reference: 'id' },
                 resolver: {
                     mount: (entities) => {
                         seen.push(entities.map((entity) => entity.id));
@@ -171,7 +171,7 @@ describe('src/keys', () => {
             // the first load again, after the round finished.
             set.merge(records, first, []);
 
-            // each mount read the parent key, and no merge left it behind.
+            // each mount read the reference, and no merge left it behind.
             expect(seen).toEqual([[1], [1], [1]]);
             expect(records).toEqual([{ name: 'a' }]);
         });
@@ -285,7 +285,7 @@ describe('src/keys', () => {
                 rootRows: 0,
                 user: { userRows: 1 },
             });
-            expect(set.parentIds(records, user)).toEqual([3, 2]);
+            expect(set.referenceIds(records, user)).toEqual([3, 2]);
         });
 
         it('strips the appended keys when a later load fails, and restores them for its retry', () => {
@@ -324,7 +324,7 @@ describe('src/keys', () => {
             // the retry read the column every merge stripped.
             expect(seen).toEqual([['a'], ['a']]);
             expect(records).toEqual([{ name: 'x', rootRows: 1 }]);
-            expect(set.parentIds(records, root)).toEqual([1]);
+            expect(set.referenceIds(records, root)).toEqual([1]);
         });
 
         it('keeps an appended key on a record a scope reaches that selected it', async () => {
@@ -382,7 +382,7 @@ describe('src/keys', () => {
             expect(shared).toEqual({ userRows: 0 });
         });
 
-        it('hydrates load by load, skipping a load without parent ids', async () => {
+        it('hydrates load by load, skipping a load without references', async () => {
             const log : string[] = [];
             const set = new KeyLoadSet({
                 items: [item('', 'id', log), item('user', 'uid', log)],
@@ -423,7 +423,7 @@ describe('src/keys', () => {
         it('restores the appended keys for each mount of a later round', async () => {
             const seen : unknown[] = [];
             const watch : Item = {
-                load: { scope: '', parentKey: 'id' },
+                load: { scope: '', reference: 'id' },
                 resolver: {
                     mount: (entities) => {
                         seen.push(entities.map((entity) => entity.id));
@@ -448,7 +448,7 @@ describe('src/keys', () => {
 
         it('settles after an asynchronous mount', async () => {
             const set = new KeyLoadSet({
-                items: [{ load: { scope: '', parentKey: 'id' }, resolver: { mount: async () => undefined } }],
+                items: [{ load: { scope: '', reference: 'id' }, resolver: { mount: async () => undefined } }],
                 appended: [{ scope: '', key: 'id' }],
             });
             const records : ObjectLiteral[] = [{ id: 1, name: 'a' }];
@@ -468,7 +468,7 @@ describe('src/keys', () => {
             const seen : unknown[] = [];
             const set = new KeyLoadSet({
                 items: [{
-                    load: { scope: '', parentKey: 'id' },
+                    load: { scope: '', reference: 'id' },
                     resolver: {
                         mount: (entities) => new Promise<void>((resolve) => {
                             releases.push(() => {
@@ -506,7 +506,7 @@ describe('src/keys', () => {
             release(0);
             await first;
 
-            // the first mount still read the parent key, then stripped it.
+            // the first mount still read the reference, then stripped it.
             expect(seen).toEqual([[1]]);
             expect(records).toEqual([{ name: 'a' }]);
         });
@@ -514,7 +514,7 @@ describe('src/keys', () => {
         it('refuses a merge or a second hydrate while a hydrate of the set runs', async () => {
             const set = new KeyLoadSet({
                 items: [{
-                    load: { scope: '', parentKey: 'id' },
+                    load: { scope: '', reference: 'id' },
                     resolver: { mount: () => undefined },
                 }],
                 appended: [],
@@ -559,13 +559,13 @@ describe('src/keys', () => {
             expect(next).toEqual([{}]);
         });
 
-        it('mounts a load without a parent key with no rows, never reading it', async () => {
+        it('mounts a load without a reference with no rows, never reading it', async () => {
             const mounted : unknown[] = [];
             const computed : Item = {
                 load: { scope: '' },
                 resolver: {
-                    mount: (entities, { rows, parentOf }) => {
-                        mounted.push(rows, entities.map((entity) => parentOf(entity)));
+                    mount: (entities, { rows, referenceOf }) => {
+                        mounted.push(rows, entities.map((entity) => referenceOf(entity)));
 
                         for (const entity of entities) {
                             entity.label = `#${entity.code}`;
@@ -576,7 +576,7 @@ describe('src/keys', () => {
             const set = new KeyLoadSet({ items: [computed], appended: [{ scope: '', key: 'code' }] });
             const records : ObjectLiteral[] = [{ id: 1, code: 'a' }];
 
-            expect(set.parentIds(records, computed)).toEqual([]);
+            expect(set.referenceIds(records, computed)).toEqual([]);
 
             await set.hydrate(records, async () => expect.unreachable());
 
@@ -589,7 +589,7 @@ describe('src/keys', () => {
             const events : string[] = [];
             // the first load mounts the property the second correlates on.
             const external : Item = {
-                load: { scope: '', parentKey: 'id' },
+                load: { scope: '', reference: 'id' },
                 resolver: {
                     mount: (entities) => {
                         events.push('mount:external');
@@ -601,13 +601,13 @@ describe('src/keys', () => {
                 },
             };
             const remote : Item = {
-                load: { scope: '', parentKey: 'externalId' },
+                load: { scope: '', reference: 'externalId' },
                 resolver: {
-                    mount: (entities, { rows, parentOf }) => {
+                    mount: (entities, { rows, referenceOf }) => {
                         events.push('mount:remote');
 
                         for (const entity of entities) {
-                            entity.remote = rows.filter((row) => row.parent === parentOf(entity)).length;
+                            entity.remote = rows.filter((row) => row.parent === referenceOf(entity)).length;
                         }
                     },
                 },
@@ -653,7 +653,7 @@ describe('src/keys', () => {
 
             expect(records).toEqual([{ name: 'x', rootRows: 0 }]);
 
-            // a retry reads the parent ids again and strips once it merged.
+            // a retry reads the references again and strips once it merged.
             await set.hydrate(records, async () => [{ parent: 1 }]);
 
             expect(records).toEqual([{ name: 'x', rootRows: 1 }]);
@@ -663,7 +663,7 @@ describe('src/keys', () => {
             const seen : unknown[] = [];
             let fail = true;
             const flaky : Item = {
-                load: { scope: '', parentKey: 'id' },
+                load: { scope: '', reference: 'id' },
                 resolver: {
                     mount: (entities) => {
                         seen.push(entities.map((entity) => entity.code));
@@ -734,10 +734,10 @@ describe('src/keys', () => {
     });
 
     describe('assertKeyLoad', () => {
-        it('refuses a load reading rows without a parent key to read them for', () => {
-            expectFeature(() => assertKeyLoad({ scope: '' }, true), 'key-load:parent-key');
+        it('refuses a load reading rows without a reference to read them for', () => {
+            expectFeature(() => assertKeyLoad({ scope: '' }, true), 'key-load:reference');
             expect(() => assertKeyLoad({ scope: '' }, false)).not.toThrow();
-            expect(() => assertKeyLoad({ scope: '', parentKey: 'id' }, true)).not.toThrow();
+            expect(() => assertKeyLoad({ scope: '', reference: 'id' }, true)).not.toThrow();
         });
 
         it('refuses a required column that is no property of the records of its scope', () => {

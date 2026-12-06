@@ -323,13 +323,13 @@ export class TypeormKeyTableResolver<
 
             return {
                 scope: selection.scope,
-                parentKey: this.parentKeyOf(selection.scope, context),
+                reference: this.parentKeyOf(selection.scope, context),
                 names: selection.names,
                 selection,
                 // an array parameter stays bound on every driver; sqlite
                 // inlines a single numeric one.
-                fetch: (parentIds) => queryBuilder.clone()
-                    .andWhere(`${foreignKey} IN (:...kv_ids)`, { kv_ids: parentIds })
+                fetch: (referenceIds) => queryBuilder.clone()
+                    .andWhere(`${foreignKey} IN (:...kv_ids)`, { kv_ids: referenceIds })
                     .getMany(),
             };
         });

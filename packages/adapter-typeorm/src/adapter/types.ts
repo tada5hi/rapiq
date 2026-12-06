@@ -93,7 +93,7 @@ export type TypeormAdapterOutput = {
      * root entities and the entities of each joined relation the
      * resolvers serve, one load after the other. A flat key without a
      * row mounts `null`; a prefix mounts a map per entity, `{}` without
-     * rows and a requested key without a row absent. A parent key, or a
+     * rows and a requested key without a row absent. A reference, or a
      * column a load requires, added to the select only for the loads is
      * removed from each entity again, also when a read or a mount fails.
      * A no-op when nothing claimed was requested. A whole-prefix read

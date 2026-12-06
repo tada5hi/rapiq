@@ -107,7 +107,7 @@ class RemoteKeys implements TypeormKeyResolver {
         return selectCustomKeyReads(request, this.serving, (scope) => reachesUser(context.queryBuilder, scope))
             .map((read) => ({
                 scope: read.scope,
-                parentKey: 'id',
+                reference: 'id',
                 names: read.names,
                 fetch: (ids) => this.service.read(ids),
             }));
@@ -116,12 +116,12 @@ class RemoteKeys implements TypeormKeyResolver {
     mount(entities: ObjectLiteral[], {
         load,
         rows,
-        parentOf,
+        referenceOf,
     }: TypeormKeyLoaded<NamedLoad>) : void {
         const values = new Map(rows.map((row) => [String(row.user_id), row]));
 
         for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, load.names, values.get(String(parentOf(entity))));
+            writeCustomKeys(entity, this.serving, load.names, values.get(String(referenceOf(entity))));
         }
     }
 }
@@ -292,7 +292,7 @@ describe('custom key resolvers (typeorm)', () => {
             return;
         }
 
-        // a relation's parent key appended for a load is dropped again.
+        // a relation's reference appended for a load is dropped again.
         expect(dropIncludeKeys(projectCustomKeyRecords(await run(), item.root), item.input)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
     });

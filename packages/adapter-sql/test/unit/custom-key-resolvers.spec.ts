@@ -80,7 +80,7 @@ class RemoteKeys implements SqlKeyResolver {
         return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
             .map((read) => ({
                 scope: read.scope,
-                parentKey: 'id',
+                reference: 'id',
                 names: read.names,
                 fetch: (ids) => this.service.read(ids),
             }));
@@ -89,12 +89,12 @@ class RemoteKeys implements SqlKeyResolver {
     mount(entities: ObjectLiteral[], {
         load,
         rows,
-        parentOf,
+        referenceOf,
     }: SqlKeyLoaded<NamedLoad>) : void {
         const values = new Map(rows.map((row) => [String(row.user_id), row]));
 
         for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, load.names, values.get(String(parentOf(entity))));
+            writeCustomKeys(entity, this.serving, load.names, values.get(String(referenceOf(entity))));
         }
     }
 }
@@ -277,9 +277,9 @@ async function execute(
     const run = (statement: { sql: string, params: unknown[] }) => db.prepare(statement.sql).all(...statement.params) as ObjectLiteral[];
 
     for (const load of fragments.loads || []) {
-        const parentIds = load.parentIds(records);
+        const referenceIds = load.referenceIds(records);
 
-        await load.merge(records, load.fetch ? load.fetch(parentIds) : run(load.build(parentIds)));
+        await load.merge(records, load.fetch ? load.fetch(referenceIds) : run(load.build(referenceIds)));
     }
 
     return records;
@@ -421,7 +421,7 @@ describe('custom key resolvers (sql)', () => {
         expect(output).toEqual([{ id: 1, contact: 'mailto:1@example.com' }]);
     });
 
-    it('selects the columns a load requires, the parent key of a fetch included', () => {
+    it('selects the columns a load requires, the reference of a fetch included', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
@@ -442,14 +442,14 @@ describe('custom key resolvers (sql)', () => {
         const records : ObjectLiteral[] = [{ id: 1, email: 'a@x' }];
 
         expect(load!.build).toBeUndefined();
-        expect(load!.parentIds(records)).toEqual([]);
+        expect(load!.referenceIds(records)).toEqual([]);
 
         await load!.merge(records, load!.fetch!([]));
 
         expect(records).toEqual([{ id: 1, contact: 'mailto:a@x' }]);
     });
 
-    it('skips the fetch of a load without parent ids', async () => {
+    it('skips the fetch of a load without references', async () => {
         const service = createWeatherService();
         const adapter = new Adapter({
             ...sqlite,
@@ -459,9 +459,9 @@ describe('custom key resolvers (sql)', () => {
         const [load] = adapter.execute(defineQuery({ fields: ['email', 'temperature'] })).loads!;
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: null }];
 
-        expect(load!.parentIds(records)).toEqual([]);
+        expect(load!.referenceIds(records)).toEqual([]);
 
-        await load!.merge(records, load!.fetch!(load!.parentIds(records)));
+        await load!.merge(records, load!.fetch!(load!.referenceIds(records)));
 
         expect(service.calls).toEqual([]);
         expect(records).toEqual([{ email: '1@example.com', temperature: null }]);
@@ -472,12 +472,12 @@ describe('custom key resolvers (sql)', () => {
             has: (key) => key.scope === '' && key.name === 'code',
             planLoads: (request) => (request.keys.length > 0 ? [{
                 scope: '',
-                parentKey: 'id',
+                reference: 'id',
                 fetch: (ids: unknown[]) => ids.map((id) => ({ user_id: id, code: `c${String(id)}` })),
             }] : []),
-            mount: (entities, { rows, parentOf }) => {
+            mount: (entities, { rows, referenceOf }) => {
                 for (const entity of entities) {
-                    entity.code = rows.find((row) => row.user_id === parentOf(entity))?.code ?? null;
+                    entity.code = rows.find((row) => row.user_id === referenceOf(entity))?.code ?? null;
                 }
             },
         };
@@ -489,7 +489,7 @@ describe('custom key resolvers (sql)', () => {
         const [load] = adapter.execute(defineQuery({ fields: ['email', 'code'] })).loads!;
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
 
-        expect(load!.merge(records, load!.fetch!(load!.parentIds(records)))).toBeUndefined();
+        expect(load!.merge(records, load!.fetch!(load!.referenceIds(records)))).toBeUndefined();
         expect(records).toEqual([{ email: '1@example.com', code: 'c1' }]);
     });
 
@@ -498,7 +498,7 @@ describe('custom key resolvers (sql)', () => {
             has: (key) => key.scope === '' && key.name === 'code',
             planLoads: (request) => (request.keys.length > 0 ? [{
                 scope: '',
-                parentKey: 'id',
+                reference: 'id',
                 fetch: () : ObjectLiteral[] => {
                     throw new Error('remote down');
                 },
@@ -514,7 +514,7 @@ describe('custom key resolvers (sql)', () => {
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
 
         // the loop of the docs: the failed read reaches merge.
-        await expect(async () => load!.merge(records, load!.fetch!(load!.parentIds(records))))
+        await expect(async () => load!.merge(records, load!.fetch!(load!.referenceIds(records))))
             .rejects.toThrow('remote down');
         expect(records).toEqual([{ email: '1@example.com' }]);
     });
@@ -530,7 +530,7 @@ describe('custom key resolvers (sql)', () => {
         const merges : unknown[] = [];
         const mergeAll = () => {
             for (const load of loads!) {
-                merges.push(load.merge(records, load.fetch!(load.parentIds(records))));
+                merges.push(load.merge(records, load.fetch!(load.referenceIds(records))));
             }
         };
 
@@ -571,7 +571,7 @@ describe('custom key resolvers (sql)', () => {
         const records : ObjectLiteral[] = [{ id: 1, user: shared }, { id: 2, user: shared }];
         const loop = async () => {
             for (const load of loads || []) {
-                await load.merge(records, load.fetch!(load.parentIds(records)));
+                await load.merge(records, load.fetch!(load.referenceIds(records)));
             }
         };
 
@@ -579,7 +579,7 @@ describe('custom key resolvers (sql)', () => {
 
         expect(shared).toEqual({ temperature: temperatureOf(1), contact: 'mailto:1@example.com' });
 
-        // the same page again: every load reads its parent ids and columns.
+        // the same page again: every load reads its references and columns.
         await loop();
 
         expect(records).toEqual([
@@ -604,7 +604,7 @@ describe('custom key resolvers (sql)', () => {
         const [load] = adapter.execute(defineQuery({ fields: ['email', 'temperature'] })).loads!;
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
 
-        await expect(load!.merge(records, load!.fetch!(load!.parentIds(records)))).rejects.toThrow('remote down');
+        await expect(load!.merge(records, load!.fetch!(load!.referenceIds(records)))).rejects.toThrow('remote down');
 
         expect(records).toEqual([{ email: '1@example.com' }]);
     });

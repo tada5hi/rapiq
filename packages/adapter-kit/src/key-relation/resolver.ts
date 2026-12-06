@@ -286,8 +286,8 @@ export abstract class BaseKeyRelationResolver<
         const { keyColumn } = this.source;
 
         mountKeyValueRows(entities, loaded.load.selection, loaded.rows, this.source.mount, {
-            parentOf: (record) => record,
-            parentOfRow: (row) => loaded.recordOf(row),
+            referenceOf: (record) => record,
+            referenceOfRow: (row) => loaded.recordOf(row),
             nameOfRow: (row) => row[keyColumn],
             decode: (row) => this.source.decode(row as ROW),
         });

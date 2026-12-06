@@ -134,7 +134,7 @@ function pickScope(name: string) : string {
  *   even without an include; a relation only filtered by loads nothing.
  *   An include of a claimed key is refused before (`assertKeyUsage()`).
  *
- * The records keep every property, so no parent key is appended.
+ * The records keep every property, so no reference is appended.
  *
  * @internal
  */
@@ -241,9 +241,9 @@ function refuseAsync(pending: PromiseLike<unknown>) : never {
  * page of records: copies of the records (along every scope a load
  * mounts onto, so the input is never mutated, and a record two scopes
  * reach is copied for each) with the loaded keys mounted, one load after
- * the other in plan order, each fetching the rows of the parent ids its
+ * the other in plan order, each fetching the rows of the references its
  * scope carries once the earlier loads mounted (a load without `fetch`,
- * or without parent ids, mounts with no rows). Undefined when the read
+ * or without references, mounts with no rows). Undefined when the read
  * loads nothing.
  *
  * @internal
@@ -270,17 +270,17 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
         }
     }
 
-    // the records of the load's scope, and the rows of their parent ids.
+    // the records of the load's scope, and the rows of their references.
     const prepare = (output: ObjectLiteral[], { load }: MemoryKeyLoadItem) => {
         const entities = collectScopeRecords(output, load.scope);
-        const { parentKey } = load;
-        const parentOf = (record: ObjectLiteral) => (typeof parentKey === 'undefined' ?
+        const { reference } = load;
+        const referenceOf = (record: ObjectLiteral) => (typeof reference === 'undefined' ?
             undefined :
-            resolveProperty(record, parentKey));
+            resolveProperty(record, reference));
         const ids = new Set<unknown>();
 
         for (const entity of entities) {
-            const id = parentOf(entity);
+            const id = referenceOf(entity);
 
             if (id !== null && typeof id !== 'undefined') {
                 ids.add(id);
@@ -293,7 +293,7 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
 
         return {
             entities,
-            parentOf,
+            referenceOf,
             rows,
         };
     };
@@ -305,7 +305,7 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
             for (const item of items) {
                 const {
                     entities,
-                    parentOf,
+                    referenceOf,
                     rows,
                 } = prepare(output, item);
 
@@ -316,7 +316,7 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
                 const pending = item.resolver.mount(entities, {
                     load: item.load,
                     rows,
-                    parentOf,
+                    referenceOf,
                 });
 
                 if (isPromiseLike(pending)) {
@@ -332,14 +332,14 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
             for (const item of items) {
                 const {
                     entities,
-                    parentOf,
+                    referenceOf,
                     rows,
                 } = prepare(output, item);
 
                 await item.resolver.mount(entities, {
                     load: item.load,
                     rows: await rows,
-                    parentOf,
+                    referenceOf,
                 });
             }
 

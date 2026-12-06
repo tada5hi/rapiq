@@ -7,7 +7,7 @@
 
 export { filterKey } from './filter';
 export { KeyLoadSet } from './load-set';
-export { assertKeyLoad, normalizeParentKey } from './parent';
+export { assertKeyLoad, normalizeReference } from './reference';
 export { KeyResolverRegistry } from './resolver-registry';
 export { collectScopeRecords, removeScopedKeys } from './scope';
 export * from './types';

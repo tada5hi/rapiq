@@ -193,7 +193,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         this.sorts.execute();
         this.relations.execute();
 
-        // after the joins: an onJoin hook may select a parent key the
+        // after the joins: an onJoin hook may select a load column the
         // key loads need.
         this.fields.completeKeyLoadPlan();
         this.projectPagingColumns();
@@ -273,7 +273,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     /**
      * Build `hydrate()`: the key loads of the last execute(), one after
      * the other, each read (`fetch`, on the bound builder's connection and
-     * query runner for a key table) with the parent ids of the entities
+     * query runner for a key table) with the references of the entities
      * its scope reaches from the root entities once the earlier loads
      * mounted, then mounted by its resolver. A failing read or mount
      * drops the keys appended to the select for the loads from the
@@ -286,8 +286,8 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const set = new KeyLoadSet(this.fields.getKeyLoadPlan());
 
-        return (entities) => set.hydrate(entities, async (item, parentIds) => (item.load.fetch ?
-            item.load.fetch(parentIds) :
+        return (entities) => set.hydrate(entities, async (item, referenceIds) => (item.load.fetch ?
+            item.load.fetch(referenceIds) :
             []));
     }
 

@@ -73,7 +73,7 @@ describe('src/adapter/key-value', () => {
         const resolver = keyTableResolver(options);
         const [load] = resolver.planLoads({ keys: [{ scope: '', name: 'clientId' }], scopes: [] }, createContext());
 
-        expect(load!.parentKey).toEqual('id');
+        expect(load!.reference).toEqual('id');
         expect(load!.build([1, 2])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1, $2) and "kind" = $3 and "name" in ($4)',
             params: [1, 2, 'internal', 'clientId'],
@@ -122,7 +122,7 @@ describe('src/adapter/key-value', () => {
                     value: 'secret',
                 },
             ],
-            parentOf: (record: ObjectLiteral) => record.id,
+            referenceOf: (record: ObjectLiteral) => record.id,
         });
 
         expect(records).toEqual([{ id: 1, attributes: { clientId: 'a' } }]);
@@ -140,7 +140,7 @@ describe('src/adapter/key-value', () => {
                 name: 'clientId',
                 value: 'a',
             }],
-            parentOf: (record: ObjectLiteral) => record.id,
+            referenceOf: (record: ObjectLiteral) => record.id,
         });
 
         expect(records).toEqual([{

@@ -22,7 +22,7 @@ import {
 } from '@rapiq/core';
 import type { KeyLoadAppendedKey, KeyResolverRegistry } from '../keys';
 import { assertKeyLoad, collectScopeRecords } from '../keys';
-import { restoreKey, stripKey } from '../keys/parent';
+import { restoreKey, stripKey } from '../keys/reference';
 import type {
     KeyRelationHydrator,
     KeyRelationLoadItem,
@@ -147,7 +147,7 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
             // a load reads the rows of its relation off the records: it
-            // correlates on no parent key.
+            // correlates on no reference.
             assertKeyLoad(load, false);
 
             if (typeof load.relation !== 'undefined') {

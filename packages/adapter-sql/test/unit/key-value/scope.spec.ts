@@ -299,8 +299,8 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
             { id: 2, user: null },
         ];
 
-        expect(load!.parentIds(records)).toEqual([7]);
-        expect(load!.build!(load!.parentIds(records))).toEqual({
+        expect(load!.referenceIds(records)).toEqual([7]);
+        expect(load!.build!(load!.referenceIds(records))).toEqual({
             sql: 'select * from "user_settings" where "user_id" in ($1) and "name" in ($2)',
             params: [7, 'locale'],
         });
@@ -337,7 +337,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
 
         const records : Record<string, any>[] = [{ user: { id: 7 } }, { user: { id: 8 } }];
 
-        expect(load!.parentIds(records)).toEqual([7, 8]);
+        expect(load!.referenceIds(records)).toEqual([7, 8]);
 
         load!.merge(records, [{
             user_id: 7, 
@@ -439,7 +439,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         ];
 
         expect(load!.scope).toEqual('users');
-        expect(load!.parentIds(records)).toEqual([7, 8]);
+        expect(load!.referenceIds(records)).toEqual([7, 8]);
 
         load!.merge(records, [
             {
@@ -470,7 +470,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         const [load] = output.loads!;
         const records : Record<string, any>[] = [{ session: { user: { id: 7 } } }, { session: null }];
 
-        expect(load!.parentIds(records)).toEqual([7]);
+        expect(load!.referenceIds(records)).toEqual([7]);
 
         load!.merge(records, [{
             user_id: 7, 
@@ -538,8 +538,8 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         const records : Record<string, any>[] = [{ id: 1, user: { id: 7 } }];
         const [rootLoad, userLoad] = output.loads!;
 
-        expect(rootLoad!.parentIds(records)).toEqual([1]);
-        expect(userLoad!.parentIds(records)).toEqual([7]);
+        expect(rootLoad!.referenceIds(records)).toEqual([1]);
+        expect(userLoad!.referenceIds(records)).toEqual([7]);
 
         rootLoad!.merge(records, [{
             role_id: 1, 
@@ -549,7 +549,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
 
         // every merge drops the parent keys; the next load still reads them.
         expect(records).toEqual([{ locale: 'en', user: {} }]);
-        expect(userLoad!.parentIds(records)).toEqual([7]);
+        expect(userLoad!.referenceIds(records)).toEqual([7]);
 
         userLoad!.merge(records, [{
             user_id: 7, 

@@ -55,13 +55,13 @@ function readKey(record: ObjectLiteral, key: string) : unknown {
 }
 
 /**
- * The parent id of `record` under `key`: the own value, or the one an
- * earlier strip moved into `dropped`. A key holding `undefined` counts
- * as absent, since an entity class declares every property as a field
- * and a property the read omits stays an own property holding
- * `undefined`.
+ * The value of `key` on `record`, a key a load reads (a reference
+ * column): the own value, or the one an earlier strip moved into
+ * `dropped`. A key holding `undefined` counts as absent, since an
+ * entity class declares every property as a field and a property the
+ * read omits stays an own property holding `undefined`.
  */
-export function readParentKey(
+export function readLoadKey(
     record: ObjectLiteral,
     key: string | undefined,
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
@@ -82,7 +82,7 @@ export function readParentKey(
 }
 
 /**
- * Remove a key the adapter selected only for a load (a parent key, a
+ * Remove a key the adapter selected only for a load (a reference, a
  * required column, a relation of rows, a primary key) from `record`,
  * keeping its value in `dropped` for a later load of the same record.
  * A key of an embedded (`identity.id`) is removed from the embedded, and
@@ -164,18 +164,18 @@ export function restoreKey(
 
 /**
  * Refuse a load an adapter cannot run, when it is planned: one reading
- * rows (`reads`: it has a fetch, a statement or a relation) without a
- * parent key to read them for (`featureUnsupported('key-load:parent-key')`:
- * it would never read), and one requiring a column that is no property
+ * rows (`reads`: it has a fetch or a statement) without a reference
+ * to read them for (`featureUnsupported('key-load:reference')`: it
+ * would never read), and one requiring a column that is no property
  * of the records of its scope, a dotted path say
  * (`featureUnsupported('key-load:requires')`: a backend selects and
  * strips a property of the records only).
  */
 export function assertKeyLoad(load: KeyLoad, reads: boolean) : void {
-    if (reads && typeof load.parentKey === 'undefined') {
+    if (reads && typeof load.reference === 'undefined') {
         throw AdapterError.featureUnsupported(
-            'key-load:parent-key',
-            `A load of the scope "${load.scope}" reads rows but names no parentKey to read them for.`,
+            'key-load:reference',
+            `A load of the scope "${load.scope}" reads rows but names no reference to read them for.`,
         );
     }
 
@@ -195,9 +195,9 @@ export function assertKeyLoad(load: KeyLoad, reads: boolean) : void {
  * reference), so numeric keys are compared in their string form. A
  * binary key (a `binary(16)` uuid read as a Buffer) is a fresh object
  * per row and is compared by its hex form. Rows are grouped by, and
- * records matched on, this form of their parent id.
+ * records matched on, this form of their reference.
  */
-export function normalizeParentKey(value: unknown) : unknown {
+export function normalizeReference(value: unknown) : unknown {
     if (typeof value === 'number' || typeof value === 'bigint') {
         return String(value);
     }

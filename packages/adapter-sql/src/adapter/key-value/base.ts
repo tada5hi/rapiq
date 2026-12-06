@@ -119,7 +119,7 @@ export abstract class BaseKeyTableResolver<
         // plain SQL tables carry no row conditions of their own.
     }
 
-    protected parentOfRow(row: ObjectLiteral) : unknown {
+    protected referenceOfRow(row: ObjectLiteral) : unknown {
         return row[this.foreignKey];
     }
 

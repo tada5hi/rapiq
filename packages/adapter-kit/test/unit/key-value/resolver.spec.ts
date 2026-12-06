@@ -33,12 +33,12 @@ class RowsResolver extends BaseKeyValueResolver<Context, string, KeyValueLoad> {
     protected buildLoads(selections: KeyValueSelection[]) : KeyValueLoad[] {
         return selections.map((selection) => ({
             scope: selection.scope, 
-            parentKey: 'id', 
+            reference: 'id', 
             selection, 
         }));
     }
 
-    protected parentOfRow(row: ObjectLiteral) : unknown {
+    protected referenceOfRow(row: ObjectLiteral) : unknown {
         return row.user_id;
     }
 }
@@ -79,7 +79,7 @@ describe('src/key-value/resolver', () => {
         settings.mount(records, {
             load: {
                 scope: '', 
-                parentKey: 'id', 
+                reference: 'id', 
                 selection: { scope: '', names: ['locale'] }, 
             },
             rows: [{
@@ -87,7 +87,7 @@ describe('src/key-value/resolver', () => {
                 name: 'locale', 
                 value: 'de', 
             }],
-            parentOf: (record: ObjectLiteral) => record.id,
+            referenceOf: (record: ObjectLiteral) => record.id,
         });
 
         expect(records).toEqual([{ id: 1, locale: 'de' }, { id: 2, locale: null }]);
@@ -98,7 +98,7 @@ describe('src/key-value/resolver', () => {
             resolver: attributes,
             load: {
                 scope,
-                parentKey: 'id',
+                reference: 'id',
                 selection: { scope, names },
             },
         });

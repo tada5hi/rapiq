@@ -10,7 +10,7 @@ import {
     BaseKeyValueResolver,
     assertKeyValueOverlap,
     defineKeyValueSource,
-    normalizeParentKey,
+    normalizeReference,
     planKeyValueLeaf,
     renderKeyValueLeaf,
 } from '@rapiq/adapter-kit';
@@ -163,7 +163,7 @@ export class KeyRowsResolver<
     }
 
     /**
-     * One load per selection, reading the rows of the parent ids that
+     * One load per selection, reading the rows of the references that
      * the `condition` admits when the query runs, restricted to the
      * selected names. The mount takes only those exact names and
      * subtracts the excluded ones; a name suffix condition is left to
@@ -175,10 +175,10 @@ export class KeyRowsResolver<
 
         return selections.map((selection) => ({
             scope: selection.scope,
-            parentKey: this.parentKey,
+            reference: this.parentKey,
             selection,
-            fetch: (parentIds) => {
-                const ids = new Set(parentIds.map((id) => normalizeParentKey(id)));
+            fetch: (referenceIds) => {
+                const ids = new Set(referenceIds.map((id) => normalizeReference(id)));
                 const names = selection.names ? new Set(selection.names) : undefined;
 
                 return this.rows.filter((row) => {
@@ -186,9 +186,9 @@ export class KeyRowsResolver<
                         return false;
                     }
 
-                    const parent = this.parentOfRow(row);
+                    const reference = this.referenceOfRow(row);
 
-                    if (parent === null || typeof parent === 'undefined' || !ids.has(normalizeParentKey(parent))) {
+                    if (reference === null || typeof reference === 'undefined' || !ids.has(normalizeReference(reference))) {
                         return false;
                     }
 
@@ -200,7 +200,7 @@ export class KeyRowsResolver<
         }));
     }
 
-    protected parentOfRow(row: ObjectLiteral) : unknown {
+    protected referenceOfRow(row: ObjectLiteral) : unknown {
         return resolveProperty(row, this.foreignKey);
     }
 
@@ -233,14 +233,14 @@ export class KeyRowsResolver<
                     continue;
                 }
 
-                const parent = this.parentOfRow(row);
+                const parent = this.referenceOfRow(row);
 
                 // a row without a parent matches none, as `fk = id` in SQL.
                 if (parent === null || typeof parent === 'undefined') {
                     continue;
                 }
 
-                const id = normalizeParentKey(parent);
+                const id = normalizeReference(parent);
                 const list = output.get(id);
 
                 if (list) {
@@ -270,7 +270,7 @@ export class KeyRowsResolver<
                 return false;
             }
 
-            return (index().get(normalizeParentKey(parent)) || []).some(matches);
+            return (index().get(normalizeReference(parent)) || []).some(matches);
         };
     }
 

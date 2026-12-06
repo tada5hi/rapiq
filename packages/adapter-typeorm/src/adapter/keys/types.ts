@@ -21,7 +21,7 @@ export type TypeormKeyContext = SqlKeyContext & {
 
 /**
  * One batched load of a key resolver of `@rapiq/adapter-typeorm`: the
- * generic load shape (`scope`, `parentKey`, `requires`) and how
+ * generic load shape (`scope`, `reference`, `requires`) and how
  * `hydrate()` reads its rows (`fetch`: a query on the bound builder's
  * connection, a remote source). A load without `fetch` reads no rows
  * and mounts with none (a key computed from the columns it requires).
@@ -32,10 +32,10 @@ export type TypeormKeyLoad = KeyLoad & {
      */
     names?: string[],
     /**
-     * Read the rows of the parent ids, at once or asynchronously; never
-     * called without parent ids.
+     * Read the rows of the references, at once or asynchronously; never
+     * called without references.
      */
-    fetch?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
+    fetch?(referenceIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
 };
 
 /**

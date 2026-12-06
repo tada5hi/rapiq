@@ -113,8 +113,8 @@ export abstract class FieldsBaseAdapter<
      * - A claimed include (a relation path a resolver claims) reads the
      *   whole name without narrowing the root.
      *
-     * Records carry the parent id under the bare parent key, so the
-     * parent key column of a scope, and every column a load of it
+     * Records carry a reference under its bare column name, so the
+     * reference column of a scope, and every column a load of it
      * requires, is appended to `columns` (mutating it) when the fieldset
      * narrows the scope and lacks it; the appended keys are listed per
      * scope, to be stripped after the loads. A relation's columns are
@@ -125,7 +125,7 @@ export abstract class FieldsBaseAdapter<
      * key, though another scope appended it. A scope narrowed to claimed
      * keys whose loads select no column of it selects its primary key
      * (`primaryKeyOf()`), appended likewise. A load reading rows without
-     * a parent key is refused (`featureUnsupported('key-load:parent-key')`),
+     * a reference is refused (`featureUnsupported('key-load:reference')`),
      * as is one requiring a dotted column (`key-load:requires`).
      *
      * @experimental
@@ -332,7 +332,7 @@ export abstract class FieldsBaseAdapter<
 
     /**
      * Whether a load reads rows (a statement or a fetch), so it needs a
-     * parent key to read them for.
+     * reference to read them for.
      *
      * @internal
      */
@@ -343,12 +343,12 @@ export abstract class FieldsBaseAdapter<
     }
 
     /**
-     * The columns of the records of its scope a load reads: its parent
-     * key and the columns it requires. A narrowed selection gains those
+     * The columns of the records of its scope a load reads: its
+     * reference and the columns it requires. A narrowed selection gains those
      * it lacks, dropped again after the loads.
      */
     protected collectLoadColumns(load: KeyLoad) : string[] {
-        const output = typeof load.parentKey === 'undefined' ? [] : [load.parentKey];
+        const output = typeof load.reference === 'undefined' ? [] : [load.reference];
 
         for (const key of load.requires || []) {
             if (!output.includes(key)) {
