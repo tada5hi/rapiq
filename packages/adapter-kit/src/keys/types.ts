@@ -188,4 +188,17 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      * resolver claiming a column serves it in its place.
      */
     isStored?: (key: PathKey, resolver: RESOLVER) => boolean,
+    /**
+     * The primary key the adapter knows for the records at a relation
+     * path, from its metadata: the reference of a remote key naming
+     * none (else `id`).
+     */
+    primaryKey?: (path: string) => string[] | undefined,
+    /**
+     * The resolver of each declared key, shared by a registry and the
+     * registries of its reads.
+     *
+     * @internal
+     */
+    declared?: WeakMap<object, unknown>,
 };

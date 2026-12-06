@@ -8,16 +8,19 @@
 import type {
     IKeyResolver,
     KeyClaim,
+    KeyDeclaration,
     KeyResolverMap,
     ResolvedKey,
 } from '@rapiq/core';
 import {
     AdapterError,
+    isKeyDeclaration,
     isObject,
     querySchemaLookup,
     resolveKey,
     stringifyKey,
 } from '@rapiq/core';
+import { DeclaredKeyResolver } from '../declaration/module';
 import type { KeyValueMount } from '../key-value/mount/types';
 import type { KeyResolverReadInput, KeyResolverRegistryOptions } from './types';
 
@@ -32,7 +35,7 @@ import type { KeyResolverReadInput, KeyResolverRegistryOptions } from './types';
 export function mergeKeyResolvers<RESOLVER>(
     ...maps: (KeyResolverMap<RESOLVER> | undefined)[]
 ) : KeyResolverMap<RESOLVER> | undefined {
-    const output = new Map<string, RESOLVER[]>();
+    const output = new Map<string, (RESOLVER | KeyDeclaration)[]>();
 
     for (const map of maps) {
         for (const [schema, items] of Object.entries(map ?? {})) {
@@ -59,6 +62,10 @@ export function mergeKeyResolvers<RESOLVER>(
  * other.
  */
 function readKeyValueMount(resolver: unknown) : KeyValueMount | undefined {
+    if (resolver instanceof DeclaredKeyResolver) {
+        return resolver.keyMount;
+    }
+
     const source = isObject(resolver) ? (resolver as { source?: unknown }).source : undefined;
     const mount = isObject(source) ? (source as { mount?: unknown }).mount : undefined;
 
@@ -72,19 +79,52 @@ function readKeyValueMount(resolver: unknown) : KeyValueMount | undefined {
  * records they serve, shared by its sub-adapters: a key is read by the
  * relation paths the adapter knows, longest first, and asked of the
  * resolvers of the schema of each path's records (`resolveKey()`), in
- * the context of that path.
+ * the context of that path. A declared key (`computedKey()`,
+ * `remoteKey()`) is served by a {@link DeclaredKeyResolver}, its
+ * reference defaulting to the `primaryKey` the adapter knows.
  */
 export class KeyResolverRegistry<
     CONTEXT = unknown,
     RESOLVER extends IKeyResolver<CONTEXT, any, any, any> = IKeyResolver<CONTEXT, any, any, any>,
 > {
-    readonly resolvers: KeyResolverMap<RESOLVER>;
+    /**
+     * The resolvers by schema, a declared key interpreted as a
+     * {@link DeclaredKeyResolver}.
+     */
+    readonly resolvers: Readonly<Record<string, readonly RESOLVER[]>>;
+
+    /**
+     * The resolvers and declared keys as registered, which a read adds
+     * its own to.
+     *
+     * @internal
+     */
+    protected registered: KeyResolverMap<RESOLVER>;
 
     protected options: KeyResolverRegistryOptions<CONTEXT, RESOLVER>;
 
     constructor(resolvers: KeyResolverMap<RESOLVER>, options: KeyResolverRegistryOptions<CONTEXT, RESOLVER>) {
-        this.resolvers = resolvers;
-        this.options = options;
+        const { primaryKey } = options;
+        // one resolver per declaration for the adapter and its reads: a
+        // read continuing another finds the resolvers it claimed with.
+        const declared = options.declared ?? new WeakMap<object, unknown>();
+        const interpret = (declaration: KeyDeclaration) : RESOLVER => {
+            let resolver = declared.get(declaration) as RESOLVER | undefined;
+
+            if (!resolver) {
+                resolver = new DeclaredKeyResolver(declaration, primaryKey ? { primaryKey } : {}) as unknown as RESOLVER;
+                declared.set(declaration, resolver);
+            }
+
+            return resolver;
+        };
+
+        this.registered = resolvers;
+        this.resolvers = Object.fromEntries(Object.entries(resolvers).map(([schema, items]) => [
+            schema,
+            items.map((item) => (isKeyDeclaration(item) ? interpret(item) : item)),
+        ]));
+        this.options = { ...options, declared };
     }
 
     /**
@@ -146,7 +186,7 @@ export class KeyResolverRegistry<
      * schema information reads the schema its query carries.
      */
     bindRead(input: KeyResolverReadInput<RESOLVER>) : KeyResolverRegistry<CONTEXT, RESOLVER> {
-        const resolvers = mergeKeyResolvers(this.resolvers, input.resolvers) ?? {};
+        const resolvers = mergeKeyResolvers(this.registered, input.resolvers) ?? {};
         let schemaOf : ((path: string) => string | undefined) | undefined;
         let root : string | undefined;
 

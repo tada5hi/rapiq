@@ -32,18 +32,21 @@ Part of [**rapiq**](https://github.com/tada5hi/rapiq). Typed REST queries: *buil
 
 The adapters depend on this package; an application never imports it. It holds no backend
 code, only the rules the backends share for the
-[key resolver](https://rapiq.dev/guide/key-resolvers) seam of `@rapiq/core`: generic key loads, and
-keys stored as `(name, value)` rows of a side table.
+[key resolver](https://rapiq.dev/guide/key-resolvers) seam of `@rapiq/core`: generic key loads, the one
+interpretation of the declared keys (`computedKey()`, `remoteKey()`) and keys stored as `(name, value)` rows
+of a side table.
 
 | Export | Rule |
 |---|---|
 | `KeyResolverRegistry` | the key resolvers of one adapter by the name of the schema whose records they serve; `forRead()` binds every read: its own resolvers added after the adapter's (each once), the schema of its records (the schema a query was parsed against, else the adapter's `schema` and `registry`), a read with resolvers but no schema refused as a whole; a key read by the relation paths it knows, longest first, and asked of the resolvers of the schema of its records; loads planned once per relation path, a whole read refused when a key-value source would mount a name its records store |
+| `DeclaredKeyResolver` / `createKeyDeclarationMount()` | a declared key as a resolver of every adapter: a computed key's columns and mount, its filter's condition; a remote key's reference (the adapter's primary key by default), one `fetch` per relation path and the value of each record's reference |
+| `filterKey()` / `placeKeyCondition()` / `isPlanNegated()` | the answer of a filter leaf on a claimed key (a fragment, or a condition on the key's records), a condition placed at the key's relation path and negated for a negated leaf |
 | `KeyLoad` / `KeyLoaded` / `KeyLoadPlan` / `KeyLoadSet` | the generic load shape, what `mount` receives, and the loads of one record read: references per relation path, the merge through each load's resolver, and the keys appended only for the loads, stripped after every merge |
 | `readKeyPath` / `normalizeReference` / `collectPathRecords` / `removePathKeys` | a load key read by its path; key-value rows and their references compared in one form; the records a relation path reaches; keys removed from them |
 | `defineKeyValueSource(options)` | a source of `keys` (flat names) or a `prefix` (a wildcard map), its `name` / `value` columns, row `condition`, `decode` and `encode` |
 | `flatKeyValueMount(names)` / `prefixKeyValueMount(prefix)` | how stored names mount onto a record: flat properties (a requested name without a row is `null`), or a map under the prefix (a key without a row is absent) |
 | `selectKeyValueRead(mount, request)` | which names a record read loads at one relation path: records read without a fieldset load every flat name, a fieldset only the requested, exclusions subtract from the returned keys, a filter-only join nothing, a whole-prefix read fetches every key. A load narrows only by the positive names (a superset under any collation, the mount taking the exact names); a whole-prefix load still fetches the excluded keys and those its name suffix condition fails, which the mount and the consumer's post-fetch pass drop |
-| `assertKeyValueOverlap(mounts)` | refuse two sources of one schema serving one name; a name the records store themselves is refused when a key is read (`KeyResolverRegistry`) |
+| `assertKeyValueOverlap(mounts)` | refuse two sources or declared keys of one schema serving one name; a name the records store themselves is refused when a key is read (`KeyResolverRegistry`) |
 | `planKeyValueLeaf()` / `renderKeyValueLeaf()` | a filter leaf on a served key as an existence check over the rows of its stored name, the operands in their stored form |
 | `createServedKeys(mounts)` | the keys a set of mounts serves, for a check of a schema against its model or table |
 | `BaseKeyValueResolver` | the backend-independent half of an `IKeyResolver` over a key-value source |

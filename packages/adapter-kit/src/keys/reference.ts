@@ -310,14 +310,14 @@ function encodeReference(key: string, value: unknown) : string {
 
 /**
  * The columns `reference` names (`KeyLoad.reference`): one, several or
- * none.
+ * none, each once (`['id', 'id']` names the one column `id`).
  */
 export function toReferenceKeys(reference: string | string[] | undefined) : string[] {
     if (typeof reference === 'undefined') {
         return [];
     }
 
-    return typeof reference === 'string' ? [reference] : [...reference];
+    return typeof reference === 'string' ? [reference] : [...new Set(reference)];
 }
 
 /**

@@ -906,6 +906,13 @@ describe('src/keys', () => {
     });
 
     describe('ReferenceIndex', () => {
+        it('reads plain values for a reference listing its one column twice', () => {
+            const index = new ReferenceIndex(['id', 'id']);
+
+            expect(index.keys).toEqual(['id']);
+            expect(index.collect([{ id: 1 }, { id: 2 }, { id: 1 }])).toEqual([1, 2]);
+        });
+
         const read = (record: ObjectLiteral, key: string) => record[key];
         // the values of `a`, next to a fixed `b` for a reference of two columns.
         const collect = (values: unknown[], columns: 1 | 2) => {
