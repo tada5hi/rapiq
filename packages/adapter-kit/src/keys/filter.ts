@@ -128,16 +128,13 @@ function assertPlaceable<CONTEXT>(condition: ICondition, base: string, options: 
         }
     }
 
-    if (elemMatch) {
-        if (isCondition(condition.value)) {
-            assertPlaceable(condition.value, absolute, options);
-        }
-
-        return;
-    }
-
+    // the field, the target of an elemMatch included, is no claimed key.
     if (options.resolve && options.resolve(absolute)?.resolver) {
         throw refuseCondition(options.key, `reads the claimed key ${absolute}`);
+    }
+
+    if (elemMatch && isCondition(condition.value)) {
+        assertPlaceable(condition.value, absolute, options);
     }
 }
 

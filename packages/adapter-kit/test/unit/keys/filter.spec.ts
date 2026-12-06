@@ -9,6 +9,7 @@ import type { ConditionPlan, ICondition, IKeyResolver } from '@rapiq/core';
 import {
     Condition,
     ErrorCode,
+    ITSELF,
     and,
     elemMatch,
     eq,
@@ -243,6 +244,8 @@ describe('src/keys/filter', () => {
             refuse(elemMatch('tags', eq('contact', 'x')));
             refuse(new Near('location', 5));
             refuse(elemMatch('tags', new Near('location', 5)));
+            // the target of an elemMatch is read too.
+            refuse(elemMatch('contact', eq(ITSELF, 'x')));
 
             // a to-one relation stays allowed.
             expect(plan(eq('user.isAdult', true), createResolver(() => eq('realm.id', 1)).resolver, { isToMany }))
