@@ -329,6 +329,55 @@ describe('src/key-relation', () => {
         expect(records).toEqual([{ label: '<a@x>' }]);
     });
 
+    it('keeps the required columns of a record two roots share until no mount can read them', async () => {
+        const { promise: delay, resolve: release } = Promise.withResolvers<void>();
+        let calls = 0;
+        const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
+            has: (key) => key.scope === 'realm' && key.name === 'label',
+            planLoads: () => [{ scope: 'realm', requires: ['code'] }],
+            mount: (entities) => {
+                calls += 1;
+
+                const write = () => {
+                    for (const entity of entities) {
+                        entity.label = `<${entity.code}>`;
+                    }
+                };
+
+                // the first mount answers once released, any later one at once.
+                if (calls === 1) {
+                    return delay.then(write);
+                }
+
+                write();
+
+                return undefined;
+            },
+        };
+        const registry = new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: (path) => path === 'realm' });
+        const hydrate = createKeyRelationHydrator(
+            planKeyRelationLoads(registry, new Query({ fields: new Fields([new Field('realm.label')]) }), []),
+            [{ scope: 'realm', key: 'code' }],
+        );
+        // one realm nested under the records of two calls.
+        const realm : ObjectLiteral = { code: 'r1' };
+
+        const first = hydrate([{ id: 1, realm }]);
+        const second = hydrate([{ id: 2, realm }]);
+
+        release();
+
+        await Promise.all([first, second]);
+
+        expect(realm).toEqual({ label: '<r1>' });
+
+        // a later call reaching the realm mounts nothing onto it again.
+        await hydrate([{ id: 3, realm }]);
+
+        expect(realm).toEqual({ label: '<r1>' });
+        expect(calls).toEqual(1);
+    });
+
     it('refuses a load requiring a column that is no field of its records', () => {
         const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
             has: (key) => key.name === 'label',

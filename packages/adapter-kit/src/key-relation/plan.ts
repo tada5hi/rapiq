@@ -200,12 +200,15 @@ function readRelationRows(entities: ObjectLiteral[], relation: string | undefine
  * and the fields `appended` to the selection only for the loads (a
  * load's `requires` the fieldset did not pick) are removed once every
  * load has mounted. A record is hydrated once every load mounted onto
- * it and both are removed: a repeated call skips it, a call overlapping
- * one in progress waits for that one and then hydrates what it left. A
- * mount failing (a throw or a rejection) fails the call and removes
- * both from its records as well, so a caller answering them anyway
- * leaks neither; a later call puts them back and mounts only the loads
- * that did not mount onto them yet.
+ * it and both are removed: a repeated call skips it, and a record of a
+ * scope that two root records share takes each load once. A call made
+ * while another is in progress waits for that one and then hydrates
+ * what it left, since the records of both may share a record of a
+ * scope whose appended fields a pending mount still reads. A mount
+ * failing (a throw or a rejection) fails the call and removes both from
+ * its records as well, so a caller answering them anyway leaks neither;
+ * a later call puts them back and mounts only the loads that did not
+ * mount onto them yet.
  */
 export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
     items: KeyRelationLoadItem<RESOLVER>[],
@@ -216,9 +219,10 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
     }
 
     const hydrated = new WeakSet<ObjectLiteral>();
-    // per load, the records it mounted onto.
+    // per load, the records of its scope it mounted onto.
     const mounted = items.map(() => new WeakSet<ObjectLiteral>());
-    const running = new WeakMap<ObjectLiteral, Promise<unknown>>();
+    // the call in progress.
+    let running : Promise<unknown> | undefined;
     // what a hydrate removes from the records of a scope: the relations
     // of rows, then the appended fields; a failed call keeps their
     // values here for the retry.
@@ -239,40 +243,31 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
 
     const hydrate : KeyRelationHydrator = (input) : MaybeAsync<void> => {
         const records = new Set<ObjectLiteral>();
-        const waits = new Set<Promise<unknown>>();
 
         for (const record of input) {
-            if (!isObject(record) || hydrated.has(record)) {
-                continue;
-            }
-
-            const pending = running.get(record);
-
-            if (pending) {
-                waits.add(pending);
-            } else {
+            if (isObject(record) && !hydrated.has(record)) {
                 records.add(record);
             }
-        }
-
-        if (waits.size > 0) {
-            return Promise.allSettled(waits).then(() => hydrate(input));
         }
 
         if (records.size === 0) {
             return undefined;
         }
 
+        if (running) {
+            return Promise.allSettled([running]).then(() => hydrate(input));
+        }
+
         const targets = [...records];
         const steps = items.map((item, index) => () : MaybeAsync<void> => {
-            const owners = targets.filter((record) => !mounted[index]!.has(record));
-            const done = () => owners.forEach((record) => mounted[index]!.add(record));
+            const entities = collectScopeRecords(targets, item.load.scope)
+                .filter((entity) => !mounted[index]!.has(entity));
+            const done = () => entities.forEach((entity) => mounted[index]!.add(entity));
 
-            if (owners.length === 0) {
+            if (entities.length === 0) {
                 return undefined;
             }
 
-            const entities = collectScopeRecords(owners, item.load.scope);
             const { rows, parents } = readRelationRows(entities, item.load.relation);
             const output = item.resolver.mount(entities, {
                 load: item.load,
@@ -338,13 +333,13 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
 
             throw error;
         });
-        const release = () => targets.forEach((record) => {
-            if (running.get(record) === work) {
-                running.delete(record);
+        const release = () => {
+            if (running === work) {
+                running = undefined;
             }
-        });
+        };
 
-        targets.forEach((record) => running.set(record, work));
+        running = work;
 
         return work.then(release, (error: unknown) => {
             release();
