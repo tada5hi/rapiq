@@ -8,6 +8,6 @@
 export { filterKey } from './filter';
 export { KeyLoadSet } from './load-set';
 export { assertKeyLoadParentKey, normalizeParentKey } from './parent';
-export { KeyResolverRegistry } from './resolver-registry';
+export { KeyResolverRegistry, collectStoredKeys } from './resolver-registry';
 export { collectScopeRecords, removeScopedKeys } from './scope';
 export * from './types';

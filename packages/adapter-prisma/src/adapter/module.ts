@@ -8,6 +8,7 @@
 import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
+    collectStoredKeys,
     createKeyRelationHydrator,
     planKeyRelationLoads,
     removeScopedKeys,
@@ -15,9 +16,9 @@ import {
 } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type {
-    IQuery, 
-    IQueryVisitor, 
-    ISorts, 
+    IQuery,
+    IQueryVisitor,
+    ISorts,
     ScopedKey,
 } from '@rapiq/core';
 import {
@@ -130,6 +131,18 @@ function guardSortRelationPaths(sorts: ISorts, metadata: IMetadata) : void {
 }
 
 /**
+ * The fields of every model a query of the metadata's root reaches, at
+ * the first relation path reaching it.
+ */
+function collectMetadataFields(metadata: IMetadata) : ScopedKey[] {
+    return collectStoredKeys<string>({
+        ownerOf: (scope) => metadata.getModel!(scope.length > 0 ? scope : undefined),
+        fieldsOf: (owner) => metadata.getFields!(owner) || [],
+        isRelation: (_owner, _field, path) => metadata.isRelation(path) === true,
+    });
+}
+
+/**
  * Serializes a parsed query into a prisma `findMany` argument object.
  *
  * A pure serializer: `execute` maps a value to a value, holds no
@@ -183,7 +196,9 @@ export class PrismaAdapter<
      * `IMetadata.hasField`, both answered by `defineMetadata`): a resolver
      * serves the records of its model wherever a query reaches them.
      * Without either the adapter is refused
-     * (`featureUnsupported('key-resolver:metadata')`).
+     * (`featureUnsupported('key-resolver:metadata')`). A metadata listing
+     * the fields of a model (`IMetadata.getFields`) lets the adapter
+     * refuse a resolver claiming one (`key-resolver:overlap`).
      */
     constructor(options: PrismaAdapterOptions) {
         this.options = options;
@@ -218,6 +233,7 @@ export class PrismaAdapter<
             this.keyResolverRegistry = new KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>(options.keyResolvers, {
                 context: () => this.renderer.keyContext(),
                 isRelationPath: (path) => metadata.isRelation(path) === true,
+                ...(metadata.getFields ? { storedKeys: () => collectMetadataFields(metadata) } : {}),
             });
         }
 

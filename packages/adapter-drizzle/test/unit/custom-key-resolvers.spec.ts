@@ -179,4 +179,9 @@ describe('custom key resolvers (drizzle)', () => {
             contact: 'mailto:1@example.com', 
         });
     });
+
+    it('refuses a resolver claiming a column of its table when the adapter is constructed', () => {
+        expect(() => createAdapter('items', [new ComputedKeys({ names: ['email'] })]))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
+    });
 });

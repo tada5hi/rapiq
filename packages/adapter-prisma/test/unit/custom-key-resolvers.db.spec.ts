@@ -203,4 +203,9 @@ describe('custom key resolvers (prisma)', () => {
         expect(adapter.execute(buildCustomKeyResolverQuery({ relations: ['user'] })).args)
             .toMatchObject({ include: { user: true } });
     });
+
+    it('refuses a resolver claiming a field of its model when the adapter is constructed', () => {
+        expect(() => createAdapter('items', [new ComputedKeys({ names: ['email'] })]))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
+    });
 });

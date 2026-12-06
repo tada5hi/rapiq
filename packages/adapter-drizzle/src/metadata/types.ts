@@ -107,4 +107,15 @@ export interface IMetadata {
      * refused (`key-value:overlap`).
      */
     hasField?(table: string, name: string): boolean;
+
+    /**
+     * The columns and relations of `table`, `undefined` for an unknown
+     * table.
+     *
+     * Optional: with it, an adapter with `keyResolvers` refuses a
+     * resolver claiming a column or relation of a table a query reaches
+     * when it is constructed (`key-resolver:overlap`); without it, such a
+     * resolver serves the column in its place.
+     */
+    getFields?(table: string): string[] | undefined;
 }

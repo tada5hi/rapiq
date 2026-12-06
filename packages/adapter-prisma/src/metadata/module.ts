@@ -126,6 +126,12 @@ export class Metadata implements IMetadata {
         return !!item && item.fields.some((field) => field.name === name);
     }
 
+    getFields(model: string) : string[] | undefined {
+        const item = this.models.get(model);
+
+        return item ? item.fields.map((field) => field.name) : undefined;
+    }
+
     // -----------------------------------------------------------
 
     /**

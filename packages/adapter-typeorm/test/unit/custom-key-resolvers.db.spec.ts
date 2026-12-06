@@ -310,4 +310,11 @@ describe('custom key resolvers (typeorm)', () => {
 
         expect(JSON.parse(JSON.stringify(entities[0]))).toEqual({ email: '1@example.com' });
     });
+
+    it('refuses a resolver claiming a column of its entity when the adapter is constructed', () => {
+        const shadow = new ComputedKeys({ names: ['email'] });
+
+        expect(() => new TypeormAdapter({ queryBuilder: createQueryBuilder('items'), keyResolvers: [shadow] }))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
+    });
 });

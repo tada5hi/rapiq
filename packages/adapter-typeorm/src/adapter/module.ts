@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery, ObjectLiteral } from '@rapiq/core';
+import type { IQuery, ObjectLiteral, ScopedKey } from '@rapiq/core';
 import {
     AdapterError,
     assertGroupedQuery,
@@ -13,7 +13,12 @@ import {
     hasFieldConditions,
     isGroupedQuery,
 } from '@rapiq/core';
-import { KeyLoadSet, KeyResolverRegistry, removeScopedKeys } from '@rapiq/adapter-kit';
+import {
+    KeyLoadSet,
+    KeyResolverRegistry,
+    collectStoredKeys,
+    removeScopedKeys,
+} from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
@@ -22,12 +27,13 @@ import {
     buildGroupedClauses,
     normalizeGroupedRows,
 } from '@rapiq/adapter-sql';
-import type { SelectQueryBuilder } from 'typeorm';
+import type { EntityMetadata, SelectQueryBuilder } from 'typeorm';
 // not re-exported from the typeorm root; the column alias of TypeORM's
 // paging query must match its own computation (long names are hashed)
 import { DriverUtils } from 'typeorm/driver/DriverUtils.js';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import { resolveQueryDialect } from '../dialect';
+import { findRelationPathMetadata } from './metadata';
 import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
@@ -35,6 +41,42 @@ import type { TypeormKeyContext, TypeormKeyResolver } from './keys';
 import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
 import { PaginationAdapter } from './pagination';
+
+/**
+ * The stored keys of the entities a query of a root entity reaches, per
+ * root: computed once for the metadata of a data source.
+ */
+const storedKeysCache = new WeakMap<EntityMetadata, ScopedKey[]>();
+
+/**
+ * The columns and relations of every entity a query of the builder's
+ * root reaches, at the first relation path reaching it.
+ */
+function readStoredKeys(queryBuilder: SelectQueryBuilder<any>) : ScopedKey[] {
+    const { mainAlias } = queryBuilder.expressionMap;
+
+    if (!mainAlias || !mainAlias.hasMetadata) {
+        return [];
+    }
+
+    const root = mainAlias.metadata;
+    let output = storedKeysCache.get(root);
+
+    if (!output) {
+        output = collectStoredKeys<EntityMetadata>({
+            ownerOf: (scope) => findRelationPathMetadata(root, scope),
+            fieldsOf: (owner) => new Set([
+                ...owner.columns.map((column) => column.propertyPath),
+                ...owner.relations.map((relation) => relation.propertyPath),
+            ]),
+            isRelation: (owner, field) => !!owner.findRelationWithPropertyPath(field),
+        });
+
+        storedKeysCache.set(root, output);
+    }
+
+    return output;
+}
 
 export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     public readonly relations : RelationsAdapter;
@@ -74,11 +116,14 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         this.keyResolverRegistry = new KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver>(options.keyResolvers, {
             context: () => this.filters.keyContext(),
             isRelationPath: (path) => this.relations.isRelationPath(path),
+            storedKeys: () => readStoredKeys(options.queryBuilder),
         });
 
         // a resolver checks its declaration against the builder's
         // metadata and the others once: an owner it cannot resolve, or
-        // two key table resolvers serving one name of one owner, say.
+        // two key table resolvers serving one name of one owner, say;
+        // then no resolver may claim a column or relation of an entity
+        // a query reaches.
         this.keyResolverRegistry.validate();
 
         // a relation path a resolver claims is loaded, never joined.

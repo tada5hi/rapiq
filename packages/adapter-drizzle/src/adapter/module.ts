@@ -8,6 +8,7 @@
 import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
+    collectStoredKeys,
     createKeyRelationHydrator,
     planKeyRelationLoads,
     removeScopedKeys,
@@ -24,6 +25,7 @@ import {
 } from '@rapiq/core';
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
 import { isColumnSelected, isRelationSelected } from '../keys';
+import type { IMetadata } from '../metadata';
 import { resolveProviderOptions } from '../provider';
 import { buildSelection, collectOperandKeys, extendSelection } from './fields';
 import { mergeConfig } from './merge';
@@ -43,6 +45,18 @@ import type {
  * The output key of the count's aggregate extra.
  */
 const COUNT_KEY = 'count';
+
+/**
+ * The columns and relations of every table a query of the metadata's
+ * root reaches, at the first relation path reaching it.
+ */
+function collectMetadataFields(metadata: IMetadata) : ScopedKey[] {
+    return collectStoredKeys<string>({
+        ownerOf: (scope) => metadata.getTable!(scope.length > 0 ? scope : undefined),
+        fieldsOf: (owner) => metadata.getFields!(owner) || [],
+        isRelation: (_owner, _field, path) => metadata.isRelation(path) === true,
+    });
+}
 
 /**
  * Serializes a parsed query into a drizzle relational-queries v2
@@ -90,7 +104,9 @@ export class DrizzleAdapter<
      * `IMetadata.hasField`, both answered by `defineMetadata`): a resolver
      * serves the records of its table wherever a query reaches them.
      * Without either the adapter is refused
-     * (`featureUnsupported('key-resolver:metadata')`).
+     * (`featureUnsupported('key-resolver:metadata')`). A metadata listing
+     * the columns and relations of a table (`IMetadata.getFields`) lets
+     * the adapter refuse a resolver claiming one (`key-resolver:overlap`).
      */
     constructor(options: DrizzleAdapterOptions) {
         this.options = options;
@@ -108,6 +124,7 @@ export class DrizzleAdapter<
             this.keyResolverRegistry = new KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers, {
                 context: () => this.renderer.keyContext(),
                 isRelationPath: (path) => metadata.isRelation(path) === true,
+                ...(metadata.getFields ? { storedKeys: () => collectMetadataFields(metadata) } : {}),
             });
         }
 

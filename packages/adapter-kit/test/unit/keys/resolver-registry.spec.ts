@@ -6,7 +6,8 @@
  */
 
 import type { IKeyResolver } from '@rapiq/core';
-import { KeyResolverRegistry } from '../../../src';
+import { KeyResolverRegistry, collectStoredKeys } from '../../../src';
+import { expectFeature } from '../key-value/utils';
 
 type Context = { paths: string[] };
 
@@ -45,5 +46,72 @@ describe('src/keys/resolver-registry', () => {
         new KeyResolverRegistry(resolvers, { context: () => ({ paths: [''] }), isRelationPath: () => false }).validate();
 
         expect(calls).toEqual([[resolvers, { paths: [''] }]]);
+    });
+
+    it('refuses a resolver claiming a key the records store themselves, after the resolvers checked themselves', () => {
+        const calls : string[] = [];
+        const checked : IKeyResolver<Context> = {
+            ...claim('id'),
+            validate: () => {
+                calls.push('validate');
+            },
+        };
+        const registry = new KeyResolverRegistry([locale, checked, claim('email')], {
+            context: () => ({ paths: ['', 'user'] }),
+            isRelationPath: (path) => path === 'user',
+            storedKeys: () => {
+                calls.push('storedKeys');
+
+                return [{ scope: '', name: 'id' }, { scope: 'user', name: 'email' }];
+            },
+        });
+
+        expectFeature(() => registry.validate(), 'key-resolver:overlap');
+        // a resolver with its own check (claiming `id`) is left to it.
+        expect(calls).toEqual(['validate', 'storedKeys']);
+
+        new KeyResolverRegistry([checked], {
+            context: () => ({ paths: ['', 'user'] }),
+            isRelationPath: (path) => path === 'user',
+            storedKeys: () => [{ scope: '', name: 'id' }],
+        }).validate();
+
+        new KeyResolverRegistry([locale], {
+            context: () => ({ paths: ['', 'user'] }),
+            isRelationPath: (path) => path === 'user',
+            storedKeys: () => [{ scope: 'user', name: 'email' }],
+        }).validate();
+    });
+
+    it('collects the stored keys of every owner a query reaches, each at the first relation path reaching it', () => {
+        const owners : Record<string, { fields: string[], relations: Record<string, string> }> = {
+            item: { fields: ['id', 'user'], relations: { user: 'user' } },
+            user: { fields: ['id', 'email', 'items', 'realm'], relations: { items: 'item', realm: 'realm' } },
+            realm: { fields: ['id', 'users'], relations: { users: 'user' } },
+        };
+        const ownerAt = (scope: string) => {
+            let owner = 'item';
+
+            for (const segment of scope.length > 0 ? scope.split('.') : []) {
+                owner = owners[owner]!.relations[segment]!;
+            }
+
+            return owner;
+        };
+
+        expect(collectStoredKeys({
+            ownerOf: ownerAt,
+            fieldsOf: (owner) => owners[owner]!.fields,
+            isRelation: (owner, field) => Object.hasOwn(owners[owner]!.relations, field),
+        })).toEqual([
+            { scope: '', name: 'id' },
+            { scope: '', name: 'user' },
+            { scope: 'user', name: 'id' },
+            { scope: 'user', name: 'email' },
+            { scope: 'user', name: 'items' },
+            { scope: 'user', name: 'realm' },
+            { scope: 'user.realm', name: 'id' },
+            { scope: 'user.realm', name: 'users' },
+        ]);
     });
 });

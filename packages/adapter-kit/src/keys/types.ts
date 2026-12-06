@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
+import type { IKeyResolver, ObjectLiteral, ScopedKey } from '@rapiq/core';
 
 /**
  * One batched load of a record read: it mounts onto the records of
@@ -121,4 +121,34 @@ export type KeyResolverRegistryOptions<CONTEXT> = {
      * Whether a dotted head of a key is a relation path of the root.
      */
     isRelationPath: (path: string) => boolean,
+    /**
+     * The keys the records a query reaches store themselves (columns,
+     * relations), per scope, from the adapter's metadata
+     * (`collectStoredKeys()`): `validate()` refuses a resolver without
+     * its own `validate` hook claiming one
+     * (`featureUnsupported('key-resolver:overlap')`). Without it, a
+     * resolver claiming a column serves it in its place.
+     */
+    storedKeys?: () => Iterable<ScopedKey>,
+};
+
+/**
+ * What `collectStoredKeys()` reads off an adapter's metadata.
+ */
+export type StoredKeysOptions<OWNER> = {
+    /**
+     * The owner (entity, model, table) of the records of a relation path
+     * (`''` for the root); undefined for no relation.
+     */
+    ownerOf: (scope: string) => OWNER | undefined,
+    /**
+     * The names an owner stores itself: its columns (or scalar fields)
+     * and its relations.
+     */
+    fieldsOf: (owner: OWNER) => Iterable<string>,
+    /**
+     * Whether a field of an owner, at `path` from the root, is a
+     * relation, whose records the walk visits next.
+     */
+    isRelation: (owner: OWNER, field: string, path: string) => boolean,
 };
