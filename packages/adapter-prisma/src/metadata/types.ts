@@ -102,17 +102,6 @@ export interface IMetadata {
      * (`key-value:overlap`).
      */
     hasField?(model: string, name: string): boolean;
-
-    /**
-     * The fields (scalars and relations) of `model`, `undefined` for an
-     * unknown model.
-     *
-     * Optional: with it, an adapter with `keyResolvers` refuses a
-     * resolver claiming a field of a model a query reaches when it is
-     * constructed (`key-resolver:overlap`); without it, such a resolver
-     * serves the field in its place.
-     */
-    getFields?(model: string): string[] | undefined;
 }
 
 /**

@@ -122,33 +122,11 @@ export type KeyResolverRegistryOptions<CONTEXT> = {
      */
     isRelationPath: (path: string) => boolean,
     /**
-     * The keys the records a query reaches store themselves (columns,
-     * relations), per scope, from the adapter's metadata
-     * (`collectStoredKeys()`): `validate()` refuses a resolver without
-     * its own `validate` hook claiming one
-     * (`featureUnsupported('key-resolver:overlap')`). Without it, a
+     * Whether the records of `key.scope` store `key.name` themselves (a
+     * column, a relation), from the adapter's metadata: `resolve()`
+     * refuses a resolver without its own `validate` hook claiming such a
+     * key (`featureUnsupported('key-resolver:overlap')`). Without it, a
      * resolver claiming a column serves it in its place.
      */
-    storedKeys?: () => Iterable<ScopedKey>,
-};
-
-/**
- * What `collectStoredKeys()` reads off an adapter's metadata.
- */
-export type StoredKeysOptions<OWNER> = {
-    /**
-     * The owner (entity, model, table) of the records of a relation path
-     * (`''` for the root); undefined for no relation.
-     */
-    ownerOf: (scope: string) => OWNER | undefined,
-    /**
-     * The names an owner stores itself: its columns (or scalar fields)
-     * and its relations.
-     */
-    fieldsOf: (owner: OWNER) => Iterable<string>,
-    /**
-     * Whether a field of an owner, at `path` from the root, is a
-     * relation, whose records the walk visits next.
-     */
-    isRelation: (owner: OWNER, field: string, path: string) => boolean,
+    isStored?: (key: ScopedKey) => boolean,
 };

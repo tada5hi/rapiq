@@ -14,7 +14,7 @@ import type {
     ObjectLiteral,
     ScopedKey,
 } from '@rapiq/core';
-import { defineQuery } from '@rapiq/core';
+import { defineQuery, eq } from '@rapiq/core';
 import type { SqlKeyFragment } from '@rapiq/adapter-sql';
 import type { DataSource, DataSourceOptions, SelectQueryBuilder } from 'typeorm';
 import type {
@@ -311,10 +311,22 @@ describe('custom key resolvers (typeorm)', () => {
         expect(JSON.parse(JSON.stringify(entities[0]))).toEqual({ email: '1@example.com' });
     });
 
-    it('refuses a resolver claiming a column of its entity when the adapter is constructed', () => {
-        const shadow = new ComputedKeys({ names: ['email'] });
+    it('refuses a resolver claiming a column or a relation of an entity when the key is read', () => {
+        // `email` is a column, `realm` a relation of every user.
+        const shadow = () => [new ComputedKeys({ names: ['email', 'realm'] })];
+        const overlap = expect.objectContaining({ feature: 'key-resolver:overlap' });
 
-        expect(() => new TypeormAdapter({ queryBuilder: createQueryBuilder('items'), keyResolvers: [shadow] }))
-            .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
+        // constructing the adapter reads no key.
+        const users = new TypeormAdapter({ queryBuilder: createQueryBuilder('users'), keyResolvers: shadow() });
+
+        expect(() => users.execute(defineQuery({ fields: ['id', 'email'] }))).toThrow(overlap);
+        expect(() => users.execute(defineQuery({ filters: eq('realm', null) }))).toThrow(overlap);
+
+        const items = new TypeormAdapter({ queryBuilder: createQueryBuilder('items'), keyResolvers: shadow() });
+
+        expect(() => items.execute(defineQuery({ fields: ['id', 'user.email'] }))).toThrow(overlap);
+        // a key the entity does not store stays the resolver's.
+        expect(() => new TypeormAdapter({ queryBuilder: createQueryBuilder('items'), keyResolvers: createKeyResolvers(createWeatherService()) })
+            .execute(defineQuery({ fields: ['id', 'user.contact'] }))).not.toThrow();
     });
 });

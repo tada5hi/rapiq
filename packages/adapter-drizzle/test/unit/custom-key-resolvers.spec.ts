@@ -13,6 +13,7 @@ import type {
     ObjectLiteral,
     ScopedKey,
 } from '@rapiq/core';
+import { eq } from '@rapiq/core';
 import type {
     DrizzleKeyContext,
     DrizzleKeyFragment,
@@ -180,8 +181,29 @@ describe('custom key resolvers (drizzle)', () => {
         });
     });
 
-    it('refuses a resolver claiming a column of its table when the adapter is constructed', () => {
-        expect(() => createAdapter('items', [new ComputedKeys({ names: ['email'] })]))
+    it('refuses a resolver claiming a column or a relation of a table when the key is read', () => {
+        // `email` is a column, `realm` a relation of every user.
+        const shadow = () => [new ComputedKeys({ names: ['email', 'realm'] })];
+        const overlap = expect.objectContaining({ feature: 'key-resolver:overlap' });
+
+        // constructing the adapter reads no key.
+        const users = createAdapter('users', shadow());
+
+        expect(() => users.execute(buildCustomKeyResolverQuery({ fields: ['id', 'email'] }))).toThrow(overlap);
+        expect(() => users.execute(buildCustomKeyResolverQuery({ filters: eq('realm', null) }))).toThrow(overlap);
+        expect(() => createAdapter('items', shadow()).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.email'] })))
+            .toThrow(overlap);
+    });
+
+    it('refuses a resolver claiming a column on every relation path reaching its table', () => {
+        // the items of an item's user: a table the root reaches again.
+        const title : DrizzleKeyResolver = {
+            has: (key) => key.scope === 'user.items' && key.name === 'title',
+            planLoads: () => [],
+            mount: () => undefined,
+        };
+
+        expect(() => createAdapter('items', [title]).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.items.title'] })))
             .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
     });
 });

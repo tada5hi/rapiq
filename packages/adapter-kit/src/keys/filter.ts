@@ -6,7 +6,7 @@
  */
 
 import type { ConditionPlan, IKeyResolver, ScopedKey } from '@rapiq/core';
-import { AdapterError } from '@rapiq/core';
+import { AdapterError, stringifyKey } from '@rapiq/core';
 
 /**
  * The backend fragment of a filter leaf on `key`, a key `resolver`
@@ -23,10 +23,7 @@ export function filterKey<CONTEXT, FRAGMENT>(
     context: CONTEXT,
 ) : FRAGMENT {
     if (!resolver.filter) {
-        throw AdapterError.keyResolverUnsupported(
-            'filters',
-            key.scope.length > 0 ? `${key.scope}.${key.name}` : key.name,
-        );
+        throw AdapterError.keyResolverUnsupported('filters', stringifyKey({ path: key.scope, name: key.name }));
     }
 
     return resolver.filter(key, plan, context);
