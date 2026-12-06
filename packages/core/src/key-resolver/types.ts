@@ -101,6 +101,16 @@ export interface IKeyResolver<
     LOADED = unknown,
 > {
     /**
+     * The names the resolver serves, when it can name them: a closed set
+     * of flat names, or every key below a prefix. Read by the overlap
+     * checks (two resolvers of one schema serving one name) and by a
+     * read without a fieldset, which refuses a name its records store
+     * themselves. A resolver without it is only checked when a key is
+     * read.
+     */
+    readonly keyMount?: KeyValueMount;
+
+    /**
      * Whether the resolver serves `key`; `false` leaves it a column.
      */
     has(key: SchemaKey, context: CONTEXT): boolean;
@@ -166,11 +176,12 @@ export interface IKeyResolver<
     mount(entities: ObjectLiteral[], loaded: LOADED): MaybeAsync<void>;
 
     /**
-     * Check the resolver's declaration once against the resolvers
-     * registered under the same schema (this one included), in the
-     * adapter's context: when the adapter is constructed, and for a read
-     * adding resolvers of its own. A fault (two resolvers serving one key,
-     * say) is a server configuration fault, thrown as a typed
+     * Check the resolver once against the resolvers of the same schema
+     * (this one included: those the schema declares, the adapter's and a
+     * read's), in the adapter's context: when the adapter is constructed,
+     * when a read adds resolvers, and the first time a read meets the
+     * resolvers a schema declares. A fault (two resolvers serving one
+     * key, say) is a server configuration fault, thrown as a typed
      * `AdapterError`. Without it, two resolvers claiming one key are only
      * refused when that key is read (`key-resolver:overlap`).
      */
@@ -238,27 +249,135 @@ export type RemoteKeyOptions = {
     fetch(references: unknown[]): MaybeAsync<Map<unknown, unknown>>,
 };
 
-export type ComputedKey<RECORD extends ObjectLiteral = ObjectLiteral> = Readonly<ComputedKeyOptions<RECORD> & {
-    kind: 'computed',
-}>;
-
-export type RemoteKey = Readonly<RemoteKeyOptions & {
-    kind: 'remote',
-}>;
+/**
+ * One batched load of a record read: what a resolver reads for the
+ * records at the relation path the adapter asked it for, correlated on
+ * their `reference`, the same shape for every adapter; a backend's load
+ * extends it with what only it can run (a statement, a relation of
+ * rows). A load without a read reads no rows and mounts with none (a
+ * key computed from the record, say).
+ */
+export type KeyLoad = {
+    /**
+     * The property of those records the rows it reads point at (`id`),
+     * or several (`['lat', 'lon']`): the load reads for the distinct
+     * values of one, or for one object per distinct combination of
+     * several (`{ lat, lon }`, compared by value, a combination holding
+     * null or undefined skipped). A load reading rows names it (else it
+     * is refused with `featureUnsupported('key-load:reference')`); one
+     * reading none leaves it out. A read whose fieldset narrows the
+     * records selects its columns and drops them from the records again
+     * after the loads, unless the fieldset picked them itself.
+     */
+    reference?: string | string[],
+    /**
+     * Columns of the records the resolver's mount reads without reading
+     * rows (`first_name`, `last_name` for a computed `fullName`), each a
+     * property of them (a dotted path is refused with
+     * `featureUnsupported('key-load:requires')`): a read whose fieldset
+     * narrows the records selects them too and drops them from the
+     * records again after the loads, unless the fieldset picked them
+     * itself.
+     */
+    requires?: string[],
+    /**
+     * Read the rows for the distinct references of the records, at once
+     * or asynchronously; never called without references.
+     */
+    fetch?(referenceIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
+};
 
 /**
- * A key declared independently of any adapter (`computedKey()`,
- * `remoteKey()`): every adapter interprets it, registered next to the
- * low-level resolvers in the same map.
+ * What an adapter hands to `IKeyResolver.mount` for one load: the load,
+ * the rows it read, the reference of a record it mounts onto (also after
+ * its columns were stripped; undefined without one) and the hydration
+ * round it belongs to. For a reference of several columns,
+ * `referenceOf(record)` answers the very object the read received for
+ * the record's combination, so a `Map` keyed by those objects finds a
+ * record's value by identity.
  */
-export type KeyDeclaration = ComputedKey<any> | RemoteKey;
+export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
+    load: LOAD,
+    rows: ObjectLiteral[],
+    referenceOf: (record: ObjectLiteral) => unknown,
+    /**
+     * The objects the mounts of this hydration round created (a map
+     * under a prefix, say). A mount extends one it meets again, since
+     * another load of the round reached the same record, and replaces
+     * anything else, so a repeated load drops what its rows no longer
+     * hold. Undefined outside a round: every mount replaces.
+     */
+    round?: WeakSet<ObjectLiteral>,
+};
 
 /**
- * The key resolvers of an adapter, and the keys declared for it, by the
- * name of the schema whose records they serve (see
- * `defineKeyResolvers()`).
+ * A key resolver every adapter runs as it is: it renders no backend
+ * fragment (a filter leaf is its `condition`) and plans only loads of
+ * the shape every adapter reads (`requires`, `reference`, `fetch`). The
+ * resolvers of `computedKey()` and `remoteKey()` are portable, and only
+ * a portable resolver may be declared on a schema
+ * (`defineSchema({ keyResolvers })`).
  */
-export type KeyResolverMap<RESOLVER = IKeyResolver<any, any, any, any>> = Readonly<Record<string, readonly (RESOLVER | KeyDeclaration)[]>>;
+export type PortableKeyResolver = Omit<IKeyResolver<unknown, never, KeyLoad[], KeyLoaded>, 'filter'> & {
+    filter?: undefined,
+};
+
+/**
+ * The key resolvers of an adapter by the name of the schema whose
+ * records they serve (see `defineKeyResolvers()`).
+ */
+export type KeyResolverMap<RESOLVER = IKeyResolver<any, any, any, any>> = Readonly<Record<string, readonly RESOLVER[]>>;
+
+type KeyValueMountBase = {
+    /**
+     * The stored name a requested name (relative to its records) reads,
+     * undefined when the mount does not serve it. A prefix mount does not
+     * resolve its prefix itself: that is a whole-prefix read.
+     */
+    resolve: (name: string) => string | undefined,
+    /**
+     * Write the values (stored name -> value) onto the entity. `round`
+     * holds the objects the mounts of the current hydration round
+     * created (`KeyLoaded.round`): one met again is extended, anything
+     * else replaced; without it, every call replaces.
+     */
+    apply: (entity: ObjectLiteral, values: Record<string, unknown>, round?: WeakSet<ObjectLiteral>) => void,
+};
+
+/**
+ * How the names a key-value source stores mount onto an entity they are
+ * read for: a closed set of flat `names`
+ * (`flatKeyValueMount()`), or every key below a wildcard `prefix`
+ * (`prefixKeyValueMount()`): its keys resolve as `<prefix>.<key>`, they
+ * mount as a map under `<prefix>`, and a read of `<prefix>` loads every
+ * key.
+ */
+export type KeyValueMount = KeyValueMountBase & (
+    { names: string[], prefix?: undefined } |
+    { prefix: string, names?: undefined }
+);
+
+/**
+ * Which stored names a source loads for the records at one relation
+ * path.
+ */
+export type KeyValueSelection = {
+    /**
+     * The stored names to load, the only names a load may narrow by
+     * (`in (<names>)`, a superset of the exact names under any
+     * collation; the mount takes only the exact names); undefined loads
+     * every row.
+     */
+    names: string[] | undefined,
+    /**
+     * Stored names the request excluded, set only when `names` is
+     * undefined. The mount skips exactly these names; a load must not
+     * narrow by them, since `not in` under a case-insensitive collation
+     * would also drop a case variant (`SALARY` for `salary`) the mount
+     * keeps.
+     */
+    excluded?: string[],
+};
 
 /**
  * A key of the records at a relation path: the path (`''` for the root)
@@ -291,9 +410,11 @@ export type KeyClaim<RESOLVER = IKeyResolver<any, any, any, any>> = {
 
 export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = {
     /**
-     * The resolvers by the name of the schema whose records they serve.
+     * The resolvers by the name of the schema whose records they serve,
+     * or the resolvers of the records at a relation path, given the name
+     * of their schema.
      */
-    resolvers: Readonly<Record<string, readonly RESOLVER[]>>,
+    resolvers: Readonly<Record<string, readonly RESOLVER[]>> | ((path: string, schema: string) => readonly RESOLVER[]),
     /**
      * The context `IKeyResolver.has` is asked in for the records of a
      * relation path.
@@ -317,8 +438,6 @@ export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = {
  * records, registered or not (its name, if it has one, names their
  * schema; its `schemaMapping` maps their relations), and the registry
  * the related schemas resolve through.
- *
- * @internal
  */
 export type QuerySchemaStamp = {
     schema: Schema<any>,

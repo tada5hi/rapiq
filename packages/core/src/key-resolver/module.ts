@@ -13,7 +13,6 @@ import { FieldOperator } from '../schema';
 import { toIssuePath } from '../utils';
 import type {
     IKeyResolver,
-    KeyDeclaration,
     KeyResolverMap,
     PathKey,
     ResolveKeyOptions,
@@ -62,7 +61,11 @@ export function toKeyReadings(
 /**
  * The resolvers registered under `schema`.
  */
-function resolversOf<RESOLVER>(resolvers: KeyResolverMap<RESOLVER>, schema: string) : readonly RESOLVER[] {
+function resolversOf<RESOLVER>(resolvers: ResolveKeyOptions<unknown, RESOLVER>['resolvers'], path: string, schema: string) : readonly RESOLVER[] {
+    if (typeof resolvers === 'function') {
+        return resolvers(path, schema);
+    }
+
     return Object.hasOwn(resolvers, schema) ? resolvers[schema] as readonly RESOLVER[] : [];
 }
 
@@ -92,7 +95,7 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
         const context = options.context(reading.path);
         let found : RESOLVER | undefined;
 
-        for (const resolver of resolversOf(resolvers, schema)) {
+        for (const resolver of resolversOf(resolvers, reading.path, schema)) {
             if (!resolver.has(key, context)) {
                 continue;
             }
@@ -125,11 +128,13 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
  * paths of one query alike. The map is frozen and holds no state, so
  * one module-level map serves every read of an adapter; an adapter
  * takes it as its `keyResolvers` option, and a read may add a map of its
- * own. The low-level resolvers and the declared keys (`computedKey()`,
- * `remoteKey()`) register side by side.
+ * own. The storage resolvers of the adapter and the portable resolvers
+ * (`computedKey()`, `remoteKey()`) register side by side; a portable
+ * resolver may also be declared on its schema (`defineSchema({
+ * keyResolvers })`).
  */
 export function defineKeyResolvers<RESOLVER>(
-    input: Readonly<Record<string, readonly (RESOLVER | KeyDeclaration)[]>>,
+    input: Readonly<Record<string, readonly RESOLVER[]>>,
 ) : KeyResolverMap<RESOLVER> {
     return Object.freeze(Object.fromEntries(
         Object.entries(input).map(([schema, items]) => [schema, Object.freeze([...items])]),

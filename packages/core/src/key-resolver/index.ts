@@ -5,7 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-export { computedKey, isKeyDeclaration, remoteKey } from './declaration';
+export {
+    assertKeyValueOverlap,
+    encodeReference,
+    flatKeyValueMount,
+    isKeyValueMap,
+    isKeyValueMountName,
+    prefixKeyValueMount,
+    selectKeyValueRead,
+} from './mount';
+export { computedKey, remoteKey } from './portable';
 export { assertKeyUsage, defineKeyResolvers, resolveKey } from './module';
-export { querySchemaLookup } from './schema';
+export { querySchemaLookup, querySchemaObjectLookup, readQuerySchemaStamp } from './schema';
 export * from './types';
