@@ -6,7 +6,12 @@
  */
 
 import type { ObjectLiteral } from '@rapiq/core';
-import { KeyLoadSet, collectScopeRecords, normalizeParentKey } from '../../../src';
+import {
+    KeyLoadSet,
+    collectScopeRecords,
+    normalizeParentKey,
+    removeRecordKeys,
+} from '../../../src';
 import type { KeyLoad, KeyLoadMounter, KeyLoadPlanItem } from '../../../src';
 import { readParentKey, stripParentKey } from '../../../src/keys/parent';
 import { expectFeature } from '../key-value/utils';
@@ -74,6 +79,27 @@ describe('src/keys', () => {
             expect(collectScopeRecords(records, 'user').map((record) => record.id)).toEqual([7, 8]);
             expect(collectScopeRecords(records, 'users').map((record) => record.id)).toEqual([7, 8]);
             expect(collectScopeRecords(records, 'user.realm')).toEqual([realm]);
+        });
+    });
+
+    describe('removeRecordKeys', () => {
+        it('removes each key from the records of its scope', () => {
+            const records : ObjectLiteral[] = [
+                {
+                    id: 1, 
+                    age: 18, 
+                    items: [{ id: 3, kind: 'a' }], 
+                },
+                {
+                    id: 2, 
+                    age: 60, 
+                    items: [], 
+                },
+            ];
+
+            removeRecordKeys(records, [{ scope: '', key: 'age' }, { scope: 'items', key: 'kind' }]);
+
+            expect(records).toEqual([{ id: 1, items: [{ id: 3 }] }, { id: 2, items: [] }]);
         });
     });
 

@@ -8,5 +8,5 @@
 export { KeyLoadSet } from './load-set';
 export { normalizeParentKey } from './parent';
 export { KeyResolverRegistry } from './resolver-registry';
-export { collectScopeRecords } from './scope';
+export { collectScopeRecords, removeRecordKeys } from './scope';
 export * from './types';

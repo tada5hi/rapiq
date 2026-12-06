@@ -26,6 +26,15 @@ export type RelationAddOptions = {
      * to the traversed prefixes.
      */
     projected?: boolean,
+
+    /**
+     * Registered by a field condition operand (rapiq#830). A relation
+     * only condition operands traverse is fetch plumbing; a runner
+     * removes it from the records again.
+     *
+     * @experimental
+     */
+    operand?: boolean,
 };
 
 export interface IRelationsAdapter extends ISubAdapter {
