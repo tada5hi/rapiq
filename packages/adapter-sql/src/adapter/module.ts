@@ -56,7 +56,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     protected readonly keyResolverRegistry : KeyResolverRegistry<SqlKeyContext, SqlKeyResolver>;
 
     /**
-     * The key resolvers of the last read.
+     * The last read, bound to the schema of its records with or without
+     * key resolvers: the read a `clear: false` read continues.
      *
      * @internal
      */
@@ -102,12 +103,14 @@ export class Adapter implements IRootAdapter<SqlFragments> {
 
     /**
      * Bind the key resolvers to the read of `query`
-     * (`KeyResolverRegistry.forRead`): the adapter's and the read's
+     * (`KeyResolverRegistry.bindRead`): the adapter's and the read's
      * `keyResolvers`, the schema of the query's records, else the
      * adapter's `schema` and `registry` options. A read with `clear:
-     * false` continues the previous one, with its key resolvers and
-     * schema. The sub-adapters read keys through the answer, undefined
-     * without resolvers; nothing of a read survives the next one.
+     * false` continues the previous one, with its key resolvers and its
+     * schema, never the adapter's options, and is refused when parsed
+     * against another root schema (`key-resolver:continuation`). The
+     * sub-adapters read keys through the answer, undefined without
+     * resolvers; nothing of a read survives the next one.
      *
      * @internal
      */
@@ -116,14 +119,15 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         options: ExecuteOptions,
     ) : KeyResolverRegistry<SqlKeyContext, SqlKeyResolver> | undefined {
         const base = (options.clear === false ? this.readKeyResolverRegistry : undefined) ?? this.keyResolverRegistry;
-        const bound = base.forRead({
+        const read = base.bindRead({
             query,
             resolvers: options.keyResolvers,
             schema: this.options.schema,
             registry: this.options.registry,
         });
+        const bound = read.isEmpty() ? undefined : read;
 
-        this.readKeyResolverRegistry = bound;
+        this.readKeyResolverRegistry = read;
         this.relations.setKeyResolverRegistry(bound);
         this.fields.setKeyResolverRegistry(bound);
         this.filters.setKeyResolverRegistry(bound);

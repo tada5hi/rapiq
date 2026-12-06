@@ -26,9 +26,11 @@ export type ExecuteOptions<RESOLVER = SqlKeyResolver> = {
      * `true` (default) makes execute() self-contained and re-runnable;
      * pass `false` to accumulate across multiple execute() calls. A read
      * accumulating continues the previous one with its key resolvers
-     * (and its schema, for a query carrying none): its own
-     * `keyResolvers` add to them, so the keys the earlier reads claimed
-     * stay claimed.
+     * and its schema, which neither the schema its query carries nor the
+     * adapter's options replace: its own `keyResolvers` add to them, so
+     * the keys the earlier reads claimed stay claimed. One with key
+     * resolvers whose query was parsed against another root schema is
+     * refused (`featureUnsupported('key-resolver:continuation')`).
      */
     clear?: boolean,
 

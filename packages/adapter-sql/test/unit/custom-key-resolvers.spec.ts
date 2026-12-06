@@ -28,6 +28,7 @@ import {
     not,
     startsWith,
 } from '@rapiq/core';
+import { SimpleParser } from '@rapiq/parser-simple';
 import Database from 'better-sqlite3';
 import type {
     SqlKeyContext,
@@ -682,5 +683,32 @@ describe('custom key resolvers (sql)', () => {
         const output = adapter.execute(defineQuery({ fields: ['email'] }), { clear: false });
 
         expect(output.loads!.map((load) => load.names)).toEqual([['contact']]);
+    });
+
+    it('continues a parsed read with its schema, never the adapter\'s, and refuses one across roots', () => {
+        const { registry } = createCustomKeyResolverSchema('items');
+        const parser = new SimpleParser(registry);
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            schema: 'item',
+            registry,
+        });
+        const keyResolvers = { user: [new ComputedKeys(contactKeys)] };
+
+        adapter.execute(parser.parse({ fields: ['id', 'contact'] }, { schema: 'user' }), { keyResolvers });
+
+        expect(adapter.execute(defineQuery({ fields: ['email'] }), { clear: false }).loads!.map((load) => load.names))
+            .toEqual([['contact']]);
+
+        // a read without resolvers is continued alike.
+        adapter.execute(parser.parse({ fields: ['id'] }, { schema: 'user' }));
+
+        expect(adapter.execute(defineQuery({ fields: ['contact'] }), { clear: false, keyResolvers }).loads!.map((load) => load.names))
+            .toEqual([['contact']]);
+
+        // a server fault, not the request's: no issue trace.
+        expect(() => adapter.execute(parser.parse({ fields: ['id'] }, { schema: 'item' }), { clear: false }))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:continuation', issues: [] }));
     });
 });
