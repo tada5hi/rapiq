@@ -221,6 +221,8 @@ export class PrismaAdapter<
 
                 return typeof model !== 'undefined' && !!metadata.hasField && metadata.hasField(model, key.name);
             },
+            // the reference a remote key reads by default.
+            primaryKey: (path) => this.findPrimaryKey(path),
         });
 
         const empty = Object.values(this.keyResolverRegistry.resolvers).every((items) => items.length === 0);
