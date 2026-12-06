@@ -159,6 +159,23 @@ const temperature : TypeormKeyResolver = {
 };
 ```
 
+Hand it to the adapter and read through a runner, as with a factory's resolver:
+
+```typescript
+import { TypeormAdapter } from '@rapiq/adapter-typeorm';
+
+const adapter = new TypeormAdapter({
+    queryBuilder: dataSource.getRepository(User).createQueryBuilder('user'),
+    keyResolvers: [temperature],
+});
+
+// fetch, hydrate and the post-fetch pass in one call; the remote
+// service reads the users of the page only
+const [users, total] = await adapter.findManyAndCount(query);
+```
+
+The `findMany()` and `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run `hydrate` with the semantics below, then the post-fetch pass of the [field conditions](#hidden-keys-are-hidden-after-the-fetch), and return what the fieldset selects: a column selected only for a load or a condition is dropped again. The total counts the records the filters match before pagination. A failing read or mount rejects the call; a second call reads again.
+
 The loads of a record read run one after the other in plan order: a load reads for the parent ids its scope carries once every earlier load mounted, so one may correlate on a property an earlier one mounts, and a typeorm `hydrate` holds one connection at a time. A remote source answering several loads at once batches inside its own `fetch` (or `mount`). The keys appended to the selection only for the loads are put back for each mount and dropped again after it. A read or a mount failing fails the call and drops them as well (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); a failed prisma or drizzle `hydrate` also drops the relations of rows, and a retry puts both back and mounts only the loads that did not mount yet.
 
 A load reading no rows and requiring no column (a constant, say) still narrows its level when the fieldset names only its keys: `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` select the level's primary key for it and drop it after the loads (prisma and drizzle with a metadata answering `getPrimaryKey`; one naming none refuses the level with `key-load:primary-key`). `@rapiq/adapter-sql` knows no primary key and refuses such a level the same way: let the load require a column.
@@ -167,7 +184,7 @@ A resolver **without `filter`** serves keys no filter reads: a filter leaf on on
 
 A resolver claiming a key its records store themselves (a column, a relation) would serve it in the column's place. `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` look up every key a resolver without a `validate` hook claims, when the key is read, in the entity, model or table its scope reaches (on every relation path), and refuse a stored one with `key-resolver:overlap` (a 500: a configuration fault). `@rapiq/adapter-sql` and `@rapiq/adapter-memory` know no columns: keep a custom resolver's keys apart from them.
 
-The cross-adapter conformance specs (`test/unit/custom-key-resolvers*` of each adapter) implement these patterns, a remote flat key, a remote prefix map, a computed flat key, a computed prefix map and a constant key, on all five adapters.
+The cross-adapter conformance specs (`test/unit/custom-key-resolvers*` of each adapter) implement these patterns, a remote flat key, a remote prefix map, a computed flat key, a computed prefix map and a constant key, on all five adapters, and run them through the runners of the typeorm, prisma and drizzle adapters, with field conditions on the served keys and a page counted before pagination.
 
 ## The adapters
 
