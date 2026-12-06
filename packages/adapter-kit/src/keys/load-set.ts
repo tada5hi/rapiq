@@ -31,8 +31,10 @@ import type {
  * The merges up to a repeated one form a hydration round (`hydrate()`
  * is one): what two loads of a round mount onto one record adds up, a
  * later round replaces it. A merge failing (its rows rejecting, its
- * mount throwing or rejecting) leaves the load to merge in the same
- * round.
+ * mount throwing or rejecting) leaves the round as it was before that
+ * merge, a repeated load's included: the next merge of another load
+ * joins it, and the repeated load starts the next round again when it
+ * merges next.
  *
  * `items` are the plan's own items: `merge` takes one of them (from
  * `items` or from the plan) and refuses any other with
@@ -135,6 +137,16 @@ export class KeyLoadSet<
         this.assertItem(item);
         this.assertIdle();
 
+        // a failed merge leaves the round as it was.
+        const { merged, round } = this;
+        const fail = (error: unknown) => {
+            this.merged = merged;
+            this.round = round;
+            this.strip(records);
+
+            throw error;
+        };
+
         if (this.merged.has(item)) {
             this.startRound();
         }
@@ -153,9 +165,7 @@ export class KeyLoadSet<
                 round: this.round,
             });
         } catch (error) {
-            this.strip(records);
-
-            throw error;
+            return fail(error);
         }
 
         if (isPromiseLike(output)) {
@@ -170,9 +180,8 @@ export class KeyLoadSet<
                 },
                 (error: unknown) => {
                     this.mounting = false;
-                    this.strip(records);
 
-                    throw error;
+                    return fail(error);
                 },
             );
         }

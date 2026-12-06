@@ -200,6 +200,66 @@ describe('src/keys', () => {
             expect(Object.hasOwn(records[0]!, 'toString')).toBe(false);
         });
 
+        it('leaves the round as it was when a repeated merge fails, however it fails', async () => {
+            const observe = async (failure: 'rows' | 'throw' | 'rejection') => {
+                let failing = false;
+                const seen : boolean[] = [];
+                const set = new KeyLoadSet({
+                    items: [
+                        {
+                            load: { scope: '' },
+                            resolver: {
+                                mount: (entities, { round }) => {
+                                    if (failing && failure === 'throw') {
+                                        throw new Error('failed');
+                                    }
+
+                                    if (failing && failure === 'rejection') {
+                                        return Promise.reject(new Error('failed'));
+                                    }
+
+                                    entities.forEach((entity) => round!.add(entity));
+
+                                    return undefined;
+                                },
+                            },
+                        },
+                        {
+                            load: { scope: '' },
+                            resolver: {
+                                mount: (entities, { round }) => {
+                                    seen.push(...entities.map((entity) => round!.has(entity)));
+                                },
+                            },
+                        },
+                    ],
+                    appended: [],
+                });
+                const [first, second] = set.items as [Item, Item];
+                const records : ObjectLiteral[] = [{ id: 1 }];
+
+                set.merge(records, first, []);
+
+                // the first load again: its rows reject, or its mount fails.
+                failing = true;
+
+                await expect(async () => set.merge(
+                    records,
+                    first,
+                    failure === 'rows' ? Promise.reject(new Error('failed')) : [],
+                )).rejects.toThrow('failed');
+
+                set.merge(records, second, []);
+
+                return seen;
+            };
+
+            // the second load merges in the round of the first one's last merge.
+            expect(await observe('rows')).toEqual([true]);
+            expect(await observe('throw')).toEqual([true]);
+            expect(await observe('rejection')).toEqual([true]);
+        });
+
         it('keeps an appended key on a shared record a selecting scope reaches, across repeated merges', () => {
             // `shared` is a root record (which selected `id`) and the
             // user of another root record (whose selection appended it).
