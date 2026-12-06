@@ -11,6 +11,8 @@ import {
     Field,
     Fields,
     Query,
+    Relation,
+    Relations,
     Sort,
     Sorts,
     defineQuery,
@@ -21,6 +23,7 @@ import { TypeormAdapter, keyTableResolver } from '../../src';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
 import { createDataSource } from '../data/factory';
+import { createRealmSeed } from '../data/seeder/realm';
 import { createUserSeed } from '../data/seeder/user';
 
 /**
@@ -36,6 +39,9 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
         await dataSource.synchronize();
 
         const [caleb] = await createUserSeed(dataSource);
+        const [master] = await createRealmSeed(dataSource);
+
+        await dataSource.getRepository(User).update(caleb.id, { realm_id: master.id });
 
         const attributes = dataSource.getRepository(UserAttribute);
 
@@ -109,6 +115,52 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
         const [users] = await createAdapter().findManyAndCount(buildConditionQuery());
 
         expect(users[0]).not.toHaveProperty('email');
+    });
+
+    // the keys an entity carries a value for
+    const keysOf = (record: object) => Object.entries(record)
+        .filter(([, value]) => typeof value !== 'undefined')
+        .map(([key]) => key)
+        .sort();
+
+    it('should remove a column selected only as a condition operand', async () => {
+        const users = await createAdapter().findMany(buildConditionQuery());
+
+        expect(keysOf(users[0]!)).toEqual([]);
+        expect(keysOf(users[1]!)).toEqual(['email']);
+    });
+
+    it('should keep a requested column a condition reads', async () => {
+        const users = await createAdapter().findMany(new Query({
+            fields: new Fields([new Field('age'), new Field('email', undefined, eq('age', 60))]),
+            sorts: new Sorts([new Sort('age')]),
+        }));
+
+        expect(users.map((user) => user.age)).toEqual([18, 60]);
+    });
+
+    it('should remove a relation joined only for a condition operand', async () => {
+        const users = await createAdapter().findMany(new Query({
+            fields: new Fields([new Field('id'), new Field('email', undefined, eq('realm.name', 'master'))]),
+            sorts: new Sorts([new Sort('age')]),
+        }));
+
+        expect(users[0]!.email).toBe('caleb.barrows@gmail.com');
+        expect(users.map(keysOf)).toEqual([['email', 'id'], ['id']]);
+    });
+
+    it('should remove an operand column of an included relation', async () => {
+        const users = await createAdapter().findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('realm.id'),
+                new Field('email', undefined, eq('realm.name', 'master')),
+            ]),
+            relations: new Relations([new Relation('realm')]),
+            sorts: new Sorts([new Sort('age')]),
+        }));
+
+        expect(keysOf(users[0]!.realm)).toEqual(['id']);
     });
 
     it('should refuse a grouped query', async () => {

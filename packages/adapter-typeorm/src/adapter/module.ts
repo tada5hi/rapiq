@@ -13,7 +13,7 @@ import {
     hasFieldConditions,
     isGroupedQuery,
 } from '@rapiq/core';
-import { KeyLoadSet, KeyResolverRegistry } from '@rapiq/adapter-kit';
+import { KeyLoadSet, KeyResolverRegistry, removeRecordKeys } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
@@ -180,6 +180,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                 offset: this.pagination.offset,
             },
             hydrate: this.buildHydrate(),
+            operands: hasFieldConditions(query.fields) ? this.fields.getOperandKeys() : [],
         };
     }
 
@@ -199,10 +200,10 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         query: IQuery,
         options: ExecuteOptions = {},
     ) : Promise<T[]> {
-        const { hydrate } = this.execute(query, options);
+        const output = this.execute(query, options);
         const entities = await this.queryBuilder.getMany();
 
-        return this.complete<T>(query, entities, hydrate, options);
+        return this.complete<T>(query, entities, output, options);
     }
 
     /**
@@ -214,30 +215,35 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         query: IQuery,
         options: ExecuteOptions = {},
     ) : Promise<[T[], number]> {
-        const { hydrate } = this.execute(query, options);
+        const output = this.execute(query, options);
         const [entities, total] = await this.queryBuilder.getManyAndCount();
 
-        return [await this.complete<T>(query, entities, hydrate, options), total];
+        return [await this.complete<T>(query, entities, output, options), total];
     }
 
     /**
-     * Mount the keys of the key resolvers, then hide what the field
-     * conditions deny.
+     * Mount the keys of the key resolvers, hide what the field conditions
+     * deny, then remove the columns selected only as their operands.
+     *
+     * @internal
      */
-    /** @internal */
     protected async complete<T extends ObjectLiteral>(
         query: IQuery,
         entities: T[],
-        hydrate: TypeormAdapterOutput['hydrate'],
+        output: TypeormAdapterOutput,
         options: ExecuteOptions,
     ) : Promise<T[]> {
-        await hydrate(entities);
+        await output.hydrate(entities);
 
         if (!hasFieldConditions(query.fields)) {
             return entities;
         }
 
-        return applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
+        const records = applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
+
+        removeRecordKeys(records, output.operands);
+
+        return records;
     }
 
     /**
