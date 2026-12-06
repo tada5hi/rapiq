@@ -37,7 +37,7 @@ defineQuery<User>({ ... })            the caller builds a typed query     chapte
 codec.decode(req.query, { schema })   validated against the contract      chapter 3
         │                             (chapter 5 swaps in a mongo parser)
         ▼
-adapter.execute(query)                your backend runs it                chapters 3, 4, 6
+adapter.findManyAndCount(query)       your backend runs it                chapters 3, 4, 6
 ```
 
 ## The chapters

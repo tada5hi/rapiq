@@ -13,7 +13,7 @@ src/
 └── routes/users.ts  # the only file this chapter touches
 ```
 
-Both adapters are **pure serializers**: `execute(query)` returns a plain value (a `findMany` argument object for Prisma, a relational query config for Drizzle) instead of mutating a builder. That flips two habits from the TypeORM route:
+Both adapters are **serializers**: `execute(query)` returns a plain value (a `findMany` argument object for Prisma, a relational query config for Drizzle) instead of mutating a builder. Bound to the model or table they read (`model: prisma.user`, `query: db.query.users`), they also run it: `findManyAndCount(query)` is the same whole read as on TypeORM. That flips two habits from the TypeORM route:
 
 - the adapter is **stateless**: construct one instance per model/table and share it across requests, instead of one per request;
 - a serializer does not inspect your database or entities, so the model facts arrive as options: `metadata` and `provider` are **required**.
@@ -34,6 +34,7 @@ import { prisma } from '../prisma';
 // included), so deriving it only works on 6.x classic builds.
 // See the metadata note below.
 const adapter = new PrismaAdapter<Prisma.UserFindManyArgs>({
+    model: prisma.user,  // binds the runners
     provider: 'postgresql',
     metadata: defineMetadata({
         models: [
@@ -65,20 +66,15 @@ export async function getUsers(req: Request, res: Response) {
         return res.status(400).json({ error: 'Invalid query input.' });
     }
 
-    const { args, pagination } = adapter.execute(query);
-
-    const [data, total] = await Promise.all([
-        prisma.user.findMany(args),
-        // filters, but never the page window: the pre-pagination total
-        prisma.user.count({ where: args.where }),
-    ]);
+    // the page, and the total before pagination
+    const [data, total] = await adapter.findManyAndCount(query);
 
     return res.json({
         data,
         meta: {
             total,
-            limit: pagination.limit,
-            offset: pagination.offset,
+            limit: query.pagination.limit,
+            offset: query.pagination.offset,
         },
     });
 }
@@ -88,8 +84,8 @@ The decode half, the `meta` envelope and the [error middleware](/guide/recipes/e
 
 `metadata` answers four questions (is a path a relation, is it to-many, can the column hold null, does it hold strings), and each one changes what a *valid* Prisma filter looks like, so the adapter refuses to run without it. `provider` decides whether `mode: 'insensitive'` may be emitted for the case-insensitive default. Both are required **by design**: a wrong guess would be a runtime validation error, not graceful degradation. Details: [model metadata](/packages/adapter-prisma#model-metadata) and [case sensitivity](/packages/adapter-prisma#case-sensitivity).
 
-::: tip Model-bound runners
-Constructed with a model delegate instead (`new PrismaAdapter({ model: prisma.user, metadata })`), the adapter can also run what it serialized: `adapter.findMany(query)` and `adapter.count(query)`. See [running the query](/packages/adapter-prisma#running-the-query).
+::: tip Your own call
+`findManyAndCount` runs `findMany` and `count` on the bound model, mounts the keys of the [key resolvers](/guide/key-resolvers) and applies the [field conditions](/guide/fields#row-scoped-fields). For a call it does not make, `adapter.execute(query)` returns the `args` plus `hydrate`, and the post-fetch pass is then yours; see [running the query](/packages/adapter-prisma#running-the-query).
 :::
 
 ## The endpoint on Drizzle
@@ -105,6 +101,7 @@ import { db } from '../db';
 
 // stateless: one instance per table, shared across requests
 const adapter = new DrizzleAdapter({
+    query: db.query.users,  // binds the runners
     provider: 'pg',
     metadata: defineMetadata({
         users: {
@@ -134,34 +131,21 @@ export async function getUsers(req: Request, res: Response) {
         return res.status(400).json({ error: 'Invalid query input.' });
     }
 
-    const { config, pagination } = adapter.execute(query);
-
-    const data = await db.query.users.findMany(config);
-
-    // the relational API ships no count runner: reuse the produced
-    // where for an id-only query. An unsatisfiable filter surfaces
-    // as `limit: 0`, never in the where; the pagination echo tells
-    // it apart from a client-sent page[limit]=0, which still counts.
-    const impossible = config.limit === 0 && pagination.limit !== 0;
-    const total = impossible
-        ? 0
-        : (await db.query.users.findMany({
-            where: config.where,
-            columns: { id: true },
-        })).length;
+    // the page, and the total before pagination
+    const [data, total] = await adapter.findManyAndCount(query);
 
     return res.json({
         data,
         meta: {
             total,
-            limit: pagination.limit,
-            offset: pagination.offset,
+            limit: query.pagination.limit,
+            offset: query.pagination.offset,
         },
     });
 }
 ```
 
-Same story: only the execute layer moved. `provider` and `metadata` are required here for the same reason as on Prisma; the drizzle facts decide the shape of a *correct* filter object (relation presence tests, complement null arms, `ilike` folding). Details: [table metadata](/packages/adapter-drizzle#table-metadata) and [case sensitivity](/packages/adapter-drizzle#case-sensitivity).
+Same story: only the execute layer moved. The relational queries have no count, so the total is a second `findMany` of the same `where` selecting one `count(*)` extra ([details](/packages/adapter-drizzle#running-the-query)). `provider` and `metadata` are required here for the same reason as on Prisma; the drizzle facts decide the shape of a *correct* filter object (relation presence tests, complement null arms, `ilike` folding). Details: [table metadata](/packages/adapter-drizzle#table-metadata) and [case sensitivity](/packages/adapter-drizzle#case-sensitivity).
 
 ## The contract did not move
 
@@ -180,14 +164,14 @@ And the semantics move with the query, not with the backend: null-inclusive comp
 Both adapters take a `base` option: an application-owned baseline that the client's conditions are conjoined with, never substituted for:
 
 ```typescript
-const { args } = adapter.execute(query, {
+const [data, total] = await adapter.findManyAndCount(query, {
     base: { where: { realm_id: req.actor.realmId } },
 });
 
 // where: { AND: [ { realm_id: ... }, { ...client filters } ] }
 ```
 
-The Drizzle form is identical with `config` in place of `args`. [Authorization & Scoping](/guide/recipes/authorization) treats scoping in depth.
+The Drizzle form is identical, and `execute(query, { base })` takes the same option. [Authorization & Scoping](/guide/recipes/authorization) treats scoping in depth.
 
 ## What changed
 
@@ -196,7 +180,7 @@ The Drizzle form is identical with `config` in place of `args`. [Authorization &
 | Adapter lifetime | per request, bound to a builder | one stateless instance, shared |
 | Output | mutates the query builder | a plain args / config value |
 | Model facts | read from entity metadata | `metadata` + `provider`, required options |
-| Total for `meta` | `getManyAndCount()` | `prisma.user.count()` / an id-only second query |
+| Total for `meta` | `findManyAndCount()` on the builder | `findManyAndCount()` on the bound model / table query |
 
 What did **not** change: `schema.ts`, `codec.ts`, the wire format, the decode-then-400 route shape, and the `meta` envelope.
 

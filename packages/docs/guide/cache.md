@@ -86,7 +86,7 @@ const roles = await rememberQuery(cache, {
     schema: 'role',
     registry,
     caseSensitive: ['id', 'realmId'],
-}, () => adapter.execute(query, { caseSensitive: ['id', 'realmId'] }));
+}, () => adapter.findMany(query, { caseSensitive: ['id', 'realmId'] }));
 ```
 
 `rememberQuery` decides whether the query may be shared (`isCacheable`), then hands the read to `TaggedCache.remember` with a tag derivation over the hydrated result.

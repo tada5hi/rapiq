@@ -28,16 +28,16 @@ export class UsersController {
 
         // adapter & builder are per-request; the config object is shared
         const adapter = new TypeormAdapter({ ...adapterConfig, queryBuilder });
-        const { pagination } = adapter.execute(query);
 
-        const [data, total] = await queryBuilder.getManyAndCount();
+        const [data, total] = await adapter.findManyAndCount(query);
+        const { limit, offset } = query.pagination;
 
         return {
             data,
             meta: {
-                total, 
-                limit: pagination.limit, 
-                offset: pagination.offset, 
+                total,
+                limit,
+                offset,
             },
         };
     }

@@ -97,7 +97,7 @@ import { User } from '../entities';
 const adapterConfig = { relations: { joinAndSelect: true } };
 
 export async function getUsers(req: Request, res: Response) {
-    // a client error thrown here or by adapter.execute() reaches the
+    // a client error thrown here or by the adapter reaches the
     // error middleware and becomes a 400
     const query = codec.decode(req.query, { schema: 'user' });
     if (!query) {
@@ -108,20 +108,22 @@ export async function getUsers(req: Request, res: Response) {
 
     // adapter & builder are per-request; the config object is shared
     const adapter = new TypeormAdapter({ ...adapterConfig, queryBuilder });
-    const { pagination } = adapter.execute(query);
 
-    const [entities, total] = await queryBuilder.getManyAndCount();
+    // applies the query, fetches, loads served keys, applies field conditions
+    const [entities, total] = await adapter.findManyAndCount(query);
 
     return res.json({
         data: entities,
         meta: {
             total,
-            limit: pagination.limit,
-            offset: pagination.offset,
+            limit: query.pagination.limit,
+            offset: query.pagination.offset,
         },
     });
 }
 ```
+
+`findManyAndCount` is the whole read. For a fetch of your own (raw rows, a stream, more conditions on the builder), `adapter.execute(query)` applies the query and returns `hydrate`; see [executing queries](/guide/executing-queries).
 
 ## What clients can now do
 

@@ -48,8 +48,8 @@ if (!query) {
     return res.status(400).end();
 }
 
-new TypeormAdapter({ queryBuilder }).execute(query);
-const [entities, total] = await queryBuilder.getManyAndCount();
+const [entities, total] = await new TypeormAdapter({ queryBuilder })
+    .findManyAndCount(query);
 ```
 
 Everything a client sends is constrained before it reaches the database. Most parameters follow the schema's drop-vs-throw policy; expression filters reject contract violations precisely.
