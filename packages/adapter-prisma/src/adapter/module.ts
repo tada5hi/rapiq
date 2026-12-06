@@ -33,7 +33,7 @@ import type { IMetadata } from '../metadata';
 import { defineMetadata, resolveDelegateClient, resolveModelName } from '../metadata';
 import type { ProviderOptions } from '../provider';
 import { resolveClientProvider, resolveProviderOptions } from '../provider';
-import { buildSelection, collectOperandKeys } from './fields';
+import { buildSelection, collectOperandKeys, requireBaselineFields } from './fields';
 import { mergeArgs } from './merge';
 import { collectRelationPaths } from './relations';
 import { buildOrderBy } from './sort';
@@ -331,6 +331,16 @@ export class PrismaAdapter<
         }
 
         const args = base ? mergeArgs(base, produced) : produced;
+
+        if (base) {
+            const required = loads
+                .filter(({ load }) => load.scope.length === 0)
+                .flatMap(({ load }) => load.requires || []);
+
+            for (const key of requireBaselineFields(args, required)) {
+                appended.push({ scope: '', key });
+            }
+        }
 
         if (filters.impossible) {
             // `{ OR: [] }` is prisma's `1 = 0`, but only at the ROOT;

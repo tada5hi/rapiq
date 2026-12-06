@@ -5,15 +5,21 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IFields, ScopedKey } from '@rapiq/core';
+import type { IFields, ObjectLiteral, ScopedKey } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,
     collectConditionFields,
+    isObject,
     isPropertySet,
     toIssuePath,
 } from '@rapiq/core';
-import type { Selection, SelectionKeys, SelectionNode } from './types';
+import type {
+    Args,
+    Selection,
+    SelectionKeys,
+    SelectionNode,
+} from './types';
 
 function createNode(path = '') : SelectionNode {
     return {
@@ -282,6 +288,34 @@ export function buildSelection(
     }
 
     return {};
+}
+
+/**
+ * Make the root of the merged `args` hold the fields `keys` its loads
+ * require where the caller's base narrows it and the query left it to
+ * the base (no fieldset): a `select` gains them, an `omit` stops
+ * omitting them. A root the query narrows carries them already (see
+ * `buildSelection()`), a root read whole every field, and a field the
+ * base selects itself is no addition. Answers the fields added for the
+ * loads alone. The base's own objects are never changed.
+ */
+export function requireBaselineFields(args: Args, keys: string[]) : string[] {
+    const level = args as ObjectLiteral;
+    const added : string[] = [];
+
+    for (const key of keys) {
+        if (isObject(level.select)) {
+            if (!isPropertySet(level.select, key) || !level.select[key]) {
+                level.select = { ...level.select, [key]: true };
+                added.push(key);
+            }
+        } else if (isObject(level.omit) && isPropertySet(level.omit, key) && level.omit[key]) {
+            level.omit = { ...level.omit, [key]: false };
+            added.push(key);
+        }
+    }
+
+    return added;
 }
 
 function levelEntries(level: unknown) : Record<string, unknown> | undefined {

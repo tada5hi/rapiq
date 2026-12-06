@@ -14,7 +14,12 @@ import {
     toIssuePath,
 } from '@rapiq/core';
 import type { IMetadata } from '../metadata';
-import type { Selection, SelectionKeys, SelectionNode } from './types';
+import type {
+    FindManyConfig,
+    Selection,
+    SelectionKeys,
+    SelectionNode,
+} from './types';
 
 function createNode(path = '') : SelectionNode {
     return {
@@ -355,6 +360,54 @@ export function extendSelection(level: unknown, extra: unknown) : unknown {
     }
 
     return output;
+}
+
+/**
+ * Make the root of the merged `config` hold the columns `keys` its loads
+ * require where the caller's base narrows it with `columns` and the
+ * query left it to the base (no fieldset): `columns` selecting some
+ * gains them, `columns` excluding some (`false` entries only) stops
+ * excluding them. A root the query narrows carries them already (see
+ * `buildSelection()`), a root read whole every column, and a column the
+ * base selects itself is no addition. Answers the columns added for the
+ * loads alone. The base's own objects are never changed.
+ */
+export function requireBaselineColumns(config: FindManyConfig, keys: string[]) : string[] {
+    const added : string[] = [];
+
+    for (const key of keys) {
+        const { columns } = config;
+
+        if (!isLevel(columns)) {
+            break;
+        }
+
+        const values = Object.values(columns);
+        const own = isPropertySet(columns, key);
+
+        // drizzle reads `{}` as no column at all, and `false` entries
+        // as exclusions only while no entry is `true`.
+        if (values.length === 0 || values.includes(true)) {
+            if (!own || columns[key] !== true) {
+                config.columns = { ...columns, [key]: true };
+                added.push(key);
+            }
+        } else if (own && columns[key] === false) {
+            const rest = { ...columns };
+
+            delete rest[key];
+
+            if (Object.keys(rest).length > 0) {
+                config.columns = rest;
+            } else {
+                delete config.columns;
+            }
+
+            added.push(key);
+        }
+    }
+
+    return added;
 }
 
 /**

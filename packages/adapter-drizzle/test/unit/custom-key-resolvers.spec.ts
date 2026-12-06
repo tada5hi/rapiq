@@ -20,6 +20,7 @@ import type {
     DrizzleKeyLoad,
     DrizzleKeyLoaded,
     DrizzleKeyResolver,
+    FindManyConfig,
 } from '../../src';
 import { DrizzleAdapter, defineMetadata } from '../../src';
 import { createKeyValueEngine, keyValueDatamodel } from '../data/key-value';
@@ -280,6 +281,40 @@ describe('custom key resolvers (drizzle)', () => {
 
         expect(adapter.execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.temperature', 'user.display'] })).config)
             .toMatchObject({ columns: { id: true }, with: { user: { columns: { id: true, email: true } } } });
+    });
+
+    it('adds the columns a load requires to a root the caller\'s base narrows, without a fieldset', async () => {
+        const read = async (base: FindManyConfig) => {
+            const { config, hydrate } = createAdapter('users', createKeyResolvers(createWeatherService()))
+                .execute(buildCustomKeyResolverQuery({}), { base });
+            const records = await (engine.query.users.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
+
+            await hydrate(records);
+
+            return projectCustomKeyRecords(records, 'users');
+        };
+        // the closed set of the root: every flat name.
+        const keys = (user: { id: number, email: string }) => ({
+            temperature: temperatureOf(user.id),
+            contact: contactOf(user.email),
+            revision: REVISION,
+        });
+
+        expect(await read({ columns: { id: true } }))
+            .toEqual(customKeyResolverData.users.map((user) => ({ id: user.id, ...keys(user) })));
+        // a column the base selects itself stays.
+        expect(await read({ columns: { id: true, email: true } }))
+            .toEqual(customKeyResolverData.users.map((user) => ({
+                id: user.id,
+                email: user.email,
+                ...keys(user),
+            })));
+        // an exclusive base stops excluding it, and every other column stays.
+        expect(await read({ columns: { email: false } })).toEqual(customKeyResolverData.users.map((user) => ({
+            id: user.id,
+            realm_id: user.realm_id,
+            ...keys(user),
+        })));
     });
 
     it('keeps every column of a relation picked whole next to a key of it', async () => {

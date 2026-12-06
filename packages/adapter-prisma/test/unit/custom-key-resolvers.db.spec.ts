@@ -346,6 +346,39 @@ describe('custom key resolvers (prisma)', () => {
         expect(records[0]).toEqual({ email: '1@example.com', temperature: temperatureOf(1) });
     });
 
+    it('adds the fields a load requires to a root the caller\'s base narrows, without a fieldset', async () => {
+        const read = async (base: Record<string, any>) => {
+            const { args, hydrate } = createAdapter('users', createKeyResolvers(createWeatherService()))
+                .execute(buildCustomKeyResolverQuery({}), { base });
+            const records = await (database.client.user.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(args);
+
+            await hydrate(records);
+
+            return projectCustomKeyRecords(records, 'users', IGNORE);
+        };
+        // the closed set of the root: every flat name.
+        const keys = (user: { id: number, email: string }) => ({
+            temperature: temperatureOf(user.id),
+            contact: contactOf(user.email),
+            revision: REVISION,
+        });
+
+        expect(await read({ select: { id: true } }))
+            .toEqual(customKeyResolverData.users.map((user) => ({ id: user.id, ...keys(user) })));
+        // a field the base selects itself stays.
+        expect(await read({ select: { id: true, email: true } }))
+            .toEqual(customKeyResolverData.users.map((user) => ({
+                id: user.id,
+                email: user.email,
+                ...keys(user),
+            })));
+        expect(await read({ omit: { email: true } })).toEqual(customKeyResolverData.users.map((user) => ({
+            id: user.id,
+            realm_id: user.realm_id,
+            ...keys(user),
+        })));
+    });
+
     it('keeps every field of a relation picked whole next to a key of it', async () => {
         const read = async (adapter: PrismaAdapter, fields: string[]) => {
             const { args, hydrate } = adapter.execute(buildCustomKeyResolverQuery({ fields }));

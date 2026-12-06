@@ -25,7 +25,12 @@ import {
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
 import { isColumnSelected, isRelationSelected } from '../keys';
 import { resolveProviderOptions } from '../provider';
-import { buildSelection, collectOperandKeys, extendSelection } from './fields';
+import {
+    buildSelection,
+    collectOperandKeys,
+    extendSelection,
+    requireBaselineColumns,
+} from './fields';
 import { mergeConfig } from './merge';
 import { collectRelationPaths } from './relations';
 import { buildOrderBy } from './sort';
@@ -261,6 +266,16 @@ export class DrizzleAdapter<
             config = extendSelection(mergeConfig(base, { ...produced, ...plain }), selection) as FindManyConfig;
         } else {
             config = mergeConfig(base, { ...produced, ...selection });
+        }
+
+        if (base) {
+            const required = loads
+                .filter(({ load }) => load.scope.length === 0)
+                .flatMap(({ load }) => load.requires || []);
+
+            for (const key of requireBaselineColumns(config, required)) {
+                appended.push({ scope: '', key });
+            }
         }
 
         if (filters.impossible) {
