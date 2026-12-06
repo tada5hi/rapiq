@@ -440,20 +440,20 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     // -----------------------------------------------------
 
     /**
-     * Leave the name of the schema the query was parsed against on it (in
-     * memory only), so an adapter reads the schema of each relation
-     * path's records through this parser's registry: a key resolver
-     * serves the keys of a schema wherever the query reaches its records.
-     * A schema without a name leaves none, so the adapter's own options
-     * apply.
+     * Leave the schema the query was parsed against on it (in memory
+     * only), the very schema object, registered or not, with this
+     * parser's registry: an adapter maps the relations of the query
+     * through it, as the parse did, so a key resolver serves the keys of
+     * a schema wherever the query reaches its records
+     * (`querySchemaLookup()`). A parse without a schema leaves none.
      *
      * @internal
      */
     protected stampSchema(query: Query, options: ParseQueryOptions<any>) : Query {
-        const name = typeof options.schema === 'string' ? options.schema : options.schema?.name;
+        const schema = options.schema ? this.registry.get(options.schema) : undefined;
 
-        if (name) {
-            stampQuerySchema(query, { schema: name, registry: this.registry });
+        if (schema) {
+            stampQuerySchema(query, { schema, registry: this.registry });
         }
 
         return query;

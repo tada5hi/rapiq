@@ -14,7 +14,13 @@ import type {
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import { defineKeyResolvers, defineQuery } from '@rapiq/core';
+import {
+    SchemaRegistry,
+    defineKeyResolvers,
+    defineQuery,
+    defineSchema,
+} from '@rapiq/core';
+import { SimpleParser } from '@rapiq/parser-simple';
 import type {
     MemoryKeyFragment,
     MemoryKeyLoad,
@@ -346,5 +352,28 @@ describe('custom key resolvers (memory)', () => {
             .toEqual({ id: 1, user: { contact: contactOf('1@example.com') } });
         // an empty map registers no resolver: a property of the user.
         expect(applyQuery(query, records, { keyResolvers: {} }).data[0]).toEqual({ id: 1, user: {} });
+    });
+
+    it('maps the relations of a parsed query through the schema object it was parsed against', () => {
+        const registry = new SchemaRegistry();
+
+        // the registered `item` maps no `author`.
+        registry.add(defineSchema({ name: 'item' }));
+        registry.add(defineSchema({ name: 'user' }));
+
+        const parser = new SimpleParser(registry);
+        const keyResolvers = { user: [new ComputedKeys(contactKeys)] };
+        const records = [{ id: 1, author: { email: '1@example.com' } }];
+        const input = { fields: ['id', 'author.contact'] };
+
+        // a named schema object, registered under its name or not.
+        expect(applyQuery(parser.parse(input, { schema: defineSchema({ name: 'item', schemaMapping: { author: 'user' } }) }), records, {
+            keyResolvers,
+            schema: 'item',
+            registry,
+        }).data).toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
+        // one without a name maps the relations alike.
+        expect(applyQuery(parser.parse(input, { schema: defineSchema({ schemaMapping: { author: 'user' } }) }), records, { keyResolvers }).data)
+            .toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
     });
 });

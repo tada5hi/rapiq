@@ -154,7 +154,7 @@ describe('src/keys/resolver-registry', () => {
             const query = new Query();
 
             // the stamp a parse against the schema `user` leaves.
-            Object.defineProperty(query, Symbol.for('@rapiq/core/query-schema'), { value: { schema: 'user', registry } });
+            Object.defineProperty(query, Symbol.for('@rapiq/core/query-schema'), { value: { schema: registry.get('user'), registry } });
 
             const read = new KeyResolverRegistry({ user: [claim('locale')] }, base).forRead({ query, schema: 'item' })!;
 

@@ -6,7 +6,7 @@
  */
 
 import type { IQuery } from '../parameter';
-import type { SchemaRegistry } from '../schema';
+import type { Schema, SchemaRegistry } from '../schema';
 import { toIssuePath } from '../utils';
 import type { QuerySchemaStamp } from './types';
 
@@ -32,7 +32,7 @@ export function stampQuerySchema(query: IQuery, stamp: QuerySchemaStamp) : void 
 
 /**
  * The schema a query was parsed against, undefined for a query built by
- * hand or parsed without a named schema.
+ * hand or parsed without a schema.
  *
  * @internal
  */
@@ -42,28 +42,42 @@ export function readQuerySchemaStamp(query: IQuery) : QuerySchemaStamp | undefin
 
 /**
  * The name of the schema of the records each relation path of a query
- * reaches (`''` for the root): the schema the query was parsed against,
- * else `fallback`, an adapter's own `schema` and `registry` options for
- * a query built by hand; undefined without either (no schema
- * information). The relations are walked through the registry the way
- * a parse resolves them (a relation maps to the schema its
- * `schemaMapping` names, else to the schema of its own name); a path
- * whose records have no schema answers undefined, and without a
- * registry only the root has one.
+ * reaches (`''` for the root), undefined for records without one.
+ *
+ * The schema the query was parsed against wins: its relations map
+ * through that very schema object (its `schemaMapping`, registered or
+ * not), the related schemas resolve by name through the parser's
+ * registry, and its name names the root. A query parsed against a
+ * schema without a name takes the name of the root from
+ * `fallback.schema`, else its root has no schema.
+ *
+ * `fallback`, an adapter's own `schema` and `registry` options, serves a
+ * query built by hand: the schema of that name in the registry maps the
+ * relations, and without a registry only the root has a schema. The
+ * relations are walked the way a parse resolves them (a relation maps to
+ * the schema its `schemaMapping` names, else to the schema of its own
+ * name). Undefined without any schema information: no parse, no
+ * `fallback.schema`.
  */
 export function querySchemaLookup(
     query: IQuery | undefined,
     fallback: { schema?: string, registry?: SchemaRegistry } = {},
 ) : ((path: string) => string | undefined) | undefined {
     const stamp = query ? readQuerySchemaStamp(query) : undefined;
-    const name = stamp ? stamp.schema : fallback.schema;
 
-    if (!name) {
+    if (!stamp && !fallback.schema) {
         return undefined;
     }
 
+    const name = (stamp ? stamp.schema.name : undefined) || fallback.schema || undefined;
     const registry = stamp ? stamp.registry : fallback.registry;
-    const root = registry ? registry.get(name) : undefined;
+    let root : Schema<any> | undefined;
+
+    if (stamp) {
+        root = stamp.schema;
+    } else if (registry && name) {
+        root = registry.get(name);
+    }
 
     return (path) => {
         if (path.length === 0) {

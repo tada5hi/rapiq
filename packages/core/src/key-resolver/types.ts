@@ -6,7 +6,7 @@
  */
 
 import type { ConditionPlan, ICondition } from '../parameter';
-import type { SchemaRegistry } from '../schema';
+import type { Schema, SchemaRegistry } from '../schema';
 import type { MaybeAsync, ObjectLiteral } from '../types';
 
 /**
@@ -202,12 +202,14 @@ export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = {
 };
 
 /**
- * The schema a query was parsed against: the name of the schema of its
- * root records and the registry its relations resolve through.
+ * The schema a query was parsed against: the schema object of its root
+ * records, registered or not (its name, if it has one, names their
+ * schema; its `schemaMapping` maps their relations), and the registry
+ * the related schemas resolve through.
  *
  * @internal
  */
 export type QuerySchemaStamp = {
-    schema: string,
-    registry?: SchemaRegistry,
+    schema: Schema<any>,
+    registry: SchemaRegistry,
 };

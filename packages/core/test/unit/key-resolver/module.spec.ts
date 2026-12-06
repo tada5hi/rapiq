@@ -380,21 +380,52 @@ describe('src/key-resolver', () => {
         it('reads the schema a query was parsed against before the fallback', () => {
             const query = new Query();
 
-            stampQuerySchema(query, { schema: 'user', registry });
+            stampQuerySchema(query, { schema: registry.get('user')!, registry });
 
-            expect(querySchemaLookup(query, { schema: 'item' })!('')).toEqual('user');
+            expect(querySchemaLookup(query, { schema: 'item', registry })!('')).toEqual('user');
             expect(querySchemaLookup(query)!('')).toEqual('user');
+        });
+
+        it('maps the relations of a parsed query through the schema object it was parsed against', () => {
+            const query = new Query();
+
+            // not registered, and the registered `item` maps no `author`.
+            stampQuerySchema(query, { schema: defineSchema({ name: 'item', schemaMapping: { author: 'user' } }), registry });
+
+            const schemaOf = querySchemaLookup(query, { schema: 'item', registry })!;
+
+            expect(schemaOf('')).toEqual('item');
+            expect(schemaOf('author')).toEqual('user');
+            // past the root, the related schemas resolve by name.
+            expect(schemaOf('author.realm.members')).toEqual('user');
+            expect(schemaOf('owner')).toBeUndefined();
+        });
+
+        it('names the root of a query parsed against a schema without a name by the fallback alone', () => {
+            const query = new Query();
+
+            stampQuerySchema(query, { schema: defineSchema({ schemaMapping: { author: 'user' } }), registry });
+
+            const schemaOf = querySchemaLookup(query)!;
+
+            // the root has no schema, its relations still map.
+            expect(schemaOf('')).toBeUndefined();
+            expect(schemaOf('author')).toEqual('user');
+            // the fallback names the root, the parse's schema its relations.
+            expect(querySchemaLookup(query, { schema: 'item', registry })!('')).toEqual('item');
+            expect(querySchemaLookup(query, { schema: 'item', registry })!('author')).toEqual('user');
         });
 
         it('carries the schema of the left query through a merge, else of the right one', () => {
             const left = new Query();
             const right = new Query();
+            const item = defineSchema({ name: 'item', schemaMapping: { author: 'user' } });
 
-            stampQuerySchema(right, { schema: 'item', registry });
+            stampQuerySchema(right, { schema: item, registry });
 
-            expect(querySchemaLookup(mergeQueries(left, right))!('')).toEqual('item');
+            expect(querySchemaLookup(mergeQueries(left, right))!('author')).toEqual('user');
 
-            stampQuerySchema(left, { schema: 'user', registry });
+            stampQuerySchema(left, { schema: registry.get('user')!, registry });
 
             expect(querySchemaLookup(mergeQueries(left, right))!('')).toEqual('user');
             expect(querySchemaLookup(mergeQueries(new Query(), new Query()))).toBeUndefined();
