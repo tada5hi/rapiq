@@ -10,22 +10,26 @@ import type {
     IQuery,
     KeyClaim,
     KeyResolverMap,
-    KeySchemaSource, 
-    ResolvedKey, 
+    ResolvedKey,
+    SchemaRegistry,
 } from '@rapiq/core';
 import {
     AdapterError,
-    createSchemaLookup,
-    readQuerySchema,
+    isObject,
+    querySchemaLookup,
     resolveKey,
     stringifyKey,
 } from '@rapiq/core';
+import type { KeyValueMount } from '../key-value/mount/types';
 import type { KeyResolverRegistryOptions } from './types';
 
 /**
- * The resolvers of `maps`, per schema in the order of the maps: a read's
- * own resolvers follow the adapter's. Undefined when no map registers a
- * resolver.
+ * The resolvers of `maps`, per schema in the order of the maps, each
+ * resolver once: a read's own resolvers follow the adapter's, and a
+ * list registered by both counts once. Undefined when no map registers
+ * a resolver.
+ *
+ * @internal
  */
 export function mergeKeyResolvers<RESOLVER>(
     ...maps: (KeyResolverMap<RESOLVER> | undefined)[]
@@ -34,8 +38,16 @@ export function mergeKeyResolvers<RESOLVER>(
 
     for (const map of maps) {
         for (const [schema, items] of Object.entries(map ?? {})) {
-            if (items.length > 0) {
-                output.set(schema, [...(output.get(schema) ?? []), ...items]);
+            const list = output.get(schema) ?? [];
+
+            for (const item of items) {
+                if (!list.includes(item)) {
+                    list.push(item);
+                }
+            }
+
+            if (list.length > 0) {
+                output.set(schema, list);
             }
         }
     }
@@ -44,17 +56,17 @@ export function mergeKeyResolvers<RESOLVER>(
 }
 
 /**
- * The schema lookup of a read: the schema `query` was parsed against
- * (`readQuerySchema()`), else `fallback`, the adapter's own (a query
- * built by hand); undefined without either.
+ * The mount of a resolver serving the names of a key-value source (a
+ * key table, key rows or key relation resolver), undefined for any
+ * other.
  */
-export function createKeySchemaLookup(
-    query: IQuery | undefined,
-    fallback?: KeySchemaSource,
-) : ((path: string) => string | undefined) | undefined {
-    const source = (query ? readQuerySchema(query) : undefined) ?? fallback;
+function readKeyValueMount(resolver: unknown) : KeyValueMount | undefined {
+    const source = isObject(resolver) ? (resolver as { source?: unknown }).source : undefined;
+    const mount = isObject(source) ? (source as { mount?: unknown }).mount : undefined;
 
-    return source ? createSchemaLookup(source) : undefined;
+    return isObject(mount) && typeof (mount as Partial<KeyValueMount>).resolve === 'function' ?
+        mount as KeyValueMount :
+        undefined;
 }
 
 /**
@@ -103,23 +115,43 @@ export class KeyResolverRegistry<
     }
 
     /**
-     * This registry for one read: `resolvers`, a read's own, added per
-     * schema after this registry's ones and checked with them, and
-     * `schemaOf`, the schema lookup of the read (see
-     * {@link createKeySchemaLookup}). The read reads keys through the
-     * registry it answers.
+     * This registry for the read of `query`, the one every entry point of
+     * an adapter reads keys through: `resolvers`, the read's own, added
+     * per schema after this registry's ones (a list registered by both
+     * counts once) and checked with them, and the schema of each
+     * relation path's records: the schema `query` was parsed against,
+     * else the adapter's `schema` and `registry`, else, for a read
+     * continuing this one, this read's. Undefined without any resolver:
+     * every key is a column. A read with resolvers but no schema
+     * information is refused as a whole, whatever it names
+     * (`featureUnsupported('key-resolver:schema')`, a server
+     * configuration fault: parse the query against a named schema, or
+     * pass the adapter the schema of a query built by hand).
      */
     forRead(input: {
+        query?: IQuery,
         resolvers?: KeyResolverMap<RESOLVER>,
-        schemaOf?: (path: string) => string | undefined,
-    }) : KeyResolverRegistry<CONTEXT, RESOLVER> {
-        const resolvers = input.resolvers ?
-            mergeKeyResolvers(this.resolvers, input.resolvers) ?? this.resolvers :
-            this.resolvers;
-        const output = new KeyResolverRegistry<CONTEXT, RESOLVER>(resolvers, {
-            ...this.options,
-            schemaOf: input.schemaOf,
-        });
+        schema?: string,
+        registry?: SchemaRegistry,
+    }) : KeyResolverRegistry<CONTEXT, RESOLVER> | undefined {
+        const resolvers = mergeKeyResolvers(this.resolvers, input.resolvers);
+
+        if (!resolvers) {
+            return undefined;
+        }
+
+        const schemaOf = querySchemaLookup(input.query, { schema: input.schema, registry: input.registry }) ??
+            this.options.schemaOf;
+
+        if (!schemaOf) {
+            throw AdapterError.featureUnsupported(
+                'key-resolver:schema',
+                'The read has key resolvers, but the schema of its records is unknown: parse the query against a named ' +
+                'schema, or pass the adapter the schema and the registry of a query built by hand.',
+            );
+        }
+
+        const output = new KeyResolverRegistry<CONTEXT, RESOLVER>(resolvers, { ...this.options, schemaOf });
 
         if (input.resolvers) {
             output.validate();
@@ -130,7 +162,9 @@ export class KeyResolverRegistry<
 
     /**
      * The name of the schema of the records at `path`, undefined when
-     * they have none or the read knows no schema.
+     * they have none or the registry is no read's.
+     *
+     * @internal
      */
     schemaOf(path: string) : string | undefined {
         return this.options.schemaOf ? this.options.schemaOf(path) : undefined;
@@ -153,7 +187,7 @@ export class KeyResolverRegistry<
             resolvers: this.resolvers,
             context,
             isRelationPath: this.options.isRelationPath,
-            ...(this.options.schemaOf ? { schemaOf: this.options.schemaOf } : {}),
+            schemaOf: (path) => this.schemaOf(path),
         });
         const { isStored } = this.options;
 
@@ -166,6 +200,32 @@ export class KeyResolverRegistry<
         }
 
         return resolved;
+    }
+
+    /**
+     * Refuse a key-value source mounting a name the records at `path`
+     * store themselves when they are read whole: each flat name, or the
+     * prefix of its map.
+     *
+     * @internal
+     */
+    protected assertWholeRead(path: string, resolver: RESOLVER) : void {
+        const mount = this.options.isStored ? readKeyValueMount(resolver) : undefined;
+
+        if (!mount) {
+            return;
+        }
+
+        const names = typeof mount.prefix === 'undefined' ? mount.names || [] : [mount.prefix];
+
+        for (const name of names) {
+            if (this.options.isStored!({ path, name }, resolver)) {
+                throw AdapterError.featureUnsupported(
+                    'key-resolver:overlap',
+                    `A key resolver serves the key ${stringifyKey({ path, name })}, which its records store themselves.`,
+                );
+            }
+        }
     }
 
     /**
@@ -196,23 +256,28 @@ export class KeyResolverRegistry<
      * asked. Each load comes back with the path it mounts onto, in the
      * order of the resolvers (by schema, then registration) and of the
      * paths (the root first). `accept` checks a load before it is
-     * planned.
+     * planned. A path read whole mounts every name a key-value source
+     * serves: one its records store themselves (`isStored`: a column, a
+     * relation) is refused before any load is planned
+     * (`featureUnsupported('key-resolver:overlap')`), as a claim of it
+     * would be. The resolvers of a schema appearing at two paths read
+     * once per path: no load batches the records of two paths.
      */
     planLoads<LOAD>(
         claims: KeyClaim<RESOLVER>[],
         whole: string[],
         accept: (load: LOAD, path: string) => void = () => undefined,
     ) : {
-        resolver: RESOLVER, 
-        load: LOAD, 
-        path: string 
+        resolver: RESOLVER,
+        load: LOAD,
+        path: string
     }[] {
         const paths = [...new Set([...whole, ...claims.map((claim) => claim.path)])]
             .sort((a, b) => Number(b.length === 0) - Number(a.length === 0));
         const output : {
-            resolver: RESOLVER, 
-            load: LOAD, 
-            path: string 
+            resolver: RESOLVER,
+            load: LOAD,
+            path: string
         }[] = [];
 
         for (const [schema, items] of Object.entries(this.resolvers)) {
@@ -229,13 +294,17 @@ export class KeyResolverRegistry<
                         continue;
                     }
 
+                    if (read) {
+                        this.assertWholeRead(path, resolver);
+                    }
+
                     for (const load of resolver.planLoads({ keys, whole: read }, this.context(path)) as LOAD[]) {
                         accept(load, path);
 
                         output.push({
-                            resolver, 
-                            load, 
-                            path, 
+                            resolver,
+                            load,
+                            path,
                         });
                     }
                 }

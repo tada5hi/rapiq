@@ -89,15 +89,6 @@ export type KeyRelationContext<WHERE extends ObjectLiteral = ObjectLiteral> = {
      */
     path: string,
     /**
-     * The owner (model, table) of the records of a relation path (`''`
-     * for the root), undefined for no relation.
-     */
-    ownerOf(path: string): string | undefined,
-    /**
-     * Whether `owner` has a field (scalar, column or relation) `name`.
-     */
-    hasField(owner: string, name: string): boolean,
-    /**
      * Whether the field at `path` may hold null; undefined when unknown.
      */
     isNullable(path: string): boolean | undefined,

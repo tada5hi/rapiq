@@ -6,8 +6,7 @@
  */
 
 import { isObject, toIssuePath } from '@rapiq/core';
-import type { ObjectLiteral } from '@rapiq/core';
-import type { PathKey } from './types';
+import type { ObjectLiteral, PathKey  } from '@rapiq/core';
 
 /**
  * Collect the records a relation path reaches, walking `path` from the

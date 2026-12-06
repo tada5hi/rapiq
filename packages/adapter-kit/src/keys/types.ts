@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
+import type { IKeyResolver, ObjectLiteral, PathKey } from '@rapiq/core';
 
 /**
  * One batched load of a record read: what a resolver reads for the
@@ -67,14 +67,6 @@ export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
  * A key resolver mounting the loads of a load set.
  */
 export type KeyLoadMounter<LOAD extends KeyLoad = KeyLoad> = Pick<IKeyResolver<any, any, any, KeyLoaded<LOAD>>, 'mount'>;
-
-/**
- * A key of the records at a relation path (`''` for the root).
- */
-export type PathKey = {
-    path: string,
-    name: string,
-};
 
 /**
  * A reference, or a column a load requires, the adapter added to the
@@ -140,9 +132,10 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      */
     isRelationPath: (path: string) => boolean,
     /**
-     * The name of the schema of the records at a relation path,
-     * undefined for records without one; without it the read carries no
-     * schema information (see `resolveKey()` of `@rapiq/core`).
+     * The name of the schema of the records at a relation path, set by
+     * {@link KeyResolverRegistry.forRead} for a read.
+     *
+     * @internal
      */
     schemaOf?: (path: string) => string | undefined,
     /**

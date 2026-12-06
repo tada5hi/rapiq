@@ -464,9 +464,9 @@ describe('src/keys', () => {
         it('settles after an asynchronous mount', async () => {
             const set = new KeyLoadSet({
                 items: [{
-                    load: { reference: 'id' }, 
-                    path: '', 
-                    resolver: { mount: async () => undefined }, 
+                    load: { reference: 'id' },
+                    path: '',
+                    resolver: { mount: async () => undefined },
                 }],
                 appended: [{ path: '', key: 'id' }],
             });
@@ -971,12 +971,12 @@ describe('src/keys', () => {
         it('lists the reference columns, then the required ones, each once', () => {
             expect(collectLoadKeys({})).toEqual([]);
             expect(collectLoadKeys({
-                reference: 'id', 
-                requires: ['email', 'id'], 
+                reference: 'id',
+                requires: ['email', 'id'],
             })).toEqual(['id', 'email']);
             expect(collectLoadKeys({
-                reference: ['lat', 'lon'], 
-                requires: ['lon', 'name'], 
+                reference: ['lat', 'lon'],
+                requires: ['lon', 'name'],
             })).toEqual(['lat', 'lon', 'name']);
         });
     });

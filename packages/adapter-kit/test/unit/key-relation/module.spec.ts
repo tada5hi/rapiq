@@ -101,8 +101,6 @@ const owners : Record<string, string> = {
 
 const context : KeyRelationContext<Where> = {
     path: '',
-    ownerOf: (path) => owners[path],
-    hasField: (owner, name) => owner === 'User' && ['id', 'email', 'settings', 'realm'].includes(name),
     isNullable: () => true,
     bindValue: (_path, value) => value,
     renderCondition: (condition) => JSON.parse(JSON.stringify(condition)),
@@ -117,7 +115,8 @@ function registryOf<RESOLVER extends IKeyResolver<KeyRelationContext<Where>, any
         context: (path) => ({ ...context, path }),
         isRelationPath: (path) => path in owners && path !== '',
         schemaOf: (path) => owners[path],
-        isStored: (key) => context.hasField(owners[key.path]!, key.name),
+        // the fields of a user.
+        isStored: (key) => owners[key.path] === 'User' && ['id', 'email', 'settings', 'realm'].includes(key.name),
     });
 }
 

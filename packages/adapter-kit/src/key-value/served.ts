@@ -9,10 +9,10 @@ import type { KeyValueMount } from './mount';
 import type { ServedKeys } from './types';
 
 /**
- * The keys the mounts of one owner serve, as a check of a schema against
- * the owner reads them: a name a flat mount lists, `<prefix>.<key>` of a
- * prefix mount (dots kept), and a prefix itself, which is served as a
- * whole map.
+ * The keys the mounts registered under one schema serve, as a check of
+ * that schema against its model, table or entity reads them: a name a
+ * flat mount lists, `<prefix>.<key>` of a prefix mount (dots kept), and
+ * a prefix itself, which is served as a whole map.
  */
 export function createServedKeys(mounts: KeyValueMount[]) : ServedKeys {
     return {
