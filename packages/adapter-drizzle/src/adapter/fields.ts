@@ -15,35 +15,46 @@ import {
 import type { IMetadata } from '../metadata';
 import type { Selection, SelectionKeys, SelectionNode } from './types';
 
-function createNode() : SelectionNode {
+function createNode(path = '') : SelectionNode {
     return {
         picks: new Set(),
         children: new Map(),
         operands: new Set(),
         claimed: new Set(),
+        required: new Set(),
+        path,
         whole: false,
         refined: false,
     };
+}
+
+function childOf(node: SelectionNode, segment: string) : SelectionNode {
+    let child = node.children.get(segment);
+
+    if (!child) {
+        child = createNode(node.path ? `${node.path}.${segment}` : segment);
+        node.children.set(segment, child);
+    }
+
+    return child;
 }
 
 function descend(node: SelectionNode, segments: string[]) : SelectionNode {
     let current = node;
 
     for (const segment of segments) {
-        let child = current.children.get(segment);
-
-        if (!child) {
-            child = createNode();
-            current.children.set(segment, child);
-        }
-
-        current = child;
+        current = childOf(current, segment);
     }
 
     return current;
 }
 
-function buildColumns(node: SelectionNode) : Record<string, boolean> {
+/**
+ * Reports a column selected only because a key load requires it.
+ */
+type Append = ((scope: string, key: string) => void) | undefined;
+
+function buildColumns(node: SelectionNode, append: Append) : Record<string, boolean> {
     const columns : Record<string, boolean> = {};
 
     node.picks.forEach((pick) => {
@@ -57,16 +68,29 @@ function buildColumns(node: SelectionNode) : Record<string, boolean> {
         columns[operand] = true;
     });
 
+    // a column a key load reads, selected for it alone.
+    node.required.forEach((key) => {
+        if (columns[key]) {
+            return;
+        }
+
+        columns[key] = true;
+
+        if (append) {
+            append(node.path, key);
+        }
+    });
+
     return columns;
 }
 
-function materializeChildren(node: SelectionNode) : Record<string, any> {
+function materializeChildren(node: SelectionNode, append: Append) : Record<string, any> {
     const output : Record<string, any> = {};
 
     node.children.forEach((child, name) => {
         output[name] = node.picks.has(name) ?
-            materializeWhole(child) :
-            materialize(child);
+            materializeWhole(child, append) :
+            materialize(child, append);
     });
 
     return output;
@@ -79,22 +103,22 @@ function materializeChildren(node: SelectionNode) : Record<string, any> {
  * relations selected below it stay (the relation of rows a key resolver
  * loads, say): `with` alone keeps every scalar alongside them.
  */
-function materializeWhole(node: SelectionNode) : true | Record<string, any> {
+function materializeWhole(node: SelectionNode, append: Append) : true | Record<string, any> {
     if (node.args) {
-        return materialize(node);
+        return materialize(node, append);
     }
 
-    const children = materializeChildren(node);
+    const children = materializeChildren(node, append);
 
     return Object.keys(children).length > 0 ? { with: children } : true;
 }
 
-function materialize(node: SelectionNode) : true | Record<string, any> {
+function materialize(node: SelectionNode, append: Append) : true | Record<string, any> {
     if (node.args) {
         return Object.keys(node.args).length > 0 ? node.args : true;
     }
 
-    const children = materializeChildren(node);
+    const children = materializeChildren(node, append);
     const hasChildren = Object.keys(children).length > 0;
 
     // an explicitly included relation without direct picks is
@@ -114,7 +138,7 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
         // only to traverse deeper (or narrowed away entirely) keeps
         // no scalar of its own, matching the sparse `select` the
         // prisma adapter emits.
-        const output : Record<string, any> = { columns: buildColumns(node) };
+        const output : Record<string, any> = { columns: buildColumns(node, append) };
 
         if (hasChildren) {
             output.with = children;
@@ -137,7 +161,9 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
  *
  * A key a resolver claims (`keys`) is no column: it narrows the level of
  * its scope like a pick, and its resolver's loads add the relations of
- * rows it is mounted from to `with`.
+ * rows it is mounted from to `with` and, on a level projected sparsely,
+ * the columns they require to `columns` (reported through
+ * `keys.append`).
  */
 export function buildSelection(
     fields: IFields,
@@ -163,15 +189,8 @@ export function buildSelection(
         let current = root;
 
         for (const segment of segments) {
-            let child = current.children.get(segment);
-
-            if (!child) {
-                child = createNode();
-                current.children.set(segment, child);
-            }
-
-            child.refined = true;
-            current = child;
+            current = childOf(current, segment);
+            current.refined = true;
         }
 
         if (key) {
@@ -235,16 +254,22 @@ export function buildSelection(
     }
 
     // a relation of rows is a load's own: the planner refused a query
-    // selecting one itself.
+    // selecting one itself. The columns a load requires are selected on
+    // a level projected sparsely; a level read whole has them anyway.
     for (const load of keys ? keys.loads : []) {
         const node = descend(root, toIssuePath(load.scope));
-        const child = createNode();
 
-        child.args = load.args === true ? {} : load.args;
-        node.children.set(load.relation, child);
+        if (typeof load.relation !== 'undefined') {
+            const child = childOf(node, load.relation);
+
+            child.args = load.args === true || typeof load.args === 'undefined' ? {} : load.args;
+        }
+
+        (load.requires || []).forEach((key) => node.required.add(key));
     }
 
-    const children = materializeChildren(root);
+    const append = keys ? keys.append : undefined;
+    const children = materializeChildren(root, append);
     const hasChildren = Object.keys(children).length > 0;
 
     const output : Selection = {};
@@ -255,7 +280,7 @@ export function buildSelection(
         // the sparse root `select` of the prisma adapter. A root that
         // was never refined projects whole, which covers any condition
         // operands on it.
-        output.columns = buildColumns(root);
+        output.columns = buildColumns(root, append);
     }
 
     if (hasChildren) {

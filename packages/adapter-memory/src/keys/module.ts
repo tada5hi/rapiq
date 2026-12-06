@@ -6,12 +6,13 @@
  */
 
 import type { KeyLoadPlanItem } from '@rapiq/adapter-kit';
-import { KeyResolverRegistry, collectScopeRecords } from '@rapiq/adapter-kit';
+import { KeyResolverRegistry, assertKeyLoadParentKey, collectScopeRecords } from '@rapiq/adapter-kit';
 import type {
     ICondition,
     IField,
     IRelation,
     KeyClaim,
+    MaybeAsync,
     ObjectLiteral,
     ScopedKey,
 } from '@rapiq/core';
@@ -26,6 +27,7 @@ import {
 import { resolveProperty } from '../helpers';
 import type { Predicate } from '../types';
 import type {
+    KeyMounter,
     MemoryKeyContext,
     MemoryKeyLoad,
     MemoryKeyRegistry,
@@ -190,6 +192,8 @@ export function planKeyLoads(
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
+            assertKeyLoadParentKey(load, typeof load.read === 'function');
+
             items.push({ resolver, load });
         }
     }
@@ -223,19 +227,33 @@ function cloneAlong(input: unknown, node: CloneNode) : unknown {
     return output;
 }
 
+type KeyMountStep = MemoryKeyLoadItem & {
+    entities: ObjectLiteral[],
+    ids: unknown[],
+    parentOf: (record: ObjectLiteral) => unknown,
+};
+
+function refuseAsync(pending: PromiseLike<unknown>) : never {
+    void Promise.resolve(pending).catch(() => undefined);
+
+    throw AdapterError.featureUnsupported(
+        'key-resolver:async-mount',
+        'A key resolver read or mounted asynchronously: use applyAsync() or applyQueryAsync().',
+    );
+}
+
 /**
  * Compile the loads of a record read into a step mounting them onto a
  * page of records: copies of the records (along every scope a load
  * mounts onto, so the input is never mutated, and a record two scopes
  * reach is copied for each) with the loaded keys mounted, each load
- * reading the rows of the parent ids of its scope when it runs. Undefined
- * when the read loads nothing. A resolver's mount must answer
- * synchronously; a Promise is refused with
- * `featureUnsupported('key-resolver:async-mount')`.
+ * reading the rows of the parent ids of its scope when it runs (a load
+ * without `read` mounts with no rows). Undefined when the read loads
+ * nothing.
  *
  * @internal
  */
-export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : ((records: T[]) => T[]) | undefined {
+export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> | undefined {
     if (items.length === 0) {
         return undefined;
     }
@@ -257,12 +275,14 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : ((records: T[]
         }
     }
 
-    return (records) => {
+    const prepare = (records: T[]) => {
         const output = records.map((record) => cloneAlong(record, root)) as ObjectLiteral[];
-
-        for (const { resolver, load } of items) {
+        const steps : KeyMountStep[] = items.map(({ resolver, load }) => {
             const entities = collectScopeRecords(output, load.scope);
-            const parentOf = (record: ObjectLiteral) => resolveProperty(record, load.parentKey);
+            const { parentKey } = load;
+            const parentOf = (record: ObjectLiteral) => (typeof parentKey === 'undefined' ?
+                undefined :
+                resolveProperty(record, parentKey));
             const ids = new Set<unknown>();
 
             for (const entity of entities) {
@@ -273,19 +293,72 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : ((records: T[]
                 }
             }
 
-            const pending = resolver.mount(entities, {
+            return {
+                resolver,
                 load,
-                rows: ids.size > 0 ? load.read([...ids]) : [],
+                entities,
+                ids: [...ids],
                 parentOf,
+            };
+        });
+
+        return { output, steps };
+    };
+
+    const read = (step: KeyMountStep) : MaybeAsync<ObjectLiteral[]> => (step.ids.length > 0 && step.load.read ?
+        step.load.read(step.ids) :
+        []);
+
+    return {
+        mount: (records) => {
+            const { output, steps } = prepare(records);
+
+            for (const step of steps) {
+                const rows = read(step);
+
+                if (isPromiseLike(rows)) {
+                    refuseAsync(rows);
+                }
+
+                const pending = step.resolver.mount(step.entities, {
+                    load: step.load,
+                    rows,
+                    parentOf: step.parentOf,
+                });
+
+                if (isPromiseLike(pending)) {
+                    refuseAsync(pending);
+                }
+            }
+
+            return output as T[];
+        },
+        mountAsync: async (records) => {
+            const { output, steps } = prepare(records);
+
+            // every read of the page starts at once; the mounts run in
+            // plan order.
+            const reads = steps.map((step) => {
+                const pending = (async () => read(step))();
+
+                // a read failing after an earlier failure is not
+                // reported twice.
+                pending.catch(() => undefined);
+
+                return pending;
             });
 
-            if (isPromiseLike(pending)) {
-                void Promise.resolve(pending).catch(() => undefined);
+            for (const [i, step_] of steps.entries()) {
+                const step = step_ as KeyMountStep;
 
-                throw AdapterError.featureUnsupported('key-resolver:async-mount');
+                await step.resolver.mount(step.entities, {
+                    load: step.load,
+                    rows: await reads[i] as ObjectLiteral[],
+                    parentOf: step.parentOf,
+                });
             }
-        }
 
-        return output as T[];
+            return output as T[];
+        },
     };
 }

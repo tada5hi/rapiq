@@ -275,36 +275,19 @@ export abstract class BaseKeyRelationResolver<
     }
 
     /**
-     * Mount the rows of a load, read off each record's relation, by its
-     * selection: a flat name without a row as `null`, a prefix as a map;
+     * Mount the rows of a load, read off each record's relation (the
+     * rows `hydrate` hands over with the record each was read off), by
+     * its selection: a flat name without a row as `null`, a prefix as a map;
      * only the exact names a named read requests, without the excluded.
      * A whole-prefix read mounts every loaded key: hiding the keys its
      * name suffix condition fails is the consumer's post-fetch pass.
      */
     mount(entities: ObjectLiteral[], loaded: KeyRelationLoaded<KeyValueRelationLoad>) : void {
-        const owners = new Map<ObjectLiteral, ObjectLiteral>();
-        const rows : ObjectLiteral[] = [];
-
-        for (const entity of entities) {
-            const value = entity[this.relation];
-
-            if (!Array.isArray(value)) {
-                continue;
-            }
-
-            for (const row of value) {
-                if (isObject(row)) {
-                    owners.set(row, entity);
-                    rows.push(row);
-                }
-            }
-        }
-
         const { keyColumn } = this.source;
 
-        mountKeyValueRows(entities, loaded.load.selection, rows, this.source.mount, {
+        mountKeyValueRows(entities, loaded.load.selection, loaded.rows, this.source.mount, {
             parentOf: (record) => record,
-            parentOfRow: (row) => owners.get(row),
+            parentOfRow: (row) => loaded.parentOf(row),
             nameOfRow: (row) => row[keyColumn],
             decode: (row) => this.source.decode(row as ROW),
         });

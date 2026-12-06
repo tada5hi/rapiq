@@ -14,33 +14,44 @@ import {
 } from '@rapiq/core';
 import type { Selection, SelectionKeys, SelectionNode } from './types';
 
-function createNode() : SelectionNode {
+function createNode(path = '') : SelectionNode {
     return {
         picks: new Set(),
         children: new Map(),
         operands: new Set(),
         claimed: new Set(),
+        required: new Set(),
+        path,
         whole: false,
         refined: false,
     };
+}
+
+function childOf(node: SelectionNode, segment: string) : SelectionNode {
+    let child = node.children.get(segment);
+
+    if (!child) {
+        child = createNode(node.path ? `${node.path}.${segment}` : segment);
+        node.children.set(segment, child);
+    }
+
+    return child;
 }
 
 function descend(node: SelectionNode, segments: string[]) : SelectionNode {
     let current = node;
 
     for (const segment of segments) {
-        let child = current.children.get(segment);
-
-        if (!child) {
-            child = createNode();
-            current.children.set(segment, child);
-        }
-
-        current = child;
+        current = childOf(current, segment);
     }
 
     return current;
 }
+
+/**
+ * Reports a field selected only because a key load requires it.
+ */
+type Append = ((scope: string, key: string) => void) | undefined;
 
 /**
  * A pick of the property itself wins over a refinement of it:
@@ -49,27 +60,40 @@ function descend(node: SelectionNode, segments: string[]) : SelectionNode {
  * relations selected below it stay (the relation of rows a key resolver
  * loads, say): `include` keeps every scalar alongside them.
  */
-function buildSelect(node: SelectionNode, children: Record<string, any>) : Record<string, any> {
+function buildSelect(node: SelectionNode, children: Record<string, any>, append: Append) : Record<string, any> {
     const select : Record<string, any> = { ...children };
 
     node.picks.forEach((pick) => {
         const child = node.children.get(pick);
 
-        select[pick] = child ? materializeWhole(child) : true;
+        select[pick] = child ? materializeWhole(child, append) : true;
     });
 
     node.operands.forEach((operand) => {
         select[operand] = true;
     });
 
+    // a field a key load reads, selected for it alone.
+    node.required.forEach((key) => {
+        if (!(typeof select[key] === 'undefined')) {
+            return;
+        }
+
+        select[key] = true;
+
+        if (append) {
+            append(node.path, key);
+        }
+    });
+
     return select;
 }
 
-function materializeChildren(node: SelectionNode) : Record<string, any> {
+function materializeChildren(node: SelectionNode, append: Append) : Record<string, any> {
     const output : Record<string, any> = {};
 
     node.children.forEach((child, name) => {
-        output[name] = materialize(child);
+        output[name] = materialize(child, append);
     });
 
     return output;
@@ -79,22 +103,22 @@ function materializeChildren(node: SelectionNode) : Record<string, any> {
  * A relation picked whole: every scalar, and the relations selected
  * below it.
  */
-function materializeWhole(node: SelectionNode) : true | Record<string, any> {
+function materializeWhole(node: SelectionNode, append: Append) : true | Record<string, any> {
     if (node.args) {
-        return materialize(node);
+        return materialize(node, append);
     }
 
-    const children = materializeChildren(node);
+    const children = materializeChildren(node, append);
 
     return Object.keys(children).length > 0 ? { include: children } : true;
 }
 
-function materialize(node: SelectionNode) : true | Record<string, any> {
+function materialize(node: SelectionNode, append: Append) : true | Record<string, any> {
     if (node.args) {
         return Object.keys(node.args).length > 0 ? node.args : true;
     }
 
-    const children = materializeChildren(node);
+    const children = materializeChildren(node, append);
     const hasChildren = Object.keys(children).length > 0;
 
     // an explicitly included relation without direct picks is hydrated
@@ -110,7 +134,7 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
     }
 
     if (node.picks.size > 0 || node.claimed.size > 0 || node.operands.size > 0 || hasChildren) {
-        return { select: buildSelect(node, children) };
+        return { select: buildSelect(node, children, append) };
     }
 
     return true;
@@ -128,7 +152,8 @@ function materialize(node: SelectionNode) : true | Record<string, any> {
  *
  * A key a resolver claims (`keys`) is no field: it narrows the level of
  * its scope like a pick, and its resolver's loads select the relations
- * of rows it is mounted from.
+ * of rows it is mounted from and, on a level projected sparsely, the
+ * fields they require (reported through `keys.append`).
  */
 export function buildSelection(
     fields: IFields,
@@ -153,15 +178,8 @@ export function buildSelection(
         let current = root;
 
         for (const segment of segments) {
-            let child = current.children.get(segment);
-
-            if (!child) {
-                child = createNode();
-                current.children.set(segment, child);
-            }
-
-            child.refined = true;
-            current = child;
+            current = childOf(current, segment);
+            current.refined = true;
         }
 
         if (key) {
@@ -213,20 +231,26 @@ export function buildSelection(
     }
 
     // a relation of rows is a load's own: the planner refused a query
-    // selecting one itself.
+    // selecting one itself. The fields a load requires are selected on
+    // a level projected sparsely; a level read whole has them anyway.
     for (const load of keys ? keys.loads : []) {
         const node = descend(root, toIssuePath(load.scope));
-        const child = createNode();
 
-        child.args = load.args === true ? {} : load.args;
-        node.children.set(load.relation, child);
+        if (typeof load.relation !== 'undefined') {
+            const child = childOf(node, load.relation);
+
+            child.args = load.args === true || typeof load.args === 'undefined' ? {} : load.args;
+        }
+
+        (load.requires || []).forEach((key) => node.required.add(key));
     }
 
-    const children = materializeChildren(root);
+    const append = keys ? keys.append : undefined;
+    const children = materializeChildren(root, append);
     const hasChildren = Object.keys(children).length > 0;
 
     if (root.refined) {
-        const select = buildSelect(root, children);
+        const select = buildSelect(root, children, append);
 
         // prisma rejects an empty select.
         if (Object.keys(select).length === 0) {

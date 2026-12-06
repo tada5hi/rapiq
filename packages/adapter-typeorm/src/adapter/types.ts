@@ -85,17 +85,20 @@ export type TypeormAdapterOutput = {
     },
     /**
      * Load the claimed keys of the fetched entities and mount them: one
-     * query per load, on the bound builder's connection and query
-     * runner, for the root entities and the entities of each joined
-     * relation the resolvers serve. A flat key without a row mounts
-     * `null`; a prefix mounts a map per entity, `{}` without rows and a
-     * requested key without a row absent. A parent key added to the
-     * select only for the loads is removed from each entity again. A
-     * no-op when nothing claimed was requested. A whole-prefix read
-     * mounts every key its load read: its name suffix condition may
-     * narrow the load, but hiding the keys failing it is the post-fetch
-     * pass, so run `applyFieldConditions` of `@rapiq/adapter-memory`
-     * after `hydrate()` whenever `hasFieldConditions(query)`.
+     * read per load (`TypeormKeyLoad.fetch`; a query on the bound
+     * builder's connection and query runner for a key table), for the
+     * root entities and the entities of each joined relation the
+     * resolvers serve. The reads of a call run at once, the mounts in
+     * order. A flat key without a row mounts `null`; a prefix mounts a
+     * map per entity, `{}` without rows and a requested key without a
+     * row absent. A parent key, or a column a load requires, added to
+     * the select only for the loads is removed from each entity again,
+     * also when a read or a mount fails. A no-op when nothing claimed
+     * was requested. A whole-prefix read mounts every key its load read:
+     * its name suffix condition may narrow the load, but hiding the keys
+     * failing it is the post-fetch pass, so run `applyFieldConditions`
+     * of `@rapiq/adapter-memory` after `hydrate()` whenever
+     * `hasFieldConditions(query)`.
      * `TypeormAdapter.findMany()` and `findManyAndCount()` run both;
      * call `hydrate()` yourself only for a fetch of your own.
      */

@@ -13,7 +13,7 @@ import type {
  */
 
 import { KeyLoadSet, KeyResolverRegistry } from '@rapiq/adapter-kit';
-import type { IQuery } from '@rapiq/core';
+import type { IQuery, MaybeAsync, ObjectLiteral } from '@rapiq/core';
 import { AdapterError, assertKeyUsage, isGroupedQuery } from '@rapiq/core';
 import { QueryVisitor } from '../visitor';
 
@@ -175,13 +175,30 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     protected buildLoadStatements(columns: string[]) : SqlLoadStatement[] {
         const set = new KeyLoadSet(this.fields.planKeyLoads<SqlKeyLoad, SqlKeyResolver>(columns));
 
-        return set.items.map((item) => ({
-            scope: item.load.scope,
-            names: item.load.names,
-            parentIds: (records) => set.parentIds(records, item),
-            build: (parentIds) => item.load.build(parentIds),
-            merge: (records, rows) => set.merge(records, item, rows),
-        }));
+        return set.items.map((item) : SqlLoadStatement => {
+            const { load } = item;
+            const statement = {
+                scope: load.scope,
+                ...(load.names ? { names: load.names } : {}),
+                parentIds: (records: ObjectLiteral[]) => set.parentIds(records, item),
+                merge: (records: ObjectLiteral[], rows: MaybeAsync<ObjectLiteral[]>) => set.merge(records, item, rows),
+            };
+
+            if (load.fetch) {
+                const { fetch } = load;
+
+                return { ...statement, fetch: (parentIds) => fetch.call(load, parentIds) };
+            }
+
+            if (load.build) {
+                const { build } = load;
+
+                return { ...statement, build: (parentIds) => build.call(load, parentIds) };
+            }
+
+            // a load reading no rows: a key computed from the record.
+            return { ...statement, fetch: () => Promise.resolve([]) };
+        });
     }
 
     /**

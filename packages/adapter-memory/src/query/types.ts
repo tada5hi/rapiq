@@ -22,12 +22,17 @@ export type CompiledQueryContext<T> = {
     projector?: Projector<T>,
     /**
      * Mount the keys the key resolvers load onto copies of a page of
-     * records, applied by `apply()` before the projection;
-     * `fieldsProjector` then projects each record.
+     * records, applied by `apply()` (`mount`) and `applyAsync()`
+     * (`mountAsync`) before the projection; `fieldsProjector` then
+     * projects each record.
      *
      * @internal
      */
     mount?: (records: T[]) => T[],
+    /**
+     * @internal
+     */
+    mountAsync?: (records: T[]) => Promise<T[]>,
     /**
      * Run one evaluation of the query (the filter pass of `apply()`):
      * the key resolvers read their rows once for it.

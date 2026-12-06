@@ -247,10 +247,12 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     }
 
     /**
-     * Build `hydrate()`: the key loads of the last execute(), run one
-     * after the other on the bound builder's connection and query runner
-     * with the parent ids of the entities each scope reaches from the
-     * root entities, each mounted by its resolver.
+     * Build `hydrate()`: the key loads of the last execute(), each read
+     * (`fetch`, on the bound builder's connection and query runner for a
+     * key table) with the parent ids of the entities its scope reaches
+     * from the root entities, every read of a call at once, and mounted
+     * by its resolver in plan order. A failing read or mount drops the
+     * keys appended to the select for the loads from the entities.
      */
     protected buildHydrate() : TypeormAdapterOutput['hydrate'] {
         if (!this.keyResolverRegistry) {
@@ -259,7 +261,9 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const set = new KeyLoadSet(this.fields.getKeyLoadPlan());
 
-        return (entities) => set.hydrate(entities, (item, parentIds) => item.load.fetch(parentIds));
+        return (entities) => set.hydrate(entities, async (item, parentIds) => (item.load.fetch ?
+            item.load.fetch(parentIds) :
+            []));
     }
 
     /**

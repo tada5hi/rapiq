@@ -146,7 +146,7 @@ describe('src/adapter/key-value (prefix)', () => {
             expect(output.loads).toHaveLength(1);
             expect(output.loads![0]!.names).toBeUndefined();
 
-            const load = output.loads![0]!.build([1, 2]);
+            const load = output.loads![0]!.build!([1, 2]);
 
             expect(load.sql).toEqual('select * from "user_attributes" where "user_id" in ($1, $2)');
 
@@ -177,7 +177,7 @@ describe('src/adapter/key-value (prefix)', () => {
             // columns, which then carry the parent key for the load.
             expect(output.columns).toEqual(['"user"."id"']);
             expect(output.loads![0]!.names).toEqual(['department']);
-            expect(output.loads![0]!.build([1]).sql).toEqual(
+            expect(output.loads![0]!.build!([1]).sql).toEqual(
                 'select * from "user_attributes" where "user_id" in ($1) and "name" in ($2)',
             );
 

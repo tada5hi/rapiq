@@ -300,7 +300,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         ];
 
         expect(load!.parentIds(records)).toEqual([7]);
-        expect(load!.build(load!.parentIds(records))).toEqual({
+        expect(load!.build!(load!.parentIds(records))).toEqual({
             sql: 'select * from "user_settings" where "user_id" in ($1) and "name" in ($2)',
             params: [7, 'locale'],
         });

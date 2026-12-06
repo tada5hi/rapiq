@@ -41,3 +41,24 @@ export function isRelationSelected(base: FindManyConfig | undefined, scope: stri
 
     return typeof entry !== 'undefined' && entry !== false;
 }
+
+/**
+ * Whether the caller's `base` selects the column `column` of the records
+ * of `scope` itself (`columns`, at any depth): a column a key load
+ * requires stays on the records then.
+ *
+ * @internal
+ */
+export function isColumnSelected(base: FindManyConfig | undefined, scope: string, column: string) : boolean {
+    let level : unknown = base;
+
+    for (const segment of toIssuePath(scope)) {
+        if (!isObject(level)) {
+            return false;
+        }
+
+        level = readEntry(level, segment);
+    }
+
+    return isObject(level) && isObject(level.columns) && level.columns[column] === true;
+}

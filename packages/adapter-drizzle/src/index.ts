@@ -27,7 +27,13 @@ export type {
 export * from './errors';
 export { keyRelationResolver } from './key-value';
 export type { KeyRelationResolverOptions } from './key-value';
-export type { DrizzleKeyResolver } from './keys';
+export type {
+    DrizzleKeyContext,
+    DrizzleKeyFragment,
+    DrizzleKeyLoad,
+    DrizzleKeyLoaded,
+    DrizzleKeyResolver,
+} from './keys';
 export * from './metadata';
 export * from './provider';
 export * from './schema';

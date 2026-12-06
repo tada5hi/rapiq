@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
     createKeyRelationHydrator,
@@ -43,6 +44,7 @@ import type {
     PrismaAdapterClientOptions,
     PrismaAdapterOptions,
     PrismaAdapterOutput,
+    SelectionKeys,
 } from './types';
 
 /**
@@ -277,14 +279,22 @@ export class PrismaAdapter<
         const loads = keyResolverRegistry ?
             planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];
+        // the fields selected only for the loads; one the caller's base
+        // selects stays.
+        const appended : KeyLoadAppendedKey[] = [];
 
-        const keys = keyResolverRegistry ? {
+        const keys : SelectionKeys | undefined = keyResolverRegistry ? {
             claimed: (name: string) => {
                 const resolved = keyResolverRegistry.resolve(name);
 
                 return resolved.resolver ? resolved.key : undefined;
             },
             loads: loads.map(({ load }) => load),
+            append: (scope, key) => {
+                if (!isRelationSelected(base, scope, key)) {
+                    appended.push({ scope, key });
+                }
+            },
         } : undefined;
 
         Object.assign(produced, buildSelection(query.fields, relationPaths, keys));
@@ -327,8 +337,12 @@ export class PrismaAdapter<
 
         if (operands && hasFieldConditions(query.fields)) {
             // what the same selection holds without the operands, merged
-            // with the same baseline
-            const plain = buildSelection(stripFieldConditions(query.fields), relationPaths, keys);
+            // with the same baseline; it appends nothing.
+            const plain = buildSelection(
+                stripFieldConditions(query.fields),
+                relationPaths,
+                keys ? { ...keys, append: undefined } : undefined,
+            );
 
             operandKeys = collectOperandKeys(args, base ? mergeArgs(base, plain) : plain);
         }
@@ -337,7 +351,7 @@ export class PrismaAdapter<
             output: {
                 args: args as ARGS,
                 pagination: { limit, offset },
-                hydrate: createKeyRelationHydrator(loads),
+                hydrate: createKeyRelationHydrator(loads, appended),
             },
             operands: operandKeys,
         };

@@ -13,6 +13,7 @@ import type {
     KeyLoadSelectedKey,
     KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
+import { assertKeyLoadParentKey } from '@rapiq/adapter-kit';
 import { FieldOperator, resolveKey } from '@rapiq/core';
 import type { IKeyResolver, KeyClaim, ScopedKey } from '@rapiq/core';
 import { parseField } from '../../helpers';
@@ -113,14 +114,16 @@ export abstract class FieldsBaseAdapter<
      *   whole name without narrowing the root.
      *
      * Records carry the parent id under the bare parent key, so the
-     * parent key column of a scope is appended to `columns` (mutating it)
-     * when the fieldset narrows the scope and lacks it; the appended keys
-     * are listed per scope, to be stripped after the loads. A relation's
-     * parent key is appended before the root's, so it narrows the root
-     * like any column pick of the relation. Every scope whose selection
-     * reads an appended key on its own (read without a fieldset, or
-     * picking its column) is listed as selecting it: a record it reaches
-     * keeps the key, though another scope appended it.
+     * parent key column of a scope, and every column a load of it
+     * requires, is appended to `columns` (mutating it) when the fieldset
+     * narrows the scope and lacks it; the appended keys are listed per
+     * scope, to be stripped after the loads. A relation's columns are
+     * appended before the root's, so they narrow the root like any
+     * column pick of the relation. Every scope whose selection reads an
+     * appended key on its own (read without a fieldset, or picking its
+     * column) is listed as selecting it: a record it reaches keeps the
+     * key, though another scope appended it. A load reading rows without
+     * a parent key is refused (`featureUnsupported('key-load:parent-key')`).
      *
      * @experimental
      */
@@ -196,6 +199,8 @@ export abstract class FieldsBaseAdapter<
                     continue;
                 }
 
+                assertKeyLoadParentKey(load, this.readsRows(load));
+
                 items.push({ resolver, load });
             }
         }
@@ -230,16 +235,20 @@ export abstract class FieldsBaseAdapter<
 
         for (const { load } of items) {
             if (load.scope.length > 0 && included.has(load.scope)) {
-                append(load.scope, load.parentKey, this.buildField(`${load.scope}.${load.parentKey}`, { projected: true }));
+                for (const key of this.collectLoadColumns(load)) {
+                    append(load.scope, key, this.buildField(`${load.scope}.${key}`, { projected: true }));
+                }
             }
         }
 
         // a claimed root key included, or columns picked: the root
-        // selection is narrowed and must carry the parent key.
+        // selection is narrowed and must carry the load columns.
         if (rootIncluded || columns.length > 0) {
             for (const { load } of items) {
                 if (load.scope.length === 0) {
-                    append('', load.parentKey, this.buildField(load.parentKey));
+                    for (const key of this.collectLoadColumns(load)) {
+                        append('', key, this.buildField(key));
+                    }
                 }
             }
         }
@@ -267,10 +276,37 @@ export abstract class FieldsBaseAdapter<
      * Whether a joined relation loads the keys its resolvers serve. A
      * backend hydrating every relation by its key alone answers false:
      * the plan then neither loads for a relation nor appends a
-     * relation's parent key.
+     * relation's columns.
      */
     protected loadsRelationKeys() : boolean {
         return true;
+    }
+
+    /**
+     * Whether a load reads rows (a statement or a fetch), so it needs a
+     * parent key to read them for.
+     */
+    protected readsRows(load: KeyLoad) : boolean {
+        const { build, fetch } = load as { build?: unknown, fetch?: unknown };
+
+        return typeof build === 'function' || typeof fetch === 'function';
+    }
+
+    /**
+     * The columns of the records of its scope a load reads: its parent
+     * key and the columns it requires. A narrowed selection gains those
+     * it lacks, dropped again after the loads.
+     */
+    protected collectLoadColumns(load: KeyLoad) : string[] {
+        const output = typeof load.parentKey === 'undefined' ? [] : [load.parentKey];
+
+        for (const key of load.requires || []) {
+            if (!output.includes(key)) {
+                output.push(key);
+            }
+        }
+
+        return output;
     }
 
     // -----------------------------------------------------------

@@ -39,15 +39,18 @@ export type PrismaKeyFragment = Where | boolean;
 /**
  * One load of a record read: a to-many relation of the records of
  * `scope` the adapter selects with `args`, nested in the records
- * `findMany` returns, for the resolver to mount from.
+ * `findMany` returns, for the resolver to mount from, and the fields of
+ * those records the mount reads (`requires`, selected on a level the
+ * fieldset narrows). A load without a relation reads no rows.
  */
 export type PrismaKeyLoad = KeyRelationLoad;
 
 /**
- * What `hydrate` hands to `IKeyResolver.mount` for one load; the rows
- * are read off the records themselves (`entity[load.relation]`).
+ * What `hydrate` hands to `IKeyResolver.mount` for one load: the rows of
+ * its relation read off the records (none without a relation) and the
+ * record each was read off.
  */
-export type PrismaKeyLoaded = KeyRelationLoaded<any>;
+export type PrismaKeyLoaded<LOAD extends PrismaKeyLoad = PrismaKeyLoad> = KeyRelationLoaded<LOAD>;
 
 /**
  * A key resolver of `@rapiq/adapter-prisma`.

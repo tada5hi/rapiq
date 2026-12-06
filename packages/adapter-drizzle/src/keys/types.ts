@@ -39,15 +39,18 @@ export type DrizzleKeyFragment = Where | boolean;
 /**
  * One load of a record read: a `many` relation of the records of
  * `scope` the adapter loads through `with` with `args`, nested in the
- * records `findMany` returns, for the resolver to mount from.
+ * records `findMany` returns, for the resolver to mount from, and the
+ * columns of those records the mount reads (`requires`, selected on a
+ * level the fieldset narrows). A load without a relation reads no rows.
  */
 export type DrizzleKeyLoad = KeyRelationLoad;
 
 /**
- * What `hydrate` hands to `IKeyResolver.mount` for one load; the rows
- * are read off the records themselves (`entity[load.relation]`).
+ * What `hydrate` hands to `IKeyResolver.mount` for one load: the rows of
+ * its relation read off the records (none without a relation) and the
+ * record each was read off.
  */
-export type DrizzleKeyLoaded = KeyRelationLoaded<any>;
+export type DrizzleKeyLoaded<LOAD extends DrizzleKeyLoad = DrizzleKeyLoad> = KeyRelationLoaded<LOAD>;
 
 /**
  * A key resolver of `@rapiq/adapter-drizzle`.

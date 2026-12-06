@@ -21,21 +21,29 @@ export type TypeormKeyContext = SqlKeyContext & {
 
 /**
  * One batched load of a key resolver of `@rapiq/adapter-typeorm`: the
- * generic load shape (`scope`, `parentKey`) and the query `hydrate()`
- * runs for it on the bound builder's connection and query runner.
+ * generic load shape (`scope`, `parentKey`, `requires`) and how
+ * `hydrate()` reads its rows (`fetch`: a query on the bound builder's
+ * connection, a remote source). A load without `fetch` reads no rows
+ * and mounts with none (a key computed from the columns it requires).
  */
 export type TypeormKeyLoad = KeyLoad & {
     /**
      * The stored names to load; undefined loads every one.
      */
-    names: string[] | undefined,
+    names?: string[],
     /**
      * Read the rows of the parent ids.
      */
-    fetch(parentIds: unknown[]): Promise<ObjectLiteral[]>,
+    fetch?(parentIds: unknown[]): Promise<ObjectLiteral[]>,
 };
+
+/**
+ * What `IKeyResolver.mount` receives for one load of a key resolver of
+ * `@rapiq/adapter-typeorm`.
+ */
+export type TypeormKeyLoaded<LOAD extends TypeormKeyLoad = TypeormKeyLoad> = KeyLoaded<LOAD>;
 
 /**
  * A key resolver of `@rapiq/adapter-typeorm`.
  */
-export type TypeormKeyResolver = IKeyResolver<TypeormKeyContext, SqlKeyFragment, TypeormKeyLoad[], KeyLoaded<TypeormKeyLoad>>;
+export type TypeormKeyResolver = IKeyResolver<TypeormKeyContext, SqlKeyFragment, TypeormKeyLoad[], TypeormKeyLoaded>;

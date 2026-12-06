@@ -20,7 +20,7 @@ import {
     isObject,
     isPromiseLike,
 } from '@rapiq/core';
-import type { KeyResolverRegistry } from '../keys';
+import type { KeyLoadAppendedKey, KeyResolverRegistry } from '../keys';
 import { collectScopeRecords } from '../keys';
 import type {
     KeyRelationHydrator,
@@ -60,7 +60,7 @@ function pickScope(name: string) : string {
  * is refused with `featureUnsupported('key-value:relation-selected')`,
  * since the load would replace the caller's selection (a condition
  * would see only the rows of the requested names) and `hydrate` remove
- * it.
+ * it. A load without a relation selects none.
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
     keyResolverRegistry: KeyResolverRegistry<CONTEXT, RESOLVER>,
@@ -109,6 +109,7 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
     const scopes = ['', ...relationPaths].filter((scope) => !narrowed.has(scope));
 
     const covers = (path: string, item: string) => item === path || item.startsWith(`${path}.`);
+
     const requests = (path: string) => relationPaths.some((item) => covers(path, item)) ||
         operands.some((item) => covers(path, item)) ||
         fields.some((field) => field.operator !== FieldOperator.EXCLUDE && covers(path, field.name));
@@ -121,7 +122,9 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
-            if (requests(join(load.scope, load.relation)) || isSelected(load.scope, load.relation)) {
+            const { relation } = load;
+
+            if (typeof relation !== 'undefined' && (requests(join(load.scope, relation)) || isSelected(load.scope, relation))) {
                 throw AdapterError.featureUnsupported('key-value:relation-selected');
             }
 
@@ -133,18 +136,53 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 }
 
 /**
+ * The rows of the relation `relation` read off `entities` (an array of a
+ * to-many relation, the object of a to-one), with the record each row
+ * was read off.
+ */
+function readRelationRows(entities: ObjectLiteral[], relation: string | undefined) : {
+    rows: ObjectLiteral[],
+    parents: Map<ObjectLiteral, ObjectLiteral>,
+} {
+    const rows : ObjectLiteral[] = [];
+    const parents = new Map<ObjectLiteral, ObjectLiteral>();
+
+    if (typeof relation === 'undefined') {
+        return { rows, parents };
+    }
+
+    for (const entity of entities) {
+        const value = entity[relation];
+        const elements = Array.isArray(value) ? value : [value];
+
+        for (const element of elements) {
+            if (isObject(element)) {
+                rows.push(element);
+                parents.set(element, entity);
+            }
+        }
+    }
+
+    return { rows, parents };
+}
+
+/**
  * Compile the loads of a record read into the `hydrate` step of an
  * execute result: each load mounts onto the records of its scope reached
- * from the root records, one after the other; the relations of rows are
- * removed once every load has mounted. A record is hydrated once every
- * load mounted onto it and its relations of rows are removed: a repeated
- * call skips it, a call overlapping one in progress waits for that one
- * and then hydrates what it left. A mount failing (a throw or a
- * rejection) fails the call and leaves its records for a later call,
- * which mounts only the loads that did not mount onto them yet.
+ * from the root records, one after the other, with the rows of its
+ * relation read off them (`KeyRelationLoaded`); the relations of rows
+ * and the fields `appended` to the selection only for the loads (a
+ * load's `requires` the fieldset did not pick) are removed once every
+ * load has mounted. A record is hydrated once every load mounted onto
+ * it and both are removed: a repeated call skips it, a call overlapping
+ * one in progress waits for that one and then hydrates what it left. A
+ * mount failing (a throw or a rejection) fails the call and leaves its
+ * records for a later call, which mounts only the loads that did not
+ * mount onto them yet.
  */
 export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
     items: KeyRelationLoadItem<RESOLVER>[],
+    appended: KeyLoadAppendedKey[] = [],
 ) : KeyRelationHydrator {
     if (items.length === 0) {
         return () => undefined;
@@ -190,7 +228,13 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
                 return undefined;
             }
 
-            const output = item.resolver.mount(collectScopeRecords(owners, item.load.scope), { load: item.load });
+            const entities = collectScopeRecords(owners, item.load.scope);
+            const { rows, parents } = readRelationRows(entities, item.load.relation);
+            const output = item.resolver.mount(entities, {
+                load: item.load,
+                rows,
+                parentOf: (row) => parents.get(row),
+            });
 
             if (isPromiseLike(output)) {
                 return Promise.resolve(output).then(done);
@@ -201,9 +245,19 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
             return undefined;
         });
         const settle = () => {
-            for (const item of items) {
-                for (const entity of collectScopeRecords(targets, item.load.scope)) {
-                    delete entity[item.load.relation];
+            for (const { load } of items) {
+                if (typeof load.relation === 'undefined') {
+                    continue;
+                }
+
+                for (const entity of collectScopeRecords(targets, load.scope)) {
+                    delete entity[load.relation];
+                }
+            }
+
+            for (const { scope, key } of appended) {
+                for (const entity of collectScopeRecords(targets, scope)) {
+                    delete entity[key];
                 }
             }
 

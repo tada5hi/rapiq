@@ -366,8 +366,9 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     /**
      * Complete the key loads of the last execute() once the relations
      * are joined: a relation selected whole by its join whose parent
-     * column is `select: false`, which the join's alias-wide selection
-     * leaves out, gets it added and recorded, unless the select holds it
+     * column, or a column a load of it requires, is `select: false`,
+     * which the join's alias-wide selection leaves out, gets it added
+     * and recorded, unless the select holds it
      * already (an `onJoin` hook selecting it, say), which keeps it. Then
      * every scope selecting an appended key on its own is listed.
      *
@@ -375,10 +376,12 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      */
     completeKeyLoadPlan() {
         for (const { load } of this.keyLoads) {
-            const column = this.buildHiddenRelationParentKey(load.scope, load.parentKey);
+            for (const key of this.collectLoadColumns(load)) {
+                const column = this.buildHiddenRelationParentKey(load.scope, key);
 
-            if (column) {
-                this.selectParentKey(load.scope, load.parentKey, column);
+                if (column) {
+                    this.selectParentKey(load.scope, key, column);
+                }
             }
         }
 
@@ -469,9 +472,10 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     /**
      * No select from the query: the builder keeps the caller's select,
      * which is every column unless the caller narrowed it. A narrowed
-     * select lacking the root's parent key gets it added and recorded;
-     * so does an alias-wide select of the root when the parent column is
-     * `select: false`, which alias-wide selection skips. A parent column
+     * select lacking the root's parent key, or a column a root load
+     * requires, gets it added and recorded; so does an alias-wide select
+     * of the root when such a column is `select: false`, which
+     * alias-wide selection skips. A parent column
      * an earlier execute added stays recorded. The parent keys of the
      * relations wait for their joins (see completeKeyLoadPlan()).
      *
@@ -489,13 +493,15 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         const selectsAll = selects.some((select) => select.selection === alias);
 
         for (const { load } of this.keyLoads) {
-            const { scope, parentKey } = load;
-
-            if (scope.length > 0 || (selectsAll && !this.isHiddenColumn('', parentKey))) {
+            if (load.scope.length > 0) {
                 continue;
             }
 
-            this.selectParentKey(scope, parentKey, this.buildField(parentKey));
+            for (const key of this.collectLoadColumns(load)) {
+                if (!selectsAll || this.isHiddenColumn('', key)) {
+                    this.selectParentKey('', key, this.buildField(key));
+                }
+            }
         }
     }
 

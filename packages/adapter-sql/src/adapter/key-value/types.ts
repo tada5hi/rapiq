@@ -42,4 +42,6 @@ export type KeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> =
  * A load of a key table resolver: the statement of the adapter's
  * `SqlFragments.loads` and the selection its rows mount by.
  */
-export type KeyTableLoad = SqlKeyLoad & KeyValueLoad;
+export type KeyTableLoad = SqlKeyLoad & KeyValueLoad & {
+    build(parentIds: unknown[]): { sql: string, params: unknown[] },
+};

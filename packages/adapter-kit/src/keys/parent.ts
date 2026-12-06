@@ -5,7 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { AdapterError } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
+import type { KeyLoad } from './types';
 
 /**
  * The parent id of `record` under `key`: the own value, or the one an
@@ -16,9 +18,13 @@ import type { ObjectLiteral } from '@rapiq/core';
  */
 export function readParentKey(
     record: ObjectLiteral,
-    key: string,
+    key: string | undefined,
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
 ) : unknown {
+    if (typeof key === 'undefined') {
+        return undefined;
+    }
+
     if (typeof record[key] !== 'undefined') {
         return record[key];
     }
@@ -49,6 +55,38 @@ export function stripParentKey(
 
     values[key] = record[key];
     delete record[key];
+}
+
+/**
+ * Put a key an earlier strip removed back onto `record`, so a later
+ * load reads it off the record again (a column its mount requires).
+ */
+export function restoreParentKey(
+    record: ObjectLiteral,
+    key: string,
+    dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
+) : void {
+    const values = dropped.get(record);
+
+    if (!values || !Object.hasOwn(values, key) || typeof record[key] !== 'undefined') {
+        return;
+    }
+
+    record[key] = values[key];
+}
+
+/**
+ * Refuse a load reading rows (`reads`: it has a read, a statement or a
+ * fetch) without a parent key to read them for
+ * (`featureUnsupported('key-load:parent-key')`): it would never read.
+ */
+export function assertKeyLoadParentKey(load: KeyLoad, reads: boolean) : void {
+    if (reads && typeof load.parentKey === 'undefined') {
+        throw AdapterError.featureUnsupported(
+            'key-load:parent-key',
+            `A load of the scope "${load.scope}" reads rows but names no parentKey to read them for.`,
+        );
+    }
 }
 
 /**

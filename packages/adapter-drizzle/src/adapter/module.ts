@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
     createKeyRelationHydrator,
@@ -22,7 +23,7 @@ import {
     isGroupedQuery,
 } from '@rapiq/core';
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
-import { isRelationSelected } from '../keys';
+import { isColumnSelected, isRelationSelected } from '../keys';
 import { resolveProviderOptions } from '../provider';
 import { buildSelection, collectOperandKeys, extendSelection } from './fields';
 import { mergeConfig } from './merge';
@@ -35,6 +36,7 @@ import type {
     DrizzleTableQuery,
     ExecuteOptions,
     FindManyConfig,
+    SelectionKeys,
 } from './types';
 
 /**
@@ -176,21 +178,35 @@ export class DrizzleAdapter<
         const loads = keyResolverRegistry ?
             planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];
+        // the columns selected only for the loads; one the caller's base
+        // selects stays.
+        const appended : KeyLoadAppendedKey[] = [];
 
-        const keys = keyResolverRegistry ? {
+        const keys : SelectionKeys | undefined = keyResolverRegistry ? {
             claimed: (name: string) => {
                 const resolved = keyResolverRegistry.resolve(name);
 
                 return resolved.resolver ? resolved.key : undefined;
             },
             loads: loads.map(({ load }) => load),
+            append: (scope, key) => {
+                if (!isColumnSelected(base, scope, key)) {
+                    appended.push({ scope, key });
+                }
+            },
         } : undefined;
 
         const selection = buildSelection(query.fields, relationPaths, this.options.metadata, keys);
         // the same selection without the force-projected condition
-        // operands (rapiq#830), for a baseline or a runner
+        // operands (rapiq#830), for a baseline or a runner; it appends
+        // nothing.
         const plain = (base || operands) && hasFieldConditions(query.fields) ?
-            buildSelection(stripFieldConditions(query.fields), relationPaths, this.options.metadata, keys) :
+            buildSelection(
+                stripFieldConditions(query.fields),
+                relationPaths,
+                this.options.metadata,
+                keys ? { ...keys, append: undefined } : undefined,
+            ) :
             undefined;
 
         const orderBy = buildOrderBy(query.sorts);
@@ -248,7 +264,7 @@ export class DrizzleAdapter<
             output: {
                 config: config as CONFIG,
                 pagination: { limit, offset },
-                hydrate: createKeyRelationHydrator(loads),
+                hydrate: createKeyRelationHydrator(loads, appended),
             },
             impossible: filters.impossible,
             operands: operandKeys,

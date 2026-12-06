@@ -8,6 +8,7 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import {
     KeyLoadSet,
+    assertKeyLoadParentKey,
     collectScopeRecords,
     normalizeParentKey,
     removeScopedKeys,
@@ -360,6 +361,184 @@ describe('src/keys', () => {
             expect(seen).toEqual([[1], [2]]);
             expect(page).toEqual([{}]);
             expect(next).toEqual([{}]);
+        });
+
+        it('mounts a load without a parent key with no rows, never reading it', async () => {
+            const mounted : unknown[] = [];
+            const computed : Item = {
+                load: { scope: '' },
+                resolver: {
+                    mount: (entities, { rows, parentOf }) => {
+                        mounted.push(rows, entities.map((entity) => parentOf(entity)));
+
+                        for (const entity of entities) {
+                            entity.label = `#${entity.code}`;
+                        }
+                    },
+                },
+            };
+            const set = new KeyLoadSet({ items: [computed], appended: [{ scope: '', key: 'code' }] });
+            const records : ObjectLiteral[] = [{ id: 1, code: 'a' }];
+
+            expect(set.parentIds(records, computed)).toEqual([]);
+
+            await set.hydrate(records, async () => expect.unreachable());
+
+            expect(mounted).toEqual([[], [undefined]]);
+            // the column the mount read is dropped after the last load.
+            expect(records).toEqual([{ id: 1, label: '#a' }]);
+        });
+
+        it('reads the loads of a round at once and mounts them in order', async () => {
+            const log : string[] = [];
+            const set = new KeyLoadSet({
+                items: [item('', 'id', log), item('user', 'uid', log)],
+                appended: [],
+            });
+            const records : ObjectLiteral[] = [{ id: 1, user: { uid: 7 } }];
+            const started : string[] = [];
+            const reads = new Map<string, PromiseWithResolvers<ObjectLiteral[]>>();
+
+            const running = set.hydrate(records, (planItem) => {
+                const read = Promise.withResolvers<ObjectLiteral[]>();
+
+                started.push(planItem.load.scope);
+                reads.set(planItem.load.scope, read);
+
+                return read.promise;
+            });
+
+            // both reads run before either answered.
+            await Promise.resolve();
+            expect(started).toEqual(['', 'user']);
+
+            // the later read answering first still mounts after the earlier one.
+            reads.get('user')!.resolve([{ parent: 7 }]);
+            await Promise.resolve();
+            expect(log).toEqual([]);
+
+            reads.get('')!.resolve([{ parent: 1 }]);
+            await running;
+
+            expect(log).toEqual(['', 'user']);
+            expect(records).toEqual([{
+                id: 1, 
+                rootRows: 1, 
+                user: { uid: 7, userRows: 1 }, 
+            }]);
+        });
+
+        it('strips the appended keys when a read of a hydrate fails', async () => {
+            const log : string[] = [];
+            const set = new KeyLoadSet({
+                items: [item('', 'id', log), item('', 'id', log)],
+                appended: [{ scope: '', key: 'id' }, { scope: '', key: 'code' }],
+            });
+            const records : ObjectLiteral[] = [{
+                id: 1, 
+                code: 'a', 
+                name: 'x', 
+            }];
+            const failure = new Error('remote down');
+            let calls = 0;
+
+            await expect(set.hydrate(records, async () => {
+                calls++;
+
+                if (calls === 1) {
+                    return [];
+                }
+
+                throw failure;
+            })).rejects.toBe(failure);
+
+            expect(records).toEqual([{ name: 'x', rootRows: 0 }]);
+
+            // a retry reads the parent ids again and strips once it merged.
+            await set.hydrate(records, async () => [{ parent: 1 }]);
+
+            expect(records).toEqual([{ name: 'x', rootRows: 1 }]);
+        });
+
+        it('strips the appended keys when a mount fails, and restores them for a retry', async () => {
+            const seen : unknown[] = [];
+            let fail = true;
+            const flaky : Item = {
+                load: { scope: '', parentKey: 'id' },
+                resolver: {
+                    mount: (entities) => {
+                        seen.push(entities.map((entity) => entity.code));
+
+                        if (fail) {
+                            throw new Error('mount failed');
+                        }
+                    },
+                },
+            };
+            const set = new KeyLoadSet({ items: [flaky], appended: [{ scope: '', key: 'id' }, { scope: '', key: 'code' }] });
+            const records : ObjectLiteral[] = [{
+                id: 1, 
+                code: 'a', 
+                name: 'x', 
+            }];
+
+            expect(() => set.merge(records, flaky, [])).toThrow('mount failed');
+            expect(records).toEqual([{ name: 'x' }]);
+
+            fail = false;
+            set.merge(records, flaky, []);
+
+            // the retry read the column the failed merge stripped.
+            expect(seen).toEqual([['a'], ['a']]);
+            expect(records).toEqual([{ name: 'x' }]);
+        });
+
+        it('merges the rows a Promise answers, stripping the appended keys when it rejects', async () => {
+            const log : string[] = [];
+            const root = item('', 'id', log);
+            const set = new KeyLoadSet({ items: [root], appended: [{ scope: '', key: 'id' }] });
+            const records : ObjectLiteral[] = [{ id: 1, name: 'x' }];
+            const failure = new Error('statement failed');
+
+            const rejected = set.merge(records, root, Promise.reject(failure));
+
+            // the set merges one load at a time, a pending read included.
+            expectFeature(() => set.merge(records, root, []), 'key-load:overlap');
+            await expect(rejected).rejects.toBe(failure);
+            expect(records).toEqual([{ name: 'x' }]);
+
+            await set.merge(records, root, Promise.resolve([{ parent: 1 }]));
+
+            expect(records).toEqual([{ name: 'x', rootRows: 1 }]);
+            expect(log).toEqual(['']);
+        });
+
+        it('restores the appended keys for the mounts of a later round on the same records', async () => {
+            const seen : unknown[] = [];
+            const watch : Item = {
+                load: { scope: '' },
+                resolver: {
+                    mount: (entities) => {
+                        seen.push(entities.map((entity) => entity.code));
+                    },
+                },
+            };
+            const set = new KeyLoadSet({ items: [watch], appended: [{ scope: '', key: 'code' }] });
+            const records : ObjectLiteral[] = [{ id: 1, code: 'a' }];
+
+            await set.hydrate(records, async () => []);
+            await set.hydrate(records, async () => []);
+
+            expect(seen).toEqual([['a'], ['a']]);
+            expect(records).toEqual([{ id: 1 }]);
+        });
+    });
+
+    describe('assertKeyLoadParentKey', () => {
+        it('refuses a load reading rows without a parent key to read them for', () => {
+            expectFeature(() => assertKeyLoadParentKey({ scope: '' }, true), 'key-load:parent-key');
+            expect(() => assertKeyLoadParentKey({ scope: '' }, false)).not.toThrow();
+            expect(() => assertKeyLoadParentKey({ scope: '', parentKey: 'id' }, true)).not.toThrow();
         });
     });
 });

@@ -6,7 +6,12 @@
  */
 
 import type { KeyLoad, KeyLoaded, KeyResolverRegistry } from '@rapiq/adapter-kit';
-import type { ICondition, IKeyResolver, ObjectLiteral } from '@rapiq/core';
+import type {
+    ICondition,
+    IKeyResolver,
+    MaybeAsync,
+    ObjectLiteral,
+} from '@rapiq/core';
 import type { Predicate } from '../types';
 
 /**
@@ -38,16 +43,29 @@ export type MemoryKeyFragment = Predicate;
 /**
  * One batched load of a key resolver of `@rapiq/adapter-memory`: the
  * generic load shape (`scope`, `parentKey`) and the rows it reads for
- * the parent ids of its scope.
+ * the parent ids of its scope. A load without `read` reads no rows and
+ * mounts with none (a key computed from the record); the records keep
+ * every property, so `requires` selects nothing here.
  */
 export type MemoryKeyLoad = KeyLoad & {
-    read(parentIds: unknown[]): ObjectLiteral[],
+    /**
+     * Read the rows of the parent ids. A Promise (a remote source) is
+     * awaited by `applyAsync()` / `applyQueryAsync()`; the synchronous
+     * `apply()` refuses it (`featureUnsupported('key-resolver:async-mount')`).
+     */
+    read?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
 };
+
+/**
+ * What `IKeyResolver.mount` receives for one load of a key resolver of
+ * `@rapiq/adapter-memory`.
+ */
+export type MemoryKeyLoaded<LOAD extends MemoryKeyLoad = MemoryKeyLoad> = KeyLoaded<LOAD>;
 
 /**
  * A key resolver of `@rapiq/adapter-memory`.
  */
-export type MemoryKeyResolver = IKeyResolver<MemoryKeyContext, MemoryKeyFragment, MemoryKeyLoad[], KeyLoaded<MemoryKeyLoad>>;
+export type MemoryKeyResolver = IKeyResolver<MemoryKeyContext, MemoryKeyFragment, MemoryKeyLoad[], MemoryKeyLoaded>;
 
 /**
  * The key resolvers of a compiled query or filter, and how one
@@ -56,4 +74,23 @@ export type MemoryKeyResolver = IKeyResolver<MemoryKeyContext, MemoryKeyFragment
  */
 export type MemoryKeyRegistry = KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver> & {
     evaluate<R>(fn: () => R): R,
+};
+
+/**
+ * Mount the keys of a record read onto copies of a page of records (see
+ * {@link createKeyMounter}).
+ *
+ * @internal
+ */
+export type KeyMounter<T> = {
+    /**
+     * Mount synchronously; a read or a mount answering with a Promise is
+     * refused with `featureUnsupported('key-resolver:async-mount')`.
+     */
+    mount(records: T[]): T[],
+    /**
+     * Mount, awaiting the reads (all of a page at once) and the mounts
+     * (in plan order).
+     */
+    mountAsync(records: T[]): Promise<T[]>,
 };

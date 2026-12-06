@@ -1,0 +1,276 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+/* eslint-disable max-classes-per-file */
+
+import type {
+    ConditionPlan,
+    IQuery,
+    KeyLoadRequest,
+    ObjectLiteral,
+    ScopedKey,
+} from '@rapiq/core';
+import { defineQuery } from '@rapiq/core';
+import type { SqlKeyFragment } from '@rapiq/adapter-sql';
+import type { DataSource, DataSourceOptions, SelectQueryBuilder } from 'typeorm';
+import type {
+    TypeormKeyContext,
+    TypeormKeyLoad,
+    TypeormKeyLoaded,
+    TypeormKeyResolver,
+} from '../../src';
+import { TypeormAdapter } from '../../src';
+import {
+    ParityItem,
+    ParityRealm,
+    ParityUser,
+    ParityUserAttribute,
+    ParityUserSetting,
+} from '../data/entity/parity';
+import { createDataSource, createDataSourceOptions } from '../data/factory';
+import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
+import {
+    buildCustomKeyResolverQuery,
+    computeContactValues,
+    contactKeys,
+    createWeatherService,
+    customKeyResolverCases,
+    customKeyResolverData,
+    displayKeys,
+    expectCustomKeyRefusal,
+    planContactLeaf,
+    projectCustomKeyRecords,
+    readCustomKeyName,
+    requireContactColumns,
+    selectCustomKeyReads,
+    temperatureKeys,
+    weatherKeys,
+    writeCustomKeys,
+} from '../../../adapter-memory/test/data/custom-key-resolvers';
+
+type NamedLoad = TypeormKeyLoad & { names: string[] };
+
+/**
+ * Whether the relation path `scope` of the builder's root reaches a
+ * `ParityUser`: the resolvers serve every user a query reaches.
+ */
+function reachesUser(queryBuilder: SelectQueryBuilder<any>, scope: string) : boolean {
+    const { mainAlias } = queryBuilder.expressionMap;
+
+    if (!mainAlias || !mainAlias.hasMetadata) {
+        return false;
+    }
+
+    let { metadata } = mainAlias;
+
+    for (const segment of scope.length > 0 ? scope.split('.') : []) {
+        const relation = metadata.findRelationWithPropertyPath(segment);
+
+        if (!relation) {
+            return false;
+        }
+
+        metadata = relation.inverseEntityMetadata;
+    }
+
+    return metadata.target === ParityUser;
+}
+
+/**
+ * A and C: values of a remote service, read by the load's `fetch` in one
+ * batched call per scope. No `filter`: SQL cannot read a remote value (D).
+ */
+class RemoteKeys implements TypeormKeyResolver {
+    constructor(
+        readonly serving: CustomKeyServing,
+        readonly service: WeatherService,
+    ) {}
+
+    has(key: ScopedKey, context: TypeormKeyContext) : boolean {
+        return !!readCustomKeyName(this.serving, key.name) && reachesUser(context.queryBuilder, key.scope);
+    }
+
+    planLoads(request: KeyLoadRequest, context: TypeormKeyContext) : NamedLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => reachesUser(context.queryBuilder, scope))
+            .map((read) => ({
+                scope: read.scope,
+                parentKey: 'id',
+                names: read.names,
+                fetch: (ids) => this.service.read(ids),
+            }));
+    }
+
+    mount(entities: ObjectLiteral[], {
+        load, 
+        rows, 
+        parentOf, 
+    }: TypeormKeyLoaded<NamedLoad>) : void {
+        const values = new Map(rows.map((row) => [String(row.user_id), row]));
+
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names, values.get(String(parentOf(entity))));
+        }
+    }
+}
+
+/**
+ * B: keys computed from the entity's own columns, which a load requires
+ * and never reads; a filter compares the column the key derives from.
+ */
+class ComputedKeys implements TypeormKeyResolver {
+    constructor(readonly serving: CustomKeyServing) {}
+
+    has(key: ScopedKey, context: TypeormKeyContext) : boolean {
+        return !!readCustomKeyName(this.serving, key.name) && reachesUser(context.queryBuilder, key.scope);
+    }
+
+    filter(key: ScopedKey, plan: ConditionPlan, context: TypeormKeyContext) : SqlKeyFragment {
+        const leaf = planContactLeaf(key, plan);
+
+        if (typeof leaf.email === 'undefined') {
+            return [leaf.negated ? '1 = 1' : '1 = 0', []];
+        }
+
+        const { filters } = context;
+        const field = filters.buildField(key.scope.length > 0 ? `${key.scope}.email` : 'email');
+        const placeholder = filters.buildParamPlaceholder();
+        const sql = leaf.caseFold ?
+            `${filters.caseFold(field)} = ${filters.caseFold(placeholder)}` :
+            `${field} = ${placeholder}`;
+
+        // the null-inclusive complement: a user a left join misses is kept.
+        return [leaf.negated ? `case when ${sql} then 1 else 0 end = 0` : sql, [leaf.email]];
+    }
+
+    planLoads(request: KeyLoadRequest, context: TypeormKeyContext) : NamedLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => reachesUser(context.queryBuilder, scope))
+            .map((read) => ({
+                scope: read.scope,
+                names: read.names,
+                requires: requireContactColumns(read.names),
+            }));
+    }
+
+    mount(entities: ObjectLiteral[], { load }: TypeormKeyLoaded<NamedLoad>) : void {
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names, computeContactValues(entity));
+        }
+    }
+}
+
+function createKeyResolvers(service: WeatherService) : TypeormKeyResolver[] {
+    return [
+        new RemoteKeys(temperatureKeys, service),
+        new RemoteKeys(weatherKeys, service),
+        new ComputedKeys(contactKeys),
+        new ComputedKeys(displayKeys),
+    ];
+}
+
+/**
+ * A relation the fieldset narrows keeps its primary key in typeorm (its
+ * documented include projection): drop the `id` of an item's user when
+ * the fields name keys of the user but not its `id`.
+ */
+function dropRelationKeys(records: ObjectLiteral[], input: CustomKeyResolverCase['input']) : ObjectLiteral[] {
+    const fields = input.fields || [];
+    const narrowed = fields.some((name) => name.startsWith('user.'));
+
+    if (!narrowed || fields.includes('user.id')) {
+        return records;
+    }
+
+    return records.map((record) => {
+        if (!record.user) {
+            return record;
+        }
+
+        const { id: _id, ...user } = record.user;
+
+        return { ...record, user };
+    });
+}
+
+describe('custom key resolvers (typeorm)', () => {
+    let dataSource : DataSource;
+
+    beforeAll(async () => {
+        dataSource = createDataSource({
+            ...createDataSourceOptions(),
+            entities: [ParityRealm, ParityUser, ParityItem, ParityUserSetting, ParityUserAttribute],
+        } as DataSourceOptions);
+        await dataSource.initialize();
+        await dataSource.synchronize();
+
+        await dataSource.getRepository(ParityRealm).save(
+            [...new Set(customKeyResolverData.users.map((user) => user.realm_id))]
+                .filter((id) => id !== null)
+                .map((id) => ({ id, name: `realm-${id}` })),
+        );
+        await dataSource.getRepository(ParityUser).save(customKeyResolverData.users);
+        await dataSource.getRepository(ParityItem).save(customKeyResolverData.items);
+    });
+
+    afterAll(async () => {
+        await dataSource.destroy();
+    });
+
+    const createQueryBuilder = (root: CustomKeyResolverCase['root']) => (root === 'users' ?
+        dataSource.getRepository(ParityUser).createQueryBuilder('users') :
+        dataSource.getRepository(ParityItem).createQueryBuilder('items'));
+
+    const execute = async (
+        root: CustomKeyResolverCase['root'],
+        query: IQuery,
+        keyResolvers: TypeormKeyResolver[],
+        options: { hydrationMode?: 'full' | 'key' } = {},
+    ) => {
+        const queryBuilder = createQueryBuilder(root);
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            keyResolvers,
+            ...(options.hydrationMode ? { relations: { hydrationMode: options.hydrationMode } } : {}),
+        });
+        const { hydrate } = adapter.execute(query);
+        const entities = await queryBuilder.getMany() as ObjectLiteral[];
+
+        await hydrate(entities);
+
+        return JSON.parse(JSON.stringify(entities)) as ObjectLiteral[];
+    };
+
+    it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+        const service = createWeatherService();
+        const run = () => execute(item.root, buildCustomKeyResolverQuery(item.input), createKeyResolvers(service));
+
+        if (!Array.isArray(item.expected)) {
+            await expectCustomKeyRefusal(run, item.expected);
+
+            return;
+        }
+
+        expect(dropRelationKeys(projectCustomKeyRecords(await run(), item.root), item.input)).toEqual(item.expected);
+        expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    it('drops the appended keys from the entities when a fetch fails', async () => {
+        const failing : WeatherService = {
+            ...createWeatherService(),
+            read: async () => {
+                throw new Error('remote down');
+            },
+        };
+        const queryBuilder = createQueryBuilder('users');
+        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: createKeyResolvers(failing) });
+        const { hydrate } = adapter.execute(defineQuery({ fields: ['email', 'temperature', 'contact'] }));
+        const entities = await queryBuilder.getMany() as ObjectLiteral[];
+
+        await expect(hydrate(entities)).rejects.toThrow('remote down');
+
+        expect(JSON.parse(JSON.stringify(entities[0]))).toEqual({ email: '1@example.com' });
+    });
+});

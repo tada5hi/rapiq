@@ -209,6 +209,19 @@ export type SelectionNode = {
     args? : Record<string, any>,
 
     /**
+     * The relation path of this level (`''` for the root).
+     */
+    path : string,
+
+    /**
+     * Fields a key load reads off the records of this level
+     * (`KeyRelationLoad.requires`): selected when the level is projected
+     * sparsely and no pick or operand selects them already, which
+     * `SelectionKeys.append` reports.
+     */
+    required : Set<string>,
+
+    /**
      * Explicitly requested through `relations`: hydrated as a whole
      * record unless direct `<relation>.<field>` picks exist — those
      * narrow it to the fieldset (#847), matching the `@rapiq/adapter-memory`
@@ -224,14 +237,16 @@ export type SelectionNode = {
 };
 
 /**
- * A relation of rows a key resolver loads under a level: `scope` the
- * level (`''` = the root), `args` its arguments (`{ where }`, `true` for
- * every row). Not part of the package's exports.
+ * A key load of a level: `scope` the level (`''` = the root), the
+ * relation of rows it selects with `args` (`{ where }`, `true` for every
+ * row), and the fields of the level it `requires`. Not part of the
+ * package's exports.
  */
 export type SelectionKeyLoad = {
     scope: string,
-    relation: string,
-    args: Record<string, any> | true,
+    relation?: string,
+    args?: Record<string, any> | true,
+    requires?: string[],
 };
 
 /**
@@ -245,6 +260,11 @@ export type SelectionKeys = {
      */
     claimed: (name: string) => ScopedKey | undefined,
     loads: SelectionKeyLoad[],
+    /**
+     * A field of the level `scope` selected only because a load
+     * requires it: `hydrate` drops it after mounting.
+     */
+    append?: (scope: string, key: string) => void,
 };
 
 export type Selection = {

@@ -159,7 +159,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
     it('builds the load statement', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
 
-        expect(output.loads![0]!.build([1, 2])).toEqual({
+        expect(output.loads![0]!.build!([1, 2])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1, $2) and "kind" = $3 and "name" in ($4)',
             params: [1, 2, 'internal', 'clientId'],
         });
@@ -180,7 +180,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         expect(output.loads![0]!.names).toBeUndefined();
         // `not in` under a case-insensitive collation would also drop a
         // `CLIENTSECRET` row, which the mount keeps.
-        expect(output.loads![0]!.build([1])).toEqual({
+        expect(output.loads![0]!.build!([1])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" = $2',
             params: [1, 'internal'],
         });
@@ -207,7 +207,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
     it('builds a load statement matching nothing for no parent ids', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'clientId'] }));
 
-        expect(output.loads![0]!.build([])).toEqual({
+        expect(output.loads![0]!.build!([])).toEqual({
             sql: 'select * from "user_attributes" where 1 = 0',
             params: [],
         });
@@ -370,7 +370,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
 
         for (const load of output.loads ?? []) {
-            const result = run(load.build(records.map((record) => record.id)));
+            const result = run(load.build!(records.map((record) => record.id)));
 
             load.merge(records, result);
         }
@@ -416,7 +416,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         });
         const output = adapter.execute(defineQuery({ fields: ['id', 'clientId'] }));
 
-        expect(output.loads![0]!.build([1])).toEqual({
+        expect(output.loads![0]!.build!([1])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1) ' +
                 'and ("kind" = $2 and "deleted_at" is null) and "name" in ($3)',
             params: [1, 'internal', 'clientId'],
@@ -438,7 +438,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         );
         expect(output.where).not.toContain('lower("user_kv1"."kind")');
 
-        const load = output.loads![0]!.build([1]);
+        const load = output.loads![0]!.build!([1]);
 
         expect(load.sql).toEqual('select * from "user_attributes" where "user_id" in ($1) and "kind" = $2 and "name" in ($3)');
         expect(load.sql).not.toContain('lower(');
@@ -455,7 +455,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
             { caseSensitive: true },
         );
 
-        expect(output.loads![0]!.build([7])).toEqual({
+        expect(output.loads![0]!.build!([7])).toEqual({
             sql: 'select * from "user_attributes" where "user_id" in ($1) and "kind" in($2, $3) and "name" in ($4)',
             params: [7, 'internal', 'system', 'clientId'],
         });

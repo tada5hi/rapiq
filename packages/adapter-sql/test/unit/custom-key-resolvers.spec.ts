@@ -1,0 +1,316 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+/* eslint-disable max-classes-per-file */
+
+import type {
+    ConditionPlan,
+    IQuery,
+    KeyLoadRequest,
+    ObjectLiteral,
+    ScopedKey,
+} from '@rapiq/core';
+import { defineQuery } from '@rapiq/core';
+import Database from 'better-sqlite3';
+import type {
+    SqlKeyContext,
+    SqlKeyFragment,
+    SqlKeyLoad,
+    SqlKeyLoaded,
+    SqlKeyResolver,
+} from '../../src';
+import { Adapter, buildRelationAlias, sqlite } from '../../src';
+import type { CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
+import {
+    buildCustomKeyResolverQuery,
+    computeContactValues,
+    contactKeys,
+    createWeatherService,
+    customKeyResolverCases,
+    customKeyResolverData,
+    customKeyResolverPaths,
+    displayKeys,
+    expectCustomKeyRefusal,
+    planContactLeaf,
+    projectCustomKeyRecords,
+    readCustomKeyName,
+    requireContactColumns,
+    selectCustomKeyReads,
+    temperatureKeys,
+    weatherKeys,
+    writeCustomKeys,
+} from '../../../adapter-memory/test/data/custom-key-resolvers';
+
+type NamedLoad = SqlKeyLoad & { names: string[] };
+
+/**
+ * A and C: values of a remote service, read by the load's `fetch` in one
+ * batched call per scope. No `filter`: SQL cannot read a remote value (D).
+ */
+class RemoteKeys implements SqlKeyResolver {
+    constructor(
+        readonly serving: CustomKeyServing,
+        readonly paths: string[],
+        readonly service: WeatherService,
+    ) {}
+
+    has(key: ScopedKey) : boolean {
+        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    }
+
+    planLoads(request: KeyLoadRequest) : NamedLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
+            .map((read) => ({
+                scope: read.scope,
+                parentKey: 'id',
+                names: read.names,
+                fetch: (ids) => this.service.read(ids),
+            }));
+    }
+
+    mount(entities: ObjectLiteral[], {
+        load, 
+        rows, 
+        parentOf, 
+    }: SqlKeyLoaded<NamedLoad>) : void {
+        const values = new Map(rows.map((row) => [String(row.user_id), row]));
+
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names, values.get(String(parentOf(entity))));
+        }
+    }
+}
+
+/**
+ * B: keys computed from the record's own columns, which a load requires
+ * and never reads; a filter compares the column the key derives from.
+ */
+class ComputedKeys implements SqlKeyResolver {
+    constructor(
+        readonly serving: CustomKeyServing,
+        readonly paths: string[],
+    ) {}
+
+    has(key: ScopedKey) : boolean {
+        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    }
+
+    filter(key: ScopedKey, plan: ConditionPlan, context: SqlKeyContext) : SqlKeyFragment {
+        const leaf = planContactLeaf(key, plan);
+
+        if (typeof leaf.email === 'undefined') {
+            return [leaf.negated ? '1 = 1' : '1 = 0', []];
+        }
+
+        const { filters } = context;
+        const field = filters.buildField(key.scope.length > 0 ? `${key.scope}.email` : 'email');
+        const placeholder = filters.buildParamPlaceholder();
+        const sql = leaf.caseFold ?
+            `${filters.caseFold(field)} = ${filters.caseFold(placeholder)}` :
+            `${field} = ${placeholder}`;
+
+        // the null-inclusive complement: a user a left join misses is kept.
+        return [leaf.negated ? `case when ${sql} then 1 else 0 end = 0` : sql, [leaf.email]];
+    }
+
+    planLoads(request: KeyLoadRequest) : NamedLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
+            .map((read) => ({
+                scope: read.scope,
+                names: read.names,
+                requires: requireContactColumns(read.names),
+            }));
+    }
+
+    mount(entities: ObjectLiteral[], { load }: SqlKeyLoaded<NamedLoad>) : void {
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names, computeContactValues(entity));
+        }
+    }
+}
+
+function createKeyResolvers(paths: string[], service: WeatherService) : SqlKeyResolver[] {
+    return [
+        new RemoteKeys(temperatureKeys, paths, service),
+        new RemoteKeys(weatherKeys, paths, service),
+        new ComputedKeys(contactKeys, paths),
+        new ComputedKeys(displayKeys, paths),
+    ];
+}
+
+// -----------------------------------------------------------
+
+const COLUMNS : Record<string, string[]> = {
+    users: ['id', 'email', 'realm_id'],
+    items: ['id', 'title', 'user_id'],
+};
+
+/**
+ * The table of a relation path of each root (the only one the cases
+ * reach is `user` of an item, joined on `user_id`).
+ */
+const RELATIONS : Record<string, { table: string, on: string }> = { user: { table: 'users', on: 'user_id' } };
+
+function createDatabase() : Database.Database {
+    const db = new Database(':memory:');
+
+    db.exec(`
+        create table users (id integer primary key, email text not null, realm_id integer);
+        create table items (id integer primary key, title text not null, user_id integer not null);
+    `);
+
+    const insertUser = db.prepare('insert into users values (?, ?, ?)');
+    const insertItem = db.prepare('insert into items values (?, ?, ?)');
+
+    customKeyResolverData.users.forEach((user) => insertUser.run(user.id, user.email, user.realm_id));
+    customKeyResolverData.items.forEach((item) => insertItem.run(item.id, item.title, item.user_id));
+
+    return db;
+}
+
+/**
+ * The caller's side of plain SQL: assemble the statement from the
+ * fragments (a scope picking no column of its own reads every column,
+ * an included relation too), nest the joined relation, then run the
+ * loads the way the docs show it.
+ */
+async function execute(
+    db: Database.Database,
+    root: 'users' | 'items',
+    query: IQuery,
+    keyResolvers: SqlKeyResolver[],
+) : Promise<ObjectLiteral[]> {
+    const adapter = new Adapter({
+        ...sqlite, 
+        rootAlias: root, 
+        keyResolvers, 
+    });
+    const fragments = adapter.execute(query);
+    const aliasOf = (path: string) => (path ? buildRelationAlias(path) : root);
+    const tableOf = (path: string) => (path ? RELATIONS[path]!.table : root);
+    const pathOf = (alias: string) => (alias === root ? '' : fragments.relations.find((path) => aliasOf(path) === alias)!);
+    const select : { path: string, column: string }[] = fragments.columns.map((column) => {
+        const [alias, name] = column.split('.').map((part) => part.replace(/`/g, '')) as [string, string];
+
+        return { path: pathOf(alias), column: name };
+    });
+
+    for (const path of ['', ...query.relations.value.map((relation) => relation.name)]) {
+        const picked = path === '' ? fragments.columns.length > 0 : select.some((item) => item.path === path);
+
+        if (!picked) {
+            for (const column of COLUMNS[tableOf(path)]!) {
+                select.push({ path, column });
+            }
+        }
+    }
+
+    const joins = fragments.relations.map((path) => `left join ${RELATIONS[path]!.table} \`${aliasOf(path)}\` ` +
+        `on \`${aliasOf(path)}\`.\`id\` = \`${root}\`.\`${RELATIONS[path]!.on}\``);
+    const sql = `select ${select.map((item, index) => `\`${aliasOf(item.path)}\`.\`${item.column}\` as c${index}`).join(', ')} ` +
+        `from ${root} \`${root}\` ${joins.join(' ')}` +
+        `${fragments.where ? ` where ${fragments.where}` : ''}` +
+        `${fragments.orderBy.length > 0 ? ` order by ${fragments.orderBy.join(', ')}` : ''}`;
+
+    const records = (db.prepare(sql).all(...fragments.params as unknown[]) as ObjectLiteral[]).map((row) => {
+        const record : ObjectLiteral = {};
+
+        select.forEach((item, index) => {
+            if (item.path === '') {
+                record[item.column] = row[`c${index}`];
+
+                return;
+            }
+
+            record[item.path] = record[item.path] || {};
+            record[item.path][item.column] = row[`c${index}`];
+        });
+
+        return record;
+    });
+
+    const run = (statement: { sql: string, params: unknown[] }) => db.prepare(statement.sql).all(...statement.params) as ObjectLiteral[];
+
+    for (const load of fragments.loads || []) {
+        const parentIds = load.parentIds(records);
+
+        await load.merge(records, load.fetch ? load.fetch(parentIds) : run(load.build(parentIds)));
+    }
+
+    return records;
+}
+
+describe('custom key resolvers (sql)', () => {
+    const db = createDatabase();
+
+    afterAll(() => {
+        db.close();
+    });
+
+    it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+        const service = createWeatherService();
+        const keyResolvers = createKeyResolvers(customKeyResolverPaths[item.root], service);
+        const run = () => execute(db, item.root, buildCustomKeyResolverQuery(item.input), keyResolvers);
+
+        if (!Array.isArray(item.expected)) {
+            await expectCustomKeyRefusal(run, item.expected);
+
+            return;
+        }
+
+        expect(projectCustomKeyRecords(await run(), item.root)).toEqual(item.expected);
+        expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    it('selects the columns a load requires, the parent key of a fetch included', () => {
+        const adapter = new Adapter({
+            ...sqlite, 
+            rootAlias: 'users', 
+            keyResolvers: createKeyResolvers([''], createWeatherService()), 
+        });
+
+        expect(adapter.execute(defineQuery({ fields: ['realm_id', 'temperature', 'display'] })).columns)
+            .toEqual(['`users`.`realm_id`', '`users`.`id`', '`users`.`email`']);
+    });
+
+    it('hands a load without a read no statement and no rows', async () => {
+        const adapter = new Adapter({
+            ...sqlite, 
+            rootAlias: 'users', 
+            keyResolvers: createKeyResolvers([''], createWeatherService()), 
+        });
+        const [load] = adapter.execute(defineQuery({ fields: ['id', 'contact'] })).loads!;
+        const records : ObjectLiteral[] = [{ id: 1, email: 'a@x' }];
+
+        expect(load!.build).toBeUndefined();
+        expect(load!.parentIds(records)).toEqual([]);
+
+        await load!.merge(records, load!.fetch!([]));
+
+        expect(records).toEqual([{ id: 1, contact: 'mailto:a@x' }]);
+    });
+
+    it('drops the appended keys from the records when a fetch fails', async () => {
+        const failing : WeatherService = {
+            ...createWeatherService(),
+            read: async () => {
+                throw new Error('remote down');
+            },
+        };
+        const adapter = new Adapter({
+            ...sqlite, 
+            rootAlias: 'users', 
+            keyResolvers: createKeyResolvers([''], failing), 
+        });
+        const [load] = adapter.execute(defineQuery({ fields: ['email', 'temperature'] })).loads!;
+        const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
+
+        await expect(load!.merge(records, load!.fetch!(load!.parentIds(records)))).rejects.toThrow('remote down');
+
+        expect(records).toEqual([{ email: '1@example.com' }]);
+    });
+});
