@@ -31,6 +31,9 @@ export function refuse(reason: string) : { permitted: false, reason: string } {
  */
 const IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_]*$/u;
 
+/** The segment grammar of a key below a wildcard prefix (schemas.md, Wildcard entries: Free-form grammar). */
+const FREE_FORM_SEGMENT = /^[A-Za-z0-9_](?:[A-Za-z0-9_:-]*[A-Za-z0-9_])?$/u;
+
 export const RESERVED_NAMES = ['__proto__', 'constructor', 'prototype'];
 
 /** Every segment is a non-reserved identifier. */
@@ -122,6 +125,13 @@ export function walk(
     return { permitted: true, schema: current };
 }
 
+/** Not denied by the parameter's hook, which judges `name` relative to `schema` (schemas.md, Validate hooks). */
+function checkHook(schema: SchemaModel, parameter: 'fields' | 'filters', name: string) : Verdict {
+    return schema.deny[parameter].includes(name) ?
+        refuse(`'${name}' of '${schema.name}' is denied by the ${parameter} hook`) :
+        PERMIT;
+}
+
 /**
  * A leaf inside `list` (the parameter's allow-list), not denied by the
  * parameter's hook (schemas.md, Validate hooks). Without a list the
@@ -132,17 +142,62 @@ export function checkLeaf(schema: SchemaModel, parameter: 'fields' | 'filters', 
         return refuse(`'${name}' of '${schema.name}' is not allowed for ${parameter}`);
     }
 
-    if (schema.deny[parameter].includes(name)) {
-        return refuse(`'${name}' of '${schema.name}' is denied by the ${parameter} hook`);
-    }
-
-    return PERMIT;
+    return checkHook(schema, parameter, name);
 }
 
 /**
- * Is the canonical key `path` of a fields or filters input permitted?
- * Its hops are relations, its last segment the leaf judged by `allowList`.
+ * Is `segments`, relative to `schema`, permitted? Its hops are relations
+ * up to the leaf, or up to the prefix of a wildcard entry in the
+ * allow-list of the schema reached (schemas.md, Wildcard entries):
+ * everything after the prefix is one free-form key, never a relation
+ * path, judged by the hook under its full name. The bare prefix is a
+ * whole-prefix read in fields only, judged under its entry (fields.md,
+ * Wildcards).
  */
+export function checkPath(
+    model: GraphModel,
+    schema: SchemaModel,
+    parameter: 'fields' | 'filters',
+    segments: string[],
+    allowList: (schema: SchemaModel) => string[] | undefined,
+    firstHopHooked = true,
+) : Verdict {
+    let current = schema;
+
+    for (const [index, segment] of segments.entries()) {
+        const list = allowList(current);
+        const wildcard = `${segment}.*`;
+        const rest = segments.slice(index + 1);
+
+        if (list?.includes(wildcard)) {
+            if (rest.length === 0) {
+                return parameter === 'fields' ? checkHook(current, parameter, wildcard) : refuse(`'${segment}' is a wildcard prefix`);
+            }
+
+            const freeForm = rest.every((part) => FREE_FORM_SEGMENT.test(part));
+
+            return freeForm ?
+                checkHook(current, parameter, [segment, ...rest].join('.')) :
+                refuse(`'${rest.join('.')}' is no free-form key`);
+        }
+
+        if (rest.length === 0) {
+            return checkLeaf(current, parameter, segment, list);
+        }
+
+        const next = walk(model, current, parameter, [segment], index > 0 || firstHopHooked);
+
+        if (!next.permitted) {
+            return next;
+        }
+
+        current = next.schema;
+    }
+
+    return refuse('an empty key');
+}
+
+/** Is the canonical key `path` of a fields or filters input, relative to the root, permitted? */
 export function checkKey(
     model: GraphModel,
     parameter: 'fields' | 'filters',
@@ -150,18 +205,9 @@ export function checkKey(
     allowList: (schema: SchemaModel) => string[] | undefined,
     firstHopHooked = true,
 ) : Verdict {
-    const root = rootOf(model);
     const segments = toSegments(path);
 
-    if (!Array.isArray(segments)) {
-        return segments;
-    }
-
-    const owner = walk(model, root, parameter, segments.slice(0, -1), firstHopHooked);
-
-    if (!owner.permitted) {
-        return owner;
-    }
-
-    return checkLeaf(owner.schema, parameter, segments[segments.length - 1] as string, allowList(owner.schema));
+    return Array.isArray(segments) ?
+        checkPath(model, rootOf(model), parameter, segments, allowList, firstHopHooked) :
+        segments;
 }

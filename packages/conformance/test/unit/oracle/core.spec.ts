@@ -20,6 +20,8 @@ type Check = (model: GraphModel) => Verdict;
 const filter = (path: string) : Check => (model) => checkFilterKey(model, path);
 const field = (path: string) : Check => (model) => checkFieldKey(model, path);
 
+const WILDCARD = { s0: { allowed: { fields: ['attributes.*'], filters: ['attributes.*'] } } };
+
 const CASES : [string, GraphOverrides, Check, boolean][] = [
     ['permits a hop through a declared relation', {}, filter('owner.name'), true],
     ['refuses a hop through a column', {}, filter('meta.name'), false],
@@ -45,6 +47,14 @@ const CASES : [string, GraphOverrides, Check, boolean][] = [
     ['refuses a name the parameter hook denies', { s0: { deny: { fields: ['secret'] } } }, field('secret'), false],
     ['leaves a name another parameter hook denies', { s0: { deny: { fields: ['secret'] } } }, filter('secret'), true],
     ['judges a dotted leaf by the related schema', { s1: { allowed: { filters: ['id'] } } }, filter('owner.name'), false],
+    ['admits a dotted key below a wildcard prefix as one key', WILDCARD, filter('attributes.app.theme'), true],
+    ['admits a free-form key below a wildcard prefix', WILDCARD, field('attributes.oidc:sub'), true],
+    ['refuses a key outside the free-form grammar', WILDCARD, filter('attributes.-x'), false],
+    ['refuses a reserved segment below a wildcard prefix', WILDCARD, field('attributes.app.constructor'), false],
+    ['refuses an empty key below a wildcard prefix', WILDCARD, filter('attributes.'), false],
+    ['refuses a key below a prefix the parameter does not declare', { s0: { allowed: { filters: ['attributes.*'] } } }, field('attributes.x'), false],
+    ['applies a wildcard below a relation', { s1: { allowed: { filters: ['attributes.*'] } } }, filter('owner.attributes.x'), true],
+    ['judges a wildcard key by the hook under its full name', { s0: { ...WILDCARD.s0, deny: { filters: ['attributes.secret'] } } }, filter('attributes.secret'), false],
 ];
 
 describe('policy/oracle (shared rules)', () => {

@@ -9,8 +9,10 @@ import { fc } from '@fast-check/vitest';
 import { ITSELF } from '@rapiq/core';
 import {
     COLUMN_POOL,
+    PREFIX,
     RELATION_POOL,
     UNKNOWN,
+    WILDCARD_KEYS,
 } from '../model/arbitrary';
 import type { GraphModel, SchemaModel } from '../model/types';
 import { rootOf } from '../model/types';
@@ -87,8 +89,8 @@ function descend(model: GraphModel, context: Context, target: string) : Context 
 
 /**
  * Field names proposed at `context`: every pool column (absent ones are
- * unknown), relation hops (declared or not), aliases, reserved names
- * and ITSELF inside an interior.
+ * unknown), relation hops (declared or not), aliases, reserved names,
+ * the wildcard prefix and keys below it, and ITSELF inside an interior.
  */
 function fieldCandidates(model: GraphModel, {
     targets,
@@ -100,12 +102,12 @@ function fieldCandidates(model: GraphModel, {
         return [...output, 'id', 'name', 'meta.kind', 'owner.name', ...RESERVED_NAMES, `meta.${RESERVED_NAMES[0]}`];
     }
 
-    output.push(...COLUMN_POOL, UNKNOWN, ...RESERVED_NAMES, ...aliases(schema));
+    output.push(...COLUMN_POOL, UNKNOWN, ...RESERVED_NAMES, ...aliases(schema), PREFIX, ...WILDCARD_KEYS.map((key) => `${PREFIX}.${key}`));
 
     for (const relation of RELATION_POOL) {
         const related = Object.hasOwn(schema.relations, relation) ? model.schemas[schema.relations[relation] as string] : undefined;
 
-        for (const leaf of ['id', 'name', 'secret', UNKNOWN, ...RESERVED_NAMES, ...aliases(related)]) {
+        for (const leaf of ['id', 'name', 'secret', UNKNOWN, ...RESERVED_NAMES, ...aliases(related), `${PREFIX}.secret`, `${PREFIX}.app.theme`]) {
             output.push(`${relation}.${leaf}`);
         }
 
@@ -126,7 +128,7 @@ function targetCandidates({
         return [...output, 'tags', 'meta.list', ...RESERVED_NAMES];
     }
 
-    output.push(...COLUMN_POOL, UNKNOWN, ...RELATION_POOL, ...aliases(schema), RESERVED_NAMES[0] as string);
+    output.push(...COLUMN_POOL, UNKNOWN, ...RELATION_POOL, ...aliases(schema), RESERVED_NAMES[0] as string, PREFIX, `${PREFIX}.tags`);
 
     for (const relation of RELATION_POOL) {
         output.push(`${relation}.tags`, ...RELATION_POOL.map((nested) => `${relation}.${nested}`));

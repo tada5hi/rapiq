@@ -16,6 +16,7 @@ import {
     checkIdentifiers,
     checkKey,
     checkLeaf,
+    checkPath,
     refuse,
     toSegments,
     walk,
@@ -191,11 +192,7 @@ export function checkInteriorPath(model: GraphModel, chain: string[], interior: 
         return segments;
     }
 
-    const owner = walk(model, scope.schema, 'filters', segments.slice(0, -1));
-
-    return owner.permitted ?
-        checkLeaf(owner.schema, 'filters', segments[segments.length - 1] as string, owner.schema.allowed.filters) :
-        owner;
+    return checkPath(model, scope.schema, 'filters', segments, (schema) => schema.allowed.filters);
 }
 
 /** Every filter key or array target of a parsed tree the oracle refuses, with the reason. */

@@ -18,6 +18,18 @@ export const RELATION_POOL = ['owner', 'items', 'parent'];
 /** ordered: an alias only targets an alias before it, so chains stay acyclic */
 export const ALIAS_POOL = ['x', 'y', 'alias'];
 export const UNKNOWN = 'unknown';
+/**
+ * The one wildcard prefix, no column, relation or schema name, and its
+ * allow-list entry (schemas.md, Wildcard entries).
+ */
+export const PREFIX = 'attributes';
+export const WILDCARD = `${PREFIX}.*`;
+/**
+ * Keys below the prefix: dotted, free-form (digits, `-`, `:`), and some
+ * outside that grammar. Expression keywords are left out: such a key
+ * reads as the keyword in that dialect (schemas.md, Wildcard entries).
+ */
+export const WILDCARD_KEYS = ['secret', 'app.theme', 'app-theme', '2fa', 'oidc:sub', 'tags.0', '-x', 'x.', 'app.constructor'];
 
 type Skeleton = Pick<SchemaModel, 'name' | 'columns' | 'relations'>;
 
@@ -112,7 +124,7 @@ function schemaModel(skeleton: Skeleton, byName: Record<string, Skeleton>) : fc.
     // the root's filters hook judges every leaf under its full path, so it
     // may deny a related column (`owner.secret`) the related hook accepts.
     const relatedPaths = skeleton.name !== 's0' ? [] : Object.entries(skeleton.relations)
-        .flatMap(([relation, target]) => (byName[target]?.columns ?? []).map((column) => `${relation}.${column}`));
+        .flatMap(([relation, target]) => [...(byName[target]?.columns ?? []), `${PREFIX}.secret`].map((column) => `${relation}.${column}`));
 
     return fc.record({
         strict: fc.boolean(),
@@ -120,8 +132,8 @@ function schemaModel(skeleton: Skeleton, byName: Record<string, Skeleton>) : fc.
         allowed: fc.record({
             // an open fields level is drawn once in four, so the names only
             // an open level lets through reach a default run.
-            fields: optional(fc.subarray(skeleton.columns), 2),
-            filters: optional(fc.subarray(skeleton.columns)),
+            fields: optional(fc.subarray([...skeleton.columns, WILDCARD]), 2),
+            filters: optional(fc.subarray([...skeleton.columns, WILDCARD])),
         }),
         fieldsDefault: optional(fc.subarray(skeleton.columns), 2),
         relationsAllowed: optional(fc.subarray(relations)),
@@ -130,8 +142,9 @@ function schemaModel(skeleton: Skeleton, byName: Record<string, Skeleton>) : fc.
         arrays: optional(fc.subarray(skeleton.columns)),
         mapping: mappings(skeleton, byName),
         deny: fc.record({
-            fields: fc.subarray(skeleton.columns),
-            filters: fc.subarray([...skeleton.columns, ...relatedPaths]),
+            // a whole-prefix read is judged under its wildcard entry, a key below the prefix under its full name.
+            fields: fc.subarray([...skeleton.columns, WILDCARD, `${PREFIX}.secret`]),
+            filters: fc.subarray([...skeleton.columns, `${PREFIX}.secret`, ...relatedPaths]),
             relations: fc.subarray(relations),
         }),
     }).map((raw) : SchemaModel => ({

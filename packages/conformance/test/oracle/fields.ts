@@ -35,8 +35,16 @@ export function checkFieldKey(model: GraphModel, path: string, defaulted = false
     return checkKey(model, 'fields', path, fieldsAllowList, !defaulted);
 }
 
-function levelOf(path: string) : string[] {
-    return path.split('.').slice(0, -1);
+/** The relation path of a field: its segments before the leaf, or before a wildcard prefix (schemas.md, Wildcard entries). */
+function levelOf(model: GraphModel, path: string) : string[] {
+    const segments = path.split('.');
+    const index = segments.findIndex((segment, position) => {
+        const schema = schemaAt(model, segments.slice(0, position));
+
+        return position === segments.length - 1 || (!!schema && !!fieldsAllowList(schema)?.includes(`${segment}.*`));
+    });
+
+    return segments.slice(0, index);
 }
 
 /**
@@ -69,7 +77,7 @@ export function refusedFields(model: GraphModel, request: FieldsRequest, query: 
             continue;
         }
 
-        const level = levelOf(field.name).join('.');
+        const level = levelOf(model, field.name).join('.');
         const head = field.name.split('.')[0] as string;
 
         if (gated && level !== '' && !includes.includes(level)) {
@@ -84,8 +92,8 @@ export function refusedFields(model: GraphModel, request: FieldsRequest, query: 
         }
     }
 
-    const emitted = new Set(query.fields.value.map((field) => levelOf(field.name).join('.')));
-    const projected = new Set((unhooked?.fields.value ?? []).map((field) => levelOf(field.name).join('.')));
+    const emitted = new Set(query.fields.value.map((field) => levelOf(model, field.name).join('.')));
+    const projected = new Set((unhooked?.fields.value ?? []).map((field) => levelOf(model, field.name).join('.')));
     const levels = ['', ...includes];
 
     for (const level of levels) {
@@ -96,7 +104,10 @@ export function refusedFields(model: GraphModel, request: FieldsRequest, query: 
         }
 
         const schema = schemaAt(model, path);
-        const fallback = (schema?.fieldsDefault?.length ?? 0) > 0 ? schema?.fieldsDefault : schema?.allowed.fields;
+        // a wildcard names no key, so it never expands into the projection (fields.md, Wildcards).
+        const fallback = (schema?.fieldsDefault?.length ?? 0) > 0 ?
+            schema?.fieldsDefault :
+            schema?.allowed.fields?.filter((name) => !name.endsWith('.*'));
 
         if ((fallback?.length ?? 0) > 0 || projected.has(level)) {
             failures.push(`level '${level || '<root>'}' is emitted empty`);

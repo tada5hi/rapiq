@@ -33,7 +33,7 @@
 ---
 
 Part of [**rapiq**](https://github.com/tada5hi/rapiq). Typed REST queries: *build, transport, validate, execute.*
-`@rapiq/conformance` checks that `@rapiq/parser-simple`, `@rapiq/parser-expression` and `@rapiq/parser-mongo` enforce what the schema guide promises (allow-lists, strict mode, mapping aliases, relation gates, validate hooks, reserved names) for requests nobody wrote down by hand.
+`@rapiq/conformance` checks that `@rapiq/parser-simple`, `@rapiq/parser-expression` and `@rapiq/parser-mongo` enforce what the schema guide promises (allow-lists, wildcard entries, strict mode, mapping aliases, relation gates, validate hooks, reserved names) for requests nobody wrote down by hand.
 
 ## Why @rapiq/conformance?
 
@@ -43,8 +43,8 @@ For example: the root schema's filters hook denies `realm.secret`, and the clien
 
 | Concern | Hand-written specs | @rapiq/conformance |
 |---|---|---|
-| **Coverage** | The combinations the author thought of, usually one schema at a time | 2 to 4 random schemas per run with allow-lists, defaults, strict mode, chained aliases, relation gates and deny-hooks, under random requests |
-| **Requests** | Well-formed input, spelled one way | Permitted and refused names alike: unknown and reserved names, aliases, dotted relation paths, `$this`, nested `elemMatch`, every fields wire form |
+| **Coverage** | The combinations the author thought of, usually one schema at a time | 2 to 4 random schemas per run with allow-lists, wildcard entries, defaults, strict mode, chained aliases, relation gates and deny-hooks, under random requests |
+| **Requests** | Well-formed input, spelled one way | Permitted and refused names alike: unknown and reserved names, aliases, dotted relation paths, keys below a wildcard prefix, `$this`, nested `elemMatch`, every fields wire form |
 | **Dialects and modes** | One parser, usually `parse` only | The same request in the simple, expression and mongo dialects, through `parse` and `parseAsync` |
 | **Expected result** | The author's reading of the rules, often taken from the current output | An oracle that restates the documented rules over plain data and never calls the resolver |
 | **A failure** | A red test with the input it was given | A shrunk, minimal counterexample with the `seed` and `path` to replay it |
@@ -69,8 +69,8 @@ On the branch that introduced it, the suite found these bypasses, each fixed in 
 
 Each run of a property takes four steps:
 
-1. **Random schema graph.** `model/arbitrary.ts` draws 2 to 4 schemas (`s0` is the root) from fixed name pools: columns, relations, `allowed` and `default` lists, `filters.relations`, `filters.arrays`, strict mode, mapping aliases (also chained, and a relation name aliasing another relation) and `validate` hooks (single or `validateMany`) that deny some names. `model/registry.ts` turns the plain graph into a `SchemaRegistry`.
-2. **Random request.** `requests/` draws a filter tree or a fields input over that graph. Names come from permitted and refused paths alike, biased towards permitted ones so passing runs parse real conditions. A fields input takes every wire form: a comma string, an array, a record keyed by relation, a `[root, record]` tuple and a nested record, with `+` and `-` modifiers and optional includes.
+1. **Random schema graph.** `model/arbitrary.ts` draws 2 to 4 schemas (`s0` is the root) from fixed name pools: columns, relations, `allowed` and `default` lists (a fields or filters allow-list may hold the wildcard entry `attributes.*`), `filters.relations`, `filters.arrays`, strict mode, mapping aliases (also chained, and a relation name aliasing another relation) and `validate` hooks (single or `validateMany`) that deny some names, keys below the wildcard prefix and whole-prefix reads among them. `model/registry.ts` turns the plain graph into a `SchemaRegistry`.
+2. **Random request.** `requests/` draws a filter tree or a fields input over that graph. Names come from permitted and refused paths alike (keys below the wildcard prefix in and outside the free-form key grammar, also below a relation), biased towards permitted ones so passing runs parse real conditions. A fields input takes every wire form: a comma string, an array, a record keyed by relation, a `[root, record]` tuple and a nested record, with `+` and `-` modifiers and optional includes.
 3. **Render and parse.** `support/dialects/` renders the request in each dialect's own spelling and builds the parser over the registry. `support/outcome.ts` parses it through `parse` and `parseAsync` (the filters and fields properties draw `throwOnFailure` per run, the agreement property always throws) and classifies each result: a parsed `Query`, or the sorted issue codes of a parse error. Any other throw is a defect and fails the test.
 4. **Check.** The oracle judges every key of the parsed query. A refused key fails the property; fast-check shrinks the case and prints a replayable seed and path.
 
@@ -150,7 +150,7 @@ The other properties are `properties/filters.spec.ts` and `properties/agreement.
 
 ## Notes
 
-- **Sorts and relations have no property.** The fixes the suite found for them are pinned by regression specs in the parser packages.
+- **Sorts and relations have no property.** The fixes the suite found for them are pinned by regression specs in the parser packages. Sorts wildcards are therefore not drawn; the three dialects share one fields and one sorts parser, so only filters can disagree on a wildcard key.
 - **Adapter-level checks are not covered.** The suite judges the parsed `Query`, not what it does in SQL, TypeORM, Prisma, Drizzle or memory (invariant 6 of [#1032](https://github.com/tada5hi/rapiq/issues/1032)).
 - **The properties discover, the regression specs guard.** A random property may need many runs to hit a known regression again: a reintroduced bypass took several hundred runs on average to surface (measured mean about 700, range 24 to 3,349 over 15 seeds), more than the default 200. The worked examples and the regression specs in the owning packages catch it on every run.
 - **Generated hooks judge by name only.** They deny the fixed names of the graph's `deny` lists. Hooks that read the parse context or return a replacement condition are not generated; hand-written specs cover them, e.g. `packages/core/test/unit/parser/parameter/filters/validate-owner.spec.ts`.
