@@ -8,25 +8,23 @@
 import type {
     IKeyResolver,
     KeyClaim,
-    KeyDeclaration,
     KeyResolverMap,
     ResolvedKey,
 } from '@rapiq/core';
 import {
     AdapterError,
     isKeyDeclaration,
-    isObject,
     querySchemaLookup,
     resolveKey,
     stringifyKey,
 } from '@rapiq/core';
-import { DeclaredKeyResolver } from '../declaration/module';
-import type { KeyValueMount } from '../key-value/mount/types';
+import { interpretKeyDeclaration, readKeyValueMount } from '../declaration/module';
 import type { KeyResolverReadInput, KeyResolverRegistryOptions } from './types';
 
 /**
  * The resolvers of `maps`, per schema in the order of the maps, each
- * resolver once: a read's own resolvers follow the adapter's, and a
+ * resolver once, a declared key interpreted as its resolver (the same
+ * for every map): a read's own resolvers follow the adapter's, and a
  * list registered by both counts once. Undefined when no map registers
  * a resolver.
  *
@@ -34,16 +32,18 @@ import type { KeyResolverReadInput, KeyResolverRegistryOptions } from './types';
  */
 export function mergeKeyResolvers<RESOLVER>(
     ...maps: (KeyResolverMap<RESOLVER> | undefined)[]
-) : KeyResolverMap<RESOLVER> | undefined {
-    const output = new Map<string, (RESOLVER | KeyDeclaration)[]>();
+) : Record<string, RESOLVER[]> | undefined {
+    const output = new Map<string, RESOLVER[]>();
 
     for (const map of maps) {
         for (const [schema, items] of Object.entries(map ?? {})) {
             const list = output.get(schema) ?? [];
 
             for (const item of items) {
-                if (!list.includes(item)) {
-                    list.push(item);
+                const resolver = isKeyDeclaration(item) ? interpretKeyDeclaration(item) as RESOLVER : item;
+
+                if (!list.includes(resolver)) {
+                    list.push(resolver);
                 }
             }
 
@@ -57,74 +57,29 @@ export function mergeKeyResolvers<RESOLVER>(
 }
 
 /**
- * The mount of a resolver serving the names of a key-value source (a
- * key table, key rows or key relation resolver), undefined for any
- * other.
- */
-function readKeyValueMount(resolver: unknown) : KeyValueMount | undefined {
-    if (resolver instanceof DeclaredKeyResolver) {
-        return resolver.keyMount;
-    }
-
-    const source = isObject(resolver) ? (resolver as { source?: unknown }).source : undefined;
-    const mount = isObject(source) ? (source as { mount?: unknown }).mount : undefined;
-
-    return isObject(mount) && typeof (mount as Partial<KeyValueMount>).resolve === 'function' ?
-        mount as KeyValueMount :
-        undefined;
-}
-
-/**
  * The key resolvers of one adapter, by the name of the schema whose
  * records they serve, shared by its sub-adapters: a key is read by the
  * relation paths the adapter knows, longest first, and asked of the
  * resolvers of the schema of each path's records (`resolveKey()`), in
  * the context of that path. A declared key (`computedKey()`,
- * `remoteKey()`) is served by a {@link DeclaredKeyResolver}, its
- * reference defaulting to the `primaryKey` the adapter knows.
+ * `remoteKey()`) is served by the resolver the kit interprets it as,
+ * the same for every registry.
  */
 export class KeyResolverRegistry<
     CONTEXT = unknown,
     RESOLVER extends IKeyResolver<CONTEXT, any, any, any> = IKeyResolver<CONTEXT, any, any, any>,
 > {
     /**
-     * The resolvers by schema, a declared key interpreted as a
-     * {@link DeclaredKeyResolver}.
+     * The resolvers by schema, a declared key interpreted as its
+     * resolver.
      */
     readonly resolvers: Readonly<Record<string, readonly RESOLVER[]>>;
-
-    /**
-     * The resolvers and declared keys as registered, which a read adds
-     * its own to.
-     *
-     * @internal
-     */
-    protected registered: KeyResolverMap<RESOLVER>;
 
     protected options: KeyResolverRegistryOptions<CONTEXT, RESOLVER>;
 
     constructor(resolvers: KeyResolverMap<RESOLVER>, options: KeyResolverRegistryOptions<CONTEXT, RESOLVER>) {
-        const { primaryKey } = options;
-        // one resolver per declaration for the adapter and its reads: a
-        // read continuing another finds the resolvers it claimed with.
-        const declared = options.declared ?? new WeakMap<object, unknown>();
-        const interpret = (declaration: KeyDeclaration) : RESOLVER => {
-            let resolver = declared.get(declaration) as RESOLVER | undefined;
-
-            if (!resolver) {
-                resolver = new DeclaredKeyResolver(declaration, primaryKey ? { primaryKey } : {}) as unknown as RESOLVER;
-                declared.set(declaration, resolver);
-            }
-
-            return resolver;
-        };
-
-        this.registered = resolvers;
-        this.resolvers = Object.fromEntries(Object.entries(resolvers).map(([schema, items]) => [
-            schema,
-            items.map((item) => (isKeyDeclaration(item) ? interpret(item) : item)),
-        ]));
-        this.options = { ...options, declared };
+        this.resolvers = mergeKeyResolvers(resolvers) ?? {};
+        this.options = options;
     }
 
     /**
@@ -186,7 +141,7 @@ export class KeyResolverRegistry<
      * schema information reads the schema its query carries.
      */
     bindRead(input: KeyResolverReadInput<RESOLVER>) : KeyResolverRegistry<CONTEXT, RESOLVER> {
-        const resolvers = mergeKeyResolvers(this.registered, input.resolvers) ?? {};
+        const resolvers = mergeKeyResolvers<RESOLVER>(this.resolvers, input.resolvers) ?? {};
         let schemaOf : ((path: string) => string | undefined) | undefined;
         let root : string | undefined;
 

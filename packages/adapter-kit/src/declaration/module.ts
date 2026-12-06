@@ -19,7 +19,6 @@ import {
     isObject,
     isPromiseLike,
     isWildcardKey,
-    stringifyKey,
 } from '@rapiq/core';
 import type { KeyLoaded } from '../keys/types';
 import { normalizeReference } from '../keys/reference';
@@ -28,11 +27,20 @@ import { flatKeyValueMount, isKeyValueMountName, prefixKeyValueMount } from '../
 import { assertKeyValueOverlap } from '../key-value/overlap';
 import { selectKeyValueRead } from '../key-value/select';
 import type { KeyValueSelection } from '../key-value/types';
-import type {
-    DeclaredKeyContext,
-    DeclaredKeyLoad,
-    DeclaredKeyResolverOptions,
-} from './types';
+import type { DeclaredKeyLoad } from './types';
+
+/**
+ * The brand of a declared key resolver, shared by every copy of the
+ * package.
+ */
+const DECLARED_KEY_RESOLVER = Symbol.for('@rapiq/adapter-kit/declared-key-resolver');
+
+/**
+ * The resolver of each declaration: one per declaration object, shared
+ * by every registry, so a read finds the resolver the adapter
+ * registered.
+ */
+const resolvers = new WeakMap<KeyDeclaration, DeclaredKeyResolver>();
 
 /**
  * How a declared key mounts onto its records: one flat property, or a
@@ -47,15 +55,28 @@ export function createKeyDeclarationMount(declaration: KeyDeclaration) : KeyValu
 }
 
 /**
- * Whether `input` names the mount of the keys it serves (a declared key
- * resolver, a key-value or key relation resolver).
+ * Whether `input` is a declared key resolver, of this or another copy of
+ * the package.
+ *
+ * @internal
  */
-function readMount(input: unknown) : KeyValueMount | undefined {
-    if (input instanceof DeclaredKeyResolver) {
-        return input.keyMount;
+export function isDeclaredKeyResolver(input: unknown) : input is DeclaredKeyResolver {
+    return isObject(input) && (input as Record<symbol, unknown>)[DECLARED_KEY_RESOLVER] === true;
+}
+
+/**
+ * The mount of the names a resolver serves: a declared key's, or a
+ * key-value source's (a key table, key rows or key relation resolver);
+ * undefined for any other resolver.
+ *
+ * @internal
+ */
+export function readKeyValueMount(resolver: unknown) : KeyValueMount | undefined {
+    if (isDeclaredKeyResolver(resolver)) {
+        return resolver.keyMount;
     }
 
-    const source = isObject(input) ? (input as { source?: unknown }).source : undefined;
+    const source = isObject(resolver) ? (resolver as { source?: unknown }).source : undefined;
     const mount = isObject(source) ? (source as { mount?: unknown }).mount : undefined;
 
     return isObject(mount) && typeof (mount as Partial<KeyValueMount>).resolve === 'function' ?
@@ -68,15 +89,18 @@ function readMount(input: unknown) : KeyValueMount | undefined {
  * `remoteKey()` of `@rapiq/core`), interpreted once for every adapter:
  * a load reading the columns a computed key `requires` and mounting what
  * `compute` answers, or a load reading the `reference` of the records
- * and mounting what `fetch` answers for each reference. The keys mount
- * like those of a key-value source: a requested flat name without a
- * value as `null`, a prefix as a map of its requested keys (`{}` without
- * any). A computed key with a `filter` answers the condition a filter
- * leaf on it stands for; any other declared key is unfilterable.
+ * and mounting what `fetch` answers for each reference (`id` unless the
+ * declaration names one). The keys mount like those of a key-value
+ * source: a requested flat name without a value as `null`, a prefix as
+ * a map of its requested keys (`{}` without any). A computed key with a
+ * `filter` answers the condition a filter leaf on it stands for
+ * (`IKeyResolver.condition`); any other declared key is unfilterable.
+ *
+ * @internal
  */
-export class DeclaredKeyResolver<
-    CONTEXT extends DeclaredKeyContext = DeclaredKeyContext,
-> implements IKeyResolver<CONTEXT, never, DeclaredKeyLoad[], KeyLoaded<DeclaredKeyLoad>> {
+export class DeclaredKeyResolver implements IKeyResolver<unknown, never, DeclaredKeyLoad[], KeyLoaded<DeclaredKeyLoad>> {
+    readonly [DECLARED_KEY_RESOLVER] = true;
+
     readonly declaration: KeyDeclaration;
 
     readonly keyMount: KeyValueMount;
@@ -85,14 +109,11 @@ export class DeclaredKeyResolver<
      * The condition a filter leaf on the key stands for: only on a
      * computed key declaring a `filter`.
      */
-    readonly filter?: (key: SchemaKey, plan: ConditionPlan, context: CONTEXT) => ICondition;
+    readonly condition?: (key: SchemaKey, plan: ConditionPlan) => ICondition | undefined;
 
-    protected options: DeclaredKeyResolverOptions;
-
-    constructor(declaration: KeyDeclaration, options: DeclaredKeyResolverOptions = {}) {
+    constructor(declaration: KeyDeclaration) {
         this.declaration = declaration;
         this.keyMount = createKeyDeclarationMount(declaration);
-        this.options = options;
 
         if (declaration.kind !== 'computed' || !declaration.filter) {
             return;
@@ -100,21 +121,7 @@ export class DeclaredKeyResolver<
 
         const filter = declaration.filter.bind(declaration);
 
-        this.filter = (key, plan, context) => {
-            // the leaf on the key relative to its records, positive:
-            // the adapter negates the answer.
-            const answer = filter({
-                ...plan,
-                field: key.name,
-                ...('negated' in plan ? { negated: false } : {}),
-            } as ConditionPlan);
-
-            if (typeof answer === 'undefined') {
-                throw AdapterError.keyResolverUnsupported('filters', stringifyKey({ path: context.path, name: key.name }));
-            }
-
-            return answer;
-        };
+        this.condition = (_key, plan) => filter(plan);
     }
 
     has(key: SchemaKey) : boolean {
@@ -126,11 +133,11 @@ export class DeclaredKeyResolver<
      * name another declaration, or a key-value source, of its schema
      * serves (`featureUnsupported('key-value:overlap')`).
      */
-    validate(resolvers: readonly IKeyResolver<CONTEXT, any, any, any>[]) : void {
+    validate(resolvers: readonly IKeyResolver<any, any, any, any>[]) : void {
         const mounts = [this.keyMount];
 
         for (const resolver of resolvers) {
-            const mount = (resolver as unknown) === this ? undefined : readMount(resolver);
+            const mount = (resolver as unknown) === this ? undefined : readKeyValueMount(resolver);
 
             if (mount) {
                 mounts.push(mount);
@@ -140,7 +147,7 @@ export class DeclaredKeyResolver<
         assertKeyValueOverlap(mounts);
     }
 
-    planLoads(request: KeyLoadRequest, context: CONTEXT) : DeclaredKeyLoad[] {
+    planLoads(request: KeyLoadRequest) : DeclaredKeyLoad[] {
         const selection = selectKeyValueRead(this.keyMount, request);
 
         if (!selection) {
@@ -157,17 +164,10 @@ export class DeclaredKeyResolver<
             }];
         }
 
-        const primaryKey = this.options.primaryKey ? this.options.primaryKey(context.path) : undefined;
-        let reference : string | string[] = 'id';
-
-        if (declaration.reference) {
-            ({ reference } = declaration);
-        } else if (primaryKey && primaryKey.length > 0) {
-            reference = primaryKey.length === 1 ? primaryKey[0]! : [...primaryKey];
-        }
+        const { reference = 'id' } = declaration;
 
         return [{
-            reference,
+            reference: typeof reference === 'string' ? reference : [...reference],
             selection,
             ...(selection.names ? { names: selection.names } : {}),
             fetch: (references) => {
@@ -254,4 +254,20 @@ function toRows(map: Map<unknown, unknown>) : ObjectLiteral[] {
     }
 
     return [...map].map(([reference, value]) => ({ reference, value }));
+}
+
+/**
+ * The resolver of a declared key, the same for every registry.
+ *
+ * @internal
+ */
+export function interpretKeyDeclaration(declaration: KeyDeclaration) : DeclaredKeyResolver {
+    let resolver = resolvers.get(declaration);
+
+    if (!resolver) {
+        resolver = new DeclaredKeyResolver(declaration);
+        resolvers.set(declaration, resolver);
+    }
+
+    return resolver;
 }

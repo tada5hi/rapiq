@@ -10,32 +10,19 @@ import type { KeyLoad } from '../keys/types';
 import type { KeyValueSelection } from '../key-value/types';
 
 /**
- * What a declared key reads of the context an adapter asks it in: the
- * relation path of its records (`''` for the root).
- */
-export type DeclaredKeyContext = {
-    path: string,
-};
-
-/**
- * A load of a declared key: the names it mounts, the columns a computed
- * key requires, or the reference and the fetch of a remote key (one row
- * `{ reference, value }` per reference of the map it answered).
+ * A load of a declared key: the selection of names it mounts, the
+ * columns a computed key requires, or the reference and the fetch of a
+ * remote key (one row `{ reference, value }` per reference of the map it
+ * answered).
+ *
+ * @internal
  */
 export type DeclaredKeyLoad = KeyLoad & {
     selection: KeyValueSelection,
     /**
-     * The names it mounts; undefined for every key below a prefix.
+     * The names it mounts, undefined for every key below a prefix: the
+     * `names` a load statement of `@rapiq/adapter-sql` reports.
      */
     names?: string[],
     fetch?(references: unknown[]): MaybeAsync<ObjectLiteral[]>,
-};
-
-export type DeclaredKeyResolverOptions = {
-    /**
-     * The primary key the adapter knows for the records at a relation
-     * path (`''` for the root), the reference of a remote key that names
-     * none; undefined without one, which reads `id`.
-     */
-    primaryKey?: (path: string) => string[] | undefined,
 };

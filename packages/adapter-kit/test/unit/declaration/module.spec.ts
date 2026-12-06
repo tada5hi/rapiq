@@ -7,8 +7,10 @@
 
 import type { ConditionPlan, ObjectLiteral, SchemaKey } from '@rapiq/core';
 import { computedKey, gte, remoteKey } from '@rapiq/core';
-import type { DeclaredKeyLoad, KeyLoaded } from '../../../src';
-import { DeclaredKeyResolver, KeyResolverRegistry } from '../../../src';
+import type { KeyLoaded } from '../../../src';
+import { KeyResolverRegistry } from '../../../src';
+import type { DeclaredKeyLoad } from '../../../src/declaration/types';
+import { DeclaredKeyResolver, interpretKeyDeclaration, isDeclaredKeyResolver } from '../../../src/declaration/module';
 
 const context = (path = '') => ({ path });
 
@@ -29,7 +31,7 @@ async function hydrate(
     keys: SchemaKey[],
     whole = false,
 ) : Promise<DeclaredKeyLoad[]> {
-    const loads = resolver.planLoads({ keys, whole }, context());
+    const loads = resolver.planLoads({ keys, whole });
 
     for (const load of loads) {
         const read = (record: ObjectLiteral) => {
@@ -82,9 +84,9 @@ describe('src/declaration', () => {
         });
 
         it('loads a flat key for records read whole, never a prefix', async () => {
-            expect(fullName.planLoads({ keys: [], whole: true }, context())).toHaveLength(1);
-            expect(display.planLoads({ keys: [], whole: true }, context())).toEqual([]);
-            expect(fullName.planLoads({ keys: [], whole: false }, context())).toEqual([]);
+            expect(fullName.planLoads({ keys: [], whole: true })).toHaveLength(1);
+            expect(display.planLoads({ keys: [], whole: true })).toEqual([]);
+            expect(fullName.planLoads({ keys: [], whole: false })).toEqual([]);
         });
 
         it('mounts the requested keys of a prefix map, without the excluded ones', async () => {
@@ -102,10 +104,11 @@ describe('src/declaration', () => {
         });
 
         it('serves no filter without one', () => {
-            expect(fullName.filter).toBeUndefined();
+            expect(fullName.condition).toBeUndefined();
+            expect('filter' in fullName).toBe(false);
         });
 
-        it('hands its filter the positive leaf on the key relative to its records', () => {
+        it('answers a filter leaf with the condition its filter answers', () => {
             const plans : ConditionPlan[] = [];
             const isAdult = new DeclaredKeyResolver(computedKey({
                 name: 'isAdult',
@@ -120,25 +123,29 @@ describe('src/declaration', () => {
             const plan : ConditionPlan = {
                 kind: 'compare',
                 op: 'eq',
-                field: 'user.isAdult',
+                field: 'isAdult',
                 value: true,
                 caseFold: false,
-                negated: true,
+                negated: false,
             };
 
-            expect(isAdult.filter!(key('isAdult'), plan, context('user'))).toEqual(gte('age', 18));
-            expect(plans).toEqual([{
-                ...plan,
-                field: 'isAdult',
-                negated: false,
-            }]);
+            expect(isAdult.condition!(key('isAdult'), plan)).toEqual(gte('age', 18));
+            expect(isAdult.condition!(key('isAdult'), { ...plan, value: 'yes' })).toBeUndefined();
+            expect(plans).toEqual([plan, { ...plan, value: 'yes' }]);
+        });
 
-            // a leaf the key cannot express: a 400, traced at the key.
-            expect(() => isAdult.filter!(key('isAdult'), { ...plan, value: 'yes' }, context('user')))
-                .toThrow(expect.objectContaining({
-                    feature: 'filters:key-resolver',
-                    issues: [expect.objectContaining({ path: ['user', 'isAdult'] })],
-                }));
+        it('freezes the columns it requires', () => {
+            const requires = ['age'];
+            const declaration = computedKey({
+                name: 'isAdult',
+                requires,
+                compute: () => null,
+            });
+
+            requires.push('email');
+
+            expect(declaration.requires).toEqual(['age']);
+            expect(Object.isFrozen(declaration.requires)).toBe(true);
         });
     });
 
@@ -159,20 +166,17 @@ describe('src/declaration', () => {
             expect(loads[0]!.reference).toEqual('id');
             expect(calls).toEqual([[1, 2, 1]]);
             expect(records.map((record) => record.temperature)).toEqual([10, null, 10]);
-            expect(temperature.filter).toBeUndefined();
+            expect(temperature.condition).toBeUndefined();
+            expect('filter' in temperature).toBe(false);
         });
 
-        it('defaults the reference to the primary key the adapter knows, else id', () => {
+        it('defaults the reference to id on every adapter', () => {
             const declaration = remoteKey({ name: 'temperature', fetch: () => new Map() });
-            const keyed = new DeclaredKeyResolver(declaration, { primaryKey: (path) => (path === 'user' ? ['code'] : undefined) });
-            const plain = new DeclaredKeyResolver(declaration);
             const request = { keys: [key('temperature')], whole: false };
 
-            expect(keyed.planLoads(request, context('user'))[0]!.reference).toEqual('code');
-            expect(keyed.planLoads(request, context())[0]!.reference).toEqual('id');
-            expect(plain.planLoads(request, context('user'))[0]!.reference).toEqual('id');
+            expect(new DeclaredKeyResolver(declaration).planLoads(request)[0]!.reference).toEqual('id');
             expect(new DeclaredKeyResolver(remoteKey({ ...declaration, reference: ['lat', 'lon'] }))
-                .planLoads(request, context())[0]!.reference).toEqual(['lat', 'lon']);
+                .planLoads(request)[0]!.reference).toEqual(['lat', 'lon']);
         });
 
         it('mounts a prefix map per reference, {} for a reference without one', async () => {
@@ -199,21 +203,24 @@ describe('src/declaration', () => {
         expect(() => registry.validate()).toThrow(expect.objectContaining({ feature: 'key-value:overlap' }));
     });
 
-    it('serves a declaration through the registry, the reference defaulting to its primary key', () => {
-        const registry = new KeyResolverRegistry({ user: [remoteKey({ name: 'temperature', fetch: () => new Map() })] }, {
+    it('serves a declaration through one resolver for every registry, the reference defaulting to id', () => {
+        const declaration = remoteKey({ name: 'temperature', fetch: () => new Map() });
+        const registry = new KeyResolverRegistry({ user: [declaration] }, {
             context,
             isRelationPath: (path) => path === 'user',
             schemaOf: (path) => (path === 'user' ? 'user' : 'item'),
-            primaryKey: () => ['code'],
         });
         const resolved = registry.resolve('user.temperature');
 
-        expect(resolved.resolver).toBeInstanceOf(DeclaredKeyResolver);
+        expect(isDeclaredKeyResolver(resolved.resolver)).toBe(true);
+        expect(resolved.resolver).toBe(interpretKeyDeclaration(declaration));
+        expect(new KeyResolverRegistry({ user: [declaration] }, { context, isRelationPath: () => false }).resolvers.user)
+            .toEqual([resolved.resolver]);
         expect(registry.planLoads([{
             resolver: resolved.resolver!,
             key: resolved.key!,
             path: 'user',
         }], []))
-            .toEqual([expect.objectContaining({ path: 'user', load: expect.objectContaining({ reference: 'code' }) })]);
+            .toEqual([expect.objectContaining({ path: 'user', load: expect.objectContaining({ reference: 'id' }) })]);
     });
 });

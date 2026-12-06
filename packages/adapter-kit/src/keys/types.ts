@@ -11,6 +11,7 @@ import type {
     KeyResolverMap,
     ObjectLiteral,
     PathKey,
+    ResolvedKey,
     SchemaRegistry,
 } from '@rapiq/core';
 
@@ -188,17 +189,31 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      * resolver claiming a column serves it in its place.
      */
     isStored?: (key: PathKey, resolver: RESOLVER) => boolean,
+};
+
+/**
+ * How a read plans its filter for {@link planKeyFilters}.
+ */
+export type KeyFilterOptions<CONTEXT> = {
     /**
-     * The primary key the adapter knows for the records at a relation
-     * path, from its metadata: the reference of a remote key naming
-     * none (else `id`).
+     * The case policy of the read (`planCondition()`).
      */
-    primaryKey?: (path: string) => string[] | undefined,
+    caseSensitive?: string[] | boolean,
     /**
-     * The resolver of each declared key, shared by a registry and the
-     * registries of its reads.
-     *
-     * @internal
+     * How a query key reads: the relation path of its records, the key
+     * and the resolver claiming it, or undefined (or no resolver) for a
+     * column. Without it, no key is claimed.
      */
-    declared?: WeakMap<object, unknown>,
+    resolve?: (name: string) => ResolvedKey<IKeyResolver<CONTEXT, any, any, any>> | undefined,
+    /**
+     * The context a resolver is asked in for the records at a relation
+     * path.
+     */
+    context: (path: string) => CONTEXT,
+    /**
+     * Whether a relation path from the root is a to-many relation: a
+     * condition a key resolver answers may not cross one. Without it,
+     * no crossing is refused.
+     */
+    isToMany?: (path: string) => boolean,
 };

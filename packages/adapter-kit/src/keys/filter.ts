@@ -9,28 +9,33 @@ import type {
     ConditionPlan,
     ICondition,
     IKeyResolver,
+    ResolvedKey,
     SchemaKey,
 } from '@rapiq/core';
 import {
     AdapterError,
     Filter,
+    FilterFieldOperator,
     Filters,
     ITSELF,
-    collectConditionFields,
+    isCondition,
     isFilter,
     isFilters,
-    not,
+    ne,
+    planCondition,
     stringifyKey,
 } from '@rapiq/core';
+import type { KeyFilterOptions } from './types';
 
 /**
- * What a filter leaf on `key`, a key `resolver` claims, stands for
- * (`IKeyResolver.filter`): a backend fragment, or a condition on the
- * records of the key's schema for {@link placeKeyCondition}. A resolver
- * without `filter` serves keys no filter reads: the leaf is refused with
- * `AdapterError.keyResolverUnsupported('filters', <key>)`, traced at the
- * key the request named (`path` of its records and the name joined), so
- * it is answered with a 400.
+ * The backend fragment of a filter leaf on `key`, a key `resolver`
+ * claims (`IKeyResolver.filter`), for a leaf its `condition` did not
+ * answer. A resolver without `filter` serves keys no filter reads: the
+ * leaf is refused with `AdapterError.keyResolverUnsupported('filters',
+ * <key>)`, traced at the key the request named (`path` of its records
+ * and the name joined), so it is answered with a 400. An answer
+ * `isFragment` refuses is a server configuration fault
+ * (`featureUnsupported('filters:key-resolver-fragment')`).
  */
 export function filterKey<CONTEXT, FRAGMENT>(
     resolver: Pick<IKeyResolver<CONTEXT, FRAGMENT>, 'filter'>,
@@ -38,26 +43,31 @@ export function filterKey<CONTEXT, FRAGMENT>(
     plan: ConditionPlan,
     context: CONTEXT,
     path: string,
-) : FRAGMENT | ICondition {
+    isFragment: (input: unknown) => boolean = () => true,
+) : FRAGMENT {
+    const name = stringifyKey({ path, name: key.name });
+
     if (!resolver.filter) {
-        throw AdapterError.keyResolverUnsupported('filters', stringifyKey({ path, name: key.name }));
+        throw AdapterError.keyResolverUnsupported('filters', name);
     }
 
-    return resolver.filter(key, plan, context);
+    const fragment = resolver.filter(key, plan, context);
+
+    if (!isFragment(fragment)) {
+        throw AdapterError.featureUnsupported(
+            'filters:key-resolver-fragment',
+            `The key resolver of ${name} answered a filter leaf with no fragment of the adapter.`,
+        );
+    }
+
+    return fragment;
 }
 
-/**
- * Whether a filter leaf is negated: `ne`, `nin` and a `not()` around a
- * leaf, which a condition answers positively.
- */
-export function isPlanNegated(plan: ConditionPlan) : boolean {
-    return 'negated' in plan && plan.negated === true;
-}
+// -----------------------------------------------------------
 
 /**
  * The refusal of a condition a key resolver answered that no adapter
- * can place: one reading a claimed key (no key resolves through
- * another), or a condition of the application's own.
+ * can place.
  */
 function refuseCondition(key: string, reason: string) : AdapterError {
     return AdapterError.featureUnsupported(
@@ -66,60 +76,242 @@ function refuseCondition(key: string, reason: string) : AdapterError {
     );
 }
 
+type Placement<CONTEXT> = KeyFilterOptions<CONTEXT> & {
+    /**
+     * The key the condition was answered for, as the request named it.
+     */
+    key: string,
+};
+
 /**
- * The fields of `condition` at the relation path `path`: a condition on
- * the records of a key's schema, on the records the path reaches. An
- * `elemMatch` keeps the fields of its interior, relative to the element.
+ * Check the fields of `condition`, relative to the records at `base` (a
+ * relation path from the root): none may read a claimed key or cross a
+ * to-many relation, and every node is a filter or a group of filters.
+ * An `elemMatch` checks its target and its interior, relative to the
+ * element.
  */
-function placeAt(condition: ICondition, path: string, key: string) : ICondition {
+function assertPlaceable<CONTEXT>(condition: ICondition, base: string, options: Placement<CONTEXT>) : void {
+    if (isFilters(condition)) {
+        for (const child of condition.value) {
+            assertPlaceable(child, base, options);
+        }
+
+        return;
+    }
+
+    if (!isFilter(condition)) {
+        throw refuseCondition(options.key, 'is no filter or group of filters');
+    }
+
+    if (condition.field === ITSELF) {
+        return;
+    }
+
+    const absolute = base.length > 0 ? `${base}.${condition.field}` : condition.field;
+    const elemMatch = condition.operator === FilterFieldOperator.ELEM_MATCH;
+
+    // the relations the field crosses, split at its dots as a key is
+    // (the target of an elemMatch too): a to-many one would bind the
+    // records of the key to the rows of the filter around it.
+    if (options.isToMany) {
+        const heads : string[] = elemMatch ? [absolute] : [];
+
+        for (let index = condition.field.indexOf('.'); index > 0; index = condition.field.indexOf('.', index + 1)) {
+            heads.push(absolute.substring(0, absolute.length - condition.field.length + index));
+        }
+
+        for (const head of heads) {
+            if (options.isToMany(head)) {
+                throw refuseCondition(options.key, `crosses the to-many relation ${head}`);
+            }
+        }
+    }
+
+    if (elemMatch) {
+        if (isCondition(condition.value)) {
+            assertPlaceable(condition.value, absolute, options);
+        }
+
+        return;
+    }
+
+    if (options.resolve && options.resolve(absolute)?.resolver) {
+        throw refuseCondition(options.key, `reads the claimed key ${absolute}`);
+    }
+}
+
+/**
+ * Place a condition on the records of a key at the relation path
+ * `path` of the key's records: each field is prefixed with it (`age` of
+ * a user becomes `user.age` for `user.isAdult`). An `elemMatch` keeps
+ * the fields of its interior, relative to the element.
+ */
+function placeAt(condition: ICondition, path: string) : ICondition {
+    if (path.length === 0) {
+        return condition;
+    }
+
     if (isFilters(condition)) {
         return new Filters(
             condition.operator,
-            condition.value.map((child) => placeAt(child, path, key)),
+            condition.value.map((child) => placeAt(child, path)),
             { preserved: condition.preserved },
         );
     }
 
-    if (isFilter(condition)) {
-        if (path.length === 0 || condition.field === ITSELF) {
-            return condition;
-        }
-
+    if (isFilter(condition) && condition.field !== ITSELF) {
         return new Filter(condition.operator, `${path}.${condition.field}`, condition.value, { preserved: condition.preserved });
     }
 
-    throw refuseCondition(key, 'is no filter or group of filters');
+    return condition;
 }
 
 /**
- * Place the condition a key resolver answered for a filter leaf on a key
- * (`name` at the relation path `path` of its records): its fields are
- * columns of those records, so each is placed at `path` (`age` of a user
- * becomes `user.age` for `user.isAdult` in an items query). A condition
- * answers the positive leaf: a negated one (`negated`, see
- * {@link isPlanNegated}) is negated with `not()`, the null-inclusive
- * complement. The adapter renders the answer like any other filter. A
- * condition reading a claimed key (`isClaimed`: a field by its name from
- * the root) or of the application's own is a server configuration fault
- * (`featureUnsupported('filters:key-resolver-condition')`, no trace).
+ * Lower a placed answer with the case policy of its key: an empty
+ * `and()` holds for every record, an empty `or()` for none, a `not()`
+ * and a `nor()` their complements (a group never vanishes, unlike in a
+ * client filter).
  */
-export function placeKeyCondition(
-    condition: ICondition,
-    options: {
-        path: string,
-        name: string,
-        negated: boolean,
-        isClaimed: (name: string) => boolean,
-    },
-) : ICondition {
-    const key = stringifyKey({ path: options.path, name: options.name });
-    const placed = placeAt(condition, options.path, key);
+function lowerAnswer(condition: ICondition, caseSensitive: boolean) : ConditionPlan {
+    if (isFilters(condition)) {
+        const children = condition.value.map((child) => lowerAnswer(child, caseSensitive));
+        const negated = condition.operator === 'not' || condition.operator === 'nor';
+        const operator = condition.operator === 'or' || condition.operator === 'nor' ? 'or' : 'and';
 
-    for (const field of collectConditionFields(placed)) {
-        if (options.isClaimed(field)) {
-            throw refuseCondition(key, `reads the claimed key ${field}`);
+        if (children.length === 0) {
+            return { kind: 'constant', verdict: (operator === 'and') !== negated };
         }
+
+        return {
+            kind: 'compound',
+            operator,
+            negated,
+            children,
+        };
     }
 
-    return options.negated ? not(placed) : placed;
+    return planCondition(condition, { caseSensitive }) ?? { kind: 'constant', verdict: true };
+}
+
+/**
+ * Whether the read compares `field` case-sensitively.
+ */
+function isCaseSensitive(field: string, policy: string[] | boolean | undefined) : boolean {
+    return policy === true || (Array.isArray(policy) && policy.includes(field));
+}
+
+/**
+ * The plan of a leaf on a claimed key whose resolver answers a
+ * condition: the answer for the positive leaf, placed at the key's
+ * relation path, pinned to records that exist there and negated for a
+ * negated leaf. Undefined for any other leaf.
+ */
+function lowerKeyLeaf<CONTEXT>(
+    plan: Exclude<ConditionPlan, { kind: 'compound' | 'constant' }>,
+    options: KeyFilterOptions<CONTEXT>,
+) : ConditionPlan | undefined {
+    if (plan.field === ITSELF || !options.resolve) {
+        return undefined;
+    }
+
+    const resolved : ResolvedKey<IKeyResolver<CONTEXT, any, any, any>> | undefined = options.resolve(plan.field);
+
+    if (!resolved || !resolved.resolver || !resolved.key || !resolved.resolver.condition) {
+        return undefined;
+    }
+
+    const { path } = resolved;
+    const key = stringifyKey({ path, name: resolved.name });
+    const negated = 'negated' in plan && plan.negated;
+    const positive = {
+        ...plan,
+        field: resolved.key.name,
+        ...('negated' in plan ? { negated: false } : {}),
+    } as ConditionPlan;
+    const answer : unknown = resolved.resolver.condition(resolved.key, positive, options.context(path));
+
+    if (typeof answer === 'undefined') {
+        return undefined;
+    }
+
+    if (!isCondition(answer)) {
+        throw refuseCondition(key, 'is no condition');
+    }
+
+    assertPlaceable(answer, path, { ...options, key });
+
+    let output = lowerAnswer(placeAt(answer, path), isCaseSensitive(plan.field, options.caseSensitive));
+
+    // a key of a related record that does not exist is null, like a
+    // column: the answer holds on records that exist.
+    if (path.length > 0) {
+        output = {
+            kind: 'compound',
+            operator: 'and',
+            negated: false,
+            children: [output, planCondition(ne(`${path}.id`, null))!],
+        };
+    }
+
+    // the null-inclusive complement of the positive answer.
+    return negated ?
+        {
+            kind: 'compound',
+            operator: 'and',
+            negated: true,
+            children: [output],
+        } :
+        output;
+}
+
+function rewrite<CONTEXT>(plan: ConditionPlan, options: KeyFilterOptions<CONTEXT>) : ConditionPlan {
+    switch (plan.kind) {
+        case 'compound': {
+            return { ...plan, children: plan.children.map((child) => rewrite(child, options)) };
+        }
+        case 'constant': {
+            return plan;
+        }
+        default: {
+            // an elemMatch interior binds its leaves to one element: a
+            // claimed key there is the adapter's to refuse.
+            return lowerKeyLeaf(plan, options) ?? plan;
+        }
+    }
+}
+
+/**
+ * Plan a filter of a read (`planCondition()` with the read's case
+ * policy), every leaf on a claimed key whose resolver answers a
+ * condition (`IKeyResolver.condition`) replaced by that condition, for
+ * the adapter to render like any other filter: one pre-pass for every
+ * adapter, before its own pipeline (negation distribution,
+ * interpretation). Each answer is asked for the positive leaf (`ne`,
+ * `nin` and a `not()` around a leaf arrive as `eq`, `in` and the leaf),
+ * placed at the key's relation path, compared by the case policy of the
+ * key, pinned to records that exist on a relation path (a key of an
+ * absent record is null) and negated with the null-inclusive complement
+ * for a negated leaf. An empty `and()` stands for every record, an
+ * empty `or()` for none. An answer that is no condition, reads a
+ * claimed key, crosses a to-many relation (`isToMany`) or holds a
+ * condition of the application's own class is a server configuration
+ * fault (`featureUnsupported('filters:key-resolver-condition')`). A leaf
+ * on a key whose resolver answers none stays for the adapter's fragment
+ * (`filterKey()`). Undefined for a filter without a leaf.
+ */
+export function planKeyFilters<CONTEXT>(
+    condition: ICondition,
+    options: KeyFilterOptions<CONTEXT>,
+) : ConditionPlan | undefined {
+    const plan = planCondition(condition, { caseSensitive: options.caseSensitive });
+
+    if (!plan) {
+        return undefined;
+    }
+
+    if (!options.resolve) {
+        return plan;
+    }
+
+    return rewrite(plan, options);
 }

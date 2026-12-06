@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-export { filterKey, isPlanNegated, placeKeyCondition } from './filter';
+export { filterKey, planKeyFilters } from './filter';
 export { KeyLoadSet } from './load-set';
 export {
     ReferenceIndex,
