@@ -319,6 +319,31 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             return !!metadata && metadata.primaryColumns.some((item) => item.propertyPath === property);
         };
 
+        // the outermost embedded (`profile` of `profile.firstName`) whose
+        // every selected column is an operand goes whole: removing its
+        // columns alone would leave an empty object behind.
+        const embeddedOf = (column: { path: string, property: string }) => {
+            const segments = column.property.split('.');
+
+            for (let i = 1; i < segments.length; i++) {
+                const prefix = segments.slice(0, i).join('.');
+                const operandOnly = columns
+                    .filter((item) => item.path === column.path && (
+                        item.property === prefix ||
+                        item.property.startsWith(`${prefix}.`)
+                    ))
+                    .every((item) => item.operand);
+
+                if (operandOnly) {
+                    return prefix;
+                }
+            }
+
+            return column.property;
+        };
+
+        const pushed = new Set<string>();
+
         for (const column of columns) {
             const removed = stripped.some((path) => within(column.path, path));
 
@@ -326,7 +351,13 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
                 continue;
             }
 
-            push(column.path.length > 0 ? `${column.path}.${column.property}` : column.property);
+            const property = embeddedOf(column);
+            const path = column.path.length > 0 ? `${column.path}.${property}` : property;
+
+            if (!pushed.has(path)) {
+                pushed.add(path);
+                push(path);
+            }
         }
 
         return output;

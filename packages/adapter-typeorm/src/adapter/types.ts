@@ -5,7 +5,6 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import type { RecordKey } from '@rapiq/adapter-kit';
 import type { ObjectLiteral } from '@rapiq/core';
 import type { RelationsAdapterBaseOptions } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
@@ -101,17 +100,9 @@ export type TypeormAdapterOutput = {
      * call `hydrate()` yourself only for a fetch of your own.
      */
     hydrate: (entities: ObjectLiteral[]) => Promise<void>,
-    /**
-     * The keys selected only as field condition operands, which the
-     * runners remove after the post-fetch pass; empty without field
-     * conditions.
-     *
-     * @internal
-     */
-    operands: RecordKey[],
 };
 
-export type TypeormGroupedOutput = Omit<TypeormAdapterOutput, 'hydrate' | 'operands'> & {
+export type TypeormGroupedOutput = Omit<TypeormAdapterOutput, 'hydrate'> & {
     /**
      * Apply to the builder's `getRawMany()` result: keeps only the
      * query's output keys, in query order, and reads `count` and

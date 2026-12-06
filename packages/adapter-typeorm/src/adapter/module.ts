@@ -180,7 +180,6 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
                 offset: this.pagination.offset,
             },
             hydrate: this.buildHydrate(),
-            operands: hasFieldConditions(query.fields) ? this.fields.getOperandKeys() : [],
         };
     }
 
@@ -241,7 +240,8 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
         const records = applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
 
-        removeRecordKeys(records, output.operands);
+        // the builder still holds the joins and the select of this read
+        removeRecordKeys(records, this.fields.getOperandKeys());
 
         return records;
     }

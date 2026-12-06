@@ -41,7 +41,10 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
         const [caleb] = await createUserSeed(dataSource);
         const [master] = await createRealmSeed(dataSource);
 
-        await dataSource.getRepository(User).update(caleb.id, { realm_id: master.id });
+        await dataSource.getRepository(User).update(caleb.id, {
+            realm_id: master.id,
+            profile: { firstName: 'Caleb', lastName: 'Barrows' },
+        });
 
         const attributes = dataSource.getRepository(UserAttribute);
 
@@ -161,6 +164,27 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
         }));
 
         expect(keysOf(users[0]!.realm)).toEqual(['id']);
+    });
+
+    it('should remove an embedded selected only for a condition operand', async () => {
+        const users = await createAdapter().findMany(new Query({
+            fields: new Fields([new Field('id'), new Field('email', undefined, eq('profile.firstName', 'Caleb'))]),
+            sorts: new Sorts([new Sort('age')]),
+        }));
+
+        expect(users.map(keysOf)).toEqual([['email', 'id'], ['id']]);
+    });
+
+    it('should keep an embedded the fieldset selects from', async () => {
+        const users = await createAdapter().findMany(new Query({
+            fields: new Fields([
+                new Field('profile.lastName'),
+                new Field('email', undefined, eq('profile.firstName', 'Caleb')),
+            ]),
+            sorts: new Sorts([new Sort('age')]),
+        }));
+
+        expect(keysOf(users[0]!.profile)).toEqual(['lastName']);
     });
 
     it('should refuse a grouped query', async () => {
