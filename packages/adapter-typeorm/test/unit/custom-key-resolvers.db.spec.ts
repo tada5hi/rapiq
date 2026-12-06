@@ -46,6 +46,7 @@ import {
     contactOf,
     createCustomKeyResolverSchema,
     createCustomKeyResolvers,
+    createDeclaredKeyResolvers,
     createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
@@ -122,13 +123,13 @@ describe('custom key resolvers (typeorm)', () => {
         root: CustomKeyResolverCase['root'],
         query: IQuery,
         keyResolvers: KeyResolverMap<TypeormKeyResolver>,
-        options: { hydrationMode?: 'full' | 'key' } = {},
+        options: { hydrationMode?: 'full' | 'key', registration?: ReturnType<typeof createCustomKeyResolverSchema> } = {},
     ) => {
         const queryBuilder = createQueryBuilder(root);
         const adapter = new TypeormAdapter({
             queryBuilder,
             keyResolvers,
-            ...createCustomKeyResolverSchema(root),
+            ...options.registration ?? createCustomKeyResolverSchema(root),
             ...(options.hydrationMode ? { relations: { hydrationMode: options.hydrationMode } } : {}),
         });
         const { hydrate } = adapter.execute(query);
@@ -141,7 +142,9 @@ describe('custom key resolvers (typeorm)', () => {
 
     it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
-        const run = () => execute(item.root, buildCustomKeyResolverQuery(item.input), createCustomKeyResolvers(service));
+        // A, B and C declared on the schema, E in the adapter's map.
+        const { keyResolvers, ...registration } = createDeclaredKeyResolvers(item.root, service);
+        const run = () => execute(item.root, buildCustomKeyResolverQuery(item.input), keyResolvers, { registration });
 
         if (!Array.isArray(item.expected)) {
             await expectCustomKeyRefusal(run, item.expected);

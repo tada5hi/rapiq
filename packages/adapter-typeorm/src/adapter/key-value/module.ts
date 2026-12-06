@@ -5,9 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueLoad, KeyValueSelection } from '@rapiq/adapter-kit';
+import type { KeyValueLoad } from '@rapiq/adapter-kit';
 import { defineKeyValueSource } from '@rapiq/adapter-kit';
-import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
+import type { IKeyResolver, KeyValueSelection, ObjectLiteral } from '@rapiq/core';
 import { AdapterError, collectConditionFields } from '@rapiq/core';
 import type { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import { BaseKeyTableResolver, escapeTableName, isKeyTableResolver } from '@rapiq/adapter-sql';

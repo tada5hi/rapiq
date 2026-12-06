@@ -12,6 +12,7 @@ import type {
     KeyResolverMap,
     ObjectLiteral,
     PaginationOptions,
+    PortableKeyResolver,
     RelationsOptions,
     SchemaRegistry,
     SortsOptions,
@@ -42,6 +43,11 @@ export type EntitySchemaOptions<
     sort?: WithDerivableAllowed<SortsOptions<RECORD>>,
     relations?: RelationsOptions<RECORD>,
     pagination?: PaginationOptions,
+    /**
+     * The portable key resolvers of the schema's records
+     * (`computedKey()`, `remoteKey()`), passed through as declared.
+     */
+    keyResolvers?: PortableKeyResolver[],
 };
 
 export type EntitySchemasOptions =    Record<string, EntitySchemaOptions<any>> |

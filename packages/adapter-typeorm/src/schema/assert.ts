@@ -12,12 +12,11 @@ import {
     collectConditionFields,
     isFilter,
     isFilters,
-    isKeyDeclaration,
     isWildcardKey,
 } from '@rapiq/core';
-import { createKeyDeclarationMount } from '@rapiq/adapter-kit';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
+import type { TypeormKeyResolver } from '../adapter';
 import { isTypeormKeyTableResolver } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
 import { isMapColumn } from '../adapter/metadata';
@@ -108,17 +107,18 @@ export function assertSchemaMatchesEntity<
 
     const invalid = new Set<string>();
 
-    // the resolvers registered under the schema serve its records.
+    // the resolvers the schema declares and those registered under its
+    // name serve its records.
     const connection = dataSource || metadata.connection;
-    const registered = schema.name && options?.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
-        options.keyResolvers[schema.name]! :
-        [];
-    const tables = registered.filter(isTypeormKeyTableResolver);
-    // the mounts of the key tables and of the declared keys.
-    const mounts = [
-        ...tables.map((table) => table.source.mount),
-        ...registered.filter(isKeyDeclaration).map((declaration) => createKeyDeclarationMount(declaration)),
+    const registered = [
+        ...schema.keyResolvers as readonly unknown[] as readonly TypeormKeyResolver[],
+        ...schema.name && options?.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
+            options.keyResolvers[schema.name]! :
+            [],
     ];
+    const tables = registered.filter(isTypeormKeyTableResolver);
+    // the names every resolver naming them serves.
+    const mounts = registered.flatMap((resolver) => (resolver.keyMount ? [resolver.keyMount] : []));
     // a prefix resolver serves its prefix as a whole (`<prefix>.<key>`
     // keys); every other one serves undotted root names only.
     const isServedRelation = (name: string) => mounts.some(

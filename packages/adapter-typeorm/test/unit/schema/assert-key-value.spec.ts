@@ -16,7 +16,12 @@ import {
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
 import type { DataSource } from 'typeorm';
 import type { TypeormKeyTableResolverOptions } from '../../../src';
-import { SchemaEntityMismatchError, assertSchemaMatchesEntity, keyTableResolver } from '../../../src';
+import {
+    SchemaEntityMismatchError,
+    assertSchemaMatchesEntity,
+    defineSchemaWithEntity,
+    keyTableResolver,
+} from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
 import {
     Account,
@@ -85,6 +90,18 @@ describe('src/schema/assert.ts (key-value tables)', () => {
 
         expect(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User), { keyResolvers })).not.toThrow();
         expect(grabKeys(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User)))).toEqual(['fullName', 'weather.*']);
+    });
+
+    it('should accept the names of the keys the schema declares itself, a derived schema passing them through', () => {
+        const keyResolvers = [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })];
+        const schema = defineSchemaWithEntity<any>(User, dataSource, {
+            name: 'user',
+            fields: { allowed: ['id', 'fullName', 'weather.*'] },
+            keyResolvers,
+        });
+
+        expect(schema.keyResolvers).toEqual(keyResolvers);
+        expect(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User))).not.toThrow();
     });
 
     it('should accept the data source overload with options', () => {

@@ -5,8 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoad, KeyLoaded } from '@rapiq/adapter-kit';
-import type { IKeyResolver, MaybeAsync, ObjectLiteral } from '@rapiq/core';
+import type {
+    IKeyResolver,
+    KeyLoad,
+    KeyLoaded,
+    MaybeAsync,
+    ObjectLiteral,
+} from '@rapiq/core';
 import type { SqlKeyContext, SqlKeyFragment } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 
