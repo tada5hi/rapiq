@@ -69,6 +69,13 @@ export class SchemaRegistry<CONTEXT = any> {
 
     // ----------------------------------------------------
 
+    /**
+     * The schema the relation path `input` reaches: the first segment (or
+     * a schema object) is the root, every following segment a relation
+     * mapped through its parent's `schemaMapping`, else by its own name.
+     * Undefined for an unknown root and for any path at or below a
+     * relation without a registered schema.
+     */
     resolve(...input: (undefined | Schema | string)[]) : Schema | undefined {
         const normalized : (Schema | string)[] = [];
 
@@ -81,6 +88,7 @@ export class SchemaRegistry<CONTEXT = any> {
         }
 
         let current : Schema | undefined;
+        let rooted = false;
 
         while (normalized.length > 0) {
             const next = normalized.shift();
@@ -88,10 +96,15 @@ export class SchemaRegistry<CONTEXT = any> {
             if (next) {
                 if (next instanceof Schema) {
                     current = next;
+                    rooted = true;
+                } else if (!rooted) {
+                    current = this.get(next);
+                    rooted = true;
                 } else if (current) {
                     current = this.get(current.mapSchema(next));
                 } else {
-                    current = this.get(next);
+                    // a segment below records without a schema has none.
+                    return undefined;
                 }
             }
         }

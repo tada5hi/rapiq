@@ -183,6 +183,17 @@ describe('src/schema/registry/*.ts', () => {
         it('should return undefined for an unknown relation segment', () => {
             expect(registry.resolve('user.unknown-relation')).toBeUndefined();
         });
+
+        it('should not resume past an unknown relation segment', () => {
+            // `realm` is registered, but it is no relation of an unknown one.
+            expect(registry.resolve('user.unknown-relation.realm')).toBeUndefined();
+            expect(registry.resolve('user', 'unknown-relation.realm')).toBeUndefined();
+        });
+
+        it('should not read a relation of an unknown root as a root', () => {
+            expect(registry.resolve('does-not-exist', 'realm')).toBeUndefined();
+            expect(registry.resolve('does-not-exist.realm')).toBeUndefined();
+        });
     });
 
     describe('resolve from a schema object', () => {
