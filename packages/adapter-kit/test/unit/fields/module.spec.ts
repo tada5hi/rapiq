@@ -25,4 +25,11 @@ describe('src/fields/module.ts', () => {
             ['age', FieldOperator.EXCLUDE, undefined],
         ]);
     });
+
+    it('should drop the condition and the name suffix condition of a single field', () => {
+        const field = stripFieldConditions(new Field('attributes', undefined, eq('age', 60), eq('name', 'theme')));
+
+        expect([field.name, field.operator, field.condition, field.nameSuffixCondition])
+            .toEqual(['attributes', undefined, undefined, undefined]);
+    });
 });

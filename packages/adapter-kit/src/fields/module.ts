@@ -5,13 +5,21 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IFields } from '@rapiq/core';
-import { Field, Fields } from '@rapiq/core';
+import type { IField, IFields } from '@rapiq/core';
+import { Field, Fields, isField } from '@rapiq/core';
 
 /**
- * The fields without their conditions: what a query selects when no
- * field condition operand is force-projected.
+ * A field, or every field of a selection, without its conditions (the
+ * per-row `condition` and the `nameSuffixCondition` of a whole-prefix
+ * read): what a query selects when no field condition operand is
+ * force-projected.
  */
-export function stripFieldConditions(fields: IFields) : IFields {
-    return new Fields(fields.value.map((field) => new Field(field.name, field.operator)));
+export function stripFieldConditions(input: IField) : IField;
+export function stripFieldConditions(input: IFields) : IFields;
+export function stripFieldConditions(input: IField | IFields) : IField | IFields {
+    if (isField(input)) {
+        return new Field(input.name, input.operator);
+    }
+
+    return new Fields(input.value.map((field) => stripFieldConditions(field)));
 }
