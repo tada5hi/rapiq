@@ -547,12 +547,9 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
             value: 'en', 
         }]);
 
-        // the parent keys stay until the last load merged.
-        expect(records).toEqual([{
-            id: 1, 
-            locale: 'en', 
-            user: { id: 7 }, 
-        }]);
+        // every merge drops the parent keys; the next load still reads them.
+        expect(records).toEqual([{ locale: 'en', user: {} }]);
+        expect(userLoad!.parentIds(records)).toEqual([7]);
 
         userLoad!.merge(records, [{
             user_id: 7, 

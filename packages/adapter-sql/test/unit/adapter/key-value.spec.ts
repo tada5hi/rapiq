@@ -340,7 +340,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         expect(records).toEqual([{ clientId: 'a', theme: 'dark' }]);
     });
 
-    it('keeps the appended parent key until the last load of the documented loop merged', () => {
+    it('reads the parent ids of every load of the documented loop off the stripped records', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
@@ -370,7 +370,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
 
         for (const load of output.loads ?? []) {
-            const result = run(load.build!(records.map((record) => record.id)));
+            const result = run(load.build!(load.parentIds(records)));
 
             load.merge(records, result);
         }
@@ -381,7 +381,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         ]);
     });
 
-    it('drops the appended parent key once every load merged, in any order', () => {
+    it('drops the appended parent key after every merge, in any order', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
@@ -401,7 +401,9 @@ describe('src/adapter/module.ts (key-value tables)', () => {
             value: 'dark', 
         }]);
 
-        expect(records[0]!.id).toEqual(1);
+        expect(records).toEqual([{ theme: 'dark' }]);
+        // the next load still reads the parent ids.
+        expect(output.loads![0]!.parentIds(records)).toEqual([1]);
 
         output.loads![0]!.merge(records, rows);
 

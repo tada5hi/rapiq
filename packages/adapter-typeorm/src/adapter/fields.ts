@@ -444,7 +444,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * relation read whole: it loads only the keys the fieldset names,
      * never every name its resolvers serve.
      */
-    protected override readsRelationWhole(_path: string) : boolean {
+    protected override readsRelationWhole() : boolean {
         return !this.relations.hydratesKeysOnly();
     }
 

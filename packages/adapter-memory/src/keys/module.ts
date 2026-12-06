@@ -6,7 +6,7 @@
  */
 
 import type { KeyLoadPlanItem } from '@rapiq/adapter-kit';
-import { KeyResolverRegistry, assertKeyLoadParentKey, collectScopeRecords } from '@rapiq/adapter-kit';
+import { KeyResolverRegistry, assertKeyLoad, collectScopeRecords } from '@rapiq/adapter-kit';
 import type {
     ICondition,
     IField,
@@ -192,7 +192,7 @@ export function planKeyLoads(
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
-            assertKeyLoadParentKey(load, typeof load.read === 'function');
+            assertKeyLoad(load, typeof load.read === 'function');
 
             items.push({ resolver, load });
         }

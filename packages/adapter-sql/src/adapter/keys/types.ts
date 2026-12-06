@@ -90,9 +90,12 @@ export type SqlKeyResolver = IKeyResolver<SqlKeyContext, SqlKeyFragment, SqlKeyL
  * }
  * ```
  *
- * `merge` takes the rows or a Promise of them: a rejected read drops
- * the keys the adapter appended to the selection only for the loads
- * from the records, like a failed mount, and rejects.
+ * `merge` takes the rows or a Promise of them. The keys the adapter
+ * appended to the selection only for the loads (parent keys, required
+ * columns) are put back onto the records for each mount and dropped
+ * again after it, also when the merge fails (the rows rejecting, a
+ * mount throwing or rejecting): read the parent ids through
+ * `parentIds`, never off the records.
  *
  * For a load of a joined relation (`scope` not `''`), the caller
  * assembles the root records with each related record nested under its
@@ -119,14 +122,12 @@ export type SqlLoadStatement = {
     parentIds(records: ObjectLiteral[]): unknown[],
     /**
      * Mount the rows (or the rows a Promise answers) onto the scope's
-     * records reached from the root `records`. The last merge of an
-     * execute()'s loads, in whatever order they run, drops the keys the
-     * adapter appended to the selection only for the loads (parent keys,
-     * required columns); until then the records keep them for the next
-     * read. A failing merge (rows rejecting, a mount throwing or
-     * rejecting) drops them right away; a retry puts them back first.
-     * The merge answers with a Promise when the rows or a resolver's
-     * mount do; await it before the records are read.
+     * records reached from the root `records`: the keys the adapter
+     * appended to the selection only for the loads are put back for the
+     * mount and dropped again after it, also when the merge fails. The
+     * merge answers with a Promise when the rows or a resolver's mount
+     * do; await it before the next merge and before the records are
+     * read.
      */
     merge(records: ObjectLiteral[], rows: MaybeAsync<ObjectLiteral[]>): MaybeAsync<void>,
 } & ({

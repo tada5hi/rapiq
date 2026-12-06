@@ -13,7 +13,7 @@ import type {
     KeyLoadSelectedKey,
     KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
-import { assertKeyLoadParentKey } from '@rapiq/adapter-kit';
+import { assertKeyLoad } from '@rapiq/adapter-kit';
 import { FieldOperator, resolveKey } from '@rapiq/core';
 import type { IKeyResolver, KeyClaim, ScopedKey } from '@rapiq/core';
 import { parseField } from '../../helpers';
@@ -176,7 +176,7 @@ export abstract class FieldsBaseAdapter<
         }
 
         for (const path of this.relations.getIncludedPaths()) {
-            if (!isNarrowed(path) && this.readsRelationWhole(path)) {
+            if (!isNarrowed(path) && this.readsRelationWhole()) {
                 scopes.push(path);
             }
         }
@@ -191,7 +191,7 @@ export abstract class FieldsBaseAdapter<
             const loads = resolver.planLoads({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
 
             for (const load of loads) {
-                assertKeyLoadParentKey(load, this.readsRows(load));
+                assertKeyLoad(load, this.readsRows(load));
 
                 items.push({ resolver, load });
             }
@@ -271,13 +271,15 @@ export abstract class FieldsBaseAdapter<
      * answers false: the relation then loads only the keys the fieldset
      * names.
      */
-    protected readsRelationWhole(_path: string) : boolean {
+    protected readsRelationWhole() : boolean {
         return true;
     }
 
     /**
      * Whether a load reads rows (a statement or a fetch), so it needs a
      * parent key to read them for.
+     *
+     * @internal
      */
     protected readsRows(load: KeyLoad) : boolean {
         const { build, fetch } = load as { build?: unknown, fetch?: unknown };

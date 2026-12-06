@@ -292,12 +292,13 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     }
 
     /**
-     * Build `hydrate()`: the key loads of the last execute(), each read
-     * (`fetch`, on the bound builder's connection and query runner for a
-     * key table) with the parent ids of the entities its scope reaches
-     * from the root entities, every read of a call at once, and mounted
-     * by its resolver in plan order. A failing read or mount drops the
-     * keys appended to the select for the loads from the entities.
+     * Build `hydrate()`: the key loads of the last execute(), one after
+     * the other, each read (`fetch`, on the bound builder's connection and
+     * query runner for a key table) with the parent ids of the entities
+     * its scope reaches from the root entities once the earlier loads
+     * mounted, then mounted by its resolver. A failing read or mount
+     * drops the keys appended to the select for the loads from the
+     * entities.
      */
     protected buildHydrate() : TypeormAdapterOutput['hydrate'] {
         if (!this.keyResolverRegistry) {

@@ -298,7 +298,7 @@ describe('src/key-relation', () => {
         ]);
     });
 
-    it('keeps the required columns on the records a failed mount leaves for a retry', () => {
+    it('strips the required columns when a mount fails, and puts them back for the retry', () => {
         let failures = 1;
         const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
             has: (key) => key.name === 'label',
@@ -321,11 +321,26 @@ describe('src/key-relation', () => {
         const records : ObjectLiteral[] = [{ email: 'a@x' }];
 
         expect(() => hydrate(records)).toThrow('unavailable');
-        expect(records).toEqual([{ email: 'a@x' }]);
+        // a caller answering the failed records anyway leaks no column.
+        expect(records).toEqual([{}]);
 
         hydrate(records);
 
         expect(records).toEqual([{ label: '<a@x>' }]);
+    });
+
+    it('refuses a load requiring a column that is no field of its records', () => {
+        const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
+            has: (key) => key.name === 'label',
+            planLoads: () => [{ scope: '', requires: ['realm.name'] }],
+            mount: () => undefined,
+        };
+        const registry = new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: () => false });
+
+        expectFeature(
+            () => planKeyRelationLoads(registry, new Query({ fields: new Fields([new Field('label')]) }), []),
+            'key-load:requires',
+        );
     });
 
     it('hydrates each record once and removes the relation of rows', () => {
@@ -347,8 +362,8 @@ describe('src/key-relation', () => {
 
         expect(() => hydrate(records)).toThrow('unavailable');
 
-        // the relations of rows stay for the retry.
-        expect(records[0]).toHaveProperty('attributeRows');
+        // the relations of rows are removed, and put back for the retry.
+        expect(records).toEqual([{ locale: 'de' }]);
 
         hydrate(records);
 
@@ -364,6 +379,8 @@ describe('src/key-relation', () => {
         const records = buildRecords();
 
         await expect(hydrate(records)).rejects.toThrow('unavailable');
+
+        expect(records).toEqual([{ locale: 'de' }]);
 
         await hydrate(records);
 

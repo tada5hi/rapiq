@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError } from '@rapiq/core';
+import { AdapterError, toIssuePath } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
 import type { KeyLoad } from './types';
 
@@ -33,11 +33,11 @@ export function readParentKey(
 }
 
 /**
- * Remove a parent key the adapter selected only for a load from
- * `record`, keeping its value in `dropped` for a later load of the same
- * record.
+ * Remove a key the adapter selected only for a load (a parent key, a
+ * required column, a relation of rows) from `record`, keeping its value
+ * in `dropped` for a later load of the same record.
  */
-export function stripParentKey(
+export function stripKey(
     record: ObjectLiteral,
     key: string,
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
@@ -61,7 +61,7 @@ export function stripParentKey(
  * Put a key an earlier strip removed back onto `record`, so a later
  * load reads it off the record again (a column its mount requires).
  */
-export function restoreParentKey(
+export function restoreKey(
     record: ObjectLiteral,
     key: string,
     dropped: WeakMap<ObjectLiteral, ObjectLiteral>,
@@ -76,16 +76,29 @@ export function restoreParentKey(
 }
 
 /**
- * Refuse a load reading rows (`reads`: it has a read, a statement or a
- * fetch) without a parent key to read them for
- * (`featureUnsupported('key-load:parent-key')`): it would never read.
+ * Refuse a load an adapter cannot run, when it is planned: one reading
+ * rows (`reads`: it has a fetch, a statement or a relation) without a
+ * parent key to read them for (`featureUnsupported('key-load:parent-key')`:
+ * it would never read), and one requiring a column that is no property
+ * of the records of its scope, a dotted path say
+ * (`featureUnsupported('key-load:requires')`: a backend selects and
+ * strips a property of the records only).
  */
-export function assertKeyLoadParentKey(load: KeyLoad, reads: boolean) : void {
+export function assertKeyLoad(load: KeyLoad, reads: boolean) : void {
     if (reads && typeof load.parentKey === 'undefined') {
         throw AdapterError.featureUnsupported(
             'key-load:parent-key',
             `A load of the scope "${load.scope}" reads rows but names no parentKey to read them for.`,
         );
+    }
+
+    for (const key of load.requires || []) {
+        if (toIssuePath(key).length !== 1) {
+            throw AdapterError.featureUnsupported(
+                'key-load:requires',
+                `A load of the scope "${load.scope}" requires "${key}", which is no property of its records.`,
+            );
+        }
     }
 }
 

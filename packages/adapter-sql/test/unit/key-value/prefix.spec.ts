@@ -232,8 +232,9 @@ describe('src/adapter/key-value (prefix)', () => {
             const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
 
             output.loads![0]!.merge(records, rows);
-            // the parent key survives until the last load merged.
-            expect(records[0]!.id).toEqual(1);
+            // every merge drops the parent key; the next load still reads it.
+            expect(records[0]).not.toHaveProperty('id');
+            expect(output.loads![1]!.parentIds(records)).toEqual([1]);
             output.loads![1]!.merge(records, [{
                 user_id: 1, 
                 name: 'clientId', 
