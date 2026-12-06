@@ -6,7 +6,7 @@
  */
 
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
-import { filterKey } from '@rapiq/adapter-kit';
+import { filterKey, isPlanNegated, placeKeyCondition } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     ConditionPlan,
@@ -21,6 +21,7 @@ import {
     AdapterError,
     ITSELF,
     distributeNegation,
+    isCondition,
     planCondition,
     toDate,
     toIssuePath,
@@ -65,6 +66,12 @@ type Context = {
      * those records, never keys a resolver claims.
      */
     raw?: boolean,
+
+    /**
+     * The case policy of the filter (`planCondition`), which the
+     * condition a key resolver answers is planned with too.
+     */
+    caseSensitive?: string[] | boolean,
 
     /**
      * The key resolvers of the read: a leaf on a key one of them claims
@@ -262,6 +269,7 @@ export class WhereRenderer {
             provider: this.provider,
             base: '',
             strip: '',
+            ...(typeof options.caseSensitive !== 'undefined' ? { caseSensitive: options.caseSensitive } : {}),
             ...(keyResolverRegistry ? { keyResolverRegistry } : {}),
         });
 
@@ -710,9 +718,25 @@ export class WhereRenderer {
             hops = toIssuePath(ctx.base ? path.substring(ctx.base.length + 1) : path);
         }
 
+        const answer = filterKey(resolver, key, plan, this.keyContext(path), path);
+
+        if (isCondition(answer)) {
+            // a condition on the records of the key, placed at its path:
+            // rendered like the filter around it, hops included.
+            const condition = placeKeyCondition(answer, {
+                path,
+                name: claimed.name,
+                negated: isPlanNegated(plan),
+                isClaimed: (field) => !!ctx.keyResolverRegistry && !!ctx.keyResolverRegistry.resolve(field).resolver,
+            });
+            const lowered = planCondition(condition, { caseSensitive: ctx.caseSensitive });
+
+            return lowered ? this.render(distributeNegation(lowered), ctx) : true;
+        }
+
         return this.wrapToOne(
             hops,
-            filterKey(resolver, key, plan, this.keyContext(path), path),
+            answer,
             this.evalAtNull(plan),
             ctx,
         );
