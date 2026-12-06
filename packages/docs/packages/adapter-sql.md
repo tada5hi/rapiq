@@ -287,10 +287,18 @@ const records = await driver.query(assemble(fragments));
 
 for (const load of fragments.loads || []) {
     const parentIds = load.parentIds(records);
+    let rows;
 
-    await load.merge(records, load.fetch ?
-        load.fetch(parentIds) :
-        driver.query(load.build(parentIds)));
+    if (load.fetch) {
+        rows = load.fetch(parentIds);
+    } else {
+        const { sql, params } = load.build(parentIds);
+
+        rows = driver.query(sql, params);
+    }
+
+    // the Promise itself: merge drops the appended keys when it rejects
+    await load.merge(records, rows);
 }
 ```
 
