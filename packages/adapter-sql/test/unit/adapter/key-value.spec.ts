@@ -37,7 +37,8 @@ function createAdapter() {
     return new Adapter({
         ...pg,
         rootAlias: 'user',
-        keyResolvers: [table].map((item) => keyTableResolver(item)),
+        keyResolvers: { user: [table].map((item) => keyTableResolver(item)) },
+        schema: 'user',
     });
 }
 
@@ -100,7 +101,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         ]);
     });
 
-    it('selects only the parent key for a served-only fieldset and drops it after the merge', () => {
+    it('selects only the reference for a served-only fieldset and drops it after the merge', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['clientId'] }));
 
         expect(output.columns).toEqual(['"user"."id"']);
@@ -112,7 +113,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         expect(records).toEqual([{ clientId: 'a' }, { clientId: 'b' }]);
     });
 
-    it('appends the parent key to a sparse fieldset and drops it after the merge', () => {
+    it('appends the reference to a sparse fieldset and drops it after the merge', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['name', 'clientId'] }));
 
         expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
@@ -169,11 +170,14 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [keyTableResolver({
-                ...table, 
-                keys: undefined, 
-                prefix: 'attributes', 
-            })],
+            keyResolvers: {
+                user: [keyTableResolver({
+                    ...table, 
+                    keys: undefined, 
+                    prefix: 'attributes', 
+                })], 
+            },
+            schema: 'user',
         });
         const output = adapter.execute(new Query({ fields: new Fields([new Field('attributes'), new Field('attributes.clientSecret', '-')]) }));
 
@@ -316,12 +320,15 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [table, {
-                ...table,
-                table: 'user_settings',
-                where: undefined,
-                keys: ['theme'],
-            }].map((item) => keyTableResolver(item)),
+            keyResolvers: {
+                user: [table, {
+                    ...table,
+                    table: 'user_settings',
+                    where: undefined,
+                    keys: ['theme'],
+                }].map((item) => keyTableResolver(item)), 
+            },
+            schema: 'user',
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
 
@@ -344,12 +351,15 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [table, {
-                ...table,
-                table: 'user_settings',
-                where: undefined,
-                keys: ['theme'],
-            }].map((item) => keyTableResolver(item)),
+            keyResolvers: {
+                user: [table, {
+                    ...table,
+                    table: 'user_settings',
+                    where: undefined,
+                    keys: ['theme'],
+                }].map((item) => keyTableResolver(item)), 
+            },
+            schema: 'user',
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
 
@@ -381,16 +391,19 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         ]);
     });
 
-    it('drops the appended parent key after every merge, in any order', () => {
+    it('drops the appended reference after every merge, in any order', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [table, {
-                ...table,
-                table: 'user_settings',
-                where: undefined,
-                keys: ['theme'],
-            }].map((item) => keyTableResolver(item)),
+            keyResolvers: {
+                user: [table, {
+                    ...table,
+                    table: 'user_settings',
+                    where: undefined,
+                    keys: ['theme'],
+                }].map((item) => keyTableResolver(item)), 
+            },
+            schema: 'user',
         });
         const output = adapter.execute(defineQuery({ fields: ['clientId', 'theme'] }));
         const records : Record<string, unknown>[] = [{ id: 1 }];
@@ -414,7 +427,8 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [{ ...table, condition: and(eq('kind', 'internal'), eq('deleted_at', null)) }].map((item) => keyTableResolver(item)),
+            keyResolvers: { user: [{ ...table, condition: and(eq('kind', 'internal'), eq('deleted_at', null)) }].map((item) => keyTableResolver(item)) },
+            schema: 'user',
         });
         const output = adapter.execute(defineQuery({ fields: ['id', 'clientId'] }));
 
@@ -450,7 +464,8 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [{ ...table, condition: inArray('kind', ['internal', 'system']) }].map((item) => keyTableResolver(item)),
+            keyResolvers: { user: [{ ...table, condition: inArray('kind', ['internal', 'system']) }].map((item) => keyTableResolver(item)) },
+            schema: 'user',
         });
         const output = adapter.execute(
             defineQuery({ fields: ['id', 'clientId'], filters: eq('clientId', 1) }),
@@ -478,7 +493,8 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [{ ...table, condition: eq('clientId', null) }].map((item) => keyTableResolver(item)),
+            keyResolvers: { user: [{ ...table, condition: eq('clientId', null) }].map((item) => keyTableResolver(item)) },
+            schema: 'user',
         });
         const output = adapter.execute(defineQuery({ filters: eq('tokenUrl', null) }));
 

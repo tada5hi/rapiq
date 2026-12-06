@@ -30,19 +30,22 @@ import {
     pg,
     sqlite,
 } from '../../../src';
+import { createSchemaRegistry } from './utils';
 
 const attributes = keyTableResolver({
     table: 'user_attributes',
     foreignKey: 'user_id',
     prefix: 'attributes',
-    paths: ['', 'user'],
 });
 
+// the attributes of a user role and of its user.
 function createAdapter() {
     return new Adapter({
         ...pg,
         rootAlias: 'user_role',
-        keyResolvers: [attributes],
+        keyResolvers: { user_role: [attributes], user: [attributes] },
+        schema: 'user_role',
+        registry: createSchemaRegistry(),
     });
 }
 
@@ -149,7 +152,8 @@ describe('src/adapter/key-value (wildcard keys)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'user',
-            keyResolvers: [attributes],
+            keyResolvers: { user: [attributes] },
+            schema: 'user',
         });
         const output = adapter.execute(new Query({ fields: new Fields([new Field('id'), new Field('attributes', undefined, undefined, regex(ITSELF, '^app'))]) }));
 
@@ -166,7 +170,7 @@ describe('src/adapter/key-value (wildcard keys)', () => {
         }));
 
         expect(output.columns).toEqual(['"r4_user"."id"']);
-        expect(output.loads!.map((load) => [load.scope, load.names])).toEqual([['user', ['department']]]);
+        expect(output.loads!.map((load) => [load.path, load.names])).toEqual([['user', ['department']]]);
     });
 
     it('never loads a prefix for a read without a fieldset', () => {

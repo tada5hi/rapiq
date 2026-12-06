@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery } from '@rapiq/core';
+import type { IQuery, KeyResolverMap, SchemaRegistry } from '@rapiq/core';
 import type { IFieldsAdapter } from './fields';
 import type { IFiltersAdapter } from './filters';
 import type { IPaginationAdapter } from './pagination';
@@ -19,7 +19,7 @@ import type { RelationAliasFn } from '../helpers';
 /**
  * Options for a single {@link IRootAdapter.execute} call.
  */
-export type ExecuteOptions = {
+export type ExecuteOptions<RESOLVER = SqlKeyResolver> = {
     /**
      * Reset the accumulated state before walking the query.
      *
@@ -37,6 +37,12 @@ export type ExecuteOptions = {
      * list.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key resolvers of this read by the name of the schema whose records
+     * they serve, added after the adapter's own (`keyResolvers`).
+     */
+    keyResolvers?: KeyResolverMap<RESOLVER>,
 };
 
 /**
@@ -113,8 +119,8 @@ export type SqlFragments = {
     relations: string[],
     /**
      * Follow-up reads the key resolvers need for the selected keys;
-     * present only when the adapter has `keyResolvers`. The caller runs
-     * each `fetch(referenceIds(records))`, else runs its
+     * present only when the adapter or the read has `keyResolvers`. The
+     * caller runs each `fetch(referenceIds(records))`, else runs its
      * `build(referenceIds(records))`, and hands the rows to its
      * `merge(records, rows)`.
      */
@@ -147,10 +153,24 @@ export type AdapterOptions = DialectOptions & {
 
     /**
      * Serve keys that are no columns of the record (`keyTableResolver()`
-     * for `(name, value)` rows of a side table): a filter on a claimed
-     * key renders the resolver's fragment, a selected one is read
-     * through `SqlFragments.loads`, a sort, group or aggregate on one is
-     * refused. Two resolvers claiming one key are a configuration fault.
+     * for `(name, value)` rows of a side table), by the name of the
+     * schema whose records they serve (`defineKeyResolvers()`): a filter
+     * on a claimed key renders the resolver's fragment, a selected one is
+     * read through `SqlFragments.loads`, a sort, group or aggregate on
+     * one is refused. Two resolvers claiming one key are a configuration
+     * fault.
      */
-    keyResolvers?: SqlKeyResolver[],
+    keyResolvers?: KeyResolverMap<SqlKeyResolver>,
+
+    /**
+     * The name of the schema of the root records and the registry the
+     * schemas of their relations resolve through, for a query built by
+     * hand: a parsed query carries the schema it was parsed against
+     * (`readQuerySchema()`). Without either, no key resolver serves a
+     * key and a key one of them would claim is refused
+     * (`featureUnsupported('key-resolver:schema')`).
+     */
+    schema?: string,
+
+    registry?: SchemaRegistry,
 };

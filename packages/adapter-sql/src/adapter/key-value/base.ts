@@ -13,7 +13,6 @@ import type {
 } from '@rapiq/adapter-kit';
 import {
     BaseKeyValueResolver,
-    assertKeyValueNames,
     assertKeyValueOverlap,
     planKeyValueLeaf,
     renderKeyValueLeaf,
@@ -23,7 +22,7 @@ import type {
     ICondition,
     IKeyResolver,
     ObjectLiteral,
-    ScopedKey,
+    SchemaKey,
 } from '@rapiq/core';
 import { AdapterError, isObject } from '@rapiq/core';
 import { FiltersVisitor } from '../../visitor';
@@ -69,29 +68,15 @@ export abstract class BaseKeyTableResolver<
     // -----------------------------------------------------------
 
     /**
-     * The owners whose records the rows hang off, compared across the
-     * key table resolvers of an adapter: two serving one name of one
-     * owner overlap.
-     */
-    protected abstract ownersOf(context: CONTEXT): unknown[];
-
-    /**
-     * The names an owner stores itself (its columns and relations), none
-     * of which the resolver may serve. Plain SQL knows none.
-     */
-    protected ownedNames(_owner: unknown, _context: CONTEXT) : string[] {
-        return [];
-    }
-
-    /**
      * The escaped name of the table.
      */
     protected abstract tableName(context: CONTEXT): string;
 
     /**
-     * The property of the records of `scope` the foreign key references.
+     * The property of the records at the context's path the foreign key
+     * references.
      */
-    protected abstract referenceOf(scope: string, context: CONTEXT): string;
+    protected abstract referenceOf(context: CONTEXT): string;
 
     /**
      * The database column a column property of the table names. Plain
@@ -115,7 +100,7 @@ export abstract class BaseKeyTableResolver<
      * `exists` (`alias`: the escaped alias of the row), e.g. a
      * soft-delete check.
      */
-    protected applyRowConditions(_scope: FiltersBaseAdapter, _alias: string, _context: CONTEXT) : void {
+    protected applyRowConditions(_rows: FiltersBaseAdapter, _alias: string, _context: CONTEXT) : void {
         // plain SQL tables carry no row conditions of their own.
     }
 
@@ -127,31 +112,19 @@ export abstract class BaseKeyTableResolver<
 
     /**
      * Refuse, when the adapter is constructed, a resolver serving a name
-     * another key table resolver of the adapter serves for one owner, or
-     * a name (or a prefix named like a name) its owner stores itself
+     * another key table resolver of its schema serves
      * (`featureUnsupported('key-value:overlap')`). Other resolvers are
      * not inspected: two of them claiming one key are refused when it is
-     * read.
+     * read, and so is a name the records store themselves.
      */
-    validate(resolvers: readonly IKeyResolver<CONTEXT, any, any, any>[], context: CONTEXT) : void {
-        const owners = this.ownersOf(context);
-
-        for (const other of resolvers) {
-            if (other === this || !isKeyTableResolver(other)) {
-                continue;
-            }
-
-            assertKeyValueOverlap([
-                { mount: this.source.mount, owners },
-                { mount: other.source.mount, owners: other.ownersOf(context) },
-            ]);
-        }
-
-        for (const owner of owners) {
-            assertKeyValueNames(this.source.mount, this.ownedNames(owner, context));
-        }
+    validate(resolvers: readonly IKeyResolver<CONTEXT, any, any, any>[], _context?: CONTEXT) : void {
+        assertKeyValueOverlap([
+            this.source.mount,
+            ...resolvers
+                .filter((other) => other !== this && isKeyTableResolver(other))
+                .map((other) => (other as BaseKeyTableResolver<any, any, any>).source.mount),
+        ]);
     }
-
 
     /**
      * Render a filter leaf on a served key (`planKeyValueLeaf()`) as
@@ -162,12 +135,12 @@ export abstract class BaseKeyTableResolver<
      * as well. A leaf the rows cannot express (a range, the like family,
      * regex, mod, size, elemMatch) is refused with `operatorUnsupported`.
      */
-    filter(key: ScopedKey, plan: ConditionPlan, context: CONTEXT) : SqlKeyFragment {
+    filter(key: SchemaKey, plan: ConditionPlan, context: CONTEXT) : SqlKeyFragment {
         const leaf = planKeyValueLeaf(this.source, key, plan);
 
         return renderKeyValueLeaf<SqlKeyFragment>(leaf, {
             exists: (operands, negated) => {
-                const [sql, params] = this.buildExists(key, leaf.stored, context, operands);
+                const [sql, params] = this.buildExists(leaf.stored, context, operands);
 
                 return [negated ? `not ${sql}` : sql, params];
             },
@@ -182,7 +155,7 @@ export abstract class BaseKeyTableResolver<
      * <kv>.<key> = ? [and (<operands>) | and <kv>.<value> is not null])`.
      * The parent is the root alias at the root (refused without one:
      * `filters:key-value-without-root-alias`), else the alias of the
-     * relation path, which is registered as a join. An operand with
+     * context's relation path, which is registered as a join. An operand with
      * `fold` compares its value case-insensitively. Without operands it
      * is the presence check of a null filter, so it requires a non-null
      * value.
@@ -190,13 +163,16 @@ export abstract class BaseKeyTableResolver<
      * @internal
      */
     protected buildExists(
-        key: ScopedKey,
         stored: string,
         context: CONTEXT,
         operands?: KeyValueLeafOperand[],
     ) : SqlKeyFragment {
-        const { filters, escapeField } = context;
-        const parentAlias = filters.buildRecordAlias(key.scope);
+        const {
+            filters, 
+            escapeField, 
+            path, 
+        } = context;
+        const parentAlias = filters.buildRecordAlias(path);
 
         if (typeof parentAlias === 'undefined') {
             // an unqualified reference would bind to the table's own
@@ -205,22 +181,22 @@ export abstract class BaseKeyTableResolver<
         }
 
         const alias = `${parentAlias}_kv${filters.nextAliasIndex()}`;
-        const scope = this.createScope(filters, alias, context);
-        const reference = filters.resolveFieldName(this.referenceOf(key.scope, context), key.scope || undefined);
+        const rows = this.createRowFilters(filters, alias, context);
+        const reference = filters.resolveFieldName(this.referenceOf(context), path || undefined);
 
-        scope.whereRaw(`${scope.buildField(this.foreignKey)} = ${escapeField(parentAlias)}.${escapeField(reference)}`);
+        rows.whereRaw(`${rows.buildField(this.foreignKey)} = ${escapeField(parentAlias)}.${escapeField(reference)}`);
 
-        this.applyRowConditions(scope, escapeField(alias), context);
+        this.applyRowConditions(rows, escapeField(alias), context);
 
         if (this.source.condition) {
-            this.renderInto(scope, this.source.condition);
+            this.renderInto(rows, this.source.condition);
         }
 
-        scope.where(this.source.keyColumn, '=', stored);
+        rows.where(this.source.keyColumn, '=', stored);
 
         if (operands && operands.length > 0) {
-            const valueColumn = scope.buildField(this.source.valueColumn);
-            const groups = scope.child();
+            const valueColumn = rows.buildField(this.source.valueColumn);
+            const groups = rows.child();
 
             operands.forEach((operand) => {
                 const group = groups.child();
@@ -240,18 +216,18 @@ export abstract class BaseKeyTableResolver<
                 groups.merge(group, 'and');
             });
 
-            scope.merge(groups, 'or');
+            rows.merge(groups, 'or');
         } else {
-            scope.whereRaw(`${scope.buildField(this.source.valueColumn)} is not null`);
+            rows.whereRaw(`${rows.buildField(this.source.valueColumn)} is not null`);
         }
 
-        const [where, params] = scope.getQueryAndParameters();
+        const [where, params] = rows.getQueryAndParameters();
 
         return [`exists (select 1 from ${this.tableName(context)} ${escapeField(alias)} where ${where})`, params];
     }
 
     /**
-     * Restrict the rows a load reads, rendered into `scope` (fields are
+     * Restrict the rows a load reads, rendered into `rows` (fields are
      * columns of the table): the source's `condition` (case-sensitively,
      * by the plan rules of a filter), then `<keyColumn> in (<names>)` for
      * a read of named keys. A read of every row is never narrowed by its
@@ -261,25 +237,25 @@ export abstract class BaseKeyTableResolver<
      * post-fetch pass keep. The mount takes only the exact names and
      * subtracts the excluded. The backend adds the parent restriction.
      */
-    protected whereRows(scope: FiltersBaseAdapter, selection: KeyValueSelection) : void {
+    protected whereRows(rows: FiltersBaseAdapter, selection: KeyValueSelection) : void {
         if (this.source.condition) {
-            this.renderInto(scope, this.source.condition);
+            this.renderInto(rows, this.source.condition);
         }
 
         if (selection.names) {
-            scope.whereRaw(
-                `${scope.buildField(this.source.keyColumn)} in (${scope.buildParamsPlaceholders(selection.names).join(', ')})`,
+            rows.whereRaw(
+                `${rows.buildField(this.source.keyColumn)} in (${rows.buildParamsPlaceholders(selection.names).join(', ')})`,
                 ...selection.names,
             );
         }
     }
 
     /**
-     * A child of `adapter` scoped to the table: its fields are columns of
-     * the table, qualified by `alias` (bare without one), and its
-     * placeholders continue those of `adapter`.
+     * A child of `adapter` for conditions on the rows of the table: its
+     * fields are columns of the table, qualified by `alias` (bare
+     * without one), and its placeholders continue those of `adapter`.
      */
-    protected createScope(adapter: FiltersBaseAdapter, alias: string | undefined, context: CONTEXT) : FiltersBaseAdapter {
+    protected createRowFilters(adapter: FiltersBaseAdapter, alias: string | undefined, context: CONTEXT) : FiltersBaseAdapter {
         const { escapeField } = context;
 
         return adapter.createForeignChild({

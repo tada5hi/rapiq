@@ -36,7 +36,7 @@ export interface IFieldsAdapter extends ISubAdapter {
      *
      * @experimental
      */
-    scopeOf?(input: string): string;
+    pathOf?(input: string): string;
 }
 
 

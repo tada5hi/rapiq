@@ -6,16 +6,39 @@
  */
 
 import { KeyResolverRegistry } from '@rapiq/adapter-kit';
+import type { KeyResolverMap } from '@rapiq/core';
+import { SchemaRegistry, createSchemaLookup, defineSchema } from '@rapiq/core';
 import type { FiltersAdapter, SqlKeyResolver } from '../../../src';
 
 /**
- * Hand `resolvers` to a standalone filters adapter, as the root
- * `Adapter` shares its own.
+ * The schemas of the records the key-value specs reach: the root
+ * `user_role`, whose `user`, `users` and `session.user` are users, and
+ * a `session`; `role`, `actor` and `items` have none.
  */
-export function withKeyResolvers<T extends FiltersAdapter>(filters: T, resolvers: SqlKeyResolver[]) : T {
-    filters.setKeyResolverRegistry(new KeyResolverRegistry(resolvers, {
-        context: () => filters.keyContext(),
+export function createSchemaRegistry() : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({ name: 'user_role', schemaMapping: { users: 'user' } }));
+    registry.add(defineSchema({ name: 'user' }));
+    registry.add(defineSchema({ name: 'session' }));
+
+    return registry;
+}
+
+/**
+ * Hand `resolvers` to a standalone filters adapter, as the root
+ * `Adapter` shares its own, its root records of the schema `schema`: a
+ * list serves the root records.
+ */
+export function withKeyResolvers<T extends FiltersAdapter>(
+    filters: T,
+    resolvers: KeyResolverMap<SqlKeyResolver> | SqlKeyResolver[],
+    schema = 'user_role',
+) : T {
+    filters.setKeyResolverRegistry(new KeyResolverRegistry(Array.isArray(resolvers) ? { [schema]: resolvers } : resolvers, {
+        context: (path) => filters.keyContext(path),
         isRelationPath: () => true,
+        schemaOf: createSchemaLookup({ schema, registry: createSchemaRegistry() }),
     }));
 
     return filters;

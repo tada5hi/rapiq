@@ -46,14 +46,12 @@ function expectFeature(fn: () => unknown, feature: string) {
 }
 
 describe('src/adapter/key-value', () => {
-    it('claims its keys on the paths it serves', () => {
-        const resolver = keyTableResolver({ ...options, paths: ['', 'user'] });
-        const context = createContext();
+    it('claims its keys on the records of its schema', () => {
+        const resolver = keyTableResolver(options);
 
-        expect(resolver.has({ scope: '', name: 'clientId' }, context)).toBe(true);
-        expect(resolver.has({ scope: 'user', name: 'tokenUrl' }, context)).toBe(true);
-        expect(resolver.has({ scope: 'role', name: 'clientId' }, context)).toBe(false);
-        expect(resolver.has({ scope: '', name: 'name' }, context)).toBe(false);
+        expect(resolver.has({ schema: 'user', name: 'clientId' })).toBe(true);
+        expect(resolver.has({ schema: 'user', name: 'tokenUrl' })).toBe(true);
+        expect(resolver.has({ schema: 'user', name: 'name' })).toBe(false);
     });
 
     it('claims a wildcard prefix and every key below it', () => {
@@ -62,16 +60,15 @@ describe('src/adapter/key-value', () => {
             keys: undefined,
             prefix: 'attributes',
         });
-        const context = createContext();
 
-        expect(resolver.has({ scope: '', name: 'attributes' }, context)).toBe(true);
-        expect(resolver.has({ scope: '', name: 'attributes.app.theme' }, context)).toBe(true);
-        expect(resolver.has({ scope: '', name: 'clientId' }, context)).toBe(false);
+        expect(resolver.has({ schema: 'user', name: 'attributes' })).toBe(true);
+        expect(resolver.has({ schema: 'user', name: 'attributes.app.theme' })).toBe(true);
+        expect(resolver.has({ schema: 'user', name: 'clientId' })).toBe(false);
     });
 
     it('renders the row restriction of a load on the table columns', () => {
         const resolver = keyTableResolver(options);
-        const [load] = resolver.planLoads({ keys: [{ scope: '', name: 'clientId' }], scopes: [] }, createContext());
+        const [load] = resolver.planLoads({ keys: [{ schema: 'user', name: 'clientId' }], whole: false }, createContext());
 
         expect(load!.reference).toEqual('id');
         expect(load!.build([1, 2])).toEqual({
@@ -88,14 +85,14 @@ describe('src/adapter/key-value', () => {
         });
         const [load] = resolver.planLoads({
             keys: [
-                { scope: '', name: 'attributes' },
+                { schema: 'user', name: 'attributes' },
                 {
-                    scope: '',
+                    schema: 'user',
                     name: 'attributes.tokenUrl',
                     excluded: true,
                 },
             ],
-            scopes: [],
+            whole: false,
         }, createContext());
 
         expect(load!.names).toBeUndefined();
@@ -128,9 +125,9 @@ describe('src/adapter/key-value', () => {
         expect(records).toEqual([{ id: 1, attributes: { clientId: 'a' } }]);
     });
 
-    it('mounts a load onto the records of its scope', () => {
+    it('mounts a load onto its records', () => {
         const resolver = keyTableResolver(options);
-        const [load] = resolver.planLoads({ keys: [], scopes: [''] }, createContext());
+        const [load] = resolver.planLoads({ keys: [], whole: true }, createContext());
         const records : ObjectLiteral[] = [{ id: 1 }];
 
         resolver.mount(records, {
@@ -155,7 +152,7 @@ describe('src/adapter/key-value', () => {
         const plan = planCondition(eq('clientId', 'a')) as ConditionPlan;
 
         expect(() => resolver.filter(
-            { scope: '', name: 'clientId' },
+            { schema: 'user', name: 'clientId' },
             {
                 kind: 'mod',
                 field: 'clientId',
@@ -171,26 +168,29 @@ describe('src/adapter/key-value', () => {
                 keys: undefined,
                 prefix: 'attributes',
             })
-                .filter({ scope: '', name: 'attributes' }, plan, createContext()),
+                .filter({ schema: 'user', name: 'attributes' }, plan, createContext()),
             'filters:key-resolver-prefix',
         );
     });
 
-    it('refuses two resolvers serving one key on one path at construction', () => {
+    it('refuses two resolvers serving one key of one schema at construction', () => {
         expectFeature(() => new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [keyTableResolver(options), keyTableResolver({
-                ...options,
-                table: 'other',
-                keys: ['clientId'],
-            })],
+            keyResolvers: {
+                user: [keyTableResolver(options), keyTableResolver({
+                    ...options,
+                    table: 'other',
+                    keys: ['clientId'],
+                })],
+            },
         }), 'key-value:overlap');
 
+        // one name of two schemas is no overlap.
         expect(() => new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [keyTableResolver(options), keyTableResolver({ ...options, paths: ['user'] })],
+            keyResolvers: { user: [keyTableResolver(options)], realm: [keyTableResolver(options)] },
         })).not.toThrow();
     });
 

@@ -15,7 +15,7 @@ import type {
 } from '@rapiq/adapter-kit';
 import { assertKeyLoad, collectLoadKeys } from '@rapiq/adapter-kit';
 import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
-import type { IKeyResolver, KeyClaim, ScopedKey } from '@rapiq/core';
+import type { IKeyResolver, KeyClaim } from '@rapiq/core';
 import { parseField } from '../../helpers';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
@@ -78,15 +78,16 @@ export abstract class FieldsBaseAdapter<
      *
      * @internal
      */
-    scopeOf(input: string) : string {
+    pathOf(input: string) : string {
         if (this.keyResolverRegistry) {
-            return this.keyResolverRegistry.resolve(input).key.scope;
+            return this.keyResolverRegistry.resolve(input).path;
         }
 
-        return resolveKey([], input, {
-            context: undefined,
+        return resolveKey(input, {
+            resolvers: {},
+            context: () => undefined,
             isRelationPath: (path) => this.relations.isRelationPath(path),
-        }).key.scope;
+        }).path;
     }
 
     /**
@@ -99,14 +100,16 @@ export abstract class FieldsBaseAdapter<
     }
 
     /**
-     * Ask each key resolver for the loads of the record read whose
-     * selection is `columns`, by the rules every adapter shares:
+     * Ask the key resolvers for the loads of the record read whose
+     * selection is `columns`, at every relation path the schema they
+     * serve appears at, by the rules every adapter shares:
      *
-     * - A scope (the root, or an included relation) is read without a
-     *   fieldset unless the fieldset narrows it: the root by any picked
-     *   column or claimed key, a relation by a picked column of its alias
-     *   or a claimed key of it. A resolver loads every name it serves as
-     *   a closed set in a scope read without a fieldset.
+     * - The records at a path (the root, or an included relation) are
+     *   read without a fieldset unless the fieldset narrows them: the
+     *   root by any picked column or claimed key, a relation by a picked
+     *   column of its alias or a claimed key of it. A resolver loads
+     *   every name it serves as a closed set at a path read without a
+     *   fieldset.
      * - A claimed key of a relation (`user.locale`) loads for that
      *   relation even without an include; a relation joined only for a
      *   filter loads nothing.
@@ -114,15 +117,15 @@ export abstract class FieldsBaseAdapter<
      *   whole name without narrowing the root.
      *
      * Records carry a reference under its bare column names, so the
-     * reference columns of a scope, and every column a load of it
+     * reference columns of a path, and every column a load of it
      * requires, is appended to `columns` (mutating it) when the fieldset
-     * narrows the scope and lacks it; the appended keys are listed per
-     * scope, to be stripped after the loads. A relation's columns are
+     * narrows the path and lacks it; the appended keys are listed per
+     * path, to be stripped after the loads. A relation's columns are
      * appended before the root's, so they narrow the root like any
-     * column pick of the relation. Every scope whose selection reads an
+     * column pick of the relation. Every path whose selection reads an
      * appended key on its own (read without a fieldset, or picking its
      * column) is listed as selecting it: a record it reaches keeps the
-     * key, though another scope appended it. A scope narrowed to claimed
+     * key, though another path appended it. A path narrowed to claimed
      * keys whose loads select no column of it selects its primary key
      * (`primaryKeyOf()`), appended likewise. A load reading rows without
      * a reference is refused (`featureUnsupported('key-load:reference')`),
@@ -137,7 +140,6 @@ export abstract class FieldsBaseAdapter<
         RESOLVER extends KeyLoadMounter<LOAD> & IKeyResolver<any, any, any, any> = KeyLoadMounter<LOAD> & IKeyResolver,
     >(
         columns: string[],
-        context?: unknown,
     ) : KeyLoadPlan<LOAD, RESOLVER> {
         if (!this.keyResolverRegistry) {
             return {
@@ -152,67 +154,58 @@ export abstract class FieldsBaseAdapter<
         const included = new Set<string>();
         let rootIncluded = false;
 
-        for (const { key } of keyClaims) {
+        for (const { key, path } of keyClaims) {
             if (key.excluded) {
                 continue;
             }
 
-            if (key.scope.length > 0) {
-                included.add(key.scope);
+            if (path.length > 0) {
+                included.add(path);
             } else {
                 rootIncluded = true;
             }
         }
 
-        const isNarrowed = (scope: string) => {
-            if (scope.length === 0) {
+        const isNarrowed = (path: string) => {
+            if (path.length === 0) {
                 return rootIncluded || included.size > 0 || columns.length > 0;
             }
 
-            const prefix = `${this.escapeField(this.relations.buildAlias(scope))}.`;
+            const prefix = `${this.escapeField(this.relations.buildAlias(path))}.`;
 
-            return included.has(scope) || columns.some((column) => column.startsWith(prefix));
+            return included.has(path) || columns.some((column) => column.startsWith(prefix));
         };
 
-        const scopes : string[] = [];
+        const whole : string[] = [];
 
         if (!isNarrowed('')) {
-            scopes.push('');
+            whole.push('');
         }
 
         for (const path of this.relations.getIncludedPaths()) {
             if (!isNarrowed(path) && this.readsRelationWhole()) {
-                scopes.push(path);
+                whole.push(path);
             }
         }
 
-        const items : KeyLoadPlan<LOAD, RESOLVER>['items'] = [];
+        const registry = this.keyResolverRegistry as unknown as KeyResolverRegistry<unknown, RESOLVER>;
+        const items : KeyLoadPlan<LOAD, RESOLVER>['items'] = registry.planLoads<LOAD>(
+            keyClaims as KeyClaim<RESOLVER>[],
+            whole,
+            (load, path) => assertKeyLoad(load, this.readsRows(load), path, (key) => this.selectsLoadPath(path, key)),
+        );
 
-        for (const resolver of this.keyResolverRegistry.resolvers as readonly RESOLVER[]) {
-            const keys : ScopedKey[] = keyClaims
-                .filter((keyClaim) => keyClaim.resolver === resolver)
-                .map((keyClaim) => keyClaim.key);
-
-            const loads = resolver.planLoads({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
-
-            for (const load of loads) {
-                assertKeyLoad(load, this.readsRows(load), (key) => this.selectsLoadPath(load.scope, key));
-
-                items.push({ resolver, load });
-            }
-        }
-
-        // a scope selects a key on its own when it is read without a
+        // a path selects a key on its own when it is read without a
         // fieldset or picks the key's column, judged before the appends.
         // The column is built without buildField(), which would register
         // the relation as projected and change how it is hydrated.
         const picked = [...columns];
-        const selects = (scope: string, key: string) => {
-            if (scopes.includes(scope)) {
+        const selects = (path: string, key: string) => {
+            if (whole.includes(path)) {
                 return true;
             }
 
-            const alias = scope.length > 0 ? this.relations.buildAlias(scope) : this.rootAlias();
+            const alias = path.length > 0 ? this.relations.buildAlias(path) : this.rootAlias();
             const column = alias ?
                 `${this.escapeField(alias)}.${this.escapeField(key)}` :
                 this.escapeField(key);
@@ -221,19 +214,19 @@ export abstract class FieldsBaseAdapter<
         };
 
         const appended : KeyLoadAppendedKey[] = [];
-        const append = (scope: string, key: string, column: string) => {
+        const append = (path: string, key: string, column: string) => {
             if (columns.includes(column)) {
                 return;
             }
 
             columns.push(column);
-            appended.push({ scope, key });
+            appended.push({ path, key });
         };
 
-        for (const { load } of items) {
-            if (load.scope.length > 0 && included.has(load.scope)) {
+        for (const { load, path } of items) {
+            if (path.length > 0 && included.has(path)) {
                 for (const key of collectLoadKeys(load)) {
-                    append(load.scope, key, this.buildField(`${load.scope}.${key}`, { projected: true }));
+                    append(path, key, this.buildField(`${path}.${key}`, { projected: true }));
                 }
             }
         }
@@ -241,8 +234,8 @@ export abstract class FieldsBaseAdapter<
         // a claimed root key included, or columns picked: the root
         // selection is narrowed and must carry the load columns.
         if (rootIncluded || columns.length > 0) {
-            for (const { load } of items) {
-                if (load.scope.length === 0) {
+            for (const { load, path } of items) {
+                if (path.length === 0) {
                     for (const key of collectLoadKeys(load)) {
                         append('', key, this.buildField(key));
                     }
@@ -250,10 +243,10 @@ export abstract class FieldsBaseAdapter<
             }
         }
 
-        // whether `columns` holds a column of the scope's own alias; a
+        // whether `columns` holds a column of the path's own alias; a
         // root without an alias owns every column of no relation alias.
-        const selectsColumnOf = (scope: string) => {
-            const alias = scope.length > 0 ? this.relations.buildAlias(scope) : this.rootAlias();
+        const selectsColumnOf = (path: string) => {
+            const alias = path.length > 0 ? this.relations.buildAlias(path) : this.rootAlias();
 
             if (alias) {
                 const prefix = `${this.escapeField(alias)}.`;
@@ -267,14 +260,14 @@ export abstract class FieldsBaseAdapter<
             return columns.some((column) => prefixes.every((prefix) => !column.startsWith(prefix)));
         };
 
-        // a scope the fieldset narrows to claimed keys whose loads select
+        // a path the fieldset narrows to claimed keys whose loads select
         // no column of it selects its primary key: a relation without a
         // column is never joined, a root without one reads every column,
         // or none of its own next to the columns of a relation.
-        for (const scope of included) {
-            if (!selectsColumnOf(scope)) {
-                for (const key of this.primaryKeyOf(scope)) {
-                    append(scope, key, this.buildField(`${scope}.${key}`, { projected: true }));
+        for (const path of included) {
+            if (!selectsColumnOf(path)) {
+                for (const key of this.primaryKeyOf(path)) {
+                    append(path, key, this.buildField(`${path}.${key}`, { projected: true }));
                 }
             }
         }
@@ -288,11 +281,11 @@ export abstract class FieldsBaseAdapter<
         const selected : KeyLoadSelectedKey[] = [];
 
         for (const key of new Set(appended.map((item) => item.key))) {
-            for (const scope of ['', ...this.relations.getPaths()]) {
-                const appends = appended.some((item) => item.scope === scope && item.key === key);
+            for (const path of ['', ...this.relations.getPaths()]) {
+                const appends = appended.some((item) => item.path === path && item.key === key);
 
-                if (!appends && selects(scope, key)) {
-                    selected.push({ scope, key });
+                if (!appends && selects(path, key)) {
+                    selected.push({ path, key });
                 }
             }
         }
@@ -316,32 +309,32 @@ export abstract class FieldsBaseAdapter<
     }
 
     /**
-     * The primary key columns of the records of `scope` (`''` for the
-     * root), selected for a scope the fieldset narrows to claimed keys
+     * The primary key columns of the records at `path` (`''` for the
+     * root), selected for a path the fieldset narrows to claimed keys
      * whose loads select no column of it, and dropped after the loads.
-     * Plain SQL knows no primary key: such a scope is refused
+     * Plain SQL knows no primary key: such a path is refused
      * (`featureUnsupported('key-load:primary-key')`), so a load reading
      * nothing there names a column in `requires`. A backend knowing its
      * columns answers them.
      */
-    protected primaryKeyOf(scope: string) : string[] {
+    protected primaryKeyOf(path: string) : string[] {
         throw AdapterError.featureUnsupported(
             'key-load:primary-key',
-            `The fieldset narrows the scope "${scope}" to keys whose loads select no column of it, ` +
+            `The fieldset narrows the records at "${path}" to keys whose loads select no column of them, ` +
             'and plain SQL knows no primary key to select: let a load of it require a column.',
         );
     }
 
     /**
-     * Whether a load of `scope` may reference or require `key`, a dotted
-     * path or a name with an escaped dot: the backend selects it as a
-     * column of the records of the scope and strips it again after the
-     * loads. Plain SQL knows a dotted field as a column of a relation
+     * Whether a load of the records at `path` may reference or require
+     * `key`, a dotted path or a name with an escaped dot: the backend
+     * selects it as a column of those records and strips it again after
+     * the loads. Plain SQL knows a dotted field as a column of a relation
      * only, which a load must not join, and selects a column by its plain
      * name, so it accepts none; a backend knowing embedded columns
      * accepts those.
      */
-    protected selectsLoadPath(_scope: string, _key: string) : boolean {
+    protected selectsLoadPath(_path: string, _key: string) : boolean {
         return false;
     }
 
@@ -372,21 +365,20 @@ export abstract class FieldsBaseAdapter<
     // -----------------------------------------------------------
 
     add(input: string, operator?: `${FieldOperator}`, options: FieldAddOptions = {}) {
-        const { key, resolver } = this.keyResolverRegistry ?
-            this.keyResolverRegistry.resolve(input) :
-            { key: undefined, resolver: undefined };
+        const resolved = this.keyResolverRegistry ? this.keyResolverRegistry.resolve(input) : undefined;
 
         // a claimed key is no column: its resolver loads it. A claimed
         // operand of a field condition is refused before the walk
         // (`assertKeyUsage()`).
-        if (key && resolver) {
+        if (resolved && resolved.key) {
             this.keyClaims.push({
-                resolver,
+                resolver: resolved.resolver,
                 key: {
-                    ...key,
+                    ...resolved.key,
                     ...(operator === FieldOperator.EXCLUDE ? { excluded: true } : {}),
                     ...(options.nameSuffixCondition ? { nameSuffixCondition: options.nameSuffixCondition } : {}),
                 },
+                path: resolved.path,
             });
 
             return;

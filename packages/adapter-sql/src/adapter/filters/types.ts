@@ -64,8 +64,8 @@ export interface IFiltersAdapter extends ISubAdapter {
     isNumeric?(field: string) : boolean;
 
     /**
-     * The key resolver claiming a field and the scoped key it reads, or
-     * undefined for a column. Optional so an implementation predating
+     * How a field reads when a key resolver claims it, or undefined for
+     * a column. Optional so an implementation predating
      * key resolvers keeps compiling.
      *
      * @experimental
@@ -74,11 +74,11 @@ export interface IFiltersAdapter extends ISubAdapter {
 
     /**
      * The context a key resolver renders a filter leaf of this adapter
-     * in; required with `resolveKey`.
+     * on the records at `path` in; required with `resolveKey`.
      *
      * @experimental
      */
-    keyContext?() : SqlKeyContext;
+    keyContext?(path?: string) : SqlKeyContext;
 
     merge<
         T extends IFiltersAdapter,

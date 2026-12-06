@@ -294,8 +294,9 @@ export abstract class FiltersBaseAdapter<
     }
 
     /**
-     * The resolver claiming `field` and the scoped key it reads, or
-     * undefined for a column. A field of another table
+     * How `field` reads when a resolver claims it (the relation path of
+     * its records, the key of their schema, the resolver), or undefined
+     * for a column. A field of another table
      * (`createForeignChild`) is always a column. A claimed key inside an
      * `elemMatch` interior (a prefixed field) is refused
      * (`featureUnsupported('filters:key-resolver-elem-match')`, traced at
@@ -310,7 +311,7 @@ export abstract class FiltersBaseAdapter<
         }
 
         const name = this.fieldPrefix + field;
-        const resolved = this.keyResolverRegistry.resolve(name, this.keyContext());
+        const resolved = this.keyResolverRegistry.resolve(name, (path) => this.keyContext(path));
 
         if (!resolved.resolver) {
             return undefined;
@@ -325,12 +326,14 @@ export abstract class FiltersBaseAdapter<
 
     /**
      * The context a key resolver renders a filter leaf of this adapter
-     * in. Backends extend it with what their resolvers read.
+     * on the records at `path` in. Backends extend it with what their
+     * resolvers read.
      *
      * @experimental
      */
-    keyContext() : SqlKeyContext {
+    keyContext(path = '') : SqlKeyContext {
         return {
+            path,
             filters: this,
             escapeField: (input) => this.escapeField(input),
             createFilters: () => this.createDetached(),
@@ -365,18 +368,18 @@ export abstract class FiltersBaseAdapter<
     }
 
     /**
-     * The (unescaped) alias of the records of `scope`: the root alias
+     * The (unescaped) alias of the records at `path`: the root alias
      * for the root (`''`, undefined without one), otherwise the alias of
      * the relation path, which is registered as a join like the relation
      * of any relation field.
      *
      * @internal
      */
-    buildRecordAlias(scope: string) : string | undefined {
-        if (scope.length > 0) {
-            this.relations.add(scope);
+    buildRecordAlias(path: string) : string | undefined {
+        if (path.length > 0) {
+            this.relations.add(path);
 
-            return this.relations.buildAlias(scope);
+            return this.relations.buildAlias(path);
         }
 
         return this.rootAlias();
