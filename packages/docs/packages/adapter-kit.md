@@ -51,7 +51,7 @@ const source = defineKeyValueSource({ prefix: 'attributes' });
 
 ### What a record read loads
 
-`selectKeyValueReads()` applies the rules every adapter shares:
+`selectKeyValueRead()` of `@rapiq/core` applies the rules every adapter shares:
 
 - Records read **without a fieldset** (the root, or an included relation) load every flat name of a source serving them.
 - A **fieldset** loads only the names it requests; a fieldset of columns only loads none.

@@ -174,7 +174,7 @@ A name suffix condition never reaches the wire: `encode()` throws `FEATURE_UNSUP
 
 ## Keys served by a key resolver {#key-value-table-fields}
 
-A name that is no column, such as a value computed from columns, a value of another service or a `(name, value)` row of a side table, is served by a [key resolver](/guide/key-resolvers) registered under the name of its schema: a flat name (`locale`, `fullName`) reads like a column, a prefix serves every key below a [wildcard prefix](#wildcards). One registration serves the records of its schema at the root and below every relation reaching them (`fields[user]=locale`), on all five adapters. A served key can be selected and filtered on, but not sorted, grouped or aggregated by, and it is no relation to include.
+A name that is no column, such as a value computed from columns, a value of another service or a `(name, value)` row of a side table, is served by a [key resolver](/guide/key-resolvers) of its schema, declared on the schema or registered with the adapter: a flat name (`locale`, `fullName`) reads like a column, a prefix serves every key below a [wildcard prefix](#wildcards). One resolver serves the records of its schema at the root and below every relation reaching them (`fields[user]=locale`), on all five adapters. A served key can be selected; it can be filtered on only when its resolver supports filtering (a key-value table always, a computed key with a `filter`, a remote key never: `filters:key-resolver`, a 400). It cannot be sorted, grouped or aggregated by, and it is no relation to include.
 
 ## On violation
 
