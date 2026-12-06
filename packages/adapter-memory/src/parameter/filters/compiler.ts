@@ -6,6 +6,7 @@
  */
 
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
+import { filterKey } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     CompoundPlan,
@@ -287,7 +288,7 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
             throw AdapterError.keyResolverElemMatchUnsupported(name);
         }
 
-        const fragment = resolver.filter(key, plan, this.keyResolverRegistry.context());
+        const fragment = filterKey(resolver, key, plan, this.keyResolverRegistry.context());
 
         if (key.scope.length === 0) {
             return (_ctx, root) => fragment(root);

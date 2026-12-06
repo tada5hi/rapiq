@@ -6,6 +6,7 @@
  */
 
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
+import { filterKey } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     ConditionPlan,
@@ -706,7 +707,7 @@ export class WhereRenderer {
 
         return this.wrapToOne(
             hops,
-            resolver.filter(key, plan, this.keyContext()),
+            filterKey(resolver, key, plan, this.keyContext()),
             this.evalAtNull(plan),
             ctx,
         );

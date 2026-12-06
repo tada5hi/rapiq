@@ -23,6 +23,21 @@ describe('src/errors/adapter.ts', () => {
         });
     });
 
+    describe('keyResolverUnsupported', () => {
+        it('refuses a filter on a claimed key with an issue trace at the key (a 400)', () => {
+            const error = AdapterError.keyResolverUnsupported('filters', 'user.temperature');
+
+            expect(error.feature).toBe('filters:key-resolver');
+            expect(error.code).toBe(ErrorCode.FEATURE_UNSUPPORTED);
+            expect(error.message).toBe('The key user.temperature is served by a key resolver, which the filters parameter cannot use.');
+            expect(error.issues).toEqual([expect.objectContaining({
+                code: ErrorCode.FEATURE_UNSUPPORTED,
+                meta: { parameter: 'filters' },
+                path: ['user', 'temperature'],
+            })]);
+        });
+    });
+
     describe('operatorUnsupported / conditionDetached', () => {
         it('leave feature undefined: the tag is featureUnsupported-specific', () => {
             expect(AdapterError.operatorUnsupported('mod').feature).toBeUndefined();

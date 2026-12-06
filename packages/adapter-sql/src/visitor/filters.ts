@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { filterKey } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     CompoundPlan,
@@ -293,7 +294,7 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             return false;
         }
 
-        const [sql, params] = claimed.resolver.filter(claimed.key, plan, this.adapter.keyContext());
+        const [sql, params] = filterKey(claimed.resolver, claimed.key, plan, this.adapter.keyContext());
 
         this.adapter.whereRaw(sql, ...params);
 
