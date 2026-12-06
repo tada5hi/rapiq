@@ -37,8 +37,10 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
+    REVISION,
     readCustomKeyName,
     requireContactColumns,
+    revisionKeys,
     selectCustomKeyReads,
     temperatureKeys,
     temperatureOf,
@@ -134,12 +136,39 @@ class ComputedKeys implements SqlKeyResolver {
     }
 }
 
+/**
+ * E: the same value on every record, computed from nothing: its load
+ * reads no rows and requires no column.
+ */
+class ConstantKeys implements SqlKeyResolver {
+    constructor(
+        readonly serving: CustomKeyServing,
+        readonly paths: string[],
+    ) {}
+
+    has(key: ScopedKey) : boolean {
+        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    }
+
+    planLoads(request: KeyLoadRequest) : NamedLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
+            .map((read) => ({ scope: read.scope, names: read.names }));
+    }
+
+    mount(entities: ObjectLiteral[], { load }: SqlKeyLoaded<NamedLoad>) : void {
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names, { revision: REVISION });
+        }
+    }
+}
+
 function createKeyResolvers(paths: string[], service: WeatherService) : SqlKeyResolver[] {
     return [
         new RemoteKeys(temperatureKeys, paths, service),
         new RemoteKeys(weatherKeys, paths, service),
         new ComputedKeys(contactKeys, paths),
         new ComputedKeys(displayKeys, paths),
+        new ConstantKeys(revisionKeys, paths),
     ];
 }
 
@@ -252,7 +281,11 @@ describe('custom key resolvers (sql)', () => {
         db.close();
     });
 
-    it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+    // plain SQL knows no primary key to select for a level narrowed to a
+    // key reading and requiring nothing (E): refused, see below.
+    const cases = customKeyResolverCases.filter((item) => !item.id.startsWith('E'));
+
+    it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
         const keyResolvers = createKeyResolvers(customKeyResolverPaths[item.root], service);
         const run = () => execute(db, item.root, buildCustomKeyResolverQuery(item.input), keyResolvers);
@@ -265,6 +298,25 @@ describe('custom key resolvers (sql)', () => {
 
         expect(projectCustomKeyRecords(await run(), item.root)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    it('refuses a level narrowed to a key reading and requiring nothing: plain SQL knows no primary key', () => {
+        const primaryKey = expect.objectContaining({ feature: 'key-load:primary-key' });
+        const users = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: createKeyResolvers([''], createWeatherService()),
+        });
+        const items = new Adapter({
+            ...sqlite,
+            rootAlias: 'items',
+            keyResolvers: createKeyResolvers(['user'], createWeatherService()),
+        });
+
+        expect(() => users.execute(defineQuery({ fields: ['revision'] }))).toThrow(primaryKey);
+        expect(() => items.execute(defineQuery({ fields: ['id', 'user.revision'] }))).toThrow(primaryKey);
+        // a column of the level selected on its own is enough.
+        expect(users.execute(defineQuery({ fields: ['email', 'revision'] })).columns).toEqual(['`users`.`email`']);
     });
 
     it('selects the columns a load requires, the parent key of a fetch included', () => {
@@ -372,6 +424,37 @@ describe('custom key resolvers (sql)', () => {
 
         expect(() => adapter.execute(defineQuery({ fields: ['id', 'label'] })))
             .toThrow(expect.objectContaining({ feature: 'key-load:requires' }));
+    });
+
+    it('mounts onto a record two records share, and again in a repeated loop, leaving no appended key', async () => {
+        const service = createWeatherService();
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'items',
+            keyResolvers: createKeyResolvers(['user'], service),
+        });
+        const { loads } = adapter.execute(defineQuery({ fields: ['id', 'user.temperature', 'user.contact'] }));
+        // one user nested under two items, as an identity map hydrates it.
+        const shared : ObjectLiteral = { id: 1, email: '1@example.com' };
+        const records : ObjectLiteral[] = [{ id: 1, user: shared }, { id: 2, user: shared }];
+        const loop = async () => {
+            for (const load of loads || []) {
+                await load.merge(records, load.fetch!(load.parentIds(records)));
+            }
+        };
+
+        await loop();
+
+        expect(shared).toEqual({ temperature: temperatureOf(1), contact: 'mailto:1@example.com' });
+
+        // the same page again: every load reads its parent ids and columns.
+        await loop();
+
+        expect(records).toEqual([
+            { id: 1, user: { temperature: temperatureOf(1), contact: 'mailto:1@example.com' } },
+            { id: 2, user: { temperature: temperatureOf(1), contact: 'mailto:1@example.com' } },
+        ]);
+        expect(service.calls).toEqual([[1], [1]]);
     });
 
     it('drops the appended keys from the records when a fetch fails', async () => {

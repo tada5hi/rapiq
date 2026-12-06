@@ -49,9 +49,9 @@ function descend(node: SelectionNode, segments: string[]) : SelectionNode {
 }
 
 /**
- * Reports a field selected only because a key load requires it.
+ * The keys resolvers claim, reporting a field selected only for them.
  */
-type Append = ((scope: string, key: string) => void) | undefined;
+type Keys = SelectionKeys | undefined;
 
 /**
  * A pick of the property itself wins over a refinement of it:
@@ -60,13 +60,13 @@ type Append = ((scope: string, key: string) => void) | undefined;
  * relations selected below it stay (the relation of rows a key resolver
  * loads, say): `include` keeps every scalar alongside them.
  */
-function buildSelect(node: SelectionNode, children: Record<string, any>, append: Append) : Record<string, any> {
+function buildSelect(node: SelectionNode, children: Record<string, any>, keys: Keys) : Record<string, any> {
     const select : Record<string, any> = { ...children };
 
     node.picks.forEach((pick) => {
         const child = node.children.get(pick);
 
-        select[pick] = child ? materializeWhole(child, append) : true;
+        select[pick] = child ? materializeWhole(child, keys) : true;
     });
 
     node.operands.forEach((operand) => {
@@ -81,19 +81,32 @@ function buildSelect(node: SelectionNode, children: Record<string, any>, append:
 
         select[key] = true;
 
-        if (append) {
-            append(node.path, key);
+        if (keys && keys.append) {
+            keys.append(node.path, key);
         }
     });
+
+    // a level narrowed to claimed keys whose loads select no field of it
+    // selects its primary key for them: prisma refuses an empty select,
+    // and an empty root reads every field.
+    if (keys && node.claimed.size > 0 && Object.keys(select).length === 0) {
+        for (const key of keys.primaryKey(node.path)) {
+            select[key] = true;
+
+            if (keys.append) {
+                keys.append(node.path, key);
+            }
+        }
+    }
 
     return select;
 }
 
-function materializeChildren(node: SelectionNode, append: Append) : Record<string, any> {
+function materializeChildren(node: SelectionNode, keys: Keys) : Record<string, any> {
     const output : Record<string, any> = {};
 
     node.children.forEach((child, name) => {
-        output[name] = materialize(child, append);
+        output[name] = materialize(child, keys);
     });
 
     return output;
@@ -103,22 +116,22 @@ function materializeChildren(node: SelectionNode, append: Append) : Record<strin
  * A relation picked whole: every scalar, and the relations selected
  * below it.
  */
-function materializeWhole(node: SelectionNode, append: Append) : true | Record<string, any> {
+function materializeWhole(node: SelectionNode, keys: Keys) : true | Record<string, any> {
     if (node.args) {
-        return materialize(node, append);
+        return materialize(node, keys);
     }
 
-    const children = materializeChildren(node, append);
+    const children = materializeChildren(node, keys);
 
     return Object.keys(children).length > 0 ? { include: children } : true;
 }
 
-function materialize(node: SelectionNode, append: Append) : true | Record<string, any> {
+function materialize(node: SelectionNode, keys: Keys) : true | Record<string, any> {
     if (node.args) {
         return Object.keys(node.args).length > 0 ? node.args : true;
     }
 
-    const children = materializeChildren(node, append);
+    const children = materializeChildren(node, keys);
     const hasChildren = Object.keys(children).length > 0;
 
     // an explicitly included relation without direct picks is hydrated
@@ -134,7 +147,7 @@ function materialize(node: SelectionNode, append: Append) : true | Record<string
     }
 
     if (node.picks.size > 0 || node.claimed.size > 0 || node.operands.size > 0 || hasChildren) {
-        return { select: buildSelect(node, children, append) };
+        return { select: buildSelect(node, children, keys) };
     }
 
     return true;
@@ -153,7 +166,9 @@ function materialize(node: SelectionNode, append: Append) : true | Record<string
  * A key a resolver claims (`keys`) is no field: it narrows the level of
  * its scope like a pick, and its resolver's loads select the relations
  * of rows it is mounted from and, on a level projected sparsely, the
- * fields they require (reported through `keys.append`).
+ * fields they require; a level they leave without a field selects its
+ * primary key (`keys.primaryKey`). Each field selected only for them is
+ * reported through `keys.append`.
  */
 export function buildSelection(
     fields: IFields,
@@ -245,12 +260,11 @@ export function buildSelection(
         (load.requires || []).forEach((key) => node.required.add(key));
     }
 
-    const append = keys ? keys.append : undefined;
-    const children = materializeChildren(root, append);
+    const children = materializeChildren(root, keys);
     const hasChildren = Object.keys(children).length > 0;
 
     if (root.refined) {
-        const select = buildSelect(root, children, append);
+        const select = buildSelect(root, children, keys);
 
         // prisma rejects an empty select.
         if (Object.keys(select).length === 0) {

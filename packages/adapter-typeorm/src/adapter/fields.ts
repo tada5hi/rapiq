@@ -449,6 +449,24 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
+     * The primary columns of the entity the relation path `scope`
+     * reaches, the root's for `''`: a scope the fieldset narrows to
+     * claimed keys whose loads select no column of it selects them.
+     */
+    protected override primaryKeyOf(scope: string) : string[] {
+        const { mainAlias } = this.queryBuilder.expressionMap;
+        const metadata = mainAlias && mainAlias.hasMetadata ?
+            findRelationPathMetadata(mainAlias.metadata, scope) :
+            undefined;
+
+        if (!metadata || metadata.primaryColumns.length === 0) {
+            return super.primaryKeyOf(scope);
+        }
+
+        return metadata.primaryColumns.map((column) => column.propertyPath);
+    }
+
+    /**
      * Whether the relation at `scope` selects `property` on its own: a
      * primary column of a relation hydrated by its key.
      *

@@ -34,10 +34,13 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
+    REVISION,
     readCustomKeyName,
     requireContactColumns,
+    revisionKeys,
     selectCustomKeyReads,
     temperatureKeys,
+    temperatureOf,
     weatherKeys,
     writeCustomKeys,
 } from '../data/custom-key-resolvers';
@@ -126,12 +129,39 @@ class ComputedKeys implements MemoryKeyResolver {
     }
 }
 
+/**
+ * E: the same value on every record, computed from nothing: its load
+ * reads no rows and requires no column.
+ */
+class ConstantKeys implements MemoryKeyResolver {
+    constructor(
+        readonly serving: CustomKeyServing,
+        readonly paths: string[],
+    ) {}
+
+    has(key: ScopedKey) : boolean {
+        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    }
+
+    planLoads(request: KeyLoadRequest) : NamedLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
+            .map((read) => ({ scope: read.scope, names: read.names }));
+    }
+
+    mount(entities: ObjectLiteral[], { load }: MemoryKeyLoaded<NamedLoad>) : void {
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names, { revision: REVISION });
+        }
+    }
+}
+
 function createKeyResolvers(paths: string[], service: WeatherService) : MemoryKeyResolver[] {
     return [
         new RemoteKeys(temperatureKeys, paths, service),
         new RemoteKeys(weatherKeys, paths, service),
         new ComputedKeys(contactKeys, paths),
         new ComputedKeys(displayKeys, paths),
+        new ConstantKeys(revisionKeys, paths),
     ];
 }
 
@@ -225,6 +255,24 @@ describe('custom key resolvers (memory)', () => {
 
         expect((await applyQueryAsync(query, records, { keyResolvers: [external, remote(true)] })).data).toEqual(expected);
         expect(events).toEqual(['mount:external', 'fetch:x1,x2', 'mount:remote']);
+    });
+
+    it('mounts onto a copy of a record two records share, never onto the input', async () => {
+        const service = createWeatherService();
+        const shared = { id: 1, email: '1@example.com' };
+        const records = [{ id: 1, user: shared }, { id: 2, user: shared }];
+        const output = await applyQueryAsync(
+            defineQuery({ fields: ['id', 'user.temperature', 'user.contact'] }),
+            records,
+            { keyResolvers: createKeyResolvers(['user'], service) },
+        );
+
+        expect(output.data).toEqual([
+            { id: 1, user: { temperature: temperatureOf(1), contact: 'mailto:1@example.com' } },
+            { id: 2, user: { temperature: temperatureOf(1), contact: 'mailto:1@example.com' } },
+        ]);
+        expect(shared).toEqual({ id: 1, email: '1@example.com' });
+        expect(service.calls).toEqual([[1]]);
     });
 
     it('refuses a load reading rows without a parent key', () => {

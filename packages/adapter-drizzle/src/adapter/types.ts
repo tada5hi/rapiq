@@ -238,9 +238,14 @@ export type SelectionKeys = {
     loads: SelectionKeyLoad[],
     /**
      * A column of the level `scope` selected only because a load
-     * requires it: `hydrate` drops it after mounting.
+     * requires it, or as the primary key of a level the loads leave
+     * without a column: `hydrate` drops it after mounting.
      */
     append?: (scope: string, key: string) => void,
+    /**
+     * The primary key columns of the records of the level `scope`.
+     */
+    primaryKey: (scope: string) => string[],
 };
 
 export type Selection = {

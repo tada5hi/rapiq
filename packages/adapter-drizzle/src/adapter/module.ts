@@ -202,6 +202,7 @@ export class DrizzleAdapter<
                     appended.push({ scope, key });
                 }
             },
+            primaryKey: (scope) => this.primaryKeyOf(scope),
         } : undefined;
 
         const selection = buildSelection(query.fields, relationPaths, this.options.metadata, keys);
@@ -382,6 +383,35 @@ export class DrizzleAdapter<
         }
 
         return this.options.model;
+    }
+
+    /**
+     * The primary key columns of the table of the relation path `scope`
+     * (`IMetadata.getPrimaryKey`), selected for a level the fieldset
+     * narrows to claimed keys whose loads select nothing of it; a
+     * metadata naming none refuses such a level
+     * (`featureUnsupported('key-load:primary-key')`).
+     *
+     * @internal
+     */
+    protected primaryKeyOf(scope: string) : string[] {
+        const { metadata } = this.options;
+        const table = metadata.getTable ?
+            metadata.getTable(scope.length > 0 ? scope : undefined) :
+            undefined;
+        const columns = table && metadata.getPrimaryKey ?
+            metadata.getPrimaryKey(table) :
+            undefined;
+
+        if (!columns || columns.length === 0) {
+            throw AdapterError.featureUnsupported(
+                'key-load:primary-key',
+                `The fieldset narrows the level "${scope}" to keys whose loads select nothing of it, ` +
+                'and the metadata names no primary key to select: declare it (primary) or let a load require a column.',
+            );
+        }
+
+        return columns;
     }
 }
 

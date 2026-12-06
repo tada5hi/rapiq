@@ -21,7 +21,7 @@ import type { Datamodel } from '../../src';
 export const keyValueDatamodel : Datamodel = {
     users: {
         columns: {
-            id: { dataType: 'number', nullable: false },
+            id: { dataType: 'number', nullable: false, primary: true },
             email: { dataType: 'string', nullable: false },
             realm_id: { dataType: 'number', nullable: true },
         },
@@ -34,14 +34,14 @@ export const keyValueDatamodel : Datamodel = {
     },
     realms: {
         columns: {
-            id: { dataType: 'number', nullable: false },
+            id: { dataType: 'number', nullable: false, primary: true },
             name: { dataType: 'string', nullable: false },
         },
         relations: { users: { target: 'users', many: true } },
     },
     items: {
         columns: {
-            id: { dataType: 'number', nullable: false },
+            id: { dataType: 'number', nullable: false, primary: true },
             title: { dataType: 'string', nullable: false },
             user_id: { dataType: 'number', nullable: false },
         },
@@ -49,7 +49,7 @@ export const keyValueDatamodel : Datamodel = {
     },
     user_settings: {
         columns: {
-            id: { dataType: 'number', nullable: false },
+            id: { dataType: 'number', nullable: false, primary: true },
             user_id: { dataType: 'number', nullable: false },
             kind: { dataType: 'string', nullable: false },
             name: { dataType: 'string', nullable: false },
@@ -59,7 +59,7 @@ export const keyValueDatamodel : Datamodel = {
     },
     user_attributes: {
         columns: {
-            id: { dataType: 'number', nullable: false },
+            id: { dataType: 'number', nullable: false, primary: true },
             user_id: { dataType: 'number', nullable: false },
             name: { dataType: 'string', nullable: false },
             value: { dataType: 'string', nullable: true },

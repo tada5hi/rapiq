@@ -44,10 +44,13 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
+    REVISION,
     readCustomKeyName,
     requireContactColumns,
+    revisionKeys,
     selectCustomKeyReads,
     temperatureKeys,
+    temperatureOf,
     weatherKeys,
     writeCustomKeys,
 } from '../../../adapter-memory/test/data/custom-key-resolvers';
@@ -162,25 +165,51 @@ class ComputedKeys implements TypeormKeyResolver {
     }
 }
 
+/**
+ * E: the same value on every record, computed from nothing: its load
+ * reads no rows and requires no column.
+ */
+class ConstantKeys implements TypeormKeyResolver {
+    constructor(readonly serving: CustomKeyServing) {}
+
+    has(key: ScopedKey, context: TypeormKeyContext) : boolean {
+        return !!readCustomKeyName(this.serving, key.name) && reachesUser(context.queryBuilder, key.scope);
+    }
+
+    planLoads(request: KeyLoadRequest, context: TypeormKeyContext) : NamedLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => reachesUser(context.queryBuilder, scope))
+            .map((read) => ({ scope: read.scope, names: read.names }));
+    }
+
+    mount(entities: ObjectLiteral[], { load }: TypeormKeyLoaded<NamedLoad>) : void {
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names, { revision: REVISION });
+        }
+    }
+}
+
 function createKeyResolvers(service: WeatherService) : TypeormKeyResolver[] {
     return [
         new RemoteKeys(temperatureKeys, service),
         new RemoteKeys(weatherKeys, service),
         new ComputedKeys(contactKeys),
         new ComputedKeys(displayKeys),
+        new ConstantKeys(revisionKeys),
     ];
 }
 
 /**
- * A relation the fieldset narrows keeps its primary key in typeorm (its
- * documented include projection): drop the `id` of an item's user when
- * the fields name keys of the user but not its `id`.
+ * An include the fieldset narrows selects the requested columns plus the
+ * relation's primary key (the documented include projection): drop the
+ * `id` of an included user the fields name keys of but not its `id`. A
+ * relation joined only for a load keeps nothing of it.
  */
-function dropRelationKeys(records: ObjectLiteral[], input: CustomKeyResolverCase['input']) : ObjectLiteral[] {
+function dropIncludeKeys(records: ObjectLiteral[], input: CustomKeyResolverCase['input']) : ObjectLiteral[] {
     const fields = input.fields || [];
+    const included = (input.relations || []).includes('user');
     const narrowed = fields.some((name) => name.startsWith('user.'));
 
-    if (!narrowed || fields.includes('user.id')) {
+    if (!included || !narrowed || fields.includes('user.id')) {
         return records;
     }
 
@@ -253,7 +282,8 @@ describe('custom key resolvers (typeorm)', () => {
             return;
         }
 
-        expect(dropRelationKeys(projectCustomKeyRecords(await run(), item.root), item.input)).toEqual(item.expected);
+        // a relation's parent key appended for a load is dropped again.
+        expect(dropIncludeKeys(projectCustomKeyRecords(await run(), item.root), item.input)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
     });
 
@@ -292,6 +322,23 @@ describe('custom key resolvers (typeorm)', () => {
             user: { id: 1 }, 
         });
         expect(service.calls).toHaveLength(1);
+    });
+
+    it('hydrates the same entities again, leaving no appended key', async () => {
+        const service = createWeatherService();
+        const queryBuilder = createQueryBuilder('items');
+        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: createKeyResolvers(service) });
+        const { hydrate } = adapter.execute(defineQuery({ fields: ['id', 'user.temperature', 'user.contact'] }));
+        const entities = await queryBuilder.getMany() as ObjectLiteral[];
+
+        await hydrate(entities);
+        await hydrate(entities);
+
+        expect(JSON.parse(JSON.stringify(entities[0]))).toEqual({
+            id: 1,
+            user: { temperature: temperatureOf(1), contact: 'mailto:1@example.com' },
+        });
+        expect(service.calls).toHaveLength(2);
     });
 
     it('drops the appended keys from the entities when a fetch fails', async () => {

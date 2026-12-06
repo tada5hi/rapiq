@@ -35,10 +35,13 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
+    REVISION,
     readCustomKeyName,
     requireContactColumns,
+    revisionKeys,
     selectCustomKeyReads,
     temperatureKeys,
+    temperatureOf,
     weatherKeys,
     writeCustomKeys,
 } from '../../../adapter-memory/test/data/custom-key-resolvers';
@@ -120,12 +123,36 @@ class ComputedKeys implements DrizzleKeyResolver {
     }
 }
 
+/**
+ * E: the same value on every record, computed from nothing: its load
+ * reads no rows and requires no column.
+ */
+class ConstantKeys implements DrizzleKeyResolver {
+    constructor(readonly serving: CustomKeyServing) {}
+
+    has(key: ScopedKey, context: DrizzleKeyContext) : boolean {
+        return !!readCustomKeyName(this.serving, key.name) && context.ownerOf(key.scope) === 'users';
+    }
+
+    planLoads(request: KeyLoadRequest, context: DrizzleKeyContext) : NamedLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'users')
+            .map((read) => ({ scope: read.scope, names: read.names }));
+    }
+
+    mount(entities: ObjectLiteral[], { load }: DrizzleKeyLoaded<NamedLoad>) : void {
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names, { revision: REVISION });
+        }
+    }
+}
+
 function createKeyResolvers(service: WeatherService) : DrizzleKeyResolver[] {
     return [
         new RemoteKeys(temperatureKeys, service),
         new RemoteKeys(weatherKeys, service),
         new ComputedKeys(contactKeys),
         new ComputedKeys(displayKeys),
+        new ConstantKeys(revisionKeys),
     ];
 }
 
@@ -179,6 +206,54 @@ describe('custom key resolvers (drizzle)', () => {
             email: '1@example.com', 
             contact: 'mailto:1@example.com', 
         });
+    });
+
+    it('drops the required fields when a mount fails, and puts them back for the retry', async () => {
+        const service = createWeatherService();
+        let failures = 1;
+        const flaky : WeatherService = {
+            ...service,
+            read: async (ids) => {
+                if (failures-- > 0) {
+                    throw new Error('remote down');
+                }
+
+                return service.read(ids);
+            },
+        };
+        const { config, hydrate } = createAdapter('users', createKeyResolvers(flaky))
+            .execute(buildCustomKeyResolverQuery({ fields: ['email', 'temperature'] }));
+        const records = await (engine.query.users.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
+
+        await expect(hydrate(records)).rejects.toThrow('remote down');
+
+        // a caller answering the records anyway leaks no `id`.
+        expect(records[0]).toEqual({ email: '1@example.com' });
+
+        await hydrate(records);
+
+        expect(records[0]).toEqual({ email: '1@example.com', temperature: temperatureOf(1) });
+    });
+
+    it('selects the primary key of a level narrowed to a key reading and requiring nothing', () => {
+        const keyResolvers = createKeyResolvers(createWeatherService());
+
+        expect(createAdapter('users', keyResolvers).execute(buildCustomKeyResolverQuery({ fields: ['revision'] })).config)
+            .toMatchObject({ columns: { id: true } });
+        expect(createAdapter('items', keyResolvers).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.revision'] })).config)
+            .toMatchObject({ columns: { id: true }, with: { user: { columns: { id: true } } } });
+    });
+
+    it('refuses such a level when the metadata names no primary key', () => {
+        const metadata = defineMetadata(keyValueDatamodel, 'users');
+        const adapter = new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+        });
+
+        expect(() => adapter.execute(buildCustomKeyResolverQuery({ fields: ['revision'] })))
+            .toThrow(expect.objectContaining({ feature: 'key-load:primary-key' }));
     });
 
     it('refuses a resolver claiming a column or a relation of a table when the key is read', () => {

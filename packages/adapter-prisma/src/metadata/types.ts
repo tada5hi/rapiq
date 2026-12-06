@@ -22,11 +22,21 @@ export type DatamodelField = {
      * fields, the related model name.
      */
     type: string,
+
+    /**
+     * The field is the model's `@id`.
+     */
+    isId?: boolean,
 };
 
 export type DatamodelModel = {
     name: string,
     fields: DatamodelField[],
+
+    /**
+     * The fields of a compound `@@id`.
+     */
+    primaryKey?: { fields: string[] } | null,
 };
 
 export type Datamodel = {
@@ -102,6 +112,16 @@ export interface IMetadata {
      * (`key-value:overlap`).
      */
     hasField?(model: string, name: string): boolean;
+
+    /**
+     * The fields of the primary key of `model` (its `@id`, or the fields
+     * of its `@@id`), `undefined` when unknown.
+     *
+     * Optional: a key resolver whose loads select no field of a level
+     * the fieldset narrows to its keys selects the primary key there;
+     * without it such a level is refused (`key-load:primary-key`).
+     */
+    getPrimaryKey?(model: string): string[] | undefined;
 }
 
 /**

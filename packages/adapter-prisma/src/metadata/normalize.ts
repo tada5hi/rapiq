@@ -96,7 +96,13 @@ export function normalizeDatamodel(input: DatamodelInput) : Datamodel {
                     continue;
                 }
 
-                models.push({ name, fields: model.fields.filter(isField) });
+                models.push({
+                    name,
+                    fields: model.fields.filter(isField),
+                    ...(isObject(model.primaryKey) && Array.isArray(model.primaryKey.fields) ?
+                        { primaryKey: { fields: model.primaryKey.fields } } :
+                        {}),
+                });
             }
 
             if (models.length > 0) {

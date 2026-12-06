@@ -26,6 +26,7 @@ import {
     eq,
     isBaseError,
     isObject,
+    not,
 } from '@rapiq/core';
 import { keyResolverParityData } from './key-resolver-parity';
 
@@ -48,6 +49,8 @@ import { keyResolverParityData } from './key-resolver-parity';
  *   requires, and filterable by an equality (computed, flat and prefix).
  * - D: the remote keys have no `filter`: a filter on one is refused
  *   with a 400 (`filters:key-resolver`).
+ * - E `revision`: the same value on every user, computed from nothing:
+ *   its load reads no rows and requires no column.
  */
 export const customKeyResolverData = {
     users: keyResolverParityData.users,
@@ -70,6 +73,8 @@ export const humidityOf = (id: unknown) => (Number(id) * 13) % 100;
 export const contactOf = (email: unknown) => `mailto:${String(email)}`;
 
 export const labelOf = (id: unknown) => `#${String(id)}`;
+
+export const REVISION = 'r7';
 
 // -----------------------------------------------------------
 
@@ -124,6 +129,8 @@ export const weatherKeys : CustomKeyServing = { names: ['temperature', 'humidity
 export const contactKeys : CustomKeyServing = { names: ['contact'] };
 
 export const displayKeys : CustomKeyServing = { names: ['contact', 'label'], prefix: 'display' };
+
+export const revisionKeys : CustomKeyServing = { names: ['revision'] };
 
 /**
  * The stored name a scoped name reads: the flat name, a name below the
@@ -309,13 +316,14 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
     },
     {
         id: 'A2',
-        label: 'no fieldset: the closed set of every flat key (A, B), never a prefix (C)',
+        label: 'no fieldset: the closed set of every flat key (A, B, E), never a prefix (C)',
         root: 'users',
         input: {},
         expected: users.map((user) => ({
-            ...user, 
-            temperature: temperatureOf(user.id), 
-            contact: contactOf(user.email), 
+            ...user,
+            temperature: temperatureOf(user.id),
+            contact: contactOf(user.email),
+            revision: REVISION,
         })),
         calls: ALL_USERS,
     },
@@ -329,15 +337,16 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
     },
     {
         id: 'A4',
-        label: 'an included relation without a fieldset: the closed set of every flat key (A, B)',
+        label: 'an included relation without a fieldset: the closed set of every flat key (A, B, E)',
         root: 'items',
         input: { relations: ['user'] },
         expected: items.map((item) => ({
             ...item,
             user: {
-                ...userOf(item), 
-                temperature: temperatureOf(item.user_id), 
-                contact: contactOf(userOf(item).email), 
+                ...userOf(item),
+                temperature: temperatureOf(item.user_id),
+                contact: contactOf(userOf(item).email),
+                revision: REVISION,
             },
         })),
         calls: ALL_USERS,
@@ -364,6 +373,14 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         root: 'users',
         input: { fields: ['id', 'weather', '-weather.temperature'] },
         expected: users.map((user) => ({ id: user.id, weather: { humidity: humidityOf(user.id) } })),
+        calls: ALL_USERS,
+    },
+    {
+        id: 'C4',
+        label: 'C remote prefix of a joined relation, read whole minus an exclusion',
+        root: 'items',
+        input: { fields: ['id', 'user.weather', '-user.weather.temperature'] },
+        expected: items.map((item) => ({ id: item.id, user: { weather: { humidity: humidityOf(item.user_id) } } })),
         calls: ALL_USERS,
     },
     {
@@ -406,6 +423,13 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         ],
     },
     {
+        id: 'B5',
+        label: 'B computed prefix of a joined relation, read whole minus an exclusion',
+        root: 'items',
+        input: { fields: ['id', 'user.display', '-user.display.label'] },
+        expected: items.map((item) => ({ id: item.id, user: { display: { contact: contactOf(userOf(item).email) } } })),
+    },
+    {
         id: 'B6',
         label: 'B computed prefix on the root, read whole',
         root: 'users',
@@ -425,6 +449,49 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         root: 'users',
         input: { fields: ['id'], filters: eq('display.contact', 'mailto:2@example.com') },
         expected: [{ id: 2 }],
+    },
+    {
+        id: 'B9',
+        label: 'B computed key of an included relation the fieldset narrows, next to a pick of the column it requires',
+        root: 'items',
+        input: { relations: ['user'], fields: ['id', 'user.email', 'user.contact'] },
+        expected: items.map((item) => ({ id: item.id, user: { email: userOf(item).email, contact: contactOf(userOf(item).email) } })),
+    },
+    {
+        id: 'B10',
+        label: 'B computed key on the root, filtered by a negated equality',
+        root: 'users',
+        input: { fields: ['id'], filters: not(eq('contact', 'mailto:2@example.com')) },
+        expected: [{ id: 1 }, { id: 3 }, { id: 4 }],
+    },
+    {
+        id: 'B11',
+        label: 'B computed key of a joined relation, filtered by a negated equality',
+        root: 'items',
+        input: { fields: ['id'], filters: not(eq('user.contact', 'mailto:1@example.com')) },
+        expected: [{ id: 3 }, { id: 4 }, { id: 5 }],
+    },
+    {
+        id: 'B12',
+        label: 'B computed key on the root, filtered by an equality folding the case of its scheme',
+        root: 'users',
+        // the email itself in its stored case: sqlite cannot fold an equality.
+        input: { fields: ['id'], filters: eq('contact', 'MAILTO:3@example.com') },
+        expected: [{ id: 3 }],
+    },
+    {
+        id: 'E1',
+        label: 'E a key reading nothing and requiring nothing narrows the root alone',
+        root: 'users',
+        input: { fields: ['revision'] },
+        expected: users.map(() => ({ revision: REVISION })),
+    },
+    {
+        id: 'E2',
+        label: 'E a key reading nothing and requiring nothing narrows a joined relation alone',
+        root: 'items',
+        input: { fields: ['id', 'user.revision'] },
+        expected: items.map((item) => ({ id: item.id, user: { revision: REVISION } })),
     },
     {
         id: 'X1',
@@ -504,7 +571,7 @@ const COLUMNS : Record<CustomKeyResolverCase['root'], string[]> = {
     items: ['id', 'title', 'user_id'],
 };
 
-const SERVED = ['temperature', 'weather', 'contact', 'display'];
+const SERVED = ['temperature', 'weather', 'contact', 'display', 'revision'];
 
 const RELATIONS = ['realm', 'items', 'users'];
 

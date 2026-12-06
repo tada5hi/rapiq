@@ -302,6 +302,7 @@ export class PrismaAdapter<
                     appended.push({ scope, key });
                 }
             },
+            primaryKey: (scope) => this.primaryKeyOf(scope),
         } : undefined;
 
         Object.assign(produced, buildSelection(query.fields, relationPaths, keys));
@@ -449,6 +450,34 @@ export class PrismaAdapter<
         removeScopedKeys(redacted as Record<string, any>[], operands);
 
         return redacted;
+    }
+
+    /**
+     * The primary key fields of the model of the relation path `scope`
+     * (`IMetadata.getPrimaryKey`), selected for a level the fieldset
+     * narrows to claimed keys whose loads select no field of it; a
+     * metadata naming none refuses such a level
+     * (`featureUnsupported('key-load:primary-key')`).
+     *
+     * @internal
+     */
+    protected primaryKeyOf(scope: string) : string[] {
+        const model = this.metadata.getModel ?
+            this.metadata.getModel(scope.length > 0 ? scope : undefined) :
+            undefined;
+        const fields = model && this.metadata.getPrimaryKey ?
+            this.metadata.getPrimaryKey(model) :
+            undefined;
+
+        if (!fields || fields.length === 0) {
+            throw AdapterError.featureUnsupported(
+                'key-load:primary-key',
+                `The fieldset narrows the level "${scope}" to keys whose loads select no field of it, ` +
+                'and the metadata names no primary key to select: declare it (isId) or let a load require a field.',
+            );
+        }
+
+        return fields;
     }
 
     protected delegate() : Record<string, any> {
