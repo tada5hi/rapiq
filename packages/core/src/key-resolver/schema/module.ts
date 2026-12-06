@@ -8,7 +8,7 @@
 import type { IQuery } from '../../parameter';
 import type { Schema, SchemaRegistry } from '../../schema';
 import { toIssuePath } from '../../utils';
-import type { QuerySchemaStamp } from './types';
+import type { QuerySchemaLookup, QuerySchemaNameLookup, QuerySchemaStamp } from './types';
 
 /**
  * The brand of the stamp a parse leaves on its query, shared by every
@@ -54,17 +54,17 @@ export function readQuerySchemaStamp(query: IQuery) : QuerySchemaStamp | undefin
  * relations, and without a registry only the root has a schema. The
  * relations are walked the way a parse resolves them (a relation maps to
  * the schema its `schemaMapping` names, else to the schema of its own
- * name). Undefined without any schema information: no parse, no
- * `fallback.schema`.
+ * name). Without any schema information (no parse, no
+ * `fallback.schema`) the lookup answers undefined for every path.
  */
 export function createQuerySchemaNameLookup(
     query: IQuery | undefined,
     fallback: { schema?: string, registry?: SchemaRegistry } = {},
-) : ((path: string) => string | undefined) | undefined {
+) : QuerySchemaNameLookup {
     const resolved = resolveQuerySchema(query, fallback);
 
     if (!resolved) {
-        return undefined;
+        return () => undefined;
     }
 
     return (path) => (path.length === 0 ? resolved.name : resolved.at(path)?.name);
@@ -123,13 +123,18 @@ function resolveQuerySchema(
  * the query was parsed against (also one without a name), else the
  * schema of `fallback.schema` in `fallback.registry`; a related schema
  * resolves through the registry. An adapter reads the key resolvers
- * declared on it (`defineSchema({ keyResolvers })`).
+ * declared on it (`defineSchema({ keyResolvers })`). Without any schema
+ * information the lookup answers undefined for every path.
  */
 export function createQuerySchemaLookup(
     query: IQuery | undefined,
     fallback: { schema?: string, registry?: SchemaRegistry } = {},
-) : ((path: string) => Schema<any> | undefined) | undefined {
+) : QuerySchemaLookup {
     const resolved = resolveQuerySchema(query, fallback);
 
-    return resolved ? (path) => resolved.at(path) : undefined;
+    if (resolved) {
+        return (path) => resolved.at(path);
+    }
+
+    return () => undefined;
 }

@@ -10,8 +10,9 @@ import type {
     KeyClaim,
     KeyMount,
     KeyResolverMap,
+    QuerySchemaLookup,
+    QuerySchemaNameLookup,
     ResolvedKey,
-    Schema,
     SchemaRegistry,
 } from '@rapiq/core';
 import {
@@ -179,8 +180,8 @@ export class KeyResolverRegistry<
      */
     bindRead(input: KeyResolverReadInput<RESOLVER>) : KeyResolverRegistry<CONTEXT, RESOLVER> {
         const resolvers = mergeKeyResolvers<RESOLVER>(this.resolvers, input.resolvers) ?? {};
-        let schemaOf : ((path: string) => string | undefined) | undefined;
-        let schemaAt : ((path: string) => Schema<any> | undefined) | undefined;
+        let schemaOf : QuerySchemaNameLookup | undefined;
+        let schemaAt : QuerySchemaLookup | undefined;
         let declares = false;
         let root : string | undefined;
 
@@ -193,11 +194,14 @@ export class KeyResolverRegistry<
         } else {
             const fallback = this.options.read ? {} : { schema: input.schema, registry: input.registry };
 
-            schemaOf = createQuerySchemaNameLookup(input.query, fallback);
-            schemaAt = createQuerySchemaLookup(input.query, fallback);
+            const stamp = input.query ? readQuerySchemaStamp(input.query) : undefined;
 
-            if (schemaAt) {
-                const stamp = input.query ? readQuerySchemaStamp(input.query) : undefined;
+            // without schema information (no parse stamp, no schema name)
+            // both stay unset: the read knows no schema of its records.
+            if (stamp || fallback.schema) {
+                schemaOf = createQuerySchemaNameLookup(input.query, fallback);
+                schemaAt = createQuerySchemaLookup(input.query, fallback);
+
                 const registry : SchemaRegistry | undefined = stamp ? stamp.registry : input.registry;
                 const reached = [schemaAt(''), ...(registry ? registry.getAll() : [])];
 

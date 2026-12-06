@@ -12,8 +12,9 @@ import type {
     KeyLoaded,
     KeyResolverMap,
     PathKey,
+    QuerySchemaLookup,
+    QuerySchemaNameLookup,
     ResolvedKey,
-    Schema,
     SchemaRegistry,
 } from '@rapiq/core';
 
@@ -116,7 +117,7 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      *
      * @internal
      */
-    schemaOf?: (path: string) => string | undefined,
+    schemaOf?: QuerySchemaNameLookup,
     /**
      * The schema object of the records at a relation path, whose
      * declared key resolvers (`Schema.keyResolvers`) serve them before
@@ -125,7 +126,7 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      *
      * @internal
      */
-    schemaAt?: (path: string) => Schema<any> | undefined,
+    schemaAt?: QuerySchemaLookup,
     /**
      * Whether a schema object the read reaches declares key resolvers,
      * set by {@link KeyResolverRegistry.bindRead}.

@@ -17,3 +17,15 @@ export type QuerySchemaStamp = {
     schema: Schema<any>,
     registry: SchemaRegistry,
 };
+
+/**
+ * The name of the schema of the records at a relation path (`''` for
+ * the root), undefined for records without a named one.
+ */
+export type QuerySchemaNameLookup = (path: string) => string | undefined;
+
+/**
+ * The schema object of the records at a relation path (`''` for the
+ * root), undefined for records without one.
+ */
+export type QuerySchemaLookup = (path: string) => Schema<any> | undefined;
