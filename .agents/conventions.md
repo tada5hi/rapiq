@@ -103,7 +103,6 @@ No AI-attribution trailers in commits, issues, or PRs (see AGENTS.md).
 ## Release Process
 
 - **release-please** (`release-please-config.json`, manifest-driven) manages the query-pipeline packages (core, parsers, codec, backend adapters) as one linked version group. The experimental `@rapiq/adapter-kit`, `@rapiq/cache` and `@rapiq/cache-redis` sit outside that group on independent `0.x` lines: breaking changes bump their minor (`bump-minor-pre-major`), and features bump their patch (`bump-patch-for-minor-pre-major`). Releases use component-qualified tags, and the node-workspace plugin updates internal peer dependency ranges.
-- `packages/adapter-kit` has a one-time `release-as: 0.1.0` override to start its independent version line. Remove the override immediately after that release PR is merged so subsequent releases advance from `0.1.0`.
 - Every public package publishes with npm access `public` and dist-tag `beta`; a prerelease must never update npm's `latest` tag.
 - The private `@rapiq/docs` workspace keeps its internal `@rapiq/*` build inputs in `devDependencies` with `*` ranges. This ensures clean installs always link the current workspaces across major/prerelease bumps without adding docs tooling to the production audit.
 - Release workflow: `.github/workflows/release.yml` runs on `master`. After release-please creates releases it installs, builds, lints, runs coverage, uploads coverage, and only then publishes. General CI runs on `develop`, `master`, `next`, `beta`, `alpha`.
