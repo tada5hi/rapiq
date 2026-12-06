@@ -64,7 +64,7 @@ The factories below serve `(name, value)` rows. Any other source is a resolver y
 | Load member | Meaning |
 |---|---|
 | a read | `fetch(referenceIds)` on every adapter (the rows, or a Promise of them; never called without references); on sql also `build(referenceIds)` (a statement the caller runs), on prisma and drizzle also a `relation` (with `args`) selected with the records, whose rows reach the mount with `recordOf(row)`, never next to a `fetch` (`key-load:read`). A load without one reads no rows and mounts with none. |
-| `reference` | The property of the records the rows of the read point at (`id`), or several (`['lat', 'lon']`): the read runs for the distinct values of one, or for one object per distinct combination of several (`{ lat, lon }`; a combination holding `null` references nothing). Values are compared by type and value: `1` and `'1'` are two references, two equal dates, binaries or bigints one, the first met; a value that is none of a string, a number, a bigint, a boolean, a date or a binary (a relation object, a JSON value) is refused with `key-load:reference`, and `referenceOf(record)` hands the mount the reference of a record, for several columns the very object the read received. A load reading through `fetch` or `build` names it (one without it is refused with `key-load:reference` when the read is planned); one reading none leaves it out. A read whose fieldset narrows the scope selects its columns and drops them from the records again after the loads, unless the fieldset picked them itself. |
+| `reference` | The property of the records the rows of the read point at (`id`), or several (`['lat', 'lon']`): the read runs for the distinct values of one, or for one object per distinct combination of several (`{ lat, lon }`; a combination holding `null` references nothing). Values are compared by type and value: `1` and `'1'` are two references, two equal dates, binaries or bigints one, the first met; a value that is none of a string, a number, a bigint, a boolean, a date or a binary (a relation object, a JSON value) is refused with `key-load:reference`, and `referenceOf(record)` hands the mount the reference of a record, for several columns the very object the read received. A list of one column (`['id']`) is that column: plain values, no objects. A load reading through `fetch` or `build` names it (one without it is refused with `key-load:reference` when the read is planned); one reading none leaves it out. A read whose fieldset narrows the scope selects its columns and drops them from the records again after the loads, unless the fieldset picked them itself. |
 | `requires` | Columns of the records the `mount` reads (`email` for a computed `contact`). A read whose fieldset narrows the scope selects them too and drops them from the records again after the loads, unless the fieldset picked them itself. Memory records keep every property, so it has no effect there. |
 
 A `reference` or `requires` column is a property of the records of the load's scope. A dotted path is accepted only where the adapter selects and strips it: on typeorm a column of an embedded (`identity.id`), on memory any path. Elsewhere, and for a column of a relation (`realm.id`) on typeorm, the load is refused when the read is planned, with `key-load:reference` or `key-load:requires` (a 500: the resolver's fault); correlate on the relation's foreign key (`realm_id`) instead. A reference of several columns keys its objects by the names as written, so an embedded one answers `{ 'identity.id': 'b1', label: 'one' }`.
@@ -138,43 +138,46 @@ const contact : SqlKeyResolver = {
 
 Any other operator is refused with `operatorUnsupported`, as the factories below refuse one (a 500 unless a filters `validate` hook turns it away first, see [errors](/guide/errors#mapping-to-http-responses)). The complement is exact because the root's `email` is never null. A resolver serving a key of a joined relation keeps the records the left join misses in its complement: it renders `case when <leaf> then 1 else 0 end = 0` rather than `not (<leaf>)`, which drops them.
 
-A **remote key** (a `temperature` per user from another service) is read for the references of a page (the ids of its users) in one batched call: the load's `fetch`, the same on every adapter (prisma and drizzle select the `reference` with the records and read in `hydrate`; on memory, run the query with `applyQueryAsync()` or `CompiledQuery.applyAsync()` when it answers a Promise; the synchronous `apply()` refuses it with `key-resolver:async-mount`). A resolver deciding by `key.scope` alone, rather than by the context, is one object all five adapters run:
+A **remote key** (a `temperature` per user from another service) is read for the references of a page (the ids of its users) in one batched call: the load's `fetch`, the same on every adapter (prisma and drizzle select the `reference` with the records and read in `hydrate`; on memory, run the query with `applyQueryAsync()` or `CompiledQuery.applyAsync()` when it answers a Promise; the synchronous `apply()` refuses it with `key-resolver:async-mount`). A resolver deciding by `key.scope` alone (the relation paths reaching a user from the query root it serves), rather than by the context, typed with the core types only, is one object all five adapters run:
 
 ```typescript
-import type { TypeormKeyLoad, TypeormKeyLoaded, TypeormKeyResolver } from '@rapiq/adapter-typeorm';
+import type { KeyLoadRequest, ObjectLiteral, ScopedKey } from '@rapiq/core';
 
-type TemperatureLoad = TypeormKeyLoad & { names: string[] };
+// selectReads (the names each scope of `paths` reads) and weather (the
+// remote service) are your own.
 
-// ownerAt (the entity a relation path reaches), selectReads (the names
-// each scope reads) and weather (the remote service) are your own.
-
-const temperature : TypeormKeyResolver = {
-    has: (key, context) => key.name === 'temperature' && ownerAt(context.queryBuilder, key.scope) === User,
-    // no filter: a remote value is only known after the records were read
-    planLoads: (request) => selectReads(request).map((read) => ({
-        scope: read.scope,
-        reference: 'id',
-        names: read.names,
-        fetch: (ids) => weather.temperatures(ids), // rows of { user_id, temperature }
-    })),
-    mount: (entities, { rows, referenceOf }: TypeormKeyLoaded<TemperatureLoad>) => {
-        const values = new Map(rows.map((row) => [String(row.user_id), row.temperature]));
-
-        for (const entity of entities) {
-            entity.temperature = values.get(String(referenceOf(entity))) ?? null;
-        }
-    },
-};
+function userTemperature(paths: string[]) {
+    return {
+        has: (key: ScopedKey) => key.name === 'temperature' && paths.includes(key.scope),
+        // no filter: a remote value is only known after the records were read
+        planLoads: (request: KeyLoadRequest) => selectReads(request, paths).map((read) => ({
+            scope: read.scope,
+            reference: 'id',
+            names: read.names,
+            // rows of { user_id, temperature } for the ids it receives
+            fetch: (ids: unknown[]) => weather.temperatures(ids),
+        })),
+        mount: (
+            entities: ObjectLiteral[],
+            { rows, referenceOf }: { rows: ObjectLiteral[], referenceOf: (record: ObjectLiteral) => unknown },
+        ) => {
+            for (const entity of entities) {
+                // referenceOf answers the very id the fetch received
+                entity.temperature = rows.find((row) => row.user_id === referenceOf(entity))?.temperature ?? null;
+            }
+        },
+    };
+}
 ```
 
-Hand it to the adapter and read through a runner, as with a factory's resolver:
+Hand it to the adapter and read through a runner, as with a factory's resolver; the same call serves a users query on every other adapter, `userTemperature(['user'])` an items query:
 
 ```typescript
 import { TypeormAdapter } from '@rapiq/adapter-typeorm';
 
 const adapter = new TypeormAdapter({
     queryBuilder: dataSource.getRepository(User).createQueryBuilder('user'),
-    keyResolvers: [temperature],
+    keyResolvers: [userTemperature([''])],
 });
 
 // fetch, hydrate and the post-fetch pass in one call; the remote
