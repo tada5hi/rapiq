@@ -14,13 +14,16 @@ import {
     FilterFieldOperator,
     Filters,
     ParseError,
+    Query,
     Relation,
     Relations,
     SchemaRegistry,
     Sort,
     SortDirection,
     Sorts,
+    createSchemaLookup,
     defineSchema,
+    readQuerySchema,
 } from '@rapiq/core';
 import { SimpleParser } from '../../../src';
 
@@ -40,6 +43,33 @@ describe('src/parser', () => {
         expect(output.fields).toEqual(new Fields([
             new Field('id'),
         ]));
+    });
+
+    it('should stamp the schema of the query on the parsed query, outside its equality', async () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({ name: 'user', relations: { allowed: ['realm'] } }));
+        registry.add(defineSchema({ name: 'realm' }));
+
+        const parser = new SimpleParser(registry);
+        const output = parser.parse({ relations: ['realm'] }, { schema: 'user' });
+        const source = readQuerySchema(output);
+
+        expect(source).toEqual({ schema: 'user', registry });
+        expect(createSchemaLookup(source!)('realm')).toEqual('realm');
+        // in memory only: no property a comparison or an encoding reads.
+        expect(output).toEqual(new Query({
+            fields: output.fields,
+            filters: output.filters,
+            relations: output.relations,
+            pagination: output.pagination,
+            sorts: output.sorts,
+        }));
+        expect(Object.keys(output)).toEqual(Object.keys(new Query()));
+        expect(readQuerySchema(await parser.parseAsync({ fields: ['id'] }, { schema: 'user' }))).toEqual({ schema: 'user', registry });
+
+        // no schema, no stamp.
+        expect(readQuerySchema(new SimpleParser().parse({ fields: ['id'] }))).toBeUndefined();
     });
 
     it('should keep dotted keys when parsing without a schema', async () => {

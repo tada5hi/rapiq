@@ -6,6 +6,7 @@
  */
 
 import { MergeError } from '../errors';
+import { readQuerySchema, stampQuerySchema } from '../key-resolver/schema';
 import type { IAggregates } from './aggregates';
 import { Aggregates } from './aggregates';
 import type { IGroups } from './groups';
@@ -21,7 +22,9 @@ import type { IQuery } from './types';
  * of whichever side declares one and throw a typed MergeError when both
  * declare different ones. Aggregates follow the same rule, and a group
  * key equal to an aggregate key throws a typed MergeError. An absent
- * member of an external IQuery reads as empty.
+ * member of an external IQuery reads as empty. The schema a query was
+ * parsed against (`readQuerySchema()`) is the first input's carrying
+ * one.
  *
  * Immutable: inputs stay untouched, a new {@link Query} is returned.
  */
@@ -65,7 +68,7 @@ export function mergeQueries(...input: IQuery[]) : Query {
         keys.add(item.key);
     }
 
-    return new Query({
+    const output = new Query({
         fields,
         filters,
         pagination,
@@ -74,4 +77,11 @@ export function mergeQueries(...input: IQuery[]) : Query {
         groups,
         aggregates,
     });
+    const source = input.map((query) => readQuerySchema(query)).find((item) => typeof item !== 'undefined');
+
+    if (source) {
+        stampQuerySchema(output, source);
+    }
+
+    return output;
 }

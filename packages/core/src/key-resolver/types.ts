@@ -6,6 +6,7 @@
  */
 
 import type { ConditionPlan, ICondition } from '../parameter';
+import type { Schema, SchemaRegistry } from '../schema';
 import type { MaybeAsync, ObjectLiteral } from '../types';
 
 /**
@@ -159,4 +160,21 @@ export type ResolveKeyOptions<CONTEXT = unknown> = ToScopedKeysOptions & {
      * Passed to `IKeyResolver.has`.
      */
     context: CONTEXT,
+};
+
+/**
+ * Where the schema of the records of a relation path comes from: the
+ * schema of the query's root records (or its name) and the registry the
+ * relations resolve through.
+ */
+export type KeySchemaSource = {
+    /**
+     * The schema of the root records, or its name.
+     */
+    schema: Schema<any> | string,
+    /**
+     * The registry resolving the schema of a relation: without it only
+     * the root has one.
+     */
+    registry?: SchemaRegistry,
 };

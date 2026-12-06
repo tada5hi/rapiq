@@ -19,12 +19,18 @@ import {
     Query,
     Relation,
     Relations,
+    SchemaRegistry,
     Sort,
     Sorts,
     assertKeyUsage,
+    createSchemaLookup,
+    defineSchema,
     eq,
+    mergeQueries,
+    readQuerySchema,
     resolveKey,
 } from '../../../src';
+import { stampQuerySchema } from '../../../src/key-resolver/schema';
 import { toScopedKeys } from '../../../src/key-resolver/module';
 import type { IKeyResolver, ScopedKey } from '../../../src';
 
@@ -282,6 +288,45 @@ describe('src/key-resolver', () => {
             const fields = new Fields([new Field('locale', undefined, eq(ITSELF, 'de'))]);
 
             expect(() => assertKeyUsage(new Query({ fields }), resolve)).not.toThrow();
+        });
+    });
+
+    describe('the schema of a path', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({ name: 'user' }));
+        registry.add(defineSchema({ name: 'realm', schemaMapping: { members: 'user' } }));
+        registry.add(defineSchema({ name: 'item' }));
+
+        it('reads the schema of each relation path through the registry', () => {
+            const schemaOf = createSchemaLookup({ schema: 'item', registry });
+
+            expect(schemaOf('')).toEqual('item');
+            expect(schemaOf('user')).toEqual('user');
+            expect(schemaOf('user.realm.members')).toEqual('user');
+            // a relation the registry maps to no schema has none.
+            expect(schemaOf('owner')).toBeUndefined();
+            expect(schemaOf('owner.realm')).toBeUndefined();
+        });
+
+        it('reads the root alone without a registry, and starts from a schema object', () => {
+            expect(createSchemaLookup({ schema: 'item' })('')).toEqual('item');
+            expect(createSchemaLookup({ schema: 'item' })('user')).toBeUndefined();
+            expect(createSchemaLookup({ schema: registry.get('realm')!, registry })('members')).toEqual('user');
+        });
+
+        it('carries the schema of the left query through a merge, else of the right one', () => {
+            const left = new Query();
+            const right = new Query();
+
+            stampQuerySchema(right, { schema: 'item', registry });
+
+            expect(readQuerySchema(mergeQueries(left, right))).toEqual({ schema: 'item', registry });
+
+            stampQuerySchema(left, { schema: 'user', registry });
+
+            expect(readQuerySchema(mergeQueries(left, right))).toEqual({ schema: 'user', registry });
+            expect(readQuerySchema(mergeQueries(new Query(), new Query()))).toBeUndefined();
         });
     });
 });
