@@ -14,11 +14,15 @@ import type {
 } from '@rapiq/core';
 import {
     AdapterError,
+    ErrorCode,
+    ErrorMessage,
     FieldOperator,
     ITSELF,
+    buildIssue,
     collectConditionFields,
     isObject,
     isPromiseLike,
+    toIssuePath,
 } from '@rapiq/core';
 import type { KeyLoadAppendedKey, KeyResolverRegistry } from '../keys';
 import { ReferenceIndex, assertKeyLoad, collectPathRecords } from '../keys';
@@ -45,6 +49,29 @@ function pickPath(name: string) : string {
 }
 
 /**
+ * The relation of rows of a load, requested by the request itself: an
+ * include of it (`parameter` `relations`) or a field below it
+ * (`fields`), so `key` names the include or the field
+ * (`featureUnsupported('key-value:relation-selected')`, traced at the
+ * key: the client's to fix, a 400).
+ */
+function refuseRelationSelected(parameter: 'fields' | 'relations', key: string) : AdapterError {
+    const message = ErrorMessage.keyResolverRelationSelected(key);
+
+    return new AdapterError({
+        message,
+        code: ErrorCode.FEATURE_UNSUPPORTED,
+        feature: 'key-value:relation-selected',
+        issues: [buildIssue({
+            code: ErrorCode.FEATURE_UNSUPPORTED,
+            parameter,
+            path: toIssuePath(key),
+            message,
+        })],
+    });
+}
+
+/**
  * Ask each key resolver of a backend nesting relations (prisma,
  * drizzle) for the loads of a record read, by the rules every adapter
  * shares:
@@ -64,7 +91,7 @@ function pickPath(name: string) : string {
  * since the load would replace the caller's selection (a condition
  * would see only the rows of the requested names) and `hydrate` remove
  * it. The refusal of an include or a field the request named carries an
- * issue trace at it (a 400, `AdapterError.keyResolverRelationSelected`);
+ * issue trace at it (a 400);
  * a field condition's and the base's are the server's own (a 500). A
  * load without a relation selects none. A load requiring a column that
  * is no field of its records is refused (`key-load:requires`), one
@@ -127,13 +154,13 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
         const include = relationPaths.find((item) => covers(target, item));
 
         if (typeof include !== 'undefined') {
-            throw AdapterError.keyResolverRelationSelected('relations', include);
+            throw refuseRelationSelected('relations', include);
         }
 
         const field = fields.find((item) => item.operator !== FieldOperator.EXCLUDE && covers(target, item.name));
 
         if (field) {
-            throw AdapterError.keyResolverRelationSelected('fields', field.name);
+            throw refuseRelationSelected('fields', field.name);
         }
 
         const operand = operands.some((item) => covers(target, item));

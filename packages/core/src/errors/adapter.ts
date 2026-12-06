@@ -185,24 +185,6 @@ export class AdapterError extends BaseError {
     }
 
     /**
-     * The relation a key resolver loads its keys from, requested by the
-     * request itself: an include of it (`parameter` `relations`) or a
-     * field below it (`fields`), so `key` names the include or the field
-     * (`featureUnsupported('key-value:relation-selected')`). The load
-     * would replace the selection, and the adapter removes the relation
-     * after mounting. Traced at the key, like
-     * {@link keyResolverUnsupported}.
-     */
-    static keyResolverRelationSelected(parameter: 'fields' | 'relations', key: string) {
-        return new this(buildKeyRefusal(
-            'key-value:relation-selected',
-            parameter,
-            key,
-            ErrorMessage.keyResolverRelationSelected(key),
-        ));
-    }
-
-    /**
      * A capability the adapter lacks (`feature`, a tag such as
      * `sorts:key-resolver`), or a server configuration it refuses;
      * `message` names the cause when the tag alone does not.
