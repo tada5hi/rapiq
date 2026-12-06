@@ -730,10 +730,16 @@ describe('src/key-value (keyRowsResolver)', () => {
         it('should refuse two resolvers of one schema serving one name', () => {
             const overlap = () => keyRowsResolver({ ...flags(), keys: ['locale'] });
 
-            expectFeature(() => compileQuery(new Query(), { keyResolvers: { member: [keyRowsResolver(settings()), overlap()] } }), 'key-value:overlap');
+            expectFeature(() => compileQuery(new Query(), {
+                keyResolvers: { member: [keyRowsResolver(settings()), overlap()] },
+                schema: 'ticket',
+            }), 'key-value:overlap');
 
             // one name of two schemas is no overlap.
-            expect(() => compileQuery(new Query(), { keyResolvers: { ticket: [keyRowsResolver(settings())], member: [overlap()] } })).not.toThrow();
+            expect(() => compileQuery(new Query(), {
+                keyResolvers: { ticket: [keyRowsResolver(settings())], member: [overlap()] },
+                schema: 'ticket',
+            })).not.toThrow();
         });
 
         it('should refuse a declaration with both or neither of keys and prefix', () => {

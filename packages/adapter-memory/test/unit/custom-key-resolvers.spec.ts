@@ -333,32 +333,18 @@ describe('custom key resolvers (memory)', () => {
             .toThrow(expect.objectContaining({ feature: 'key-load:reference' }));
     });
 
-    it('refuses a key of a query without schema information, and serves it with the schema options', () => {
+    it('binds a read to the schema of its query, refusing one with resolvers but no schema', () => {
         const keyResolvers = createKeyResolvers(createWeatherService());
         const records = buildCustomKeyResolverRecords('items');
         const query = defineQuery({ fields: ['id', 'user.contact'] });
 
-        // a server configuration fault: no issue trace.
-        expect(() => applyQuery(query, records, { keyResolvers }))
+        // a server configuration fault, whatever the read names: no
+        // issue trace.
+        expect(() => applyQuery(defineQuery({ fields: ['id'] }), records, { keyResolvers }))
             .toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
-
         expect(applyQuery(query, records, { keyResolvers, ...createCustomKeyResolverSchema('items') }).data[0])
             .toEqual({ id: 1, user: { contact: contactOf('1@example.com') } });
-    });
-
-    it('serves no resolved key on a relation without a schema', () => {
-        const { registry } = createCustomKeyResolverSchema('items');
-        const records = buildCustomKeyResolverRecords('items');
-
-        registry.drop('user');
-
-        const { data } = applyQuery(defineQuery({ fields: ['id', 'user.contact'] }), records, {
-            keyResolvers: createKeyResolvers(createWeatherService()),
-            schema: 'item',
-            registry,
-        });
-
-        // `user.contact` reads as a property of the user, which it has not.
-        expect(data[0]).toEqual({ id: 1, user: {} });
+        // an empty map registers no resolver: a property of the user.
+        expect(applyQuery(query, records, { keyResolvers: {} }).data[0]).toEqual({ id: 1, user: {} });
     });
 });

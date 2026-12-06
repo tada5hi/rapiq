@@ -25,7 +25,7 @@ import {
     toDate,
 } from '@rapiq/core';
 import { resolvePath } from '../helpers';
-import { createKeyResolverRegistry, readSchemaLookup } from '../keys';
+import { createKeyResolverRegistry } from '../keys';
 import type { ApplyOutput, QueryVisitorOptions  } from '../types';
 import { FiltersVisitor, PaginationVisitor, SortsVisitor } from '../parameter';
 import { compileStrict } from '../parameter/filters/strict';
@@ -168,11 +168,14 @@ export function compileGroupedQuery(
 ) : (data: unknown[]) => ApplyOutput<ObjectLiteral> {
     assertGroupedQuery(query);
 
-    const keyResolverRegistry = createKeyResolverRegistry(options.keyResolvers, compileStrict, readSchemaLookup(query, options));
+    const keyResolverRegistry = createKeyResolverRegistry({
+        query,
+        resolvers: options.keyResolvers,
+        schema: options.schema,
+        registry: options.registry,
+    }, compileStrict);
 
     if (keyResolverRegistry) {
-        keyResolverRegistry.validate();
-
         // a claimed key is no property of the records: refused as a
         // group or a measure. The sorts of a grouped read name its
         // output, and a grouped read hydrates no relation.

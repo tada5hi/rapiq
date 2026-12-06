@@ -5,13 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoadPlanItem, PathKey } from '@rapiq/adapter-kit';
+import type { KeyLoadPlanItem } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
     ReferenceIndex,
     assertKeyLoad,
     collectPathRecords,
-    createKeySchemaLookup,
 } from '@rapiq/adapter-kit';
 import type {
     ICondition,
@@ -22,6 +21,7 @@ import type {
     KeyResolverMap,
     MaybeAsync,
     ObjectLiteral,
+    PathKey,
     SchemaRegistry,
 } from '@rapiq/core';
 import {
@@ -44,12 +44,12 @@ import type {
 type MemoryKeyLoadItem = KeyLoadPlanItem<MemoryKeyLoad, MemoryKeyResolver>;
 
 /**
- * The key resolvers of a compiled query or filter, by the schema whose
- * records they serve, reading the schema of each relation path through
- * `schemaOf` (none: the query carries no schema information). Memory
- * knows no relations ahead: every dotted head of a key may be a relation
- * path, so a key reads at the path whose schema's resolvers claim it.
- * Undefined without resolvers.
+ * The key resolvers of a compiled query or filter (`resolvers`, by the
+ * schema whose records they serve), bound to the schema of `query`'s
+ * records, else to the `schema` and `registry` options
+ * (`KeyResolverRegistry.forRead`). Memory knows no relations ahead: every
+ * dotted head of a key may be a relation path, so a key reads at the
+ * path whose schema's resolvers claim it. Undefined without resolvers.
  *
  * `evaluate(fn)` runs one evaluation (an `apply()` of a page of
  * records): what a resolver memoizes through its context (`memo`, an
@@ -60,16 +60,14 @@ type MemoryKeyLoadItem = KeyLoadPlanItem<MemoryKeyLoad, MemoryKeyResolver>;
  * @internal
  */
 export function createKeyResolverRegistry(
-    resolvers: KeyResolverMap<MemoryKeyResolver> | undefined,
+    input: {
+        query?: IQuery,
+        resolvers?: KeyResolverMap<MemoryKeyResolver>,
+        schema?: string,
+        registry?: SchemaRegistry,
+    },
     compile: (condition: ICondition) => Predicate,
-    schemaOf: ((path: string) => string | undefined) | undefined,
 ) : MemoryKeyRegistry | undefined {
-    const empty = !resolvers || Object.values(resolvers).every((items) => items.length === 0);
-
-    if (empty) {
-        return undefined;
-    }
-
     let session : Map<object, unknown> | undefined;
 
     const memo = <T>(token: object, build: () => T) : T => {
@@ -84,15 +82,18 @@ export function createKeyResolverRegistry(
         return session.get(token) as T;
     };
 
-    const keyResolverRegistry = new KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>(resolvers, {
+    const keyResolverRegistry = new KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>({}, {
         context: (path) => ({
-            compile, 
-            memo, 
-            path, 
+            compile,
+            memo,
+            path,
         }),
         isRelationPath: () => true,
-        ...(schemaOf ? { schemaOf } : {}),
-    });
+    }).forRead(input);
+
+    if (!keyResolverRegistry) {
+        return undefined;
+    }
 
     return Object.assign(keyResolverRegistry, {
         evaluate: <R>(fn: () => R) : R => {
@@ -109,23 +110,6 @@ export function createKeyResolverRegistry(
             }
         },
     });
-}
-
-/**
- * The schema lookup of a read: the schema `query` was parsed against,
- * else the one `options` names for a query built by hand; undefined
- * without either.
- *
- * @internal
- */
-export function readSchemaLookup(
-    query: IQuery | undefined,
-    options: { schema?: string, registry?: SchemaRegistry },
-) : ((path: string) => string | undefined) | undefined {
-    return createKeySchemaLookup(query, options.schema ? {
-        schema: options.schema,
-        ...(options.registry ? { registry: options.registry } : {}),
-    } : undefined);
 }
 
 /**
