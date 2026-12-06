@@ -97,19 +97,20 @@ export interface IMetadata {
      * The table a relation path targets, or the root table for no (or
      * an empty) path; `undefined` when the path is no relation.
      *
-     * Required with key resolvers (`keyRelationResolver()` serves the
-     * records of its table through it, at the root and at every relation
-     * path reaching it): an adapter with `keyResolvers` and a metadata
-     * lacking it is refused (`key-resolver:metadata`).
+     * Required with key resolvers (the adapter reads the table of the
+     * records at a relation path through it): an adapter with key
+     * resolvers and a metadata lacking it is refused
+     * (`key-resolver:metadata`).
      */
     getTable?(path?: string): string | undefined;
 
     /**
      * Whether `table` has a column or relation called `name`.
      *
-     * Required with key resolvers, like `getTable`: a key resolver serving
-     * a name, or a prefix, its table has a column or relation of is
-     * refused (`key-value:overlap`).
+     * Required with key resolvers, like `getTable`: a key resolver
+     * claiming a name, or a name below one, the table of its records
+     * has a column or relation of is refused when the key is read
+     * (`key-resolver:overlap`).
      */
     hasField?(table: string, name: string): boolean;
 

@@ -5,13 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyResolverMap } from '@rapiq/core';
 import type { DrizzleKeyResolver } from '../keys';
 
 export type AssertSchemaMatchesTableOptions = {
     /**
-     * The key resolvers of the adapter: the keys the key relation
-     * resolvers of the table serve are accepted. One global list serves
-     * every schema; resolvers of other tables are ignored.
+     * The key resolvers of the adapter by schema name
+     * (`defineKeyResolvers()`): the keys the key relation resolvers
+     * registered under the schema's name serve are accepted.
      */
-    keyResolvers?: DrizzleKeyResolver[],
+    keyResolvers?: KeyResolverMap<DrizzleKeyResolver>,
 };

@@ -5,7 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ScopedKey } from '@rapiq/core';
+import type { PathKey } from '@rapiq/adapter-kit';
+import type { KeyResolverMap, SchemaRegistry } from '@rapiq/core';
 import type { DrizzleKeyHydrator, DrizzleKeyResolver } from '../keys';
 import type { IMetadata } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
@@ -97,13 +98,26 @@ export type DrizzleAdapterOptions = {
 
     /**
      * Key resolvers serving keys that are no columns of the table
-     * (`keyRelationResolver()`): a filter on a claimed key renders as its
+     * (`keyRelationResolver()`), by the name of the schema whose records
+     * they serve (`defineKeyResolvers()`), on every record of that schema
+     * a query reaches: a filter on a claimed key renders as its
      * resolver's fragment, a requested one is loaded with the records and
      * mounted by `hydrate()`. A claimed key is refused as a sort and as an
-     * operand of a field's condition. One list serves every adapter: a
-     * resolver whose table a query never reaches is ignored.
+     * operand of a field's condition.
      */
-    keyResolvers?: DrizzleKeyResolver[],
+    keyResolvers?: KeyResolverMap<DrizzleKeyResolver>,
+
+    /**
+     * The name of the schema of the table's records and the registry the
+     * schemas of its relations resolve through, for a query built by
+     * hand: a parsed query carries the schema it was parsed against
+     * (`readQuerySchema()`). Without either, no key resolver serves a key
+     * and a key one of them would claim is refused
+     * (`featureUnsupported('key-resolver:schema')`).
+     */
+    schema?: string,
+
+    registry?: SchemaRegistry,
 };
 
 // -----------------------------------------------------------
@@ -121,6 +135,12 @@ export type ExecuteOptions<CONFIG extends FindManyConfig = FindManyConfig> = {
      * Per-call override of the adapter-level `caseSensitive` option.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key resolvers of this read by the name of the schema whose records
+     * they serve, added after the adapter's own (`keyResolvers`).
+     */
+    keyResolvers?: KeyResolverMap<DrizzleKeyResolver>,
 };
 
 export type DrizzleAdapterOutput<CONFIG extends FindManyConfig = FindManyConfig> = {
@@ -213,13 +233,13 @@ export type SelectionNode = {
 };
 
 /**
- * A key load of a level: `scope` the level (`''` = the root), the
+ * A key load of a level: `path` the level (`''` = the root), the
  * relation of rows it loads with `args` (`{ where }`, `true` for every
  * row), and the columns of the level it reads: its `reference` and the
  * columns it `requires`. Not part of the package's exports.
  */
 export type SelectionKeyLoad = {
-    scope: string,
+    path: string,
     relation?: string,
     args?: Record<string, any> | true,
     reference?: string | string[],
@@ -232,21 +252,21 @@ export type SelectionKeyLoad = {
  */
 export type SelectionKeys = {
     /**
-     * The scoped key a resolver claims a field name as, undefined for a
-     * column.
+     * The level and the key relative to it a resolver claims a field
+     * name as, undefined for a column.
      */
-    claimed: (name: string) => ScopedKey | undefined,
+    claimed: (name: string) => PathKey | undefined,
     loads: SelectionKeyLoad[],
     /**
-     * A column of the level `scope` selected only because a load
+     * A column of the level `path` selected only because a load
      * reads it (its reference, a column it requires), or as the primary key of a level the loads leave
      * without a column: `hydrate` drops it after mounting.
      */
-    append?: (scope: string, key: string) => void,
+    append?: (path: string, key: string) => void,
     /**
-     * The primary key columns of the records of the level `scope`.
+     * The primary key columns of the records of the level `path`.
      */
-    primaryKey: (scope: string) => string[],
+    primaryKey: (path: string) => string[],
 };
 
 export type Selection = {
