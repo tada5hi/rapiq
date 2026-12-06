@@ -160,14 +160,11 @@ export class UsersController {
 
         // adapter & builder are per-request; the config object is shared
         const adapter = new TypeormAdapter({ ...adapterConfig, queryBuilder });
-        const { pagination } = adapter.execute(query);
 
-        const [data, total] = await queryBuilder.getManyAndCount();
+        const [data, total] = await adapter.findManyAndCount(query);
+        const { limit, offset } = query.pagination;
 
-        return {
-            data,
-            meta: { total, limit: pagination.limit, offset: pagination.offset },
-        };
+        return { data, meta: { total, limit, offset } };
     }
 }
 ```
@@ -176,29 +173,27 @@ export class UsersController {
 // src/users/users.controller.ts
 import { Controller, Get } from '@nestjs/common';
 import type { IQuery } from '@rapiq/core';
+import { PrismaAdapter } from '@rapiq/adapter-prisma';
 import { RapiqQuery } from '../rapiq/query.decorator';
 import { PrismaService } from '../prisma.service';
-// the stateless PrismaAdapter with its metadata, defined as in chapter 4
-import { userAdapter } from './user.adapter';
+// the metadata and provider options, defined as in chapter 4
+import { userAdapterOptions } from './user.adapter';
 
 @Controller('users')
 export class UsersController {
-    constructor(private readonly prisma: PrismaService) {}
+    private readonly adapter: PrismaAdapter;
+
+    constructor(prisma: PrismaService) {
+        // stateless: one instance, bound to the injected client's model
+        this.adapter = new PrismaAdapter({ ...userAdapterOptions, model: prisma.user });
+    }
 
     @Get()
     async getMany(@RapiqQuery('user') query: IQuery) {
-        const { args, pagination } = userAdapter.execute(query);
+        const [data, total] = await this.adapter.findManyAndCount(query);
+        const { limit, offset } = query.pagination;
 
-        const [data, total] = await Promise.all([
-            this.prisma.user.findMany(args),
-            // filters, but never the page window: the pre-pagination total
-            this.prisma.user.count({ where: args.where }),
-        ]);
-
-        return {
-            data,
-            meta: { total, limit: pagination.limit, offset: pagination.offset },
-        };
+        return { data, meta: { total, limit, offset } };
     }
 }
 ```
@@ -207,41 +202,34 @@ export class UsersController {
 // src/users/users.controller.ts
 import { Controller, Get, Inject } from '@nestjs/common';
 import type { IQuery } from '@rapiq/core';
+import { DrizzleAdapter } from '@rapiq/adapter-drizzle';
 import { RapiqQuery } from '../rapiq/query.decorator';
 import { DATABASE, type Database } from '../database';
-// the stateless DrizzleAdapter with its metadata, defined as in chapter 4
-import { userAdapter } from './user.adapter';
+// the metadata and provider options, defined as in chapter 4
+import { userAdapterOptions } from './user.adapter';
 
 @Controller('users')
 export class UsersController {
-    constructor(@Inject(DATABASE) private readonly db: Database) {}
+    private readonly adapter: DrizzleAdapter;
+
+    constructor(@Inject(DATABASE) db: Database) {
+        // stateless: one instance, bound to the injected database's table
+        this.adapter = new DrizzleAdapter({ ...userAdapterOptions, model: db.query.users });
+    }
 
     @Get()
     async getMany(@RapiqQuery('user') query: IQuery) {
-        const { config, pagination } = userAdapter.execute(query);
+        const [data, total] = await this.adapter.findManyAndCount(query);
+        const { limit, offset } = query.pagination;
 
-        const data = await this.db.query.users.findMany(config);
-
-        // an unsatisfiable filter surfaces as `limit: 0`, see chapter 4
-        const impossible = config.limit === 0 && pagination.limit !== 0;
-        const total = impossible ?
-            0 :
-            (await this.db.query.users.findMany({
-                where: config.where,
-                columns: { id: true },
-            })).length;
-
-        return {
-            data,
-            meta: { total, limit: pagination.limit, offset: pagination.offset },
-        };
+        return { data, meta: { total, limit, offset } };
     }
 }
 ```
 
 :::
 
-TypeORM's adapter wraps a per-request query builder, so it is constructed inside the handler. The Prisma and Drizzle adapters are stateless serializers: build one per model in a small module (`user.adapter.ts`) with the `metadata` and `provider` options from [Swapping the Backend](/guide/recipes/prisma-drizzle) and share it. `PrismaService` and the `DATABASE` token stand for however your application provides its Prisma client or Drizzle database.
+TypeORM's adapter wraps a per-request query builder, so it is constructed inside the handler. The Prisma and Drizzle adapters are stateless: keep their `metadata` and `provider` options from [Swapping the Backend](/guide/recipes/prisma-drizzle) in a small module (`user.adapter.ts`) and bind one instance to the injected client when the controller is built. On every backend `findManyAndCount` is the whole read: it fetches the page and the total, loads the keys of the [key resolvers](/guide/key-resolvers) and applies the [field conditions](/guide/fields#row-scoped-fields). `PrismaService` and the `DATABASE` token stand for however your application provides its Prisma client or Drizzle database.
 
 The registry and the codec are plain module constants, as in chapter 3. They hold no per-request state, so there is nothing to gain from making them Nest providers; wrap them in one only if you want to swap them in tests.
 

@@ -25,15 +25,15 @@ Then add the backend that executes queries against your data:
 ::: code-group
 
 ```sh [TypeORM]
-npm install @rapiq/adapter-sql @rapiq/adapter-typeorm
+npm install @rapiq/adapter-sql @rapiq/adapter-memory @rapiq/adapter-typeorm
 ```
 
 ```sh [Prisma]
-npm install @rapiq/adapter-prisma
+npm install @rapiq/adapter-memory @rapiq/adapter-prisma
 ```
 
 ```sh [Drizzle]
-npm install @rapiq/adapter-drizzle
+npm install @rapiq/adapter-memory @rapiq/adapter-drizzle
 ```
 
 ```sh [Raw SQL]
@@ -45,6 +45,8 @@ npm install @rapiq/adapter-memory
 ```
 
 :::
+
+The TypeORM, Prisma and Drizzle adapters apply [field conditions](/guide/fields#row-scoped-fields) after the fetch with `@rapiq/adapter-memory`, a required peer of each.
 
 ## Optional packages
 

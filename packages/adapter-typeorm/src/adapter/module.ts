@@ -5,14 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery } from '@rapiq/core';
+import type { IQuery, ObjectLiteral } from '@rapiq/core';
 import {
     AdapterError,
     assertGroupedQuery,
     assertKeyUsage,
+    hasFieldConditions,
     isGroupedQuery,
 } from '@rapiq/core';
-import { KeyLoadSet, KeyResolverRegistry } from '@rapiq/adapter-kit';
+import { KeyLoadSet, KeyResolverRegistry, removeScopedKeys } from '@rapiq/adapter-kit';
+import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
@@ -179,6 +181,69 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
             },
             hydrate: this.buildHydrate(),
         };
+    }
+
+    /**
+     * Read the entities `query` selects in one step: `execute()` on the
+     * bound query builder, `getMany()`, `hydrate()` and the post-fetch
+     * pass of the field conditions (`applyFieldConditions` of
+     * `@rapiq/adapter-memory`), which hides the values a field condition
+     * or a name suffix condition denies. A grouped query is refused like
+     * by `execute()`; run it through `executeGrouped()`.
+     *
+     * Use `execute()` for a fetch of your own (raw rows, a stream, more
+     * conditions on the builder); `hydrate()` and the post-fetch pass
+     * are then yours to run.
+     */
+    async findMany<T extends ObjectLiteral = ObjectLiteral>(
+        query: IQuery,
+        options: ExecuteOptions = {},
+    ) : Promise<T[]> {
+        const output = this.execute(query, options);
+        const entities = await this.queryBuilder.getMany();
+
+        return this.complete<T>(query, entities, output, options);
+    }
+
+    /**
+     * {@link findMany} plus the number of entities matching the query's
+     * filters (and the builder's own conditions) BEFORE pagination: the
+     * total a response meta block reports. Runs `getManyAndCount()`.
+     */
+    async findManyAndCount<T extends ObjectLiteral = ObjectLiteral>(
+        query: IQuery,
+        options: ExecuteOptions = {},
+    ) : Promise<[T[], number]> {
+        const output = this.execute(query, options);
+        const [entities, total] = await this.queryBuilder.getManyAndCount();
+
+        return [await this.complete<T>(query, entities, output, options), total];
+    }
+
+    /**
+     * Mount the keys of the key resolvers, hide what the field conditions
+     * deny, then remove the columns selected only as their operands.
+     *
+     * @internal
+     */
+    protected async complete<T extends ObjectLiteral>(
+        query: IQuery,
+        entities: T[],
+        output: TypeormAdapterOutput,
+        options: ExecuteOptions,
+    ) : Promise<T[]> {
+        await output.hydrate(entities);
+
+        if (!hasFieldConditions(query.fields)) {
+            return entities;
+        }
+
+        const records = applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
+
+        // the builder still holds the joins and the select of this read
+        removeScopedKeys(records, this.fields.getOperandKeys());
+
+        return records;
     }
 
     /**

@@ -9,10 +9,14 @@ import type { Condition, Filter, Filters } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    Field,
+    Fields,
     FilterCompoundOperator,
     Filters as FiltersNode,
     Pagination,
     Query,
+    Relation,
+    Relations,
     Sort,
     SortDirection,
     Sorts,
@@ -269,14 +273,74 @@ describe('engine parity (prisma vs memory)', () => {
         });
 
         // the rows-plus-total composition a list endpoint runs
-        const [data, total] = await Promise.all([
-            bound.findMany(request),
-            bound.count(request),
-        ]);
+        const [data, total] = await bound.findManyAndCount(request);
 
         // ages: 18, 60, 33, 21 -> matched ids [2, 3, 4], page of 2
         expect(data.map((row: any) => row.id)).toEqual([2, 3]);
         expect(total).toEqual(3);
+    });
+
+    it('should hide the values a field condition denies when running', async () => {
+        const bound = new PrismaAdapter({
+            model: database.client.user,
+            metadata: defineMetadata(datamodel, 'User'),
+        });
+
+        // `email` is visible on the rows where `age` is 60 only; the
+        // sparse fieldset does not select `age`, the operand is forced.
+        const rows = await bound.findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, eq('age', 60)),
+            ]),
+            sorts: new Sorts([new Sort('id', SortDirection.ASC)]),
+            pagination: new Pagination(2, 0),
+        }));
+
+        // `age` was selected only for the condition
+        expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'ashton.nel@gmail.com' }]);
+    });
+
+    it('should remove a relation selected only for a condition when running', async () => {
+        const bound = new PrismaAdapter({
+            model: database.client.user,
+            metadata: defineMetadata(datamodel, 'User'),
+        });
+
+        const rows = await bound.findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, eq('realm.name', 'master')),
+            ]),
+            sorts: new Sorts([new Sort('id', SortDirection.ASC)]),
+            pagination: new Pagination(2, 0),
+        }));
+
+        expect(rows).toEqual([{ id: 1, email: 'caleb.barrows@gmail.com' }, { id: 2 }]);
+    });
+
+    it('should remove an operand column of an included relation when running', async () => {
+        const bound = new PrismaAdapter({
+            model: database.client.user,
+            metadata: defineMetadata(datamodel, 'User'),
+        });
+
+        const rows = await bound.findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('realm.id'),
+                new Field('email', undefined, eq('realm.name', 'master')),
+            ]),
+            relations: new Relations([new Relation('realm')]),
+            sorts: new Sorts([new Sort('id', SortDirection.ASC)]),
+            pagination: new Pagination(1, 0),
+        }));
+
+        expect(rows).toEqual([{
+            id: 1, 
+            email: 'caleb.barrows@gmail.com', 
+            realm: { id: 1 }, 
+        }]);
     });
 
     it('should conjoin a baseline where when running', async () => {

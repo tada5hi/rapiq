@@ -29,7 +29,11 @@ export abstract class FieldsBaseAdapter<
      *
      * e.g. ['name', 'project.id']
      */
-    protected value : { name: string, operator?: `${FieldOperator}` }[];
+    protected value : {
+        name: string, 
+        operator?: `${FieldOperator}`, 
+        operand?: boolean 
+    }[];
 
     /**
      * Requested keys a key resolver claims, kept with their operator and
@@ -309,9 +313,14 @@ export abstract class FieldsBaseAdapter<
             // sparse selection (#847): excluded fields select nothing, and
             // condition operands (#830) are fetch plumbing, not a projection.
             projected: operator !== FieldOperator.EXCLUDE && !options.operand,
+            operand: options.operand,
         });
 
-        this.value.push({ name, operator });
+        this.value.push({
+            name,
+            operator,
+            ...(options.operand ? { operand: true } : {}),
+        });
     }
 
     /**
@@ -333,7 +342,7 @@ export abstract class FieldsBaseAdapter<
         return output;
     }
 
-    buildField(input: string, options: { projected?: boolean } = {}) {
+    buildField(input: string, options: { projected?: boolean, operand?: boolean } = {}) {
         const rootAlias = this.rootAlias();
 
         const output = parseField(
@@ -344,7 +353,7 @@ export abstract class FieldsBaseAdapter<
         );
 
         if (output.relation) {
-            this.relations.add(output.relation, { projected: options.projected });
+            this.relations.add(output.relation, { projected: options.projected, operand: options.operand });
         }
 
         if (output.prefix) {

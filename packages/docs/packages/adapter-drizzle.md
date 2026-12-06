@@ -3,8 +3,10 @@
 Serializes a parsed [`Query`](/guide/query-ast) into a **Drizzle relational query config**: filters become `where`, fields become `columns`, relations become `with`, sorts become `orderBy` and pagination becomes `limit`/`offset`.
 
 ```sh
-npm install @rapiq/core @rapiq/adapter-drizzle
+npm install @rapiq/core @rapiq/adapter-memory @rapiq/adapter-drizzle
 ```
+
+`@rapiq/adapter-memory` is a required peer: the runners apply [field conditions](/guide/fields#row-scoped-fields) with it.
 
 The adapter targets the object-based relational queries v2 API of **drizzle-orm v1**. Like the Prisma adapter there is nothing to mutate: it is a pure serializer that returns a plain object. `drizzle-orm` is neither a runtime nor a peer dependency of this package; it is a devDependency only, because the test suite runs the emitted configs through a real engine.
 
@@ -16,16 +18,45 @@ import { DrizzleAdapter, defineMetadata } from '@rapiq/adapter-drizzle';
 const adapter = new DrizzleAdapter({
     provider: 'pg',
     metadata: defineMetadata(datamodel, 'users'),
+    model: db.query.users,
 });
 
-const { config, pagination } = adapter.execute(query);
-
-const users = await db.query.users.findMany(config);
+const [users, total] = await adapter.findManyAndCount(query);
 ```
 
-`provider` names the dialect the config will execute against (see [Case sensitivity](#case-sensitivity)); `metadata` supplies the table facts the serializer needs (see [Table metadata](#table-metadata)). `pagination` echoes the limit/offset actually applied, e.g. for a response `meta` block.
+`provider` names the dialect the config will execute against (see [Case sensitivity](#case-sensitivity)); `metadata` supplies the table facts the serializer needs (see [Table metadata](#table-metadata)); `model`, the relational query of the table (the counterpart of the prisma adapter's model delegate), binds the runners (see [Running the query](#running-the-query)).
+
+For a call of your own, `execute(query)` returns the config, the applied pagination and `hydrate`, and needs no `model` binding:
+
+```typescript
+const { config, pagination, hydrate } = adapter.execute(query);
+
+const users = await db.query.users.findMany(config);
+await hydrate(users); // a no-op without key resolvers
+```
+
+`pagination` echoes the limit/offset actually applied, e.g. for a response `meta` block (with the runners, `query.pagination` holds the same values).
 
 Because the adapter produces a value instead of writing into a builder, it is **stateless**: construct one instance per table and share it across requests. To combine several queries, compose them *before* serializing with [`mergeQueries`](/guide/merging-queries) or `query.filters.and(...)`; the adapter deliberately has no accumulation API. `buildDrizzleConfig(query, options)` is the one-shot convenience form.
+
+## Running the query
+
+An adapter bound to a table query runs what it serializes:
+
+```typescript
+const rows = await adapter.findMany(query);
+const [page, total] = await adapter.findManyAndCount(query);
+```
+
+`findMany` passes the config to `findMany` of the bound table query, mounts the keys of the [key resolvers](#key-resolvers) onto the records, then hides the values a [field condition](/guide/schemas#condition-verdicts) denies and the keys the name suffix condition of a [whole-prefix read](/guide/fields#wildcards) denies, through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory). The runners return what the fieldset selects: a column or relation selected only because a condition reads it is removed after the pass. After `execute()` and your own fetch, those operands stay on the records.
+
+The relational queries have no count, so `findManyAndCount` counts with a second `findMany` of the same `where` (the baseline's included) that selects no column and a single `count(*)` extra, built with the `sql` tag drizzle passes to an extra; one row comes back however many records match, and the package still imports nothing from drizzle. The total ignores the page window and, for an [unsatisfiable filter](#parameter-mapping), is 0 without a query. The two calls are separate statements: bind the adapter to a transaction's `tx.query.users` when the page and the total must come from one snapshot.
+
+The binding is typed structurally (`DrizzleTableQuery`: an object with `findMany`). An adapter constructed without it rejects the runners with a typed `AdapterError` (`FEATURE_UNSUPPORTED`); `execute()` works either way.
+
+::: warning
+After `execute()` and a `findMany(config)` of your own, the field conditions are yours to apply: run the records through `applyFieldConditions(query.fields, records)` whenever `hasFieldConditions(query)` is true, or the hidden values ship unredacted.
+:::
 
 ## Table metadata
 
@@ -88,7 +119,7 @@ Plain keys must be columns of the table, dotted keys must be headed by one of it
 
 Unlike Prisma's `select`/`include`, drizzle keeps scalar selection (`columns`) and relation hydration (`with`) in separate keys that compose at every level. An explicitly included relation without direct picks is hydrated whole; a per-relation fieldset (direct `relation.field` picks) narrows it to exactly those columns, matching the projection contract of [@rapiq/adapter-memory](/packages/adapter-memory) ([#847](https://github.com/tada5hi/rapiq/issues/847)). Picks belonging to a deeper relation never narrow the traversed prefix, and a level reached only to project deeper emits `columns: {}` (no scalars of its own).
 
-Every column a [field condition](/guide/schemas#condition-verdicts) reads is force-projected into `columns` (the conditions themselves are enforced post-fetch via `@rapiq/adapter-memory`'s `applyFieldConditions`, exactly as with the SQL backends). Those operand entries never narrow an include: behind a pick-free whole relation the hydration covers them anyway. The name suffix condition of a [whole-prefix read](/guide/fields#wildcards), which hides some keys below the prefix, is enforced by the same post-fetch pass: run `applyFieldConditions` whenever `hasFieldConditions(query)` is true.
+Every column a [field condition](/guide/schemas#condition-verdicts) reads is force-projected into `columns` (the conditions themselves are enforced post-fetch via `@rapiq/adapter-memory`'s `applyFieldConditions`, exactly as with the SQL backends). Those operand entries never narrow an include: behind a pick-free whole relation the hydration covers them anyway. The name suffix condition of a [whole-prefix read](/guide/fields#wildcards), which hides some keys below the prefix, is enforced by the same post-fetch pass: the runners apply it, and after your own fetch run `applyFieldConditions` whenever `hasFieldConditions(query)` is true.
 
 ```typescript
 // fields: ['id', 'realm.name']
@@ -217,11 +248,11 @@ const adapter = new DrizzleAdapter({
     ],
 });
 
-const { config, hydrate } = adapter.execute(query);
-const users = await db.query.users.findMany(config);
-
-await hydrate(users);
+// with `model: db.query.users` bound: loads and mounts the served keys
+const users = await adapter.findMany(query);
 ```
+
+After an `execute()` of your own, call `hydrate(users)` of its output on the records `findMany(config)` returned.
 
 | Option | Meaning |
 |---|---|
@@ -250,7 +281,7 @@ Operators without a drizzle filter equivalent raise a typed `AdapterError` (`FEA
 - `size`: no array-length filter
 - `elemMatch` on a scalar array and the `$this` element marker: only to-many *relations* have addressable elements
 - **ordering by a relation path**: the relational API orders the root by its own columns only; an undocumented nested shape could be silently ignored, and loud beats silent
-- **groups and aggregates**: `execute` refuses a [grouped query](/guide/grouping) with `featureUnsupported('groups')`; the relational query API has no grouping.
+- **groups and aggregates**: `execute`, `findMany` and `findManyAndCount` refuse a [grouped query](/guide/grouping) with `featureUnsupported('groups')`; the relational query API has no grouping.
 
 `exists()` on a to-many relation is constantly true: it asks whether a *value is present*, and a collection is possibly empty, never absent. That matches [@rapiq/adapter-memory](/packages/adapter-memory).
 

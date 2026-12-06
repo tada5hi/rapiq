@@ -33,9 +33,9 @@ This is the **execute** end for [TypeORM](https://typeorm.io): hand it a validat
 
 ## Why
 
-You decoded and validated a request query; now it has to become a real database query **without** losing your own tenant/auth scoping and **without** hand-writing `andWhere` glue for every parameter. That is all this package does, in one `execute(query)` call.
+You decoded and validated a request query; now it has to become a real database query **without** losing your own tenant/auth scoping and **without** hand-writing `andWhere` glue for every parameter. That is all this package does, in one `findManyAndCount(query)` call.
 
-- 🧩 **Drop-in**: bind your `SelectQueryBuilder`, call `execute(query)`, run it. Nothing else to wire.
+- 🧩 **Drop-in**: bind your `SelectQueryBuilder`, call `findMany(query)` or `findManyAndCount(query)`. Nothing else to wire.
 - 🔒 **Injection-safe**: every filter value is bound as a parameter, never string-interpolated.
 - 🤝 **Keeps your predicates**: filters are applied with `andWhere`, so tenant/auth `WHERE`s already on the builder survive untouched.
 - 🔗 **Relations → joins**: `leftJoinAndSelect` (or `inner`), applied idempotently, validated against the entity metadata, with deterministic aliases shared with `@rapiq/adapter-sql`.
@@ -57,8 +57,10 @@ A single `adapter.execute(query)` walks the parsed AST and applies it to your bu
 ## Installation
 
 ```sh
-npm install @rapiq/core @rapiq/adapter-sql @rapiq/adapter-typeorm
+npm install @rapiq/core @rapiq/adapter-sql @rapiq/adapter-memory @rapiq/adapter-typeorm
 ```
+
+`@rapiq/adapter-memory` is a required peer: the runners apply field conditions with it.
 
 ## Usage
 
@@ -74,12 +76,26 @@ const adapter = new TypeormAdapter({
     relations: { joinAndSelect: true },
 });
 
-const { pagination } = adapter.execute(query);
-
-const [entities, total] = await queryBuilder.getManyAndCount();
+const [entities, total] = await adapter.findManyAndCount(query);
 ```
 
-The `queryBuilder` is bound at construction; `adapter.execute(query)` walks the parsed `Query`, collects the state into its sub-adapters, applies it to that builder, and returns the pagination it applied (handy for the response `meta` block).
+The `queryBuilder` is bound at construction. `findMany(query)` and `findManyAndCount(query)` (plus the number of matches before pagination) are the whole read: they apply the query to the builder, fetch, load the keys of the key resolvers and hide the values the field conditions deny, returning what the fieldset selects (a column selected only because a condition reads it is removed). The applied limit and offset for a response `meta` block are `query.pagination`.
+
+For a fetch of your own (raw rows, a stream, more conditions on the builder), `adapter.execute(query)` applies the query without fetching and returns the pagination plus `hydrate`. The remaining steps are then yours:
+
+```typescript
+import { hasFieldConditions } from '@rapiq/core';
+import { applyFieldConditions } from '@rapiq/adapter-memory';
+
+const { hydrate } = adapter.execute(query);
+const entities = await queryBuilder.getMany();
+
+await hydrate(entities); // a no-op without key resolvers
+
+const output = hasFieldConditions(query) ?
+    applyFieldConditions(query.fields, entities) :
+    entities;
+```
 
 Construct the adapter **per request**, like the `SelectQueryBuilder` you hand it: it holds per-call state. The shareable, long-lived part is your config (`relations`, …), spread into the per-request options with the request's builder as `queryBuilder`.
 
@@ -105,14 +121,12 @@ app.get('/users', async (req, res) => {
         // application-owned scoping: preserved, never overwritten
         .where('user.realm_id = :realmId', { realmId: req.realmId });
 
-    const { pagination } = new TypeormAdapter({
+    const [data, total] = await new TypeormAdapter({
         queryBuilder,
         relations: { joinAndSelect: true },
-    }).execute(query);
+    }).findManyAndCount(query);
 
-    const [data, total] = await queryBuilder.getManyAndCount();
-
-    res.json({ data, meta: { total, ...pagination } });
+    res.json({ data, meta: { total, ...query.pagination } });
 });
 ```
 

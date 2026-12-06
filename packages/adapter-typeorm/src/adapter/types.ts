@@ -96,6 +96,8 @@ export type TypeormAdapterOutput = {
      * narrow the load, but hiding the keys failing it is the post-fetch
      * pass, so run `applyFieldConditions` of `@rapiq/adapter-memory`
      * after `hydrate()` whenever `hasFieldConditions(query)`.
+     * `TypeormAdapter.findMany()` and `findManyAndCount()` run both;
+     * call `hydrate()` yourself only for a fetch of your own.
      */
     hydrate: (entities: ObjectLiteral[]) => Promise<void>,
 };

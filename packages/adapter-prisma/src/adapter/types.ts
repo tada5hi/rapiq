@@ -170,7 +170,9 @@ export type PrismaAdapterOutput<ARGS extends Args = Args> = {
      * records `findMany(args)` returned, in place, and remove the
      * relations of rows only loaded for them. A no-op without key
      * resolvers; synchronous unless a resolver mounts asynchronously, so
-     * `await` it.
+     * `await` it. `PrismaAdapter.findMany()` and `findManyAndCount()` run it
+     * and the post-fetch pass of the field conditions; call it yourself
+     * only for a fetch of your own.
      */
     hydrate: PrismaKeyHydrator,
 };

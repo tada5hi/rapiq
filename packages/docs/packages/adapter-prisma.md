@@ -3,8 +3,10 @@
 Serializes a parsed [`Query`](/guide/query-ast) into a **Prisma argument object**: filters become `where`, fields become `select`, relations become `include`, sorts become `orderBy` and pagination becomes `take`/`skip`.
 
 ```sh
-npm install @rapiq/core @rapiq/adapter-prisma
+npm install @rapiq/core @rapiq/adapter-memory @rapiq/adapter-prisma
 ```
+
+`@rapiq/adapter-memory` is a required peer: the runners apply [field conditions](/guide/fields#row-scoped-fields) with it.
 
 Unlike the TypeORM adapter there is nothing to mutate: the adapter is a pure serializer that returns a plain object. `@prisma/client` is neither a runtime nor a peer dependency of this package. It is a devDependency only, because the test suite runs the emitted arguments through a real engine.
 
@@ -19,12 +21,21 @@ const adapter = new PrismaAdapter({
     metadata: defineMetadata(datamodel, 'User'),
 });
 
-const { args, pagination } = adapter.execute(query);
-
-const users = await prisma.user.findMany(args);
+const [users, total] = await adapter.findManyAndCount(query);
 ```
 
-A model delegate binds the model name, the active provider and the runners; `metadata` supplies the model facts the serializer needs (see [Model metadata](#model-metadata) for the shape and why). On Prisma 6 classic builds the datamodel can also be read off the client, so the delegate alone suffices there; Prisma 7 prunes the runtime datamodel, which is why the example passes it explicitly. `pagination` echoes the limit/offset actually applied, e.g. for a response `meta` block.
+A model delegate binds the model name, the active provider and the runners; `metadata` supplies the model facts the serializer needs (see [Model metadata](#model-metadata) for the shape and why). On Prisma 6 classic builds the datamodel can also be read off the client, so the delegate alone suffices there; Prisma 7 prunes the runtime datamodel, which is why the example passes it explicitly. See [running the query](#running-the-query) for what the runners do.
+
+For a call of your own, `execute(query)` returns the serialized arguments, the applied pagination and `hydrate`:
+
+```typescript
+const { args, pagination, hydrate } = adapter.execute(query);
+
+const users = await prisma.user.findMany(args);
+await hydrate(users); // a no-op without key resolvers
+```
+
+`pagination` echoes the limit/offset actually applied, e.g. for a response `meta` block (the runners leave it to `query.pagination`, which holds the same values).
 
 Bind your generated argument type so the call site stays type-checked:
 
@@ -36,19 +47,20 @@ Because the adapter produces a value instead of writing into a builder, it is **
 
 ## Running the query
 
-A model-bound adapter can also run what it serialized, the counterpart of the typeorm adapter applying its state to the bound query builder:
+A model-bound adapter runs what it serializes, the counterpart of the typeorm adapter running on its bound query builder:
 
 ```typescript
 const rows = await adapter.findMany(query);
-const total = await adapter.count(query);
+const [page, total] = await adapter.findManyAndCount(query);
+const count = await adapter.count(query);
 ```
 
-`findMany` also mounts the keys of the [key resolvers](#key-resolvers) onto the rows it returns.
+`findMany` passes the arguments to the model's `findMany`, mounts the keys of the [key resolvers](#key-resolvers) onto the rows, then hides the values a [field condition](/guide/schemas#condition-verdicts) denies and the keys the name suffix condition of a [whole-prefix read](/guide/fields#wildcards) denies, through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory). The runners return what the fieldset selects: a column or relation selected only because a condition reads it is removed after the pass. After `execute()` and your own fetch, those operands stay on the rows.
 
-`count` sees the query's filters (and any baseline `where`) but never the page window: the pre-pagination total a response meta block reports. The two compose however your endpoint needs them; there is deliberately no bundled rows-plus-total call, because it would hide a second query and, without a transaction, could pair mutually inconsistent results. On an adapter constructed with explicit `{ provider, metadata }` the runners reject with a typed error, since there is nothing to run against; `execute()` stays the pure serializer either way.
+`count` sees the query's filters (and any baseline `where`) but never the page window: the pre-pagination total a response meta block reports. `findManyAndCount` serializes once and runs both calls one after the other (prisma advises against parallel queries inside an interactive transaction); they are two statements, so bind the adapter to the model of an interactive transaction (`tx.user`) when the page and the total must come from one snapshot. On an adapter constructed with explicit `{ provider, metadata }` the runners reject with a typed error, since there is nothing to run against; `execute()` stays the pure serializer either way.
 
 ::: warning
-`findMany` refuses (typed) a query whose fields carry a [visibility condition](/guide/schemas#condition-verdicts): those conditions are enforced post-fetch, and returning the delegate's rows raw would ship the hidden values unredacted. Serialize with `execute()` and run the fetched rows through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory) instead. `count` is unaffected: a condition changes column visibility, never the row set. The name suffix condition of a [whole-prefix read](/guide/fields#wildcards), which hides some keys below the prefix, is enforced by the same post-fetch pass, so `findMany` refuses a query carrying one too.
+After `execute()` and a `findMany(args)` of your own, the field conditions are yours to apply: run the rows through `applyFieldConditions(query.fields, rows)` whenever `hasFieldConditions(query)` is true, or the hidden values ship unredacted.
 :::
 
 ## Merging arguments
@@ -325,11 +337,11 @@ const adapter = new PrismaAdapter({
     ],
 });
 
-const { args, hydrate } = adapter.execute(query);
-const users = await prisma.user.findMany(args);
-
-await hydrate(users);
+// loads and mounts the served keys of the page
+const users = await adapter.findMany(query);
 ```
+
+After an `execute()` of your own, call `hydrate(users)` of its output on the rows `findMany(args)` returned.
 
 | Option | Meaning |
 |---|---|
@@ -343,7 +355,7 @@ The keys are served on every record of the `owner` model a query reaches: the ro
 
 A filter on a served key renders as a relation filter on the rows of the record of its scope, the row conditions joined by `AND` (`eq('locale', 'de')` is `settings: { some: { AND: [{ name: 'locale' }, { value: { equals: 'de', mode: 'insensitive' } }] } }`, the resolver's `condition` leading the `AND` when it has one), behind the to-one hops to it and inside the `some` of a to-many relation together with the other conditions on the same element. Supported are `eq`, `ne`, `in`, `nin`, `null` and `not-null`; `not()` renders as `none`, the exact complement, and `null` matches a record without the row and one whose row holds `null`. The value comparison follows the [case policy](#case-sensitivity). Every other operator is refused with `operatorUnsupported`, a claimed key inside an `elemMatch` interior with `featureUnsupported('filters:key-resolver-elem-match')` and a filter on the prefix itself with `filters:key-resolver-prefix`, both with an issue trace at the key (a 400).
 
-A requested key adds the relation of rows to the selection, restricted to the requested names (`where: { name: { in: [...] } }`), by the [rules every adapter shares](/guide/key-resolvers#what-a-record-read-loads); a claimed key narrows its level like a picked field. `hydrate(records)` mounts the values onto the records `findMany(args)` returned, in place, and removes the relation of rows again once every load has mounted; a record it hydrated before is left alone, so a second call mounts nothing twice. A call overlapping one in progress waits for it, and a call failing (a custom resolver's mount throwing or rejecting) leaves its records for the next one. A named read mounts only the exact requested names, so a case variant a case-insensitive database returns for the `in` is not mounted. A whole-prefix read reads every row of the relation: neither its excluded names nor its [name suffix condition](/guide/fields#wildcards) narrow the selection, since a negation under a case-insensitive collation would drop a case variant (`APP.secret` for `not(startsWith($this, 'app.'))`). `hydrate` subtracts the excluded names, and `applyFieldConditions` hides the keys the condition fails, which is why `findMany` refuses such a query. `hydrate` is synchronous unless a custom resolver mounts asynchronously; `await` it.
+A requested key adds the relation of rows to the selection, restricted to the requested names (`where: { name: { in: [...] } }`), by the [rules every adapter shares](/guide/key-resolvers#what-a-record-read-loads); a claimed key narrows its level like a picked field. `hydrate(records)` mounts the values onto the records `findMany(args)` returned, in place, and removes the relation of rows again once every load has mounted; a record it hydrated before is left alone, so a second call mounts nothing twice. A call overlapping one in progress waits for it, and a call failing (a custom resolver's mount throwing or rejecting) leaves its records for the next one. A named read mounts only the exact requested names, so a case variant a case-insensitive database returns for the `in` is not mounted. A whole-prefix read reads every row of the relation: neither its excluded names nor its [name suffix condition](/guide/fields#wildcards) narrow the selection, since a negation under a case-insensitive collation would drop a case variant (`APP.secret` for `not(startsWith($this, 'app.'))`). `hydrate` subtracts the excluded names, and `applyFieldConditions` hides the keys the condition fails; `findMany` runs both. `hydrate` is synchronous unless a custom resolver mounts asynchronously; `await` it.
 
 The relation of rows belongs to the load: a query that selects it itself (an include of it, a field below it, or a field condition reading it) or a `base` that selects it at the level of a load (`select` or `include`) is refused with `featureUnsupported('key-value:relation-selected')`, since the load would replace that selection and `hydrate` remove it. A `base` selecting the relation where no load reads it is left alone.
 
@@ -358,7 +370,7 @@ Operators without a Prisma equivalent raise a typed `AdapterError` (`FEATURE_UNS
 - `size`: no array-length filter
 - the `$this` element marker: the element itself is not addressable
 - **sorting by a to-many relation path**: not expressible in Prisma (only `_count` is). The adapter checks `metadata.isToMany(...)` for every relation segment along a dotted sort name and raises `featureUnsupported('sorts:relation')` before building `orderBy`, instead of emitting the sort as written and letting Prisma reject it with a non-rapiq error; ordering by a to-one relation path is unaffected. This matches the typed refusal [@rapiq/adapter-drizzle](/packages/adapter-drizzle) throws for every relation-path sort.
-- **groups and aggregates**: `execute`, `findMany` and `count` refuse a [grouped query](/guide/grouping) with `featureUnsupported('groups')`. Prisma's `groupBy` cannot bucket a date column; run grouped reads through [@rapiq/adapter-sql](/packages/adapter-sql#grouped-queries) or [@rapiq/adapter-typeorm](/packages/adapter-typeorm#grouped-queries).
+- **groups and aggregates**: `execute`, `findMany`, `findManyAndCount` and `count` refuse a [grouped query](/guide/grouping) with `featureUnsupported('groups')`. Prisma's `groupBy` cannot bucket a date column; run grouped reads through [@rapiq/adapter-sql](/packages/adapter-sql#grouped-queries) or [@rapiq/adapter-typeorm](/packages/adapter-typeorm#grouped-queries).
 
 One further deviation is worth knowing:
 

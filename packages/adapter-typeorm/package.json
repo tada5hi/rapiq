@@ -82,10 +82,5 @@
     "bugs": {
         "url": "https://github.com/Tada5hi/rapiq/issues"
     },
-    "homepage": "https://github.com/Tada5hi/rapiq#readme",
-    "peerDependenciesMeta": {
-        "@rapiq/adapter-memory": {
-            "optional": true
-        }
-    }
+    "homepage": "https://github.com/Tada5hi/rapiq#readme"
 }

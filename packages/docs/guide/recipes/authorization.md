@@ -115,15 +115,24 @@ const userSchema = defineSchema<User, Actor>({
 Three verdicts, three outcomes: `false` drops the field from the query, `true` selects it plainly, a condition selects it *and* hides its value on the rows failing the condition. Note the third argument: `scope.path` is `''` at the query root and `'items.owner'` for the same schema reached through an include, so one policy lookup can answer differently per position.
 
 ::: danger The field condition is applied after the fetch
-A condition restricts the **value of a column, never the row set**: a user whose `email` is hidden is still returned, without that property. `@rapiq/adapter-memory` enforces this while projecting. `@rapiq/adapter-sql` and `@rapiq/adapter-typeorm` **cannot**: a selection must stay a bare `alias.property` for entity hydration, so they project the column for every row and the condition has to be applied to the result:
+A condition restricts the **value of a column, never the row set**: a user whose `email` is hidden is still returned, without that property. `@rapiq/adapter-memory` enforces this while projecting. `@rapiq/adapter-sql` and `@rapiq/adapter-typeorm` **cannot**: a selection must stay a bare `alias.property` for entity hydration, so they project the column for every row and the condition has to be applied to the result. The runners do that:
 
 ```typescript
-import { applyFieldConditions } from '@rapiq/adapter-memory';
-
 const query = await codec.decodeAsync(req.query, {
     schema: 'user',
     context: req.actor,
 });
+
+// fetches, then hides `email` on the rows failing its condition
+const rows = await new TypeormAdapter({ queryBuilder }).findMany(query);
+
+res.json(rows);
+```
+
+After `execute()` and a fetch of your own, the pass is yours:
+
+```typescript
+import { applyFieldConditions } from '@rapiq/adapter-memory';
 
 new TypeormAdapter({ queryBuilder }).execute(query);
 const rows = await queryBuilder.getMany();
@@ -132,9 +141,9 @@ const rows = await queryBuilder.getMany();
 res.json(applyFieldConditions(query.fields, rows));
 ```
 
-The serializer adapters are in the same position. `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` keep the column selected and force-project the columns the condition reads as select-only entries (in drizzle, an operand that addresses a relation hydrates through `with` instead), so the fetched rows carry everything `applyFieldConditions` needs; nothing applies the condition in the database. `PrismaAdapter.findMany()` even refuses a query carrying field conditions with a typed `AdapterError` (`ErrorCode.FEATURE_UNSUPPORTED`) rather than shipping rows unredacted: serialize with `execute()`, run the args yourself, then apply the pass above. The drizzle adapter has no runner at all, so the same post-fetch pass applies to whatever `db.query.<table>.findMany(config)` returns.
+The serializer adapters are in the same position. `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` keep the column selected and force-project the columns the condition reads as select-only entries (in drizzle, an operand that addresses a relation hydrates through `with` instead), so the fetched rows carry everything `applyFieldConditions` needs; nothing applies the condition in the database. Their `findMany()` / `findManyAndCount()` runners (bound to `model: prisma.user` or `model: db.query.users`) apply the pass; after `execute()` and a call of your own, apply it as above.
 
-This is fail-open by construction. If the column must never reach the process at all, reject the field (`return false`) instead of answering with a condition.
+`execute()` followed by your own fetch is fail-open by construction. If the column must never reach the process at all, reject the field (`return false`) instead of answering with a condition.
 :::
 
 ## Guarding: the same query, in memory

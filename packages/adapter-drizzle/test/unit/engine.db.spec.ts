@@ -13,6 +13,7 @@ import type { Condition } from '@rapiq/core';
 import {
     FilterCompoundOperator,
     Filters,
+    Pagination,
     Query,
     eq,
     not,
@@ -204,5 +205,21 @@ suite('engine: postgres parity and case contract', () => {
         const found = await db.query.users.findMany(config);
 
         expect(found.map((record) => record.id)).toEqual([7]);
+    });
+
+    it('should count through the bound table query', async () => {
+        const bound = new DrizzleAdapter(createAdapterOptions({
+            provider: 'pg',
+            model: db.query.users,
+        }));
+        const condition = eq('items.title', 'book');
+
+        const [, total] = await bound.findManyAndCount(new Query({
+            filters: new Filters(FilterCompoundOperator.AND, [condition]),
+            pagination: new Pagination(1),
+        }));
+
+        // pg answers count(*) as a bigint string
+        expect(total).toEqual(memoryIds(condition).length);
     });
 });

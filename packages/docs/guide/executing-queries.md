@@ -12,6 +12,19 @@ A validated `Query` becomes results through an **adapter**. Five ship with rapiq
 
 All five consume the same AST, and they agree on semantics: the records a query selects in memory are the records it selects in the database.
 
+The TypeORM, Prisma and Drizzle adapters each have two runners, `findMany(query)` and `findManyAndCount(query)` (the records plus the number of matches before pagination). A runner is the whole read in one call: it applies the query, fetches, loads the keys of the [key resolvers](/guide/key-resolvers) and hides the values the [field conditions](/guide/fields#row-scoped-fields) deny. Below them, `execute(query)` serializes (or applies) the query and returns `hydrate`, for a fetch of your own: raw rows, a stream, a transaction or more conditions. After such a fetch the last two steps are yours:
+
+```typescript
+import { hasFieldConditions } from '@rapiq/core';
+import { applyFieldConditions } from '@rapiq/adapter-memory';
+
+await hydrate(records); // a no-op without key resolvers
+
+const output = hasFieldConditions(query) ?
+    applyFieldConditions(query.fields, records) :
+    records;
+```
+
 ## TypeORM
 
 The most common server setup: the adapter applies filters as parameterized `WHERE` conditions, relations as joins, fields/sorts/pagination as `select`/`orderBy`/`take`+`skip`:
@@ -26,12 +39,10 @@ const adapter = new TypeormAdapter({
     relations: { joinAndSelect: true },
 });
 
-const { pagination } = adapter.execute(query);
-
-const [entities, total] = await queryBuilder.getManyAndCount();
+const [entities, total] = await adapter.findManyAndCount(query);
 ```
 
-`execute` returns the applied pagination, handy for the response `meta` block. Existing builder state is preserved: rapiq filters are appended with `AND` (under namespaced parameter bindings), and a query without sorts or pagination leaves a caller-owned `ORDER BY`/`take`/`skip` untouched, so tenant or authorization scopes applied before `execute` cannot be erased. Options (join types, the `onJoin` hook, alias conventions) are on the [package page](/packages/adapter-typeorm).
+The runners run on the bound builder (`getMany()` / `getManyAndCount()`); `query.pagination` holds the applied limit and offset for the response `meta` block. Existing builder state is preserved: rapiq filters are appended with `AND` (under namespaced parameter bindings), and a query without sorts or pagination leaves a caller-owned `ORDER BY`/`take`/`skip` untouched, so tenant or authorization scopes applied to the builder before the call cannot be erased. `adapter.execute(query)` applies the query without fetching and returns that pagination plus `hydrate`. Options (join types, the `onJoin` hook, alias conventions) are on the [package page](/packages/adapter-typeorm).
 
 ## Prisma
 
@@ -74,21 +85,12 @@ const adapter = new PrismaAdapter<Prisma.UserFindManyArgs>({
     metadata: defineMetadata(datamodel, 'User'),
 });
 
-const { args, pagination } = adapter.execute(query);
-
-const users = await prisma.user.findMany(args);
-```
-
-The [Prisma and Drizzle recipe](/guide/recipes/prisma-drizzle) shows the same setup in a complete endpoint, and [@rapiq/adapter-prisma](/packages/adapter-prisma) covers what each metadata fact decides.
-
-Because this adapter is model-bound, it can also run the request itself:
-
-```typescript
-const rows = await adapter.findMany(query, {
+const [users, total] = await adapter.findManyAndCount(query, {
     base: { where: { realm_id } },  // an application-owned scope, conjoined
 });
-const total = await adapter.count(query);  // pre-pagination, for the meta block
 ```
+
+The runners need the `model` binding. `adapter.execute(query)` returns the argument object (`args`), the applied pagination and `hydrate` for a `prisma.user.findMany(args)` of your own; `adapter.count(query)` answers the pre-pagination total alone. The [Prisma and Drizzle recipe](/guide/recipes/prisma-drizzle) shows the same setup in a complete endpoint, and [@rapiq/adapter-prisma](/packages/adapter-prisma) covers what each metadata fact decides.
 
 Unlike the builder-bound adapters, one `PrismaAdapter` instance is stateless and safely shared across requests. The [package page](/packages/adapter-prisma) covers the provider presets (`mode: 'insensitive'` support) and how negation is rendered exactly despite Prisma's three-valued `NOT`.
 
@@ -102,14 +104,15 @@ import { DrizzleAdapter, defineMetadata } from '@rapiq/adapter-drizzle';
 const adapter = new DrizzleAdapter({
     provider: 'pg',
     metadata: defineMetadata(datamodel, 'users'),
+    model: db.query.users,  // binds the runners
 });
 
-const { config, pagination } = adapter.execute(query, {
+const [users, total] = await adapter.findManyAndCount(query, {
     base: { where: { realm_id } },  // an application-owned scope, conjoined
 });
-
-const users = await db.query.users.findMany(config);
 ```
+
+Without the `model` binding the adapter only serializes: `adapter.execute(query)` returns the `config` for a `db.query.users.findMany(config)` of your own, the applied pagination and `hydrate`.
 
 One `DrizzleAdapter` instance is stateless and safely shared across requests. The [package page](/packages/adapter-drizzle) covers the dialect presets, the table metadata and how negation is rendered exactly despite SQL's three-valued `NOT`.
 
@@ -166,7 +169,8 @@ SQL and TypeORM adapters accumulate per-call state. Construct them **per request
 const config = { relations: { joinAndSelect: true } };
 
 // per request
-new TypeormAdapter({ ...config, queryBuilder }).execute(query);
+const [entities, total] = await new TypeormAdapter({ ...config, queryBuilder })
+    .findManyAndCount(query);
 ```
 
 The prisma and drizzle serializers, by contrast, are stateless: one shared instance serves every request, as shown above.

@@ -142,6 +142,16 @@ export class RelationsAdapter extends RelationsBaseAdapter {
         return this.selectMode(path) === 'key';
     }
 
+    /**
+     * Whether the join of the relation at `path` selects columns of its
+     * own: a whole subtree or the primary key baseline.
+     *
+     * @internal
+     */
+    hydratesByJoin(path: string) : boolean {
+        return this.selectMode(path) !== 'none';
+    }
+
     protected join(input: string): boolean {
         let relationFullName : string | undefined = input;
         let path : string | undefined;

@@ -3,8 +3,10 @@
 Applies a parsed [`Query`](/guide/query-ast) directly to a TypeORM `SelectQueryBuilder`: filters become parameterized `WHERE` conditions, relations become joins, fields/sorts/pagination map to `select`/`orderBy`/`take`+`skip`.
 
 ```sh
-npm install @rapiq/core @rapiq/adapter-sql @rapiq/adapter-typeorm
+npm install @rapiq/core @rapiq/adapter-sql @rapiq/adapter-memory @rapiq/adapter-typeorm
 ```
+
+`@rapiq/adapter-memory` is a required peer: the runners apply [field conditions](#field-visibility-gates) with it.
 
 ## Usage
 
@@ -18,12 +20,30 @@ const adapter = new TypeormAdapter({
     relations: { joinAndSelect: true },
 });
 
-const { pagination } = adapter.execute(query);
-
-const [entities, total] = await queryBuilder.getManyAndCount();
+const [entities, total] = await adapter.findManyAndCount<User>(query);
 ```
 
-The `queryBuilder` (the builder to write into) is bound at construction; `execute(query)` then walks the parsed `Query`, collects the state into its sub-adapters, and applies it to that builder, returning the applied pagination (e.g. for the response `meta` block).
+The `queryBuilder` (the builder to write into) is bound at construction. `findMany(query)` reads the entities the query selects, `findManyAndCount(query)` the entities plus the number of matches before pagination (TypeORM's `getManyAndCount()`). Each runs the whole read: it applies the query to the builder, fetches, loads the keys of the [key resolvers](#key-value-table-fields) and hides the values the [field conditions](#field-visibility-gates) deny. The pagination for a response `meta` block is the query's own, `query.pagination`.
+
+### Your own fetch
+
+`execute(query)` is the step underneath: it walks the parsed `Query`, collects the state into its sub-adapters, applies it to the builder and returns the applied pagination plus `hydrate`. Use it when the fetch is yours: raw rows (`getRawMany()`), a stream, more conditions on the builder after the query, or a call the runners do not make. The remaining steps are then yours too:
+
+```typescript
+import { hasFieldConditions } from '@rapiq/core';
+import { applyFieldConditions } from '@rapiq/adapter-memory';
+
+const { pagination, hydrate } = adapter.execute(query);
+
+const entities = await queryBuilder.getMany();
+await hydrate(entities); // a no-op without key resolvers
+
+const output = hasFieldConditions(query) ?
+    applyFieldConditions(query.fields, entities) :
+    entities;
+```
+
+Skipping `hydrate` leaves served keys unloaded; skipping the post-fetch pass ships a conditioned value on every row.
 
 Builder state you set before `execute` is preserved: `WHERE` conditions stay (rapiq appends its filter tree with `AND`, and binds its parameters under a private namespace so caller bindings are never rebound), and a query that carries no sorts or pagination leaves a caller-owned `ORDER BY` / `take` / `skip` untouched. An application-owned tenant or authorization predicate therefore remains the baseline even when the client sends no filters. When the client *does* send sorts, fields or pagination, those replace the corresponding builder state; that is the request's job.
 
@@ -128,7 +148,7 @@ An equality or ordering operand on a `uuid` (or mssql `uniqueidentifier`) column
 
 A schema's `fields` [validate hook](/guide/schemas#condition-verdicts) may answer for a column with a condition, meaning *visible only on rows satisfying it*. The adapter cannot express that: a selection has to stay a bare `alias.property` for entity hydration, so the column is projected for **every** row and the condition has to be applied to the fetched entities.
 
-The condition is compiled from the same AST the adapter walks, so the helper that applies it lives in [`@rapiq/adapter-memory`](/packages/adapter-memory), the package that evaluates conditions against plain objects. Install it alongside this one when a schema puts a condition on a field:
+The condition is compiled from the same AST the adapter walks, so the helper that applies it lives in [`@rapiq/adapter-memory`](/packages/adapter-memory), the package that evaluates conditions against plain objects. `findMany()` and `findManyAndCount()` apply it for you; after an `execute()` of your own, apply it to the fetched entities:
 
 ```typescript
 import { applyFieldConditions } from '@rapiq/adapter-memory';
@@ -139,9 +159,9 @@ const entities = await queryBuilder.getMany();
 const output = applyFieldConditions(query.fields, entities);
 ```
 
-A field condition never removes a row; it omits the property from the entities that fail it, and a redacted entity keeps its class prototype. The adapter force-projects every column a condition reads, so the post-fetch pass always has its operands, even when the client requested a sparse fieldset that omits them. `hasFieldConditions(query)` (from `@rapiq/core`) tells a response path whether the post-fetch call is needed at all.
+A field condition never removes a row; it omits the property from the entities that fail it, and a redacted entity keeps its class prototype. The adapter force-projects every column a condition reads, so the post-fetch pass always has its operands, even when the client requested a sparse fieldset that omits them. After `execute()` and your own fetch, such an operand stays on the entities; the runners remove a column, or a relation, selected only because a condition reads it, so they return what the fieldset selects. `hasFieldConditions(query)` (from `@rapiq/core`) tells a response path whether the post-fetch call is needed at all.
 
-Skipping the post-fetch call ships the value to the client on every row, so treat this as fail-open. Note that on this adapter a plain `return false` from the hook is weaker than a condition for *included* relations: an include is fully hydrated, so a boolean denial removes the field from the query while the column still arrives on the entity, with nothing left for the post-fetch pass to act on. A condition stays on the field, and `applyFieldConditions` strips the value wherever the row came from.
+Skipping the post-fetch call after your own fetch ships the value to the client on every row, so treat `execute()` as fail-open. Note that on this adapter a plain `return false` from the hook is weaker than a condition for *included* relations: an include is fully hydrated, so a boolean denial removes the field from the query while the column still arrives on the entity, with nothing left for the post-fetch pass to act on. A condition stays on the field, and `applyFieldConditions` strips the value wherever the row came from.
 
 ## Embedded columns
 
@@ -172,11 +192,12 @@ const keyResolvers = [
 const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
 
 const adapter = new TypeormAdapter({ queryBuilder, keyResolvers });
-const { hydrate } = adapter.execute(query);
 
-const [entities, total] = await queryBuilder.getManyAndCount();
-await hydrate(entities);
+// loads and mounts the served keys of the page
+const [entities, total] = await adapter.findManyAndCount(query);
 ```
+
+After an `execute()` of your own, `hydrate(entities)` of its output does the loading.
 
 | Option | Meaning |
 |---|---|
@@ -202,9 +223,9 @@ A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` r
 
 A load narrows only by the names a read requests (`name IN (...)`), and `hydrate` mounts only those exact names, so a case variant a case-insensitive collation returns as well (`DEPARTMENT` for `department`) stays unmounted. A whole-prefix read is never narrowed by its exclusions or its [name suffix condition](/guide/fields#wildcards): under a case-insensitive collation or `LIKE`, `NOT IN ('salary')` or `NOT LIKE 'app.%'` would drop a `SALARY` or `APP.secret` row that the exact, case-sensitive mount and post-fetch pass keep. `hydrate` subtracts the excluded names instead, and mounts every other row under its own name.
 
-Call `hydrate` after the root query has run; with no entities, or when nothing served was requested, it does nothing. Await it before calling it again: a call while one is still running is refused with `featureUnsupported('key-load:overlap')`. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again. That includes a `select: false` parent column under an alias-wide select, the builder's default one or the one an included relation without a fieldset is joined with, which TypeORM would otherwise leave out, and a column the same adapter added on an earlier `execute()` of the builder while that select entry is still on it. A parent column you select yourself stays on the entity: one an `onJoin` hook selects, or one you select again after an earlier `execute()` added it.
+The runners call `hydrate` for you. Call it yourself after your own root query has run; with no entities, or when nothing served was requested, it does nothing. Await it before calling it again: a call while one is still running is refused with `featureUnsupported('key-load:overlap')`. If a selection needs the parent key and the client did not select it, the adapter adds it for the load and removes it from each entity again. That includes a `select: false` parent column under an alias-wide select, the builder's default one or the one an included relation without a fieldset is joined with, which TypeORM would otherwise leave out, and a column the same adapter added on an earlier `execute()` of the builder while that select entry is still on it. A parent column you select yourself stays on the entity: one an `onJoin` hook selects, or one you select again after an earlier `execute()` added it.
 
-Then run the post-fetch pass whenever `hasFieldConditions(query)` is true: `applyFieldConditions(query.fields, entities)` of `@rapiq/adapter-memory` hides the values the field conditions hide and the keys the name suffix conditions hide, case-sensitively. It is the enforcement point for both: no load narrows by a name suffix condition.
+Then run the post-fetch pass whenever `hasFieldConditions(query)` is true (the runners do): `applyFieldConditions(query.fields, entities)` of `@rapiq/adapter-memory` hides the values the field conditions hide and the keys the name suffix conditions hide, case-sensitively. It is the enforcement point for both: no load narrows by a name suffix condition.
 
 Soft-deleted side-table rows count as absent unless the builder is `withDeleted` when `execute()` runs: the filters and `hydrate` both read it then, so a later `withDeleted()` call changes neither.
 
@@ -371,7 +392,7 @@ A schema without an `indexes` declaration skips the check entirely.
 
 ## Grouped queries {#grouped-queries}
 
-`execute()` refuses a query carrying [groups or aggregates](/guide/grouping). `executeGrouped(query)` writes the grouped read into the bound builder and returns the pagination plus a `normalize` function for the raw rows:
+`execute()`, and with it `findMany()` and `findManyAndCount()`, refuses a query carrying [groups or aggregates](/guide/grouping) (`AdapterError`, `featureUnsupported('groups')`). `executeGrouped(query)` writes the grouped read into the bound builder and returns the pagination plus a `normalize` function for the raw rows:
 
 ```typescript
 const queryBuilder = dataSource.getRepository(Event).createQueryBuilder('event');

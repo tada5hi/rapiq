@@ -5,7 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoadAppendedKey, KeyLoadPlan, KeyLoadSelectedKey } from '@rapiq/adapter-kit';
+import type {
+    KeyLoadAppendedKey,
+    KeyLoadPlan,
+    KeyLoadSelectedKey,
+} from '@rapiq/adapter-kit';
+import type { ScopedKey } from '@rapiq/core';
+import { FieldOperator } from '@rapiq/core';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
@@ -55,6 +61,14 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      */
     protected keyAddedSelects : Map<string, SelectEntry>;
 
+    /**
+     * The columns the last execute() selected explicitly, before the
+     * parent keys of the key loads.
+     *
+     * @internal
+     */
+    protected selectedColumns : string[];
+
     constructor(queryBuilder: SelectQueryBuilder<any>, relations: RelationsAdapter) {
         super(relations);
 
@@ -63,11 +77,13 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         this.keyParentKeys = [];
         this.keySelectedKeys = [];
         this.keyAddedSelects = new Map<string, SelectEntry>();
+        this.selectedColumns = [];
     }
 
     override clear() {
         super.clear();
 
+        this.selectedColumns = [];
         this.keyLoads = [];
         this.keyParentKeys = [];
         this.keySelectedKeys = [];
@@ -96,7 +112,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * A key below a map column is refused (`fields:map-key`): TypeORM
      * would select it as a column that does not exist.
      */
-    override buildField(input: string, options: { projected?: boolean } = {}) {
+    override buildField(input: string, options: { projected?: boolean, operand?: boolean } = {}) {
         assertNoMapKey(this.queryBuilder, input, 'fields');
 
         return super.buildField(input, options);
@@ -143,6 +159,8 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
             return !selected.has(column.substring(0, index));
         });
+
+        this.selectedColumns = [...columns];
 
         // an entry added by an earlier execute that the caller replaced
         // or dropped since is no longer the adapter's.
@@ -203,6 +221,146 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
                 this.keyParentKeys.push(item);
             }
         }
+    }
+
+    /**
+     * The keys of the entities the last execute() selected only as
+     * field condition operands (rapiq#830), to be removed after the
+     * post-fetch pass: a column no field selects, or a relation that is
+     * neither included, nor picked from, nor hydrated by its join for
+     * anything but an operand (then the relation itself). A primary key
+     * the relation's key baseline selects anyway stays. Read once the
+     * relations are joined.
+     *
+     * @internal
+     */
+    getOperandKeys() : ScopedKey[] {
+        const { relations } = this;
+        const operandPaths = new Set(relations.getOperandPaths());
+        const paths = relations.getPaths();
+
+        const pathByAlias = new Map<string, string>(
+            paths.map((path) => [relations.buildAlias(path), path]),
+        );
+
+        pathByAlias.set(this.queryBuilder.alias, '');
+
+        const isOperand = (column: string) => {
+            const entries = this.value.filter(
+                (entry) => entry.name === column && entry.operator !== FieldOperator.EXCLUDE,
+            );
+
+            return entries.length > 0 && entries.every((entry) => entry.operand);
+        };
+
+        const columns : {
+            path: string, 
+            property: string, 
+            operand: boolean 
+        }[] = [];
+
+        for (const column of this.selectedColumns) {
+            const index = column.indexOf('.');
+            const path = index === -1 ? undefined : pathByAlias.get(column.substring(0, index));
+
+            if (typeof path !== 'undefined') {
+                columns.push({
+                    path,
+                    property: column.substring(index + 1),
+                    operand: isOperand(column),
+                });
+            }
+        }
+
+        const within = (path: string, parent: string) => path === parent ||
+            path.startsWith(`${parent}.`);
+
+        // a relation stays when something besides an operand hydrates it
+        // or a relation below it.
+        const kept = (path: string) => paths.some(
+            (item) => within(item, path) &&
+                relations.hydratesByJoin(item) &&
+                !operandPaths.has(item),
+        ) || columns.some((column) => !column.operand && within(column.path, path));
+
+        const stripped = paths.filter((path) => !kept(path) && (
+            operandPaths.has(path) ||
+            columns.some((column) => column.operand && within(column.path, path))
+        ));
+
+        const output : ScopedKey[] = [];
+        const push = (path: string) => {
+            const index = path.lastIndexOf('.');
+
+            output.push({
+                scope: index === -1 ? '' : path.substring(0, index),
+                name: path.substring(index + 1),
+            });
+        };
+
+        for (const path of stripped) {
+            const index = path.lastIndexOf('.');
+
+            if (index === -1 || !stripped.includes(path.substring(0, index))) {
+                push(path);
+            }
+        }
+
+        const root = this.queryBuilder.expressionMap.mainAlias!.metadata;
+
+        // a primary key the key baseline of its relation selects anyway
+        const isBaselineKey = (path: string, property: string) => {
+            if (path.length === 0 || !relations.selectsPrimaryKey(path)) {
+                return false;
+            }
+
+            const metadata = findRelationPathMetadata(root, path);
+
+            return !!metadata && metadata.primaryColumns.some((item) => item.propertyPath === property);
+        };
+
+        // the outermost embedded (`profile` of `profile.firstName`) whose
+        // every selected column is an operand goes whole: removing its
+        // columns alone would leave an empty object behind.
+        const embeddedOf = (column: { path: string, property: string }) => {
+            const segments = column.property.split('.');
+
+            for (let i = 1; i < segments.length; i++) {
+                const prefix = segments.slice(0, i).join('.');
+                const operandOnly = columns
+                    .filter((item) => item.path === column.path && (
+                        item.property === prefix ||
+                        item.property.startsWith(`${prefix}.`)
+                    ))
+                    .every((item) => item.operand);
+
+                if (operandOnly) {
+                    return prefix;
+                }
+            }
+
+            return column.property;
+        };
+
+        const pushed = new Set<string>();
+
+        for (const column of columns) {
+            const removed = stripped.some((path) => within(column.path, path));
+
+            if (!column.operand || removed || isBaselineKey(column.path, column.property)) {
+                continue;
+            }
+
+            const property = embeddedOf(column);
+            const path = column.path.length > 0 ? `${column.path}.${property}` : property;
+
+            if (!pushed.has(path)) {
+                pushed.add(path);
+                push(path);
+            }
+        }
+
+        return output;
     }
 
     /**

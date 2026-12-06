@@ -42,20 +42,23 @@ import { DrizzleAdapter, defineMetadata } from '@rapiq/adapter-drizzle';
 const adapter = new DrizzleAdapter({
     provider: 'pg',
     metadata: defineMetadata(datamodel, 'users'),
+    model: db.query.users, // binds the runners
 });
 
-const { config, pagination } = adapter.execute(query);
+// the page, and the number of matches before pagination
+const [users, total] = await adapter.findManyAndCount(query);
 
-const users = await db.query.users.findMany(config);
+// or serialize only, for a call of your own
+const { config, pagination, hydrate } = adapter.execute(query);
 ```
 
 ## Installation
 
 ```sh
-npm install @rapiq/core @rapiq/adapter-drizzle
+npm install @rapiq/core @rapiq/adapter-memory @rapiq/adapter-drizzle
 ```
 
-Requires drizzle-orm v1 (relational queries v2) on the consuming side; the adapter itself imports nothing from it.
+Requires drizzle-orm v1 (relational queries v2) on the consuming side; the adapter itself imports nothing from it. `@rapiq/adapter-memory` is a required peer: the runners apply field conditions with it.
 
 ## What a query becomes
 
@@ -68,6 +71,10 @@ Requires drizzle-orm v1 (relational queries v2) on the consuming side; the adapt
 | `pagination` | `limit` / `offset` |
 
 `pagination` is echoed back from `execute()` as the limit/offset actually applied, ready for a response `meta` block.
+
+## Running the query
+
+Bound to a table query (`model: db.query.users`), the adapter runs what it serializes: `findMany` passes the config to that query's `findMany`, mounts the keys of the key resolvers and hides the values the field conditions deny (`applyFieldConditions` of `@rapiq/adapter-memory`), then removes the columns selected only because a condition reads them; `findManyAndCount` adds the total before pagination. The relational queries have no count, so the total is a second `findMany` of the same `where` that selects no column and one `count(*)` extra, built with the `sql` tag drizzle hands to an extra. An unbound adapter rejects the runners with a typed `AdapterError`. After a `findMany(config)` of your own, `hydrate` and the field condition pass are yours.
 
 ## Table metadata
 

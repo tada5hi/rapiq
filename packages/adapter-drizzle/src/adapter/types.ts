@@ -33,6 +33,16 @@ export type FindManyConfig = {
     offset?: number,
 };
 
+/**
+ * The relational query of one table, `db.query.<table>`, the runners
+ * read through. Typed structurally: the package imports nothing from
+ * drizzle. `findMany` receives the config `execute()` builds, and the
+ * count a config of the same `where` selecting one aggregate extra.
+ */
+export type DrizzleTableQuery = {
+    findMany: (config?: any) => PromiseLike<Record<string, any>[]>,
+};
+
 // -----------------------------------------------------------
 
 export type FiltersAdapterOptions = {
@@ -65,6 +75,15 @@ export type DrizzleAdapterOptions = {
      * degradation.
      */
     metadata: IMetadata,
+
+    /**
+     * The relational query of the table to run against
+     * (`db.query.users`), the counterpart of the model delegate of
+     * `@rapiq/adapter-prisma`; needed by `findMany()` and
+     * `findManyAndCount()` only. Without it the adapter serializes, and
+     * the runners reject.
+     */
+    model?: DrizzleTableQuery,
 
     /**
      * Field keys whose equality (eq/ne/in/nin) and anchored
@@ -127,7 +146,9 @@ export type DrizzleAdapterOutput<CONFIG extends FindManyConfig = FindManyConfig>
      * records `findMany(config)` returned, in place, and remove the
      * relations of rows only loaded for them. A no-op without key
      * resolvers; synchronous unless a resolver mounts asynchronously, so
-     * `await` it.
+     * `await` it. `DrizzleAdapter.findMany()` and `findManyAndCount()` run it
+     * and the post-fetch pass of the field conditions; call it yourself
+     * only for a fetch of your own.
      */
     hydrate: DrizzleKeyHydrator,
 };

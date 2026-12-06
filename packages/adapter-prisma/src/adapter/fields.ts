@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IFields } from '@rapiq/core';
+import type { IFields, ScopedKey } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,
@@ -241,4 +241,47 @@ export function buildSelection(
     }
 
     return {};
+}
+
+function levelEntries(level: unknown) : Record<string, unknown> | undefined {
+    if (typeof level !== 'object' || level === null) {
+        return undefined;
+    }
+
+    const { select, include } = level as Record<string, unknown>;
+
+    return (select ?? include) as Record<string, unknown> | undefined;
+}
+
+/**
+ * The keys a selection (`{ select | include }`, a level of `args`)
+ * holds that `plain`, the same selection without the force-projected
+ * condition operands, does not: the columns and relations selected only
+ * for the post-fetch pass of the field conditions (rapiq#830).
+ */
+export function collectOperandKeys(selection: unknown, plain: unknown, scope = '') : ScopedKey[] {
+    const entries = levelEntries(selection);
+    const plainEntries = levelEntries(plain);
+
+    if (!entries || !plainEntries) {
+        return [];
+    }
+
+    const output : ScopedKey[] = [];
+
+    for (const [key, entry] of Object.entries(entries)) {
+        if (!(key in plainEntries)) {
+            output.push({ scope, name: key });
+
+            continue;
+        }
+
+        output.push(...collectOperandKeys(
+            entry,
+            plainEntries[key],
+            scope.length > 0 ? `${scope}.${key}` : key,
+        ));
+    }
+
+    return output;
 }

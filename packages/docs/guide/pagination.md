@@ -56,6 +56,7 @@ Adapters report the pagination they applied, so responses can carry an accurate 
 ```typescript
 const { pagination } = adapter.execute(query);          // TypeORM adapter
 const { total, pagination } = applyQuery(query, data);  // memory
+// with a runner, the parsed query holds the same values: query.pagination
 
 res.json({ data, meta: { total, ...pagination } });
 ```

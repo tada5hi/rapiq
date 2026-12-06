@@ -314,11 +314,11 @@ Where the condition is actually applied depends on the backend:
 | Backend | Behavior |
 |---|---|
 | [`@rapiq/adapter-memory`](/packages/adapter-memory) | Honours `Field.condition` **while projecting**: the property is dropped from records that don't satisfy it. |
-| [`@rapiq/adapter-sql`](/packages/adapter-sql), [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm) | Project the column **unconditionally**. A selection has to stay a bare `alias.property` for entity hydration, so the condition cannot be pushed into the statement; it is applied **after the fetch**. |
-| [`@rapiq/adapter-prisma`](/packages/adapter-prisma), [`@rapiq/adapter-drizzle`](/packages/adapter-drizzle) | Serialize plain argument objects, which cannot hide a value either; the condition is applied **after the fetch**. `PrismaAdapter.findMany()` refuses a query carrying one with a typed error instead of returning unredacted rows. |
+| [`@rapiq/adapter-sql`](/packages/adapter-sql), [`@rapiq/adapter-typeorm`](/packages/adapter-typeorm) | Project the column **unconditionally**. A selection has to stay a bare `alias.property` for entity hydration, so the condition cannot be pushed into the statement; it is applied **after the fetch**. `TypeormAdapter.findMany()` / `findManyAndCount()` apply it for you. |
+| [`@rapiq/adapter-prisma`](/packages/adapter-prisma), [`@rapiq/adapter-drizzle`](/packages/adapter-drizzle) | Serialize plain argument objects, which cannot hide a value either; the condition is applied **after the fetch**. Their `findMany()` / `findManyAndCount()` runners apply it for you. |
 
 ::: danger The database backends fail open
-On `@rapiq/adapter-sql` / `@rapiq/adapter-typeorm` (and on the prisma/drizzle serializers via `execute()`) the column is fetched for every row. Nothing is enforced until you apply the condition to the result; skip that step and the value ships to the client. Run the fetched rows through the post-fetch helper before serializing them:
+On `@rapiq/adapter-sql`, and on the typeorm/prisma/drizzle adapters through `execute()` and a fetch of your own, the column is fetched for every row. Nothing is enforced until you apply the condition to the result; skip that step and the value ships to the client. The runners (`findMany()`, `findManyAndCount()`) of those three adapters take that step; after your own fetch, run the rows through the post-fetch helper before serializing them:
 
 ```typescript
 import { hasFieldConditions } from '@rapiq/core';

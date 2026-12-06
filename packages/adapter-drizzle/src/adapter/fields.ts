@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IFields } from '@rapiq/core';
+import type { IFields, ScopedKey } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,
@@ -260,6 +260,52 @@ export function buildSelection(
 
     if (hasChildren) {
         output.with = children;
+    }
+
+    return output;
+}
+
+function isLevel(input: unknown) : input is Record<string, any> {
+    return typeof input === 'object' && input !== null;
+}
+
+/**
+ * The keys a selection (`{ columns, with }`, a level of the config)
+ * holds that `plain`, the same selection without the force-projected
+ * condition operands, does not: the columns and relations selected only
+ * for the post-fetch pass of the field conditions (rapiq#830).
+ */
+export function collectOperandKeys(selection: unknown, plain: unknown, scope = '') : ScopedKey[] {
+    if (!isLevel(selection) || !isLevel(plain)) {
+        return [];
+    }
+
+    const output : ScopedKey[] = [];
+
+    if (isLevel(selection.columns) && isLevel(plain.columns)) {
+        for (const key of Object.keys(selection.columns)) {
+            if (!(key in plain.columns)) {
+                output.push({ scope, name: key });
+            }
+        }
+    }
+
+    if (isLevel(selection.with)) {
+        const plainWith = isLevel(plain.with) ? plain.with : {};
+
+        for (const [key, entry] of Object.entries(selection.with)) {
+            if (!(key in plainWith)) {
+                output.push({ scope, name: key });
+
+                continue;
+            }
+
+            output.push(...collectOperandKeys(
+                entry,
+                plainWith[key],
+                scope.length > 0 ? `${scope}.${key}` : key,
+            ));
+        }
     }
 
     return output;

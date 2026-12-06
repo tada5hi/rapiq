@@ -45,16 +45,20 @@ const adapter = new PrismaAdapter({
     metadata: defineMetadata(datamodel, 'User'),
 });
 
-const { args, pagination } = adapter.execute(query);
+// the page, and the number of matches before pagination
+const [users, total] = await adapter.findManyAndCount(query);
 
-const users = await prisma.user.findMany(args);
+// or serialize only, for a call of your own
+const { args, pagination, hydrate } = adapter.execute(query);
 ```
 
 ## Installation
 
 ```sh
-npm install @rapiq/core @rapiq/adapter-prisma
+npm install @rapiq/core @rapiq/adapter-memory @rapiq/adapter-prisma
 ```
+
+`@rapiq/adapter-memory` is a required peer: the runners apply field conditions with it.
 
 ## What a query becomes
 
@@ -70,10 +74,10 @@ npm install @rapiq/core @rapiq/adapter-prisma
 
 ## Running the query
 
-A model-bound adapter can run what it serialized: `findMany` pipes the arguments into the delegate, `count` reports the pre-pagination total, and both accept the same `base` option. `execute()` stays the pure serializer.
+A model-bound adapter runs what it serializes: `findMany` pipes the arguments into the delegate, mounts the keys of the key resolvers and hides the values the field conditions deny (`applyFieldConditions` of `@rapiq/adapter-memory`), then removes the columns selected only because a condition reads them; `findManyAndCount` adds the pre-pagination total, and `count` reports that total alone. All accept the same `base` option. `execute()` stays the pure serializer: after a `findMany(args)` of your own, `hydrate` and the field condition pass are yours.
 
 ```typescript
-const rows = await adapter.findMany(query, {
+const [rows, total] = await adapter.findManyAndCount(query, {
     base: { where: { realm_id: realmId } },
 });
 ```

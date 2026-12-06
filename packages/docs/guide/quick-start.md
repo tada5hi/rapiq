@@ -104,15 +104,15 @@ const adapter = new TypeormAdapter({
     relations: { joinAndSelect: true },
 });
 
-const { pagination } = adapter.execute(query);
-
-const [entities, total] = await queryBuilder.getManyAndCount();
+const [entities, total] = await adapter.findManyAndCount(query);
 
 res.json({
     data: entities,
-    meta: { total, limit: pagination.limit, offset: pagination.offset },
+    meta: { total, limit: query.pagination.limit, offset: query.pagination.offset },
 });
 ```
+
+`findManyAndCount` applies the query to the builder and runs it: the page, plus the number of matches before pagination. For a fetch of your own, `adapter.execute(query)` only applies it; see [Executing Queries](/guide/executing-queries).
 
 No TypeORM? [`@rapiq/adapter-prisma`](/packages/adapter-prisma) and [`@rapiq/adapter-drizzle`](/packages/adapter-drizzle) serialize the same query into ORM-native argument objects, [`@rapiq/adapter-sql`](/packages/adapter-sql) renders parameterized SQL fragments for any driver, and [`@rapiq/adapter-memory`](/packages/adapter-memory) evaluates it against plain arrays. All five are compared in [Executing Queries](/guide/executing-queries).
 

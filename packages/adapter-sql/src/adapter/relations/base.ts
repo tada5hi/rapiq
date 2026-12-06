@@ -37,6 +37,11 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
          * include (#847). See {@link RelationAddOptions}.
          */
         projected?: boolean,
+        /**
+         * Registered by condition operands only. See
+         * {@link RelationAddOptions}.
+         */
+        operand?: boolean,
     }[];
 
     protected relationAlias : RelationAliasFn;
@@ -145,6 +150,10 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
                     existing.projected = true;
                 }
 
+                if (!options.operand) {
+                    existing.operand = false;
+                }
+
                 continue;
             }
 
@@ -153,6 +162,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
                 name: relationName,
                 include,
                 projected,
+                operand: options.operand === true,
             });
         }
 
@@ -168,6 +178,18 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
      */
     getPaths() : string[] {
         return this.value.map((join) => join.path);
+    }
+
+    /**
+     * The relation paths only condition operands traverse (rapiq#830),
+     * parents included.
+     *
+     * @experimental
+     */
+    getOperandPaths() : string[] {
+        return this.value
+            .filter((join) => join.operand)
+            .map((join) => join.path);
     }
 
     /**
