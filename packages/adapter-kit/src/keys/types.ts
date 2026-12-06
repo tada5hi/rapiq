@@ -29,9 +29,11 @@ export type KeyLoad = {
     /**
      * Columns of the records of `scope` the resolver's mount reads
      * (`first_name`, `last_name` for a computed `fullName`, `id` for a
-     * remote lookup): a read whose fieldset narrows the scope selects
-     * them too and drops them from the records after the last load,
-     * unless the fieldset picked them itself.
+     * remote lookup), each a property of them (a dotted path is refused
+     * with `featureUnsupported('key-load:requires')`): a read whose
+     * fieldset narrows the scope selects them too and drops them from
+     * the records again after the loads, unless the fieldset picked them
+     * itself.
      */
     requires?: string[],
 };

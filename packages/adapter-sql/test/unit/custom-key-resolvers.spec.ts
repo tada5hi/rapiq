@@ -9,12 +9,23 @@
 
 import type {
     ConditionPlan,
+    ICondition,
     IQuery,
     KeyLoadRequest,
     ObjectLiteral,
     ScopedKey,
 } from '@rapiq/core';
-import { defineQuery } from '@rapiq/core';
+import {
+    AdapterError,
+    ErrorCode,
+    defineQuery,
+    eq,
+    inArray,
+    ne,
+    nin,
+    not,
+    startsWith,
+} from '@rapiq/core';
 import Database from 'better-sqlite3';
 import type {
     SqlKeyContext,
@@ -274,6 +285,65 @@ async function execute(
     return records;
 }
 
+// -----------------------------------------------------------
+
+/**
+ * The computed key of the docs (guide/key-resolvers.md, "Writing a custom
+ * resolver"), verbatim: its filter must render every operator it accepts
+ * safely.
+ */
+function readEmail(value: unknown, caseFold: boolean) : string | undefined {
+    const text = typeof value === 'string' ? value : '';
+    const head = text.substring(0, 'mailto:'.length);
+
+    return (caseFold ? head.toLowerCase() : head) === 'mailto:' ?
+        text.substring(head.length) :
+        undefined;
+}
+
+const docsContact : SqlKeyResolver = {
+    has: (key: ScopedKey) => key.scope === '' && key.name === 'contact',
+    filter: (key: ScopedKey, plan: ConditionPlan, { filters }: SqlKeyContext) : SqlKeyFragment => {
+        // eq and ne arrive as a `compare` plan, in and nin as `one-of`;
+        // `negated` marks ne, nin and a not() around them
+        let values : unknown[];
+
+        if (plan.kind === 'compare' && plan.op === 'eq') {
+            values = [plan.value];
+        } else if (plan.kind === 'one-of') {
+            values = plan.values;
+        } else {
+            throw AdapterError.operatorUnsupported(plan.kind === 'compare' ? plan.op : plan.kind, key.name);
+        }
+
+        const emails = values
+            .map((value) => readEmail(value, plan.caseFold))
+            .filter((email) => typeof email !== 'undefined');
+        const fold = (input: string) => (plan.caseFold ? filters.caseFold(input) : input);
+
+        // no `mailto:` operand: the leaf matches no record
+        const sql = emails.length > 0 ?
+            `${fold(filters.buildField('email'))} in (${filters.buildParamsPlaceholders(emails).map(fold).join(', ')})` :
+            '1 = 0';
+
+        // `email` is never null, so not() is the exact complement
+        return [plan.negated ? `not (${sql})` : sql, emails];
+    },
+    // read when the fieldset names it, or reads the root without a
+    // fieldset, unless it excludes it
+    planLoads: (request: KeyLoadRequest) : SqlKeyLoad[] => {
+        const excluded = request.keys.some((key) => key.excluded);
+        const read = request.keys.length > 0 || request.scopes.includes('');
+
+        return read && !excluded ? [{ scope: '', requires: ['email'] }] : [];
+    },
+    mount: (entities: ObjectLiteral[]) => {
+        for (const entity of entities) {
+            entity.contact = `mailto:${entity.email}`;
+        }
+    },
+};
+
 describe('custom key resolvers (sql)', () => {
     const db = createDatabase();
 
@@ -317,6 +387,27 @@ describe('custom key resolvers (sql)', () => {
         expect(() => items.execute(defineQuery({ fields: ['id', 'user.revision'] }))).toThrow(primaryKey);
         // a column of the level selected on its own is enough.
         expect(users.execute(defineQuery({ fields: ['email', 'revision'] })).columns).toEqual(['`users`.`email`']);
+    });
+
+    it('renders every operator the computed key of the docs accepts, refusing the others', async () => {
+        const ids = async (filters: ICondition) => (await execute(db, 'users', defineQuery({ fields: ['id'], filters }), [docsContact]))
+            .map((record) => record.id);
+
+        expect(await ids(eq('contact', 'mailto:2@example.com'))).toEqual([2]);
+        expect(await ids(ne('contact', 'mailto:2@example.com'))).toEqual([1, 3, 4]);
+        expect(await ids(not(eq('contact', 'mailto:2@example.com')))).toEqual([1, 3, 4]);
+        expect(await ids(inArray('contact', ['mailto:1@example.com', 'MAILTO:3@example.com']))).toEqual([1, 3]);
+        expect(await ids(nin('contact', ['mailto:1@example.com', 'mailto:3@example.com']))).toEqual([2, 4]);
+        // an operand naming no email matches no record, its negation every one.
+        expect(await ids(eq('contact', 'tel:1'))).toEqual([]);
+        expect(await ids(ne('contact', 'tel:1'))).toEqual([1, 2, 3, 4]);
+
+        await expect(ids(startsWith('contact', 'mailto:')))
+            .rejects.toMatchObject({ code: ErrorCode.OPERATOR_UNSUPPORTED });
+
+        const output = await execute(db, 'users', defineQuery({ fields: ['id', 'contact'], filters: eq('id', 1) }), [docsContact]);
+
+        expect(output).toEqual([{ id: 1, contact: 'mailto:1@example.com' }]);
     });
 
     it('selects the columns a load requires, the parent key of a fetch included', () => {

@@ -59,27 +59,58 @@ A claimed key is only known once loaded, after the record was read, so it is ref
 
 ## Writing a custom resolver
 
-The factories below serve `(name, value)` rows. Any other source is a resolver you write against the adapter's seam types, all exported from the adapter itself (`MemoryKeyResolver`, `SqlKeyResolver`, `TypeormKeyResolver`, `PrismaKeyResolver`, `DrizzleKeyResolver`, each with its `*KeyContext`, `*KeyFragment`, `*KeyLoad` and `*KeyLoaded`). `planLoads` answers the loads of a read; a load mounts onto the records of its `scope` and may carry:
+The factories below serve `(name, value)` rows. Any other source is a resolver you write against the adapter's seam types, all exported from the adapter itself (`MemoryKeyResolver`, `SqlKeyResolver`, `TypeormKeyResolver`, `PrismaKeyResolver`, `DrizzleKeyResolver`, each with its `*KeyContext`, `*KeyLoad` and `*KeyLoaded`, and a `*KeyFragment` except on typeorm, which renders the `SqlKeyFragment` of `@rapiq/adapter-sql`). `planLoads` answers the loads of a read; a load mounts onto the records of its `scope` and may carry:
 
 | Load member | Meaning |
 |---|---|
-| a read | memory `read(parentIds)`, sql `build(parentIds)` (a statement the caller runs) or `fetch(parentIds)`, typeorm `fetch(parentIds)`, prisma and drizzle a `relation` (with `args`) selected with the records. A load without one reads no rows and mounts with none. |
-| `parentKey` | The property of the records the read correlates on (`id`). A load reading rows names it (a sql, typeorm or memory load without one is refused with `key-load:parent-key`); one reading none leaves it out. |
-| `requires` | Columns of the records the `mount` reads (`email` for a computed `contact`). A read whose fieldset narrows the scope selects them too and drops them from the records after the last load, unless the fieldset picked them itself. |
+| a read | `fetch(parentIds)` on memory, sql and typeorm (the rows, or a Promise of them; never called without parent ids), or on sql `build(parentIds)` (a statement the caller runs); on prisma and drizzle a `relation` (with `args`) selected with the records. A load without one reads no rows and mounts with none. |
+| `parentKey` | The property of the records the read correlates on (`id`). A load reading rows names it (a sql, typeorm or memory load without one is refused with `key-load:parent-key` when the read is planned); one reading none leaves it out. |
+| `requires` | Columns of the records the `mount` reads (`email` for a computed `contact`), each a property of them (a dotted path is refused with `key-load:requires`). A read whose fieldset narrows the scope selects them too and drops them from the records again after the loads, unless the fieldset picked them itself. Memory records keep every property, so it has no effect there. |
 
-A **computed key** (`contact` as `mailto:<email>`) reads no rows: its load names the columns it derives from, and the mount computes. A filter on it renders the backend fragment of an equality on that column, through the context (`filters.buildField` and `buildParamPlaceholder` on sql and typeorm, `buildMode` on prisma, `buildEquality` on drizzle, a predicate over the record on memory):
+A **computed key** (`contact` as `mailto:<email>`) reads no rows: its load names the columns it derives from, and the mount computes. A filter on it renders the backend fragment of an equality on that column, through the context (`filters.buildField`, `buildParamsPlaceholders` and `caseFold` on sql and typeorm, `buildMode` on prisma, `buildEquality` on drizzle, a predicate over the record on memory). The plan of a leaf says which comparison to render: its `kind` and `op`, `negated` for `ne`, `nin` and a `not()` around them, `caseFold` for the case policy:
 
 ```typescript
 import type { ConditionPlan, KeyLoadRequest, ObjectLiteral, ScopedKey } from '@rapiq/core';
+import { AdapterError } from '@rapiq/core';
 import type { SqlKeyContext, SqlKeyFragment, SqlKeyLoad, SqlKeyResolver } from '@rapiq/adapter-sql';
+
+// the email a `mailto:<email>` operand names, undefined for any other
+function readEmail(value: unknown, caseFold: boolean) : string | undefined {
+    const text = typeof value === 'string' ? value : '';
+    const head = text.substring(0, 'mailto:'.length);
+
+    return (caseFold ? head.toLowerCase() : head) === 'mailto:' ?
+        text.substring(head.length) :
+        undefined;
+}
 
 const contact : SqlKeyResolver = {
     has: (key: ScopedKey) => key.scope === '' && key.name === 'contact',
     filter: (key: ScopedKey, plan: ConditionPlan, { filters }: SqlKeyContext) : SqlKeyFragment => {
-        // an equality only; other operators: AdapterError.operatorUnsupported
-        const email = String((plan as { value: unknown }).value).replace(/^mailto:/, '');
+        // eq and ne arrive as a `compare` plan, in and nin as `one-of`;
+        // `negated` marks ne, nin and a not() around them
+        let values : unknown[];
 
-        return [`${filters.buildField('email')} = ${filters.buildParamPlaceholder()}`, [email]];
+        if (plan.kind === 'compare' && plan.op === 'eq') {
+            values = [plan.value];
+        } else if (plan.kind === 'one-of') {
+            values = plan.values;
+        } else {
+            throw AdapterError.operatorUnsupported(plan.kind === 'compare' ? plan.op : plan.kind, key.name);
+        }
+
+        const emails = values
+            .map((value) => readEmail(value, plan.caseFold))
+            .filter((email) => typeof email !== 'undefined');
+        const fold = (input: string) => (plan.caseFold ? filters.caseFold(input) : input);
+
+        // no `mailto:` operand: the leaf matches no record
+        const sql = emails.length > 0 ?
+            `${fold(filters.buildField('email'))} in (${filters.buildParamsPlaceholders(emails).map(fold).join(', ')})` :
+            '1 = 0';
+
+        // `email` is never null, so not() is the exact complement
+        return [plan.negated ? `not (${sql})` : sql, emails];
     },
     // read when the fieldset names it, or reads the root without a
     // fieldset, unless it excludes it
@@ -97,7 +128,9 @@ const contact : SqlKeyResolver = {
 };
 ```
 
-A **remote key** (a `temperature` per user from another service) is read for the parent ids of a page in one batched call: the load's `fetch` on sql and typeorm, an asynchronous `read` on memory (run the query with `applyQueryAsync()` or `CompiledQuery.applyAsync()`; the synchronous `apply()` refuses it with `key-resolver:async-mount`). Prisma and drizzle select relations only, so the load requires the parent's `id` and an asynchronous `mount` fetches:
+Any other operator is refused with `operatorUnsupported`, as the factories below refuse one (a 500 unless a filters `validate` hook turns it away first, see [errors](/guide/errors#mapping-to-http-responses)). The complement is exact because the root's `email` is never null. A resolver serving a key of a joined relation keeps the records the left join misses in its complement: it renders `case when <leaf> then 1 else 0 end = 0` rather than `not (<leaf>)`, which drops them.
+
+A **remote key** (a `temperature` per user from another service) is read for the parent ids of a page in one batched call: the load's `fetch` on memory, sql and typeorm (on memory, run the query with `applyQueryAsync()` or `CompiledQuery.applyAsync()` when it answers a Promise; the synchronous `apply()` refuses it with `key-resolver:async-mount`). Prisma and drizzle select relations only, so the load requires the parent's `id` and an asynchronous `mount` fetches:
 
 ```typescript
 import type { TypeormKeyLoad, TypeormKeyLoaded, TypeormKeyResolver } from '@rapiq/adapter-typeorm';
@@ -126,13 +159,15 @@ const temperature : TypeormKeyResolver = {
 };
 ```
 
-The reads of a record read run at once and the mounts in plan order. A read or a mount failing fails the call and drops the keys appended for the loads from the records again (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); on prisma and drizzle a failed `hydrate` leaves its records for a retry.
+The loads of a record read run one after the other in plan order: a load reads for the parent ids its scope carries once every earlier load mounted, so one may correlate on a property an earlier one mounts, and a typeorm `hydrate` holds one connection at a time. A remote source answering several loads at once batches inside its own `fetch` (or `mount`). The keys appended to the selection only for the loads are put back for each mount and dropped again after it. A read or a mount failing fails the call and drops them as well (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); a failed prisma or drizzle `hydrate` also drops the relations of rows, and a retry puts both back and mounts only the loads that did not mount yet.
+
+A load reading no rows and requiring no column (a constant, say) still narrows its level when the fieldset names only its keys: `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` select the level's primary key for it and drop it after the loads (prisma and drizzle with a metadata answering `getPrimaryKey`; one naming none refuses the level with `key-load:primary-key`). `@rapiq/adapter-sql` knows no primary key and refuses such a level the same way: let the load require a column.
 
 A resolver **without `filter`** serves keys no filter reads: a filter leaf on one is refused with `AdapterError.keyResolverUnsupported('filters', key)` (`featureUnsupported('filters:key-resolver')`), traced at the key, so it is answered with a 400. Leave `filter` out whenever the backend cannot express the key's value (a remote source), rather than throwing a hand-built error.
 
-A resolver claiming a key its records store themselves (a column, a relation) would serve it in the column's place. `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` ask every resolver without a `validate` hook, when they are constructed, about every column and relation of each entity, model or table a query reaches (at the first relation path reaching it) and refuse one claiming it with `key-resolver:overlap` (prisma and drizzle with a metadata answering `getFields`, as `defineMetadata` does). `@rapiq/adapter-sql` and `@rapiq/adapter-memory` know no columns: keep a custom resolver's keys apart from them.
+A resolver claiming a key its records store themselves (a column, a relation) would serve it in the column's place. `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` look up every key a resolver without a `validate` hook claims, when the key is read, in the entity, model or table its scope reaches (on every relation path), and refuse a stored one with `key-resolver:overlap` (a 500: a configuration fault). `@rapiq/adapter-sql` and `@rapiq/adapter-memory` know no columns: keep a custom resolver's keys apart from them.
 
-The cross-adapter conformance specs (`test/unit/custom-key-resolvers*` of each adapter) implement these patterns, a remote flat key, a remote prefix map, a computed flat key and a computed prefix map, on all five adapters.
+The cross-adapter conformance specs (`test/unit/custom-key-resolvers*` of each adapter) implement these patterns, a remote flat key, a remote prefix map, a computed flat key, a computed prefix map and a constant key, on all five adapters.
 
 ## The adapters
 
