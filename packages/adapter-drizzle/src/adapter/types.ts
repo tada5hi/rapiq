@@ -145,8 +145,8 @@ export type DrizzleAdapterOutput<CONFIG extends FindManyConfig = FindManyConfig>
      * Mount the keys the query reads through `keyResolvers` onto the
      * records `findMany(config)` returned, in place, and remove the
      * relations of rows only loaded for them. A no-op without key
-     * resolvers; synchronous unless a resolver mounts asynchronously, so
-     * `await` it. `DrizzleAdapter.findMany()` and `findManyAndCount()` run it
+     * resolvers; synchronous unless a load reads or a resolver mounts
+     * asynchronously, so `await` it. `DrizzleAdapter.findMany()` and `findManyAndCount()` run it
      * and the post-fetch pass of the field conditions; call it yourself
      * only for a fetch of your own.
      */
@@ -191,7 +191,7 @@ export type SelectionNode = {
 
     /**
      * Columns a key load reads off the records of this level
-     * (`KeyRelationLoad.requires`): selected when the level is projected
+     * (`KeyRelationLoad.reference` and `requires`): selected when the level is projected
      * sparsely and no pick or operand selects them already, which
      * `SelectionKeys.append` reports.
      */
@@ -215,13 +215,14 @@ export type SelectionNode = {
 /**
  * A key load of a level: `scope` the level (`''` = the root), the
  * relation of rows it loads with `args` (`{ where }`, `true` for every
- * row), and the columns of the level it `requires`. Not part of the
- * package's exports.
+ * row), and the columns of the level it reads: its `reference` and the
+ * columns it `requires`. Not part of the package's exports.
  */
 export type SelectionKeyLoad = {
     scope: string,
     relation?: string,
     args?: Record<string, any> | true,
+    reference?: string | string[],
     requires?: string[],
 };
 
@@ -238,7 +239,7 @@ export type SelectionKeys = {
     loads: SelectionKeyLoad[],
     /**
      * A column of the level `scope` selected only because a load
-     * requires it, or as the primary key of a level the loads leave
+     * reads it (its reference, a column it requires), or as the primary key of a level the loads leave
      * without a column: `hydrate` drops it after mounting.
      */
     append?: (scope: string, key: string) => void,

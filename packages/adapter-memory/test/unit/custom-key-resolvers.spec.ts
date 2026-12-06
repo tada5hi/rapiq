@@ -24,6 +24,7 @@ import { applyQuery, applyQueryAsync } from '../../src';
 import type { CustomKeyServing, WeatherService } from '../data/custom-key-resolvers';
 import {
     REVISION,
+    RemoteKeys,
     buildCustomKeyResolverQuery,
     buildCustomKeyResolverRecords,
     computeContactValues,
@@ -52,45 +53,6 @@ import {
 } from '../data/custom-key-resolvers';
 
 type NamedLoad = MemoryKeyLoad & { names: string[] };
-
-/**
- * A and C: values of a remote service, read in one batched call per
- * scope. No `filter`: a remote value is only known after the records
- * were read (D).
- */
-class RemoteKeys implements MemoryKeyResolver {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly paths: string[],
-        readonly service: WeatherService,
-    ) {}
-
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
-    }
-
-    planLoads(request: KeyLoadRequest) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({
-                scope: read.scope,
-                reference: 'id',
-                names: read.names,
-                fetch: (ids) => this.service.read(ids),
-            }));
-    }
-
-    mount(entities: ObjectLiteral[], {
-        load,
-        rows,
-        referenceOf,
-    }: MemoryKeyLoaded<NamedLoad>) : void {
-        const values = new Map(rows.map((row) => [String(row.user_id), row]));
-
-        for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, load.names, values.get(String(referenceOf(entity))));
-        }
-    }
-}
 
 /**
  * B: keys computed from the record's own columns, which a load requires

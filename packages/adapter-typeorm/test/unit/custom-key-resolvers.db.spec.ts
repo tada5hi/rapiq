@@ -36,6 +36,7 @@ import { createDataSource, createDataSourceOptions } from '../data/factory';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import {
     REVISION,
+    RemoteKeys,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
@@ -46,6 +47,7 @@ import {
     customKeyResolverConditionCases,
     customKeyResolverData,
     customKeyResolverPage,
+    customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
     handleCases,
@@ -89,43 +91,6 @@ function reachesUser(queryBuilder: SelectQueryBuilder<any>, scope: string) : boo
     }
 
     return metadata.target === ParityUser;
-}
-
-/**
- * A and C: values of a remote service, read by the load's `fetch` in one
- * batched call per scope. No `filter`: SQL cannot read a remote value (D).
- */
-class RemoteKeys implements TypeormKeyResolver {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly service: WeatherService,
-    ) {}
-
-    has(key: ScopedKey, context: TypeormKeyContext) : boolean {
-        return !!readCustomKeyName(this.serving, key.name) && reachesUser(context.queryBuilder, key.scope);
-    }
-
-    planLoads(request: KeyLoadRequest, context: TypeormKeyContext) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => reachesUser(context.queryBuilder, scope))
-            .map((read) => ({
-                scope: read.scope,
-                reference: 'id',
-                names: read.names,
-                fetch: (ids) => this.service.read(ids),
-            }));
-    }
-
-    mount(entities: ObjectLiteral[], {
-        load,
-        rows,
-        referenceOf,
-    }: TypeormKeyLoaded<NamedLoad>) : void {
-        const values = new Map(rows.map((row) => [String(row.user_id), row]));
-
-        for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, load.names, values.get(String(referenceOf(entity))));
-        }
-    }
 }
 
 /**
@@ -196,10 +161,10 @@ class ConstantKeys implements TypeormKeyResolver {
     }
 }
 
-function createKeyResolvers(service: WeatherService) : TypeormKeyResolver[] {
+function createKeyResolvers(root: CustomKeyResolverCase['root'], service: WeatherService) : TypeormKeyResolver[] {
     return [
-        new RemoteKeys(temperatureKeys, service),
-        new RemoteKeys(weatherKeys, service),
+        new RemoteKeys(temperatureKeys, customKeyResolverPaths[root], service),
+        new RemoteKeys(weatherKeys, customKeyResolverPaths[root], service),
         new ComputedKeys(contactKeys),
         new ComputedKeys(displayKeys),
         new ConstantKeys(revisionKeys),
@@ -286,7 +251,7 @@ describe('custom key resolvers (typeorm)', () => {
 
     it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
-        const run = () => execute(item.root, buildCustomKeyResolverQuery(item.input), createKeyResolvers(service));
+        const run = () => execute(item.root, buildCustomKeyResolverQuery(item.input), createKeyResolvers(item.root, service));
 
         if (!Array.isArray(item.expected)) {
             await expectCustomKeyRefusal(run, item.expected);
@@ -303,7 +268,7 @@ describe('custom key resolvers (typeorm)', () => {
         const cases = [...customKeyResolverCases, ...customKeyResolverConditionCases];
         const createAdapter = (root: CustomKeyResolverCase['root'], service: WeatherService) => new TypeormAdapter({
             queryBuilder: createQueryBuilder(root),
-            keyResolvers: createKeyResolvers(service),
+            keyResolvers: createKeyResolvers(root, service),
         });
         const serialize = (records: ObjectLiteral[]) => JSON.parse(JSON.stringify(records)) as ObjectLiteral[];
 
@@ -383,7 +348,7 @@ describe('custom key resolvers (typeorm)', () => {
         const named = await execute('items', defineQuery({
             fields: ['id', 'user.temperature', 'user.contact'],
             relations: ['user'],
-        }), createKeyResolvers(service), { hydrationMode: 'key' });
+        }), createKeyResolvers('items', service), { hydrationMode: 'key' });
 
         expect(named.slice(0, 2)).toEqual([
             {
@@ -404,7 +369,7 @@ describe('custom key resolvers (typeorm)', () => {
             },
         ]);
 
-        const closed = await execute('items', defineQuery({ relations: ['user'] }), createKeyResolvers(service), { hydrationMode: 'key' });
+        const closed = await execute('items', defineQuery({ relations: ['user'] }), createKeyResolvers('items', service), { hydrationMode: 'key' });
 
         expect(closed[0]).toEqual({
             id: 1,
@@ -426,12 +391,12 @@ describe('custom key resolvers (typeorm)', () => {
         const unordered = (records: ObjectLiteral[]) => (JSON.parse(JSON.stringify(records)) as ObjectLiteral[])
             .sort((a, b) => String(a.realm?.name ?? '').localeCompare(String(b.realm?.name ?? '')));
 
-        expect(unordered(await execute('users', query, createKeyResolvers(createWeatherService()))))
+        expect(unordered(await execute('users', query, createKeyResolvers('users', createWeatherService()))))
             .toEqual(unordered(expected));
 
         const adapter = new TypeormAdapter({
             queryBuilder: createQueryBuilder('users'),
-            keyResolvers: createKeyResolvers(createWeatherService()),
+            keyResolvers: createKeyResolvers('users', createWeatherService()),
         });
 
         expect(unordered(await adapter.findMany(query))).toEqual(unordered(expected));
@@ -471,7 +436,7 @@ describe('custom key resolvers (typeorm)', () => {
     it('hydrates the same entities again, leaving no appended key', async () => {
         const service = createWeatherService();
         const queryBuilder = createQueryBuilder('items');
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: createKeyResolvers(service) });
+        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: createKeyResolvers('items', service) });
         const { hydrate } = adapter.execute(defineQuery({ fields: ['id', 'user.temperature', 'user.contact'] }));
         const entities = await queryBuilder.getMany() as ObjectLiteral[];
 
@@ -493,7 +458,7 @@ describe('custom key resolvers (typeorm)', () => {
             },
         };
         const queryBuilder = createQueryBuilder('users');
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: createKeyResolvers(failing) });
+        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: createKeyResolvers('users', failing) });
         const { hydrate } = adapter.execute(defineQuery({ fields: ['email', 'temperature', 'contact'] }));
         const entities = await queryBuilder.getMany() as ObjectLiteral[];
 
@@ -517,7 +482,7 @@ describe('custom key resolvers (typeorm)', () => {
 
         expect(() => items.execute(defineQuery({ fields: ['id', 'user.email'] }))).toThrow(overlap);
         // a key the entity does not store stays the resolver's.
-        expect(() => new TypeormAdapter({ queryBuilder: createQueryBuilder('items'), keyResolvers: createKeyResolvers(createWeatherService()) })
+        expect(() => new TypeormAdapter({ queryBuilder: createQueryBuilder('items'), keyResolvers: createKeyResolvers('items', createWeatherService()) })
             .execute(defineQuery({ fields: ['id', 'user.contact'] }))).not.toThrow();
     });
 });

@@ -35,12 +35,13 @@ import { keyResolverParityData } from './key-resolver-parity';
 /**
  * Conformance cases for custom key resolvers: resolvers an application
  * writes against each adapter's `IKeyResolver` seam from scratch, no
- * key-value factory involved. Every adapter suite implements the same
- * four archetypes for its backend, serves them on every `users` record a
- * query reaches (the root of a `users` query, `user` of an `items`
- * query), runs each case against its engine over
+ * key-value factory involved. Every adapter suite serves the archetypes
+ * on every `users` record a query reaches (the root of a `users` query,
+ * `user` of an `items` query), runs each case against its engine over
  * {@link customKeyResolverData} and compares the records, after
- * {@link projectCustomKeyRecords}, with `expected`:
+ * {@link projectCustomKeyRecords}, with `expected`. The remote keys are
+ * one resolver ({@link RemoteKeys}) all five adapters run unchanged; the
+ * computed and constant keys are written per backend:
  *
  * - A `temperature`: a value of a remote service per user, read in one
  *   batched call per scope (remote, flat).
@@ -166,7 +167,7 @@ export function createHandleResolver(paths: string[]) {
                     }));
                 },
             })),
-        mount: (entities: ObjectLiteral[], { rows, referenceOf }: { rows: ObjectLiteral[], referenceOf: (record: ObjectLiteral) => unknown }) => {
+        mount: (entities: ObjectLiteral[], { rows, referenceOf }: CustomKeyLoaded) => {
             const handles = new Map(rows.map((row) => [row.reference, row.handle]));
 
             for (const entity of entities) {
@@ -321,6 +322,69 @@ export function writeCustomKeys(
         entity[serving.prefix] = picked;
     } else {
         Object.assign(entity, picked);
+    }
+}
+
+/**
+ * A load naming the keys it mounts.
+ */
+export type CustomKeyLoad = {
+    scope: string,
+    names: string[],
+    reference?: string,
+    requires?: string[],
+    fetch?(referenceIds: unknown[]): Promise<ObjectLiteral[]>,
+};
+
+/**
+ * What every adapter hands to the mount of a load, as far as the
+ * resolvers of this suite read it.
+ */
+export type CustomKeyLoaded = {
+    load: { scope: string, names?: string[] },
+    rows: ObjectLiteral[],
+    referenceOf: (record: ObjectLiteral) => unknown,
+};
+
+/**
+ * A and C: values of a remote service, read by the load's `fetch` in one
+ * batched call per scope for the ids of its records (the `reference`,
+ * selected for the read and dropped again). No `filter`: a remote value
+ * is only known after the records were read (D). The resolver uses no
+ * context and is the same object on all five adapters; it serves the
+ * relation `paths` of a query root ({@link customKeyResolverPaths}).
+ */
+export class RemoteKeys {
+    constructor(
+        readonly serving: CustomKeyServing,
+        readonly paths: string[],
+        readonly service: WeatherService,
+    ) {}
+
+    has(key: ScopedKey) : boolean {
+        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    }
+
+    planLoads(request: KeyLoadRequest) : CustomKeyLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
+            .map((read) => ({
+                scope: read.scope,
+                reference: 'id',
+                names: read.names,
+                fetch: (ids) => this.service.read(ids),
+            }));
+    }
+
+    mount(entities: ObjectLiteral[], {
+        load,
+        rows,
+        referenceOf,
+    }: CustomKeyLoaded) : void {
+        const values = new Map(rows.map((row) => [String(row.user_id), row]));
+
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, load.names || [], values.get(String(referenceOf(entity))));
+        }
     }
 }
 

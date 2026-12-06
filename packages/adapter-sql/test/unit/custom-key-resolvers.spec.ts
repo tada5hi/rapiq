@@ -38,6 +38,7 @@ import { Adapter, buildRelationAlias, sqlite } from '../../src';
 import type { CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import {
     REVISION,
+    RemoteKeys,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
@@ -62,44 +63,6 @@ import {
 } from '../../../adapter-memory/test/data/custom-key-resolvers';
 
 type NamedLoad = SqlKeyLoad & { names: string[] };
-
-/**
- * A and C: values of a remote service, read by the load's `fetch` in one
- * batched call per scope. No `filter`: SQL cannot read a remote value (D).
- */
-class RemoteKeys implements SqlKeyResolver {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly paths: string[],
-        readonly service: WeatherService,
-    ) {}
-
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
-    }
-
-    planLoads(request: KeyLoadRequest) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({
-                scope: read.scope,
-                reference: 'id',
-                names: read.names,
-                fetch: (ids) => this.service.read(ids),
-            }));
-    }
-
-    mount(entities: ObjectLiteral[], {
-        load,
-        rows,
-        referenceOf,
-    }: SqlKeyLoaded<NamedLoad>) : void {
-        const values = new Map(rows.map((row) => [String(row.user_id), row]));
-
-        for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, load.names, values.get(String(referenceOf(entity))));
-        }
-    }
-}
 
 /**
  * B: keys computed from the record's own columns, which a load requires

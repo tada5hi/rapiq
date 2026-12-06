@@ -11,22 +11,19 @@ import type {
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
+import type { KeyLoad, KeyLoaded } from '../keys';
 import type { KeyValueSelection, KeyValueSourceOptions } from '../key-value';
 
 /**
  * One load of a record read of a backend nesting relations in the
  * records it returns (prisma `include`, drizzle `with`): a to-many
  * relation of the records of `scope`, selected with `args`, for the
- * resolver to mount from. A load without a relation reads no rows: its
- * mount works on the records themselves (a key computed from their
- * columns, a value fetched from a remote source).
+ * resolver to mount from, or a `fetch` reading the rows for the
+ * references of those records (a remote source). A load with neither
+ * reads no rows: its mount works on the records themselves (a key
+ * computed from the columns it `requires`).
  */
-export type KeyRelationLoad = {
-    /**
-     * The relation path whose records the values mount onto (`''` for
-     * the root).
-     */
-    scope: string,
+export type KeyRelationLoad = KeyLoad & {
     /**
      * The relation of those records holding the rows, selected with the
      * records and removed by `hydrate` after mounting.
@@ -38,23 +35,23 @@ export type KeyRelationLoad = {
      */
     args?: ObjectLiteral | true,
     /**
-     * Fields of the records of `scope` the resolver's mount reads (`id`
-     * for a remote lookup, the columns of a computed key): a level the
-     * fieldset narrows selects them too, and `hydrate` drops them after
-     * mounting unless the fieldset picked them itself.
+     * Read the rows for the distinct references of the records of
+     * `scope` (`reference`, selected for the read and removed after
+     * mounting), at once or asynchronously; never called without
+     * references. A load reads either a relation or through `fetch`.
      */
-    requires?: string[],
+    fetch?(referenceIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
 };
 
 /**
  * What a hydrate step hands to `IKeyResolver.mount` for one load: the
- * rows of the load's relation read off the records of its scope (none
- * without a relation), and `recordOf(row)`, the record a row was read
- * off.
+ * rows of the load's relation read off the records of its scope with
+ * `recordOf(row)`, the record a row was read off; or the rows its
+ * `fetch` read with `referenceOf(record)`, the reference of a record
+ * (the `KeyLoaded` shape of the other adapters); none for a load
+ * reading no rows.
  */
-export type KeyRelationLoaded<LOAD extends KeyRelationLoad = KeyRelationLoad> = {
-    load: LOAD,
-    rows: ObjectLiteral[],
+export type KeyRelationLoaded<LOAD extends KeyRelationLoad = KeyRelationLoad> = KeyLoaded<LOAD> & {
     recordOf: (row: ObjectLiteral) => ObjectLiteral | undefined,
 };
 
@@ -74,8 +71,8 @@ export type KeyRelationLoadItem<RESOLVER extends KeyRelationResolver = KeyRelati
 /**
  * Mount the keys a query loads onto the records the backend returned,
  * in place, and remove the relations of rows; a no-op for records it
- * already hydrated. Synchronous unless a resolver's mount answers with a
- * Promise.
+ * already hydrated. Synchronous unless a load's `fetch` or a resolver's
+ * mount answers with a Promise.
  */
 export type KeyRelationHydrator = (records: ObjectLiteral[]) => MaybeAsync<void>;
 
