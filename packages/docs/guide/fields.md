@@ -18,7 +18,7 @@ fields=+email                 extend the default selection
 fields=-name                  shrink it
 ```
 
-A lone root list keeps the bare `fields=` form. As soon as root and relation fieldsets travel together, the [URL codec](/guide/wire) spells the root group with the reserved `$root` token (`fields[$root]=id,name&fields[items]=id`); a bare `fields=` cannot be combined with `fields[...]=` groups in the same URL.
+A lone root list keeps the bare `fields=` form. As soon as root and relation fieldsets travel together, the [URL codec](/guide/wire) spells the root group with the reserved `$root` token (`fields[$root]=id,name&fields[items]=id`). Decoding also accepts a bare `fields=` next to `fields[...]=` groups, in either order: `fields=id,name&fields[items]=id` selects the same fields.
 
 The equivalent parser input shapes (what [`SimpleParser`](/packages/parser-simple) and the [URL decoder](/guide/wire) accept):
 

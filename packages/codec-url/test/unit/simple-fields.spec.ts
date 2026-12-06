@@ -10,6 +10,7 @@ import {
     FieldOperator,
     Fields,
 } from '@rapiq/core';
+import { ExpressionURLDecoder, ExpressionURLEncoder } from '../../src/expression';
 import { SimpleURLDecoder, SimpleURLEncoder } from '../../src/simple';
 
 describe('fields', () => {
@@ -78,5 +79,32 @@ describe('fields', () => {
             new Field('realm.name'),
         ]));
         expect(legacy).toEqual(blessed);
+    });
+
+    describe('mixed root and relation groups', () => {
+        const dialects = [
+            ['simple', new SimpleURLEncoder(), new SimpleURLDecoder()],
+            ['expression', new ExpressionURLEncoder(), new ExpressionURLDecoder()],
+        ] as const;
+
+        const expected = new Fields([
+            new Field('role'),
+            new Field('user.locale'),
+        ]);
+
+        it.each(dialects)('should keep both parts of fields=role&fields[user]=locale (%s)', (_name, _encoder, dialect) => {
+            expect(dialect.decodeFields('fields=role&fields[user]=locale')).toEqual(expected);
+        });
+
+        it.each(dialects)('should keep both parts in reversed order (%s)', (_name, _encoder, dialect) => {
+            expect(dialect.decodeFields('fields[user]=locale&fields=role')).toEqual(expected);
+        });
+
+        it.each(dialects)('should round-trip the mixed form (%s)', (_name, dialectEncoder, dialect) => {
+            const decoded = dialect.decodeFields('fields=role&fields[user]=locale');
+            const encoded = dialectEncoder.encodeFields(decoded!);
+
+            expect(dialect.decodeFields(encoded!)).toEqual(expected);
+        });
     });
 });
