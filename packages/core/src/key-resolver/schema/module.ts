@@ -5,9 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery } from '../parameter';
-import type { Schema, SchemaRegistry } from '../schema';
-import { toIssuePath } from '../utils';
+import type { IQuery } from '../../parameter';
+import type { Schema, SchemaRegistry } from '../../schema';
+import { toIssuePath } from '../../utils';
 import type { QuerySchemaStamp } from './types';
 
 /**
@@ -71,24 +71,6 @@ export function querySchemaLookup(
 }
 
 /**
- * The schema object of the records each relation path of a query
- * reaches (`''` for the root), undefined for records without one: the
- * same walk as {@link querySchemaLookup}. The root is the schema object
- * the query was parsed against (also one without a name), else the
- * schema of `fallback.schema` in `fallback.registry`; a related schema
- * resolves through the registry. An adapter reads the key resolvers
- * declared on it (`defineSchema({ keyResolvers })`).
- */
-export function querySchemaObjectLookup(
-    query: IQuery | undefined,
-    fallback: { schema?: string, registry?: SchemaRegistry } = {},
-) : ((path: string) => Schema<any> | undefined) | undefined {
-    const resolved = resolveQuerySchema(query, fallback);
-
-    return resolved ? (path) => resolved.at(path) : undefined;
-}
-
-/**
  * The name of a query's root schema and the schema object at a relation
  * path, undefined without any schema information.
  */
@@ -132,4 +114,22 @@ function resolveQuerySchema(
             return schema;
         },
     };
+}
+
+/**
+ * The schema object of the records each relation path of a query
+ * reaches (`''` for the root), undefined for records without one: the
+ * same walk as {@link querySchemaLookup}. The root is the schema object
+ * the query was parsed against (also one without a name), else the
+ * schema of `fallback.schema` in `fallback.registry`; a related schema
+ * resolves through the registry. An adapter reads the key resolvers
+ * declared on it (`defineSchema({ keyResolvers })`).
+ */
+export function querySchemaObjectLookup(
+    query: IQuery | undefined,
+    fallback: { schema?: string, registry?: SchemaRegistry } = {},
+) : ((path: string) => Schema<any> | undefined) | undefined {
+    const resolved = resolveQuerySchema(query, fallback);
+
+    return resolved ? (path) => resolved.at(path) : undefined;
 }

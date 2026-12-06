@@ -6,8 +6,8 @@
  */
 
 import type { ConditionPlan, ICondition } from '../parameter';
-import type { Schema, SchemaRegistry } from '../schema';
 import type { MaybeAsync, ObjectLiteral } from '../types';
+import type { KeyMount } from './mount/types';
 
 /**
  * A key of a query read in the records it belongs to, relative to their
@@ -192,67 +192,6 @@ export interface IKeyResolver<
 }
 
 /**
- * A key computed from the columns of its records (see `computedKey()`).
- */
-export type ComputedKeyOptions<RECORD extends ObjectLiteral = ObjectLiteral> = {
-    /**
-     * The key (`fullName`), or `'<prefix>.*'` for a map of keys below
-     * `prefix`.
-     */
-    name: string,
-    /**
-     * The columns of the records `compute` reads, read with them and
-     * dropped again when the request did not ask for them.
-     */
-    requires?: string[],
-    /**
-     * The value of the key for a record; for a prefix name the map of
-     * its keys (`{ contact, label }`).
-     */
-    compute(record: RECORD): unknown,
-    /**
-     * The condition on the columns of the records a filter leaf on the
-     * key stands for (`plan.field`: the key relative to its records),
-     * the same for every adapter: `isAdult` `eq` `true` stands for
-     * `gte('age', 18)`. Keep it consistent with `compute`: a filter
-     * never reads the computed value. The rules of
-     * `IKeyResolver.condition` apply: the leaf arrives positive and the
-     * adapter negates the answer, the case policy is the key's, an empty
-     * `and()` stands for every record and an empty `or()` for none, an
-     * absent related record is null, and the fields stay on the
-     * records or their to-one relations. `undefined` for a leaf the key
-     * cannot express: it is refused (`filters:key-resolver`, a 400).
-     * Without it no filter reads the key.
-     */
-    filter?(plan: ConditionPlan): ICondition | undefined,
-};
-
-/**
- * A key read from another source (see `remoteKey()`).
- */
-export type RemoteKeyOptions = {
-    /**
-     * The key (`temperature`), or `'<prefix>.*'` for a map of keys
-     * below `prefix`.
-     */
-    name: string,
-    /**
-     * The column, or columns, of the records the key is read for.
-     * Default: `id`, on every adapter; a record identified otherwise (a
-     * composite primary key, say) names its columns.
-     */
-    reference?: string | string[],
-    /**
-     * The value of the key per reference, for the distinct references of
-     * the records of one relation path (values for one column, one
-     * object per distinct combination for several, the very instances
-     * the map is read with); for a prefix name a map of its keys per
-     * reference. Never called without references.
-     */
-    fetch(references: unknown[]): MaybeAsync<Map<unknown, unknown>>,
-};
-
-/**
  * One batched load of a record read: what a resolver reads for the
  * records at the relation path the adapter asked it for, correlated on
  * their `reference`, the same shape for every adapter; a backend's load
@@ -314,135 +253,7 @@ export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
 };
 
 /**
- * A key resolver every adapter runs as it is: it renders no backend
- * fragment (a filter leaf is its `condition`) and plans only loads of
- * the shape every adapter reads (`requires`, `reference`, `fetch`). The
- * resolvers of `computedKey()` and `remoteKey()` are portable, and only
- * a portable resolver may be declared on a schema
- * (`defineSchema({ keyResolvers })`).
- */
-export type PortableKeyResolver = Omit<IKeyResolver<unknown, never, KeyLoad[], KeyLoaded>, 'filter'> & {
-    filter?: undefined,
-};
-
-/**
  * The key resolvers of an adapter by the name of the schema whose
  * records they serve (see `defineKeyResolvers()`).
  */
 export type KeyResolverMap<RESOLVER = IKeyResolver<any, any, any, any>> = Readonly<Record<string, readonly RESOLVER[]>>;
-
-type KeyMountBase = {
-    /**
-     * The stored name a requested name (relative to its records) reads,
-     * undefined when the mount does not serve it. A prefix mount does not
-     * resolve its prefix itself: that is a whole-prefix read.
-     */
-    resolve: (name: string) => string | undefined,
-    /**
-     * Write the values (stored name -> value) onto the entity. `round`
-     * holds the objects the mounts of the current hydration round
-     * created (`KeyLoaded.round`): one met again is extended, anything
-     * else replaced; without it, every call replaces.
-     */
-    apply: (entity: ObjectLiteral, values: Record<string, unknown>, round?: WeakSet<ObjectLiteral>) => void,
-};
-
-/**
- * How the names a resolver serves mount onto an entity they are read
- * for: a closed set of flat `names`
- * (`flatKeyMount()`), or every key below a wildcard `prefix`
- * (`prefixKeyMount()`): its keys resolve as `<prefix>.<key>`, they
- * mount as a map under `<prefix>`, and a read of `<prefix>` loads every
- * key.
- */
-export type KeyMount = KeyMountBase & (
-    { names: string[], prefix?: undefined } |
-    { prefix: string, names?: undefined }
-);
-
-/**
- * Which stored names a source loads for the records at one relation
- * path.
- */
-export type KeySelection = {
-    /**
-     * The stored names to load, the only names a load may narrow by
-     * (`in (<names>)`, a superset of the exact names under any
-     * collation; the mount takes only the exact names); undefined loads
-     * every row.
-     */
-    names: string[] | undefined,
-    /**
-     * Stored names the request excluded, set only when `names` is
-     * undefined. The mount skips exactly these names; a load must not
-     * narrow by them, since `not in` under a case-insensitive collation
-     * would also drop a case variant (`SALARY` for `salary`) the mount
-     * keeps.
-     */
-    excluded?: string[],
-};
-
-/**
- * A key of the records at a relation path: the path (`''` for the root)
- * and the key relative to those records.
- */
-export type PathKey = {
-    path: string,
-    name: string,
-};
-
-/**
- * How an adapter reads a query key: the relation path of the records it
- * belongs to and the key relative to them, and, when a resolver claims
- * it, the key of their schema and that resolver.
- */
-export type ResolvedKey<RESOLVER = IKeyResolver> = PathKey & (
-    { key: SchemaKey, resolver: RESOLVER } |
-    { key?: undefined, resolver?: undefined }
-);
-
-/**
- * A requested key paired with the resolver claiming it, at the relation
- * path of its records.
- */
-export type KeyClaim<RESOLVER = IKeyResolver<any, any, any, any>> = {
-    resolver: RESOLVER,
-    key: SchemaKey,
-    path: string,
-};
-
-export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = {
-    /**
-     * The resolvers by the name of the schema whose records they serve,
-     * or the resolvers of the records at a relation path, given the name
-     * of their schema.
-     */
-    resolvers: Readonly<Record<string, readonly RESOLVER[]>> | ((path: string, schema: string) => readonly RESOLVER[]),
-    /**
-     * The context `IKeyResolver.has` is asked in for the records of a
-     * relation path.
-     */
-    context: (path: string) => CONTEXT,
-    /**
-     * The name of the schema of the records a relation path reaches,
-     * undefined for records without one (see `querySchemaLookup()`).
-     */
-    schemaOf: (path: string) => string | undefined,
-    /**
-     * Whether a dotted head of a key is a relation path of the query's
-     * root (`user`, `role.users`). Default: never, so every key reads
-     * at the root.
-     */
-    isRelationPath?: (path: string) => boolean,
-};
-
-/**
- * The schema a query was parsed against: the schema object of its root
- * records, registered or not (its name, if it has one, names their
- * schema; its `schemaMapping` maps their relations), and the registry
- * the related schemas resolve through.
- */
-export type QuerySchemaStamp = {
-    schema: Schema<any>,
-    registry: SchemaRegistry,
-};

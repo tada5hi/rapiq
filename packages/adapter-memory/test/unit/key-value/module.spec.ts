@@ -23,8 +23,8 @@ import {
     Sort,
     Sorts,
     and,
-    computedKey,
     contains,
+    defineComputedKey,
     defineKeyResolvers,
     defineSchema,
     elemMatch,
@@ -743,8 +743,8 @@ describe('src/key-value (keyRowsResolver)', () => {
             })).not.toThrow();
         });
 
-        it('should refuse a portable resolver serving a name of a key rows resolver by its own id, naming the key', () => {
-            const locale = computedKey({ name: 'locale', compute: () => 'de' });
+        it('should refuse a generic resolver serving a name of a key rows resolver by its own id, naming the key', () => {
+            const locale = defineComputedKey({ name: 'locale', compute: () => 'de' });
 
             expect(() => compileQuery(new Query(), {
                 keyResolvers: { member: [locale, keyRowsResolver(settings())] },
@@ -755,8 +755,8 @@ describe('src/key-value (keyRowsResolver)', () => {
             }));
         });
 
-        it('should leave the overlap of two key rows resolvers to them, next to a portable resolver', () => {
-            const nickname = computedKey({ name: 'nickname', compute: () => 'x' });
+        it('should leave the overlap of two key rows resolvers to them, next to a generic resolver', () => {
+            const nickname = defineComputedKey({ name: 'nickname', compute: () => 'x' });
 
             expect(() => compileQuery(new Query(), {
                 keyResolvers: { member: [nickname, keyRowsResolver(settings()), keyRowsResolver({ ...flags(), keys: ['locale'] })] },

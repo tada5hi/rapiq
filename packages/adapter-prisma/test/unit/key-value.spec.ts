@@ -19,8 +19,9 @@ import {
     Sort,
     Sorts,
     and,
-    computedKey,
     contains,
+    defineComputedKey,
+    defineRemoteKey,
     defineSchema,
     elemMatch,
     eq,
@@ -29,7 +30,6 @@ import {
     isBaseError,
     not,
     regex,
-    remoteKey,
     startsWith,
 } from '@rapiq/core';
 import type { IMetadata, KeyRelationResolverOptions, PrismaKeyResolver } from '../../src';
@@ -748,14 +748,14 @@ describe('src/key-value (keyRelationResolver)', () => {
 
         it('should accept the names of the declared keys of the schema', () => {
             const schema = defineSchema<any>({ name: 'user', fields: { allowed: ['id', 'fullName', 'weather.*'] } });
-            const keyResolvers = { user: [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })] };
+            const keyResolvers = { user: [defineComputedKey({ name: 'fullName', compute: () => null }), defineRemoteKey({ name: 'weather.*', fetch: () => new Map() })] };
 
             expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers })).not.toThrow();
             expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User')).toThrow();
         });
 
         it('should accept the names of the keys the schema declares itself, a derived schema passing them through', () => {
-            const keyResolvers = [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })];
+            const keyResolvers = [defineComputedKey({ name: 'fullName', compute: () => null }), defineRemoteKey({ name: 'weather.*', fetch: () => new Map() })];
             const schema = defineSchemaWithModel<any>(keyValueDatamodel, 'User', {
                 name: 'user',
                 fields: { allowed: ['id', 'fullName', 'weather.*'] },

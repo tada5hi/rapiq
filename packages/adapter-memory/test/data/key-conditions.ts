@@ -13,7 +13,7 @@ import {
     Sort,
     Sorts,
     and,
-    computedKey,
+    defineComputedKey,
     defineKeyResolvers,
     eq,
     gte,
@@ -31,7 +31,7 @@ import { contactKey } from './custom-key-resolvers';
 
 /**
  * Conformance cases for the condition a key filter answers
- * (`computedKey({ filter })`), run by every adapter over the data of
+ * (`defineComputedKey({ filter })`), run by every adapter over the data of
  * `key-resolver-parity.ts`: a user (realm 1, none, 2, 1), its realm
  * (whose `users` are users), an item (whose `user` is a user). Each
  * resolver below keeps `compute` and its condition consistent, so
@@ -51,11 +51,11 @@ import { contactKey } from './custom-key-resolvers';
  * The user's realm ids, one or none: a filter on its size stands for
  * whether the user has a realm.
  */
-export const membershipsKey = computedKey({
+export const membershipsKey = defineComputedKey({
     name: 'memberships',
     requires: ['realm_id'],
     compute: (record) => (record.realm_id === null ? [] : [record.realm_id]),
-    filter: (plan: ConditionPlan) => {
+    condition: (plan: ConditionPlan) => {
         if (plan.kind !== 'size') {
             return undefined;
         }
@@ -74,11 +74,11 @@ export const membershipsKey = computedKey({
  * `gte` and the null check only, so a negated leaf must reach it
  * positive.
  */
-export const realmScoreKey = computedKey({
+export const realmScoreKey = defineComputedKey({
     name: 'realmScore',
     requires: ['realm_id'],
     compute: (record) => (record.realm_id === null ? null : Number(record.realm_id) * 10),
-    filter: (plan: ConditionPlan) => {
+    condition: (plan: ConditionPlan) => {
         if (plan.kind === 'null-check') {
             return eq('realm_id', null);
         }
@@ -95,11 +95,11 @@ export const realmScoreKey = computedKey({
 /**
  * Whether the user has a realm: never null on a user that exists.
  */
-export const hasRealmKey = computedKey({
+export const hasRealmKey = defineComputedKey({
     name: 'hasRealm',
     requires: ['realm_id'],
     compute: (record) => record.realm_id !== null,
-    filter: (plan: ConditionPlan) => {
+    condition: (plan: ConditionPlan) => {
         if (plan.kind !== 'compare' || plan.op !== 'eq' || typeof plan.value !== 'boolean') {
             return undefined;
         }
@@ -112,11 +112,11 @@ export const hasRealmKey = computedKey({
  * Whether the user's realm is the realm 1, read through the to-one
  * relation `realm`.
  */
-export const inFirstRealmKey = computedKey({
+export const inFirstRealmKey = defineComputedKey({
     name: 'inFirstRealm',
     requires: ['realm_id'],
     compute: (record) => (record.realm_id === null ? null : Number(record.realm_id) === 1),
-    filter: (plan: ConditionPlan) => (plan.kind === 'compare' && plan.op === 'eq' && plan.value === true ?
+    condition: (plan: ConditionPlan) => (plan.kind === 'compare' && plan.op === 'eq' && plan.value === true ?
         eq('realm.id', 1) :
         undefined),
 });
@@ -125,11 +125,11 @@ export const inFirstRealmKey = computedKey({
  * Whether a realm is the realm 1: never null on a realm that exists, so
  * a null check, and the null of a membership, matches no realm.
  */
-export const isFirstKey = computedKey({
+export const isFirstKey = defineComputedKey({
     name: 'isFirst',
     compute: (record) => Number(record.id) === 1,
     requires: ['id'],
-    filter: (plan: ConditionPlan) => {
+    condition: (plan: ConditionPlan) => {
         const of = (value: unknown) => (value ? eq('id', 1) : ne('id', 1));
 
         if (plan.kind === 'null-check') {
@@ -154,11 +154,11 @@ export const isFirstKey = computedKey({
  * Ten times a realm's id, never null on a realm that exists: a filter
  * supports `gte` and the null check.
  */
-export const rankKey = computedKey({
+export const rankKey = defineComputedKey({
     name: 'rank',
     compute: (record) => Number(record.id) * 10,
     requires: ['id'],
-    filter: (plan: ConditionPlan) => {
+    condition: (plan: ConditionPlan) => {
         if (plan.kind === 'null-check') {
             return or();
         }
@@ -176,10 +176,10 @@ export const rankKey = computedKey({
  * `users`: refused, since its rows would share the binding of the
  * filter around it.
  */
-export const hasMembersKey = computedKey({
+export const hasMembersKey = defineComputedKey({
     name: 'hasMembers',
     compute: () => null,
-    filter: () => ne('users.id', null),
+    condition: () => ne('users.id', null),
 });
 
 /**

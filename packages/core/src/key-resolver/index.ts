@@ -14,7 +14,11 @@ export {
     prefixKeyMount,
     selectKeyRead,
 } from './mount';
-export { computedKey, remoteKey } from './portable';
-export { assertKeyUsage, defineKeyResolvers, resolveKey } from './module';
+export type { KeyMount, KeySelection } from './mount';
+export * from './generic';
+export { assertKeyUsage, resolveKey } from './resolve';
+export type * from './resolve/types';
 export { querySchemaLookup, querySchemaObjectLookup, readQuerySchemaStamp } from './schema';
+export type * from './schema/types';
+export { defineKeyResolvers } from './module';
 export * from './types';

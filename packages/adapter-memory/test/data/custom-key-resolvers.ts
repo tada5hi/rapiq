@@ -7,10 +7,10 @@
 
 import type {
     ConditionPlan,
+    GenericKeyResolver,
     ICondition,
     KeyLoadRequest,
     ObjectLiteral,
-    PortableKeyResolver,
     SchemaKey,
 } from '@rapiq/core';
 import {
@@ -26,8 +26,9 @@ import {
     Sort,
     Sorts,
     and,
-    computedKey,
+    defineComputedKey,
     defineKeyResolvers,
+    defineRemoteKey,
     defineSchema,
     eq,
     isBaseError,
@@ -35,13 +36,12 @@ import {
     ne,
     not,
     or,
-    remoteKey,
 } from '@rapiq/core';
 import { createKeyResolverParitySchema, keyResolverParityData } from './key-resolver-parity';
 
 /**
  * Conformance cases for the keys an application serves without any
- * key-value factory: portable resolvers (`computedKey()`, `remoteKey()`)
+ * key-value factory: generic resolvers (`defineComputedKey()`, `defineRemoteKey()`)
  * and a low-level resolver written against the `IKeyResolver` seam.
  * Every adapter suite registers the same keys for the schema `user`,
  * so they serve every user record a query reaches (the root of a
@@ -62,7 +62,7 @@ import { createKeyResolverParitySchema, keyResolverParityData } from './key-reso
  *   one): computed from the user's own columns, which the resolver
  *   requires, and filterable by the condition on those columns a leaf
  *   stands for (computed, flat and prefix).
- * - D: the remote keys have no `filter`: a filter on one is refused
+ * - D: the remote keys have no `condition`: a filter on one is refused
  *   with a 400 (`filters:key-resolver`).
  * - E `revision`: the same value on every user, computed from nothing
  *   by a low-level resolver: its load reads no rows and requires no
@@ -287,13 +287,13 @@ export class SeamKeys {
  * remote value is only known after the records were read, so no filter
  * reads it (D).
  */
-export function createRemoteKeys(service: WeatherService) : PortableKeyResolver[] {
+export function createRemoteKeys(service: WeatherService) : GenericKeyResolver[] {
     return [
-        remoteKey({
+        defineRemoteKey({
             name: 'temperature',
             fetch: async (ids) => new Map((await service.read(ids)).map((row) => [row.user_id, row.temperature])),
         }),
-        remoteKey({
+        defineRemoteKey({
             name: 'weather.*',
             fetch: async (ids) => new Map((await service.read(ids)).map((row) => [
                 row.user_id,
@@ -329,32 +329,32 @@ function filterContact(plan: ConditionPlan) : ICondition | undefined {
 /**
  * B `contact`: the user's email as a `mailto:` link.
  */
-export const contactKey = computedKey({
+export const contactKey = defineComputedKey({
     name: 'contact',
     requires: ['email'],
     compute: (record) => contactOf(record.email),
-    filter: filterContact,
+    condition: filterContact,
 });
 
 /**
  * B `display.*`: the user's contact and label, a map.
  */
-export const displayKey = computedKey({
+export const displayKey = defineComputedKey({
     name: 'display.*',
     requires: ['email', 'id'],
     compute: (record) => computeContactValues(record),
-    filter: (plan) => ('field' in plan && plan.field === 'display.contact' ? filterContact(plan) : undefined),
+    condition: (plan) => ('field' in plan && plan.field === 'display.contact' ? filterContact(plan) : undefined),
 });
 
 /**
  * B `isMaster`: whether the user's realm is the realm 1, null without a
  * realm; a filter on it stands for a condition on `realm_id`.
  */
-export const masterKey = computedKey({
+export const masterKey = defineComputedKey({
     name: 'isMaster',
     requires: ['realm_id'],
     compute: (record) => masterOf(record.realm_id),
-    filter: (plan) => {
+    condition: (plan) => {
         if (plan.kind === 'null-check') {
             return eq('realm_id', null);
         }
@@ -390,7 +390,7 @@ export function createCustomKeyResolvers(service: WeatherService) {
 }
 
 /**
- * The same keys registered the other way: A, B and C, portable,
+ * The same keys registered the other way: A, B and C, generic,
  * declared on the `user` schema (`defineSchema({ keyResolvers })`), and
  * only E in the adapter's map. The schema of the root records and the
  * registry, as {@link createCustomKeyResolverSchema}, and the map.

@@ -9,7 +9,7 @@ import type { ICondition, ObjectLiteral } from '@rapiq/core';
 import {
     Condition,
     SchemaRegistry,
-    computedKey,
+    defineComputedKey,
     defineQuery,
     defineSchema,
     elemMatch,
@@ -333,10 +333,10 @@ describe('custom key resolvers (memory)', () => {
         });
 
         it('refuses a condition reading a claimed key: no key resolves through another', () => {
-            const loop = computedKey({
+            const loop = defineComputedKey({
                 name: 'isGrownUp',
                 compute: () => null,
-                filter: () => eq('isAdult', true),
+                condition: () => eq('isAdult', true),
             });
 
             // a server configuration fault: no issue trace.
@@ -356,16 +356,16 @@ describe('custom key resolvers (memory)', () => {
             registry.add(defineSchema({ name: 'user', schemaMapping: { items: 'item' } }));
             registry.add(defineSchema({ name: 'item' }));
 
-            const isCheap = computedKey({
+            const isCheap = defineComputedKey({
                 name: 'isCheap',
                 compute: () => null,
-                filter: () => eq('price', 1),
+                condition: () => eq('price', 1),
             });
             const keys = (answer: ICondition) => ({
-                user: [computedKey({
+                user: [defineComputedKey({
                     name: 'hasCheap',
                     compute: () => null,
-                    filter: () => answer,
+                    condition: () => answer,
                 })],
                 item: [isCheap],
             });

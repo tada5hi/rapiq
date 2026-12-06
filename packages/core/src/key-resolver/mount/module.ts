@@ -5,16 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError } from '../errors';
-import type { ObjectLiteral } from '../types';
-import { isObject, toIssuePath } from '../utils';
-import { isFreeFormKeyValid, isWildcardPrefixValid } from '../utils/wildcard';
-import type {
-    KeyLoadRequest,
-    KeyMount,
-    KeySelection,
-    SchemaKey,
-} from './types';
+import { AdapterError } from '../../errors';
+import type { ObjectLiteral } from '../../types';
+import { isObject, toIssuePath } from '../../utils';
+import { isFreeFormKeyValid, isWildcardPrefixValid } from '../../utils/wildcard';
+import type { KeyLoadRequest, SchemaKey } from '../types';
+import type { KeyMount, KeySelection } from './types';
 
 /**
  * The brand of a map a prefix mount wrote, shared by every copy of the

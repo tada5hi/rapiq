@@ -9,10 +9,10 @@ import type {
     BaseSchemaOptions,
     FieldsOptions,
     FiltersOptions,
+    GenericKeyResolver,
     KeyResolverMap,
     ObjectLiteral,
     PaginationOptions,
-    PortableKeyResolver,
     RelationsOptions,
     SchemaRegistry,
     SortsOptions,
@@ -51,10 +51,10 @@ export type ModelSchemaOptions<
     relations?: RelationsOptions<RECORD>,
     pagination?: PaginationOptions,
     /**
-     * The portable key resolvers of the schema's records
-     * (`computedKey()`, `remoteKey()`), passed through as declared.
+     * The generic key resolvers of the schema's records
+     * (`defineComputedKey()`, `defineRemoteKey()`), passed through as declared.
      */
-    keyResolvers?: PortableKeyResolver[],
+    keyResolvers?: GenericKeyResolver[],
 };
 
 /**

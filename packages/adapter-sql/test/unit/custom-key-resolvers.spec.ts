@@ -330,7 +330,7 @@ describe('custom key resolvers (sql)', () => {
             expect(run()).toEqual(item.expected);
         });
 
-        it('declares only a portable resolver on a schema: a storage resolver is a type error', () => {
+        it('declares only a generic resolver on a schema: a storage resolver is a type error', () => {
             const table = keyTableResolver({
                 table: 'user_settings',
                 foreignKey: 'user_id',

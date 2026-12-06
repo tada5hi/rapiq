@@ -31,7 +31,7 @@ import type {
 import type { Parameter } from '../constants';
 import type { ICondition } from '../parameter';
 import type { MaybeAsync, ObjectLiteral } from '../types';
-import type { PortableKeyResolver } from '../key-resolver/types';
+import type { GenericKeyResolver } from '../key-resolver';
 import type { IndexesOption } from './indexes';
 
 export type BaseSchemaOptions = {
@@ -195,12 +195,12 @@ export type SchemaOptionsNormalized<
     aggregates: AggregatesOptions<RECORD, CONTEXT> | AggregatesSchema<RECORD, CONTEXT>,
     /**
      * Key resolvers serving keys of the schema's records that are no
-     * columns, portable ones only (`computedKey()`, `remoteKey()`):
+     * columns, generic ones only (`defineComputedKey()`, `defineRemoteKey()`):
      * every adapter reading the schema serves them, before the
      * resolvers of its own map. Declaring a key does not allow it: the
      * allow-lists stay explicit. Parsing and the URL codec ignore them.
      */
-    keyResolvers: PortableKeyResolver[],
+    keyResolvers: GenericKeyResolver[],
 };
 
 export type SchemaOptions<

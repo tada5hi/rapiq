@@ -80,8 +80,12 @@ packages/core/src/
 │   └── module.ts         # Query, IQueryVisitor (queries are built via defineQuery or parsed)
 ├── build/                # typed build layer: defineQuery + per-parameter define* factories
 │   └── parameter/        # Build*Input types + defineFields/defineFilters/… (schema-free, direct-to-AST)
-├── key-resolver/         # the key resolver seam: SchemaKey, IKeyResolver (keyMount/has/condition/filter/planLoads/mount), KeyLoad/KeyLoaded/PortableKeyResolver, defineKeyResolvers (registration by schema name), resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage; portable.ts: computedKey/remoteKey (plain portable resolvers); mount.ts: flat/prefix mounts, isKeyMap, selectKeyRead, assertKeyMountOverlap, encodeReference; schema.ts: the parse stamp, querySchemaLookup, querySchemaObjectLookup
-├── schema/               # Schema, defineSchema() (incl. the portable `keyResolvers` of its records), per-parameter sub-schemas
+├── key-resolver/         # the key resolver seam: SchemaKey, IKeyResolver (keyMount/has/condition/filter/planLoads/mount), KeyLoad/KeyLoaded (types.ts), defineKeyResolvers (registration by schema name, module.ts)
+│   ├── mount/            # flat/prefix mounts, isKeyMap, selectKeyRead, assertKeyMountOverlap, encodeReference; KeyMount/KeySelection
+│   ├── generic/          # defineComputedKey/defineRemoteKey (plain generic resolvers); GenericKeyResolver
+│   ├── resolve/          # resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage
+│   └── schema/           # the parse stamp, querySchemaLookup, querySchemaObjectLookup
+├── schema/               # Schema, defineSchema() (incl. the generic `keyResolvers` of its records), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
 │   ├── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution, wildcard keys)
@@ -195,5 +199,5 @@ The one deviation is `@rapiq/cache`, which adds a second entry, `@rapiq/cache/ty
 - **Turning the AST into URL transport format** → `@rapiq/codec-url` (expression-default encode; deprecated explicit simple encode)
 - **Turning the AST into backend queries** → `@rapiq/adapter-sql`, `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma`, `@rapiq/adapter-drizzle`
 - **Evaluating the AST against in-memory data** → `@rapiq/adapter-memory` (predicates/comparators/projectors compiled from the AST)
-- **Serving keys that are no columns** → the `IKeyResolver` seam, the portable resolvers (`computedKey`, `remoteKey`, declared on a schema or in an adapter's map) and the mounts they share in `@rapiq/core`, the registry, the filter pre-pass and the key-value rules in `@rapiq/adapter-kit`, a storage factory per adapter
+- **Serving keys that are no columns** → the `IKeyResolver` seam, the generic resolvers (`defineComputedKey`, `defineRemoteKey`, declared on a schema or in an adapter's map) and the mounts they share in `@rapiq/core`, the registry, the filter pre-pass and the key-value rules in `@rapiq/adapter-kit`, a storage factory per adapter
 - **Caching a result and knowing when it went stale** → `@rapiq/cache` (tags derived from the AST + schema, versioned by a driver), `@rapiq/cache-redis` (the shared-store driver)

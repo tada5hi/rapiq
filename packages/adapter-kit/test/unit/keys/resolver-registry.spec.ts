@@ -6,15 +6,15 @@
  */
 
 import type {
+    GenericKeyResolver,
     IKeyResolver,
     KeyLoadRequest,
     KeyMount,
-    PortableKeyResolver,
 } from '@rapiq/core';
 import {
     Query,
     SchemaRegistry,
-    computedKey,
+    defineComputedKey,
     defineSchema,
     flatKeyMount,
     prefixKeyMount,
@@ -250,7 +250,7 @@ describe('src/keys/resolver-registry', () => {
     });
 
     describe('resolvers declared on a schema', () => {
-        const declaredOn = (keyResolvers: PortableKeyResolver[]) => {
+        const declaredOn = (keyResolvers: GenericKeyResolver[]) => {
             const registry = new SchemaRegistry();
 
             registry.add(defineSchema({ name: 'item' }));
@@ -265,8 +265,8 @@ describe('src/keys/resolver-registry', () => {
         const { schemaOf: _schemaOf, ...base } = options;
 
         it('serves the schema\'s, then the adapter\'s, then the read\'s at every path of its records, each once', () => {
-            const locale = computedKey({ name: 'locale', compute: () => 'de' });
-            const theme = computedKey({ name: 'theme', compute: () => 'dark' });
+            const locale = defineComputedKey({ name: 'locale', compute: () => 'de' });
+            const theme = defineComputedKey({ name: 'theme', compute: () => 'dark' });
             const nickname = claim('nickname');
             const title = claim('title');
             const registry = declaredOn([locale, theme]);
@@ -286,7 +286,7 @@ describe('src/keys/resolver-registry', () => {
         });
 
         it('checks the resolvers a schema declares with the adapter\'s of that schema', () => {
-            const locale = computedKey({ name: 'locale', compute: () => 'de' });
+            const locale = defineComputedKey({ name: 'locale', compute: () => 'de' });
             const stored : IKeyResolver<Context> = { ...claim('locale'), keyMount: flatKeyMount(['locale']) };
             const bound = new KeyResolverRegistry({ user: [stored] }, base).bindRead({
                 query: new Query(),
@@ -305,7 +305,7 @@ describe('src/keys/resolver-registry', () => {
             expect(registry.forRead({
                 query: new Query(),
                 schema: 'user',
-                registry: declaredOn([computedKey({ name: 'locale', compute: () => 'de' })]),
+                registry: declaredOn([defineComputedKey({ name: 'locale', compute: () => 'de' })]),
             }))
                 .toBeDefined();
         });

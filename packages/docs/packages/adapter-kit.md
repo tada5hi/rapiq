@@ -26,7 +26,7 @@ The loads of a record read, whatever the storage: an adapter asks its resolvers 
 
 ## Key-value sources
 
-The mounts below, `assertKeyMountOverlap()` and the portable resolvers (`computedKey()`, `remoteKey()`) live in `@rapiq/core`, since a portable resolver serves its names through them; a resolver names what it serves through `IKeyResolver.keyMount`, which the registry, the overlap checks and the schema checks read. The mounts refuse a name with `key-resolver:name` and the overlap check with `key-resolver:overlap`; a key-value source refuses its own with the `key-value:*` ids below.
+The mounts below, `assertKeyMountOverlap()` and the generic resolvers (`defineComputedKey()`, `defineRemoteKey()`) live in `@rapiq/core`, since a generic resolver serves its names through them; a resolver names what it serves through `IKeyResolver.keyMount`, which the registry, the overlap checks and the schema checks read. The mounts refuse a name with `key-resolver:name` and the overlap check with `key-resolver:overlap`; a key-value source refuses its own with the `key-value:*` ids below.
 
 Keys stored as `(name, value)` rows of a side table, at the root and on joined relations.
 

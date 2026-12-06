@@ -8,10 +8,10 @@
 import {
     AdapterError,
     and,
-    computedKey,
+    defineComputedKey,
+    defineRemoteKey,
     defineSchema,
     eq,
-    remoteKey,
 } from '@rapiq/core';
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
 import type { DataSource } from 'typeorm';
@@ -86,14 +86,14 @@ describe('src/schema/assert.ts (key-value tables)', () => {
 
     it('should accept the names of the declared keys of the schema', () => {
         const schema = defineSchema({ name: 'user', fields: { allowed: ['id', 'fullName', 'weather.*'] } });
-        const keyResolvers = { user: [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })] };
+        const keyResolvers = { user: [defineComputedKey({ name: 'fullName', compute: () => null }), defineRemoteKey({ name: 'weather.*', fetch: () => new Map() })] };
 
         expect(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User), { keyResolvers })).not.toThrow();
         expect(grabKeys(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User)))).toEqual(['fullName', 'weather.*']);
     });
 
     it('should accept the names of the keys the schema declares itself, a derived schema passing them through', () => {
-        const keyResolvers = [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })];
+        const keyResolvers = [defineComputedKey({ name: 'fullName', compute: () => null }), defineRemoteKey({ name: 'weather.*', fetch: () => new Map() })];
         const schema = defineSchemaWithEntity<any>(User, dataSource, {
             name: 'user',
             fields: { allowed: ['id', 'fullName', 'weather.*'] },
@@ -105,7 +105,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
     });
 
     it('should accept a served prefix as a whole-prefix read of the fields, never as a filter key', () => {
-        const keyResolvers = { user: [remoteKey({ name: 'weather.*', fetch: () => new Map() })] };
+        const keyResolvers = { user: [defineRemoteKey({ name: 'weather.*', fetch: () => new Map() })] };
         const fields = defineSchema({
             name: 'user',
             fields: { default: ['id', 'weather'], allowed: ['id', 'weather', 'weather.*'] },

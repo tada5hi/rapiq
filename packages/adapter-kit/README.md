@@ -33,8 +33,8 @@ Part of [**rapiq**](https://github.com/tada5hi/rapiq). Typed REST queries: *buil
 The adapters depend on this package; an application never imports it. It holds no backend
 code, only the rules the backends share for the
 [key resolver](https://rapiq.dev/guide/key-resolvers) seam of `@rapiq/core`: generic key loads, the filter
-pre-pass and keys stored as `(name, value)` rows of a side table. The portable resolvers (`computedKey()`,
-`remoteKey()`) and the mounts every resolver shares live in `@rapiq/core`.
+pre-pass and keys stored as `(name, value)` rows of a side table. The generic resolvers (`defineComputedKey()`,
+`defineRemoteKey()`) and the mounts every resolver shares live in `@rapiq/core`.
 
 | Export | Rule |
 |---|---|

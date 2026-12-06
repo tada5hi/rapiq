@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral, SchemaKey } from '../../../src';
+import type { ObjectLiteral, SchemaKey } from '../../../../src';
 import {
     ITSELF,
     assertKeyMountOverlap,
@@ -17,7 +17,7 @@ import {
     prefixKeyMount,
     selectKeyRead,
     startsWith,
-} from '../../../src';
+} from '../../../../src';
 
 const settings = flatKeyMount(['locale', 'theme']);
 const attributes = prefixKeyMount('attributes');

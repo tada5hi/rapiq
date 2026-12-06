@@ -30,7 +30,7 @@ import type {
 } from './types';
 import { Parameter } from '../constants';
 import { SchemaError } from '../errors';
-import type { PortableKeyResolver } from '../key-resolver/types';
+import type { GenericKeyResolver } from '../key-resolver';
 import type { ObjectLiteral } from '../types';
 import {
     assertKnownInputKeys,
@@ -88,9 +88,9 @@ export class Schema<
     public readonly indexesIsUndefined : boolean;
 
     /**
-     * The portable key resolvers declared for the schema's records.
+     * The generic key resolvers declared for the schema's records.
      */
-    public readonly keyResolvers : readonly PortableKeyResolver[];
+    public readonly keyResolvers : readonly GenericKeyResolver[];
 
     // ---------------------------------------------------------
 

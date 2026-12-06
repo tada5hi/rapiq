@@ -2,25 +2,25 @@
 
 A schema declares which keys a client may request; where a key is stored is the adapter's business. Most keys are columns of the record. Some are not: a `fullName` computed from two columns, a `temperature` another service knows, a user's `locale` stored as a row of a `user_settings` table, or every key below a [wildcard](/guide/schemas#wildcards) such as `attributes.*` stored as `(name, value)` rows. A **key resolver** serves such keys for the records of one schema.
 
-A resolver is **portable** when every adapter runs it as it is: it renders no backend fragment (a filter on its key answers a condition) and its loads only read columns of the records or fetch by their reference. `computedKey()` and `remoteKey()` of `@rapiq/core` answer portable resolvers. A resolver over storage of one backend (the key-value factories of each adapter, a resolver rendering SQL) is not.
+A resolver is **generic** when every adapter runs it as it is: it renders no backend fragment (a filter on its key answers a condition) and its loads only read columns of the records or fetch by their reference. `defineComputedKey()` and `defineRemoteKey()` of `@rapiq/core` answer generic resolvers. A resolver over storage of one backend (the key-value factories of each adapter, a resolver rendering SQL) is not.
 
 ## Resolvers declared on the schema
 
-A portable resolver is declared where its keys are, on the schema of its records:
+A generic resolver is declared where its keys are, on the schema of its records:
 
 ```typescript
-import { computedKey, defineSchema, remoteKey } from '@rapiq/core';
+import { defineComputedKey, defineSchema, defineRemoteKey } from '@rapiq/core';
 
 export const userSchema = defineSchema<User>({
     name: 'user',
     fields: { allowed: ['id', 'first_name', 'last_name', 'fullName', 'temperature'] },
     keyResolvers: [
-        computedKey({
+        defineComputedKey({
             name: 'fullName',
             requires: ['first_name', 'last_name'],
             compute: (user) => `${user.first_name} ${user.last_name}`,
         }),
-        remoteKey({
+        defineRemoteKey({
             name: 'temperature',
             // the references are the ids of the users: the reference is `id`
             fetch: async (ids) => new Map((await weather.temperatures(ids as number[])).map((row) => [row.user_id, row.temperature])),
@@ -29,13 +29,13 @@ export const userSchema = defineSchema<User>({
 });
 ```
 
-Every adapter reading the schema serves them, with no option of its own. A key is relative to its schema, never to the query's root: the resolvers of `user` serve `fullName` on a users query, `user.fullName` on an items query, and every other relation path reaching a user, two paths of one query included. Declaring a key does not allow it: the allow-lists stay explicit (`fields.allowed` above names `fullName`). Parsing and the URL codec ignore the option. A storage resolver on a schema is a type error (`keyResolvers` takes a `PortableKeyResolver[]`).
+Every adapter reading the schema serves them, with no option of its own. A key is relative to its schema, never to the query's root: the resolvers of `user` serve `fullName` on a users query, `user.fullName` on an items query, and every other relation path reaching a user, two paths of one query included. Declaring a key does not allow it: the allow-lists stay explicit (`fields.allowed` above names `fullName`). Parsing and the URL codec ignore the option. A storage resolver on a schema is a type error (`keyResolvers` takes a `GenericKeyResolver[]`).
 
 A schema travels: one shared between the server and a client bundle carries the `compute` and `fetch` functions of its resolvers, and with them every client they import (the weather service above). Keep such keys on schemas the server alone imports, or register them in the adapter's map instead.
 
 ## The adapter's map
 
-A storage resolver, and a portable one kept off the schema, is registered with the adapter, by the name of the schema whose records it serves. `defineKeyResolvers()` builds the map:
+A storage resolver, and a generic one kept off the schema, is registered with the adapter, by the name of the schema whose records it serves. `defineKeyResolvers()` builds the map:
 
 ```typescript
 import { defineKeyResolvers, eq } from '@rapiq/core';
@@ -68,23 +68,23 @@ An adapter reads the schema of the records each relation path reaches, the schem
 
 Each entity, model or table has a schema of its own. An entity of single-table inheritance (`Lead extends Person`) is no exception: declare or register the keys on each schema whose records they serve (`{ person: [settings], lead: [settings, scores] }`).
 
-## Portable resolvers
+## Generic resolvers
 
-`computedKey()` and `remoteKey()` answer a portable resolver, a plain object (a copy, `{ ...key }`, is the same resolver), declared on a schema or registered in a map alike. A `'<prefix>.*'` name serves a map of keys below the prefix; a name that is neither an undotted key nor a wildcard prefix is refused when the resolver is created (`key-resolver:name`).
+`defineComputedKey()` and `defineRemoteKey()` answer a generic resolver, a plain object (a copy, `{ ...key }`, is the same resolver), declared on a schema or registered in a map alike. A `'<prefix>.*'` name serves a map of keys below the prefix; a name that is neither an undotted key nor a wildcard prefix is refused when the resolver is created (`key-resolver:name`).
 
 ### Computed keys
 
 A computed key derives its value from the columns of its records. The adapter reads the columns `requires` names with the records (and drops them again when the request did not ask for them), then mounts what `compute` answers:
 
 ```typescript
-import { computedKey, eq, gte, lt } from '@rapiq/core';
+import { defineComputedKey, eq, gte, lt } from '@rapiq/core';
 
-const isAdult = computedKey<User>({
+const isAdult = defineComputedKey<User>({
     name: 'isAdult',
     requires: ['age'],
     compute: (user) => (user.age === null ? null : user.age >= 18),
     // the condition on the user's columns a filter leaf stands for
-    filter: (plan) => {
+    condition: (plan) => {
         if (plan.kind === 'null-check') {
             return eq('age', null);
         }
@@ -98,7 +98,7 @@ const isAdult = computedKey<User>({
 });
 ```
 
-A filter is optional. Without one, no filter reads the key (`filters:key-resolver`, a 400 traced at the key). With one, the adapter asks it for the **condition** a filter leaf on the key stands for, written on the columns of the key's records, before it plans the filter, and renders that condition like any other filter. The same rules hold on all five adapters:
+A `condition` is optional. Without one, no filter reads the key (`filters:key-resolver`, a 400 traced at the key). With one, the adapter asks it for the **condition** a filter leaf on the key stands for, written on the columns of the key's records, before it plans the filter, and renders that condition like any other filter. The same rules hold on all five adapters:
 
 - **Keep `compute` and the condition consistent.** A filter never reads the computed value: `isAdult` matches the users the condition selects, whatever `compute` would say about them.
 - **Placed at the key's relation path.** `user.isAdult eq true` of an items query becomes `user.age >= 18`. `plan.field` is the key relative to its records (`isAdult`, `display.contact` for a key below a prefix).
@@ -112,7 +112,7 @@ A filter is optional. Without one, no filter reads the key (`filters:key-resolve
 A prefix map computes the keys below its prefix at once:
 
 ```typescript
-const display = computedKey<User>({
+const display = defineComputedKey<User>({
     name: 'display.*',
     requires: ['email', 'id'],
     compute: (user) => ({ contact: `mailto:${user.email}`, label: `#${user.id}` }),
@@ -124,9 +124,9 @@ const display = computedKey<User>({
 A remote key reads its value from another source. The adapter reads the `reference` of the records (`id` unless the resolver names another column, on every adapter), calls `fetch` with the distinct references, and mounts the value its `Map` holds for the reference of each record (`null` for a reference it holds none for):
 
 ```typescript
-import { remoteKey } from '@rapiq/core';
+import { defineRemoteKey } from '@rapiq/core';
 
-const temperature = remoteKey({
+const temperature = defineRemoteKey({
     name: 'temperature',
     // `fetch` receives `unknown[]`: the values of the reference column
     fetch: async (ids) => new Map((await weather.temperatures(ids as number[])).map((row) => [row.user_id, row.temperature])),
@@ -138,7 +138,7 @@ A record identified otherwise names its columns: `reference: 'uuid'`, or a list 
 A reference of several columns hands `fetch` one object per distinct combination (`{ lat, lon }`), compared by value; key the answer by those very objects. With a prefix name, `fetch` answers a map of keys per reference:
 
 ```typescript
-const forecast = remoteKey({
+const forecast = defineRemoteKey({
     name: 'forecast.*',
     reference: ['lat', 'lon'],
     fetch: async (spots) => {
@@ -168,7 +168,7 @@ On sql, typeorm and memory a row points at its record through `foreignKey`, whic
 
 ## The low-level seam
 
-`computedKey()` and `remoteKey()` cover a computed or remote key; any other storage is a resolver you write against the seam of `@rapiq/core`, which knows nothing about rows or tables:
+`defineComputedKey()` and `defineRemoteKey()` cover a computed or remote key; any other storage is a resolver you write against the seam of `@rapiq/core`, which knows nothing about rows or tables:
 
 ```typescript
 import type {
@@ -344,4 +344,4 @@ const data = hasFieldConditions(query) ?
 
 The same pass applies a [field condition](/guide/fields#row-scoped-fields) of a named key below a prefix (`fields=attributes.department` with a condition verdict). A resolver mounts that key as an entry of the map (`attributes['app.theme']` for `attributes.app.theme`), so the condition is judged on the record carrying the map, never on the map: a failing one removes that entry alone, the other entries stay.
 
-The portable resolvers and the mounts every resolver shares (`flatKeyMount()`, `prefixKeyMount()`, `selectKeyRead()`, `assertKeyMountOverlap()`) live in `@rapiq/core`; the shared key resolver registry (`KeyResolverRegistry`), the filter pre-pass and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their factories on.
+The generic resolvers and the mounts every resolver shares (`flatKeyMount()`, `prefixKeyMount()`, `selectKeyRead()`, `assertKeyMountOverlap()`) live in `@rapiq/core`; the shared key resolver registry (`KeyResolverRegistry`), the filter pre-pass and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their factories on.
