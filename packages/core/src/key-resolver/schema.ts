@@ -6,8 +6,9 @@
  */
 
 import type { IQuery } from '../parameter';
+import type { SchemaRegistry } from '../schema';
 import { toIssuePath } from '../utils';
-import type { KeySchemaSource } from './types';
+import type { QuerySchemaStamp } from './types';
 
 /**
  * The brand of the stamp a parse leaves on its query, shared by every
@@ -21,35 +22,48 @@ const QUERY_SCHEMA = Symbol.for('@rapiq/core/query-schema');
  *
  * @internal
  */
-export function stampQuerySchema(query: IQuery, source: KeySchemaSource) : void {
+export function stampQuerySchema(query: IQuery, stamp: QuerySchemaStamp) : void {
     Object.defineProperty(query, QUERY_SCHEMA, {
-        value: { ...source },
+        value: { ...stamp },
         enumerable: false,
         configurable: true,
     });
 }
 
 /**
- * The schema a query was parsed against (see {@link KeySchemaSource}),
- * undefined for a query built by hand or parsed without a schema.
+ * The schema a query was parsed against, undefined for a query built by
+ * hand or parsed without a named schema.
+ *
+ * @internal
  */
-export function readQuerySchema(query: IQuery) : KeySchemaSource | undefined {
-    return (query as unknown as Record<symbol, KeySchemaSource | undefined>)[QUERY_SCHEMA];
+export function readQuerySchemaStamp(query: IQuery) : QuerySchemaStamp | undefined {
+    return (query as unknown as Record<symbol, QuerySchemaStamp | undefined>)[QUERY_SCHEMA];
 }
 
 /**
- * The name of the schema of the records each relation path of the root
- * reaches (`''` for the root), walking the relations through the
- * registry the way a parse resolves them (a relation maps to the schema
- * its `schemaMapping` names, else to the schema of its own name);
- * undefined for a path whose records have no schema.
+ * The name of the schema of the records each relation path of a query
+ * reaches (`''` for the root): the schema the query was parsed against,
+ * else `fallback`, an adapter's own `schema` and `registry` options for
+ * a query built by hand; undefined without either (no schema
+ * information). The relations are walked through the registry the way
+ * a parse resolves them (a relation maps to the schema its
+ * `schemaMapping` names, else to the schema of its own name); a path
+ * whose records have no schema answers undefined, and without a
+ * registry only the root has one.
  */
-export function createSchemaLookup(source: KeySchemaSource) : (path: string) => string | undefined {
-    const { registry } = source;
-    const root = typeof source.schema === 'string' ?
-        registry?.get(source.schema) :
-        source.schema;
-    const name = typeof source.schema === 'string' ? source.schema : source.schema.name;
+export function querySchemaLookup(
+    query: IQuery | undefined,
+    fallback: { schema?: string, registry?: SchemaRegistry } = {},
+) : ((path: string) => string | undefined) | undefined {
+    const stamp = query ? readQuerySchemaStamp(query) : undefined;
+    const name = stamp ? stamp.schema : fallback.schema;
+
+    if (!name) {
+        return undefined;
+    }
+
+    const registry = stamp ? stamp.registry : fallback.registry;
+    const root = registry ? registry.get(name) : undefined;
 
     return (path) => {
         if (path.length === 0) {

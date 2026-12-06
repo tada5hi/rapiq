@@ -440,26 +440,30 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
     // -----------------------------------------------------
 
     /**
-     * The option plumbing shared by {@link parse} and {@link parseAsync}.
-     * Forwards the ORIGINAL schema input — a manufactured empty schema
-     * would wrongly bind the parameter scopes.
-     */
-    /**
-     * Leave the schema the query was parsed against on it (in memory
-     * only), so an adapter reads the schema of each relation path's
-     * records through this parser's registry: a key resolver serves the
-     * keys of a schema wherever the query reaches its records.
+     * Leave the name of the schema the query was parsed against on it (in
+     * memory only), so an adapter reads the schema of each relation
+     * path's records through this parser's registry: a key resolver
+     * serves the keys of a schema wherever the query reaches its records.
+     * A schema without a name leaves none, so the adapter's own options
+     * apply.
      *
      * @internal
      */
     protected stampSchema(query: Query, options: ParseQueryOptions<any>) : Query {
-        if (options.schema) {
-            stampQuerySchema(query, { schema: options.schema, registry: this.registry });
+        const name = typeof options.schema === 'string' ? options.schema : options.schema?.name;
+
+        if (name) {
+            stampQuerySchema(query, { schema: name, registry: this.registry });
         }
 
         return query;
     }
 
+    /**
+     * The option plumbing shared by {@link parse} and {@link parseAsync}.
+     * Forwards the ORIGINAL schema input — a manufactured empty schema
+     * would wrongly bind the parameter scopes.
+     */
     protected prepareQueryContext<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(

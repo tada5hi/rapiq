@@ -6,7 +6,7 @@
  */
 
 import type { ConditionPlan, ICondition } from '../parameter';
-import type { Schema, SchemaRegistry } from '../schema';
+import type { SchemaRegistry } from '../schema';
 import type { MaybeAsync, ObjectLiteral } from '../types';
 
 /**
@@ -55,7 +55,9 @@ export type SchemaKey = {
 /**
  * What a record read asks of one resolver for the records at one
  * relation path: the adapter asks once per path the resolver's schema
- * appears at and places the loads there.
+ * appears at and places the loads there. The loads of two paths read
+ * separately (one `fetch` per path): no load batches the records of two
+ * paths of one schema.
  */
 export type KeyLoadRequest = {
     /**
@@ -148,20 +150,23 @@ export interface IKeyResolver<
 export type KeyResolverMap<RESOLVER = IKeyResolver<any, any, any, any>> = Readonly<Record<string, readonly RESOLVER[]>>;
 
 /**
+ * A key of the records at a relation path: the path (`''` for the root)
+ * and the key relative to those records.
+ */
+export type PathKey = {
+    path: string,
+    name: string,
+};
+
+/**
  * How an adapter reads a query key: the relation path of the records it
  * belongs to and the key relative to them, and, when a resolver claims
  * it, the key of their schema and that resolver.
  */
-export type ResolvedKey<RESOLVER = IKeyResolver> = {
-    /**
-     * The relation path of the records (`''` for the root).
-     */
-    path: string,
-    /**
-     * The key relative to those records.
-     */
-    name: string,
-} & ({ key: SchemaKey, resolver: RESOLVER } | { key?: undefined, resolver?: undefined });
+export type ResolvedKey<RESOLVER = IKeyResolver> = PathKey & (
+    { key: SchemaKey, resolver: RESOLVER } |
+    { key?: undefined, resolver?: undefined }
+);
 
 /**
  * A requested key paired with the resolver claiming it, at the relation
@@ -173,25 +178,7 @@ export type KeyClaim<RESOLVER = IKeyResolver<any, any, any, any>> = {
     path: string,
 };
 
-/**
- * A reading of a query key: the relation path of the records it belongs
- * to and the key relative to them.
- */
-export type KeyReading = {
-    path: string,
-    name: string,
-};
-
-export type KeyReadingOptions = {
-    /**
-     * Whether a dotted head of a key is a relation path of the query's
-     * root (`user`, `role.users`). Default: never, so every key reads
-     * at the root.
-     */
-    isRelationPath?: (path: string) => boolean,
-};
-
-export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = KeyReadingOptions & {
+export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = {
     /**
      * The resolvers by the name of the schema whose records they serve.
      */
@@ -203,25 +190,24 @@ export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = KeyR
     context: (path: string) => CONTEXT,
     /**
      * The name of the schema of the records a relation path reaches,
-     * undefined for records without one. Without it the query carries
-     * no schema information at all.
+     * undefined for records without one (see `querySchemaLookup()`).
      */
-    schemaOf?: (path: string) => string | undefined,
+    schemaOf: (path: string) => string | undefined,
+    /**
+     * Whether a dotted head of a key is a relation path of the query's
+     * root (`user`, `role.users`). Default: never, so every key reads
+     * at the root.
+     */
+    isRelationPath?: (path: string) => boolean,
 };
 
 /**
- * Where the schema of the records of a relation path comes from: the
- * schema of the query's root records (or its name) and the registry the
- * relations resolve through.
+ * The schema a query was parsed against: the name of the schema of its
+ * root records and the registry its relations resolve through.
+ *
+ * @internal
  */
-export type KeySchemaSource = {
-    /**
-     * The schema of the root records, or its name.
-     */
-    schema: Schema<any> | string,
-    /**
-     * The registry resolving the schema of a relation: without it only
-     * the root has one.
-     */
+export type QuerySchemaStamp = {
+    schema: string,
     registry?: SchemaRegistry,
 };

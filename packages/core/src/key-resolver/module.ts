@@ -10,12 +10,11 @@ import { AdapterError } from '../errors';
 import type { IField, IQuery } from '../parameter';
 import { ITSELF, collectConditionFields, isGroupedQuery } from '../parameter';
 import { FieldOperator } from '../schema';
-import { stringifyKey, toIssuePath } from '../utils';
+import { toIssuePath } from '../utils';
 import type {
     IKeyResolver,
-    KeyReading,
-    KeyReadingOptions,
     KeyResolverMap,
+    PathKey,
     ResolveKeyOptions,
     ResolvedKey,
     SchemaKey,
@@ -35,10 +34,10 @@ import type {
  */
 export function toKeyReadings(
     name: string,
-    options: KeyReadingOptions = {},
-) : KeyReading[] {
+    options: Pick<ResolveKeyOptions, 'isRelationPath'> = {},
+) : PathKey[] {
     const { isRelationPath } = options;
-    const output : KeyReading[] = [];
+    const output : PathKey[] = [];
 
     let index = name.indexOf('.');
 
@@ -73,13 +72,6 @@ function resolversOf<RESOLVER>(resolvers: KeyResolverMap<RESOLVER>, schema: stri
  * reading with no resolver. A reading whose records have no schema is
  * served by no resolver. Two resolvers claiming one key are a server
  * configuration fault (`featureUnsupported('key-resolver:overlap')`).
- *
- * Without `schemaOf` the query carries no schema information: the
- * schema of no reading is known, so no resolver is asked about one, and
- * a reading a resolver of any schema would claim is refused rather than
- * guessed (`featureUnsupported('key-resolver:schema')`, a server
- * configuration fault: parse the query against a schema, or tell the
- * adapter the schema of a query built by hand).
  */
 export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, any, any>>(
     name: string,
@@ -87,27 +79,6 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
 ) : ResolvedKey<RESOLVER> {
     const readings = toKeyReadings(name, options);
     const { resolvers, schemaOf } = options;
-
-    if (!schemaOf) {
-        for (const reading of readings) {
-            const context = options.context(reading.path);
-
-            for (const [schema, items] of Object.entries(resolvers)) {
-                const claimed = items.some((resolver) => resolver.has({ schema, name: reading.name }, context));
-
-                if (claimed) {
-                    throw AdapterError.featureUnsupported(
-                        'key-resolver:schema',
-                        `A key resolver of the schema ${schema} serves the key ${stringifyKey(reading)}, ` +
-                        'but the schema of the query\'s records is unknown: parse the query against a schema, ' +
-                        'or tell the adapter the schema and the registry of a query built by hand.',
-                    );
-                }
-            }
-        }
-
-        return { path: readings[0]!.path, name: readings[0]!.name };
-    }
 
     for (const reading of readings) {
         const schema = schemaOf(reading.path);
@@ -151,7 +122,7 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
  * of `user` serves the keys of every user record a query reaches: the
  * root of a users query, `user.<key>` of an items query, two relation
  * paths of one query alike. The map is frozen and holds no state, so
- * one module-level map serves every adapter and every read; an adapter
+ * one module-level map serves every read of an adapter; an adapter
  * takes it as its `keyResolvers` option, and a read may add a map of its
  * own.
  */

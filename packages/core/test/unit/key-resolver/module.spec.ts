@@ -23,12 +23,11 @@ import {
     Sort,
     Sorts,
     assertKeyUsage,
-    createSchemaLookup,
     defineKeyResolvers,
     defineSchema,
     eq,
     mergeQueries,
-    readQuerySchema,
+    querySchemaLookup,
     resolveKey,
 } from '../../../src';
 import { stampQuerySchema } from '../../../src/key-resolver/schema';
@@ -59,9 +58,9 @@ function claim(names: string[]) : IKeyResolver<Context> {
 
 // an item's user and the user's realm: three schemas.
 const schemas : Record<string, string> = {
-    '': 'item', 
-    user: 'user', 
-    'user.realm': 'realm', 
+    '': 'item',
+    user: 'user',
+    'user.realm': 'realm',
 };
 const schemaOf = (path: string) => schemas[path];
 
@@ -172,14 +171,14 @@ describe('src/key-resolver', () => {
             });
 
             expect(resolve('locale')).toMatchObject({
-                path: '', 
-                key: { schema: 'user', name: 'locale' }, 
-                resolver, 
+                path: '',
+                key: { schema: 'user', name: 'locale' },
+                resolver,
             });
             expect(resolve('friend.locale')).toMatchObject({
-                path: 'friend', 
-                key: { schema: 'user', name: 'locale' }, 
-                resolver, 
+                path: 'friend',
+                key: { schema: 'user', name: 'locale' },
+                resolver,
             });
         });
 
@@ -221,20 +220,6 @@ describe('src/key-resolver', () => {
 
         it('refuses one key two resolvers of its schema claim', () => {
             expectFeature(() => resolveWith({ item: [claim(['locale']), claim(['locale'])] })('locale'), 'key-resolver:overlap');
-        });
-
-        it('refuses a key any resolver claims when the query carries no schema information', () => {
-            const resolve = (name: string) => resolveKey(name, {
-                resolvers: { user: [claim(['locale'])] },
-                context: (path) => ({ path, calls: [] }),
-                isRelationPath,
-            });
-
-            // a server configuration fault: no issue trace.
-            expect(expectFeature(() => resolve('user.locale'), 'key-resolver:schema').issues).toEqual([]);
-            expectFeature(() => resolve('locale'), 'key-resolver:schema');
-            // a name no resolver claims stays a column.
-            expect(resolve('user.email')).toEqual({ path: 'user', name: 'email' });
         });
     });
 
@@ -374,7 +359,7 @@ describe('src/key-resolver', () => {
         registry.add(defineSchema({ name: 'item' }));
 
         it('reads the schema of each relation path through the registry', () => {
-            const schemaOf = createSchemaLookup({ schema: 'item', registry });
+            const schemaOf = querySchemaLookup(undefined, { schema: 'item', registry })!;
 
             expect(schemaOf('')).toEqual('item');
             expect(schemaOf('user')).toEqual('user');
@@ -384,10 +369,21 @@ describe('src/key-resolver', () => {
             expect(schemaOf('owner.realm')).toBeUndefined();
         });
 
-        it('reads the root alone without a registry, and starts from a schema object', () => {
-            expect(createSchemaLookup({ schema: 'item' })('')).toEqual('item');
-            expect(createSchemaLookup({ schema: 'item' })('user')).toBeUndefined();
-            expect(createSchemaLookup({ schema: registry.get('realm')!, registry })('members')).toEqual('user');
+        it('reads the root alone without a registry, and none without a schema', () => {
+            expect(querySchemaLookup(undefined, { schema: 'item' })!('')).toEqual('item');
+            expect(querySchemaLookup(undefined, { schema: 'item' })!('user')).toBeUndefined();
+            expect(querySchemaLookup(undefined, { registry })).toBeUndefined();
+            expect(querySchemaLookup(undefined)).toBeUndefined();
+            expect(querySchemaLookup(new Query(), { schema: '' })).toBeUndefined();
+        });
+
+        it('reads the schema a query was parsed against before the fallback', () => {
+            const query = new Query();
+
+            stampQuerySchema(query, { schema: 'user', registry });
+
+            expect(querySchemaLookup(query, { schema: 'item' })!('')).toEqual('user');
+            expect(querySchemaLookup(query)!('')).toEqual('user');
         });
 
         it('carries the schema of the left query through a merge, else of the right one', () => {
@@ -396,12 +392,12 @@ describe('src/key-resolver', () => {
 
             stampQuerySchema(right, { schema: 'item', registry });
 
-            expect(readQuerySchema(mergeQueries(left, right))).toEqual({ schema: 'item', registry });
+            expect(querySchemaLookup(mergeQueries(left, right))!('')).toEqual('item');
 
             stampQuerySchema(left, { schema: 'user', registry });
 
-            expect(readQuerySchema(mergeQueries(left, right))).toEqual({ schema: 'user', registry });
-            expect(readQuerySchema(mergeQueries(new Query(), new Query()))).toBeUndefined();
+            expect(querySchemaLookup(mergeQueries(left, right))!('')).toEqual('user');
+            expect(querySchemaLookup(mergeQueries(new Query(), new Query()))).toBeUndefined();
         });
     });
 });

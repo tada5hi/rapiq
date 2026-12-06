@@ -21,9 +21,8 @@ import {
     Sort,
     SortDirection,
     Sorts,
-    createSchemaLookup,
     defineSchema,
-    readQuerySchema,
+    querySchemaLookup,
 } from '@rapiq/core';
 import { SimpleParser } from '../../../src';
 
@@ -53,10 +52,10 @@ describe('src/parser', () => {
 
         const parser = new SimpleParser(registry);
         const output = parser.parse({ relations: ['realm'] }, { schema: 'user' });
-        const source = readQuerySchema(output);
+        const schemaOf = querySchemaLookup(output)!;
 
-        expect(source).toEqual({ schema: 'user', registry });
-        expect(createSchemaLookup(source!)('realm')).toEqual('realm');
+        expect(schemaOf('')).toEqual('user');
+        expect(schemaOf('realm')).toEqual('realm');
         // in memory only: no property a comparison or an encoding reads.
         expect(output).toEqual(new Query({
             fields: output.fields,
@@ -66,10 +65,15 @@ describe('src/parser', () => {
             sorts: output.sorts,
         }));
         expect(Object.keys(output)).toEqual(Object.keys(new Query()));
-        expect(readQuerySchema(await parser.parseAsync({ fields: ['id'] }, { schema: 'user' }))).toEqual({ schema: 'user', registry });
+        expect(querySchemaLookup(await parser.parseAsync({ fields: ['id'] }, { schema: 'user' }))!('')).toEqual('user');
+        // a schema object stamps its name.
+        expect(querySchemaLookup(parser.parse({ fields: ['id'] }, { schema: registry.get('realm')! }))!('')).toEqual('realm');
 
-        // no schema, no stamp.
-        expect(readQuerySchema(new SimpleParser().parse({ fields: ['id'] }))).toBeUndefined();
+        // no schema, or one without a name: no stamp, so the adapter's
+        // options apply.
+        expect(querySchemaLookup(new SimpleParser().parse({ fields: ['id'] }))).toBeUndefined();
+        expect(querySchemaLookup(new SimpleParser().parse({ fields: ['id'] }, { schema: defineSchema({}) }))).toBeUndefined();
+        expect(querySchemaLookup(new SimpleParser().parse({ fields: ['id'] }, { schema: defineSchema({}) }), { schema: 'user' })!('')).toEqual('user');
     });
 
     it('should keep dotted keys when parsing without a schema', async () => {

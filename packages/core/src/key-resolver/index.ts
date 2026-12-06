@@ -6,5 +6,5 @@
  */
 
 export { assertKeyUsage, defineKeyResolvers, resolveKey } from './module';
-export { createSchemaLookup, readQuerySchema } from './schema';
+export { querySchemaLookup } from './schema';
 export * from './types';
