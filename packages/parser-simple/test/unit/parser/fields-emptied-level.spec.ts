@@ -161,6 +161,25 @@ describe('src/parameter/fields/module.ts (an emptied projection level)', () => {
         expectRejected(() => parser.parse({ recent: ['id', '-id'] }, options), rejected);
     });
 
+    // a key below a wildcard prefix sits on the level of the schema declaring the prefix, not one level below it.
+    it.each([
+        ['the root', ['attributes.app.secret']],
+        ['an included relation', ['attributes.app.theme', 'items.attributes.app.secret']],
+    ])('should fail closed when the hooks deny the only wildcard key of %s', (_, input) => {
+        const registry = new SchemaRegistry();
+        const fields = { allowed: ['attributes.*'], validate: (key: string) => key !== 'attributes.app.secret' };
+
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'user',
+            fields,
+            relations: { allowed: ['items'] },
+            schemaMapping: { items: 'item' },
+        }));
+        registry.add(defineSchema<ObjectLiteral>({ name: 'item', fields }));
+
+        expectRejected(() => new SimpleFieldsParser(registry).parse(input, included), rejected);
+    });
+
     it('should leave out a level the query does not include when the hooks deny every name of it', () => {
         expect(names(buildParser().parse(['id', 'items.secret'], { schema: 'user' }))).toEqual(['id']);
     });
