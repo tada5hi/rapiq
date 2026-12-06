@@ -527,6 +527,41 @@ describe('custom key resolvers (sql)', () => {
         expect(records).toEqual([{ email: '1@example.com', code: 'c1' }]);
     });
 
+    it('reads a reference naming a property with an escaped dot as that one property', async () => {
+        const resolver : SqlKeyResolver = {
+            has: (key) => key.scope === '' && key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{
+                scope: '',
+                reference: 'a\\.b',
+                fetch: (references: unknown[]) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
+            }] : []),
+            mount: (entities, { rows, referenceOf }) => {
+                for (const entity of entities) {
+                    entity.code = rows.find((row) => row.reference === referenceOf(entity))?.code ?? null;
+                }
+            },
+        };
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: [resolver],
+        });
+        const [load] = adapter.execute(defineQuery({ fields: ['id', 'code'] })).loads!;
+        const records : ObjectLiteral[] = [{
+            id: 1,
+            'a.b': 7,
+            a: { b: 8 },
+        }];
+
+        await load!.merge(records, load!.fetch!(load!.referenceIds(records)));
+
+        expect(records).toEqual([{
+            id: 1,
+            code: '#7',
+            a: { b: 8 },
+        }]);
+    });
+
     it('drops the appended keys when a fetch throws synchronously', async () => {
         const resolver : SqlKeyResolver = {
             has: (key) => key.scope === '' && key.name === 'code',

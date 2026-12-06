@@ -331,8 +331,10 @@ export function collectLoadKeys(load: KeyLoad) : string[] {
  * answered for each record, and `of(record)` answers it, so a `Map`
  * keyed by the references a read received finds the value of a record
  * by identity, also when the references of another page were collected
- * between that read and the mount. `read` reads a column of a record (a
- * stripped one included).
+ * between that read and the mount. `read` reads a column of a record by
+ * its path (a stripped one included); by default its own value at the
+ * path (`identity.id` a property of the embedded `identity`, `a\.b` the
+ * one property `a.b`).
  */
 export class ReferenceIndex {
     readonly keys: string[];
@@ -349,7 +351,7 @@ export class ReferenceIndex {
 
     constructor(
         reference: string | string[] | undefined,
-        read: (record: ObjectLiteral, key: string) => unknown,
+        read: (record: ObjectLiteral, key: string) => unknown = readKey,
     ) {
         this.keys = toReferenceKeys(reference);
         this.read = read;

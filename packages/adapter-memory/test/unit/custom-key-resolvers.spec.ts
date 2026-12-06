@@ -305,6 +305,26 @@ describe('custom key resolvers (memory)', () => {
             .toEqual([{ code: '#b1' }, { code: '#b2' }]);
     });
 
+    it('reads a reference naming a property with an escaped dot as that one property', async () => {
+        const resolver : MemoryKeyResolver = {
+            has: (key) => key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{
+                scope: '',
+                reference: 'a\\.b',
+                fetch: (references) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
+            }] : []),
+            mount: (entities, { rows, referenceOf }) => {
+                for (const entity of entities) {
+                    entity.code = rows.find((row) => row.reference === referenceOf(entity))?.code ?? null;
+                }
+            },
+        };
+        const records = [{ 'a.b': 7, a: { b: 8 } }];
+
+        expect((await applyQueryAsync(defineQuery({ fields: ['code'] }), records, { keyResolvers: [resolver] })).data)
+            .toEqual([{ code: '#7' }]);
+    });
+
     it('refuses a load reading rows without a reference', () => {
         const resolver : MemoryKeyResolver = {
             has: (key) => key.name === 'temperature',
