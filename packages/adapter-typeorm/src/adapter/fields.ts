@@ -228,9 +228,9 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * field condition operands (rapiq#830), to be removed after the
      * post-fetch pass: a column no field selects, or a relation that is
      * neither included, nor picked from, nor hydrated by its join for
-     * anything but an operand (then the relation itself). A primary key
-     * the relation's key baseline selects anyway stays. Read once the
-     * relations are joined.
+     * anything but an operand, nor holding a key a resolver mounts (then
+     * the relation itself). A primary key the relation's key baseline
+     * selects anyway stays. Read once the relations are joined.
      *
      * @internal
      */
@@ -275,13 +275,19 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         const within = (path: string, parent: string) => path === parent ||
             path.startsWith(`${parent}.`);
 
+        // the scopes a key resolver mounts a requested key onto
+        const claimed = this.keyClaims
+            .filter(({ key }) => !key.excluded)
+            .map(({ key }) => key.scope);
+
         // a relation stays when something besides an operand hydrates it
-        // or a relation below it.
+        // or a relation below it, or a key resolver mounts a key there.
         const kept = (path: string) => paths.some(
             (item) => within(item, path) &&
                 relations.hydratesByJoin(item) &&
                 !operandPaths.has(item),
-        ) || columns.some((column) => !column.operand && within(column.path, path));
+        ) || columns.some((column) => !column.operand && within(column.path, path)) ||
+            claimed.some((scope) => within(scope, path));
 
         const stripped = paths.filter((path) => !kept(path) && (
             operandPaths.has(path) ||
