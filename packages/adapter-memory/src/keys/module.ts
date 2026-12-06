@@ -15,13 +15,13 @@ import {
 import type {
     ICondition,
     IField,
-    IQuery,
     IRelation,
     KeyClaim,
     KeyResolverMap,
     MaybeAsync,
     ObjectLiteral,
     PathKey,
+    Schema,
     SchemaRegistry,
 } from '@rapiq/core';
 import {
@@ -45,8 +45,8 @@ type MemoryKeyLoadItem = KeyLoadPlanItem<MemoryKeyLoad, MemoryKeyResolver>;
 
 /**
  * The key resolvers of a compiled query or filter (`resolvers`, by the
- * schema whose records they serve), bound to the schema of `query`'s
- * records, else to the `schema` and `registry` options
+ * schema whose records they serve), bound to the `schema` and
+ * `registry` options
  * (`KeyResolverRegistry.forRead`). Memory knows no relations ahead: every
  * dotted head of a key may be a relation path, so a key reads at the
  * path whose schema's resolvers claim it. Undefined without resolvers.
@@ -61,9 +61,8 @@ type MemoryKeyLoadItem = KeyLoadPlanItem<MemoryKeyLoad, MemoryKeyResolver>;
  */
 export function createKeyResolverRegistry(
     input: {
-        query?: IQuery,
         resolvers?: KeyResolverMap<MemoryKeyResolver>,
-        schema?: string,
+        schema?: Schema<any> | string,
         registry?: SchemaRegistry,
     },
     compile: (condition: ICondition) => Predicate,

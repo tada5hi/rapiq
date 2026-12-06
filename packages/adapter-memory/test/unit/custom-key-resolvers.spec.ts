@@ -267,7 +267,7 @@ describe('custom key resolvers (memory)', () => {
         expect(applyQuery(query, records, { keyResolvers: {} }).data[0]).toEqual({ id: 1, user: {} });
     });
 
-    it('maps the relations of a parsed query through the schema object it was parsed against', () => {
+    it('maps the relations through a schema object the read is given, registered or not', () => {
         const registry = new SchemaRegistry();
 
         // the registered `item` maps no `author`.
@@ -277,20 +277,33 @@ describe('custom key resolvers (memory)', () => {
         const parser = new SimpleParser(registry);
         const keyResolvers = { user: [contactKey] };
         const records = [{ id: 1, author: { email: '1@example.com' } }];
-        const input = { fields: ['id', 'author.contact'] };
+        const item = defineSchema({ name: 'item', schemaMapping: { author: 'user' } });
+        const query = parser.parse({ fields: ['id', 'author.contact'] }, { schema: item });
 
         // a named schema object, registered under its name or not.
-        expect(applyQuery(parser.parse(input, { schema: defineSchema({ name: 'item', schemaMapping: { author: 'user' } }) }), records, {
-            keyResolvers,
-            schema: 'item',
-            registry,
-        }).data).toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
-        // one without a name maps the relations alike.
-        expect(applyQuery(parser.parse(input, { schema: defineSchema({ schemaMapping: { author: 'user' } }) }), records, { keyResolvers }).data)
+        expect(applyQuery(query, records, {
+            keyResolvers, 
+            schema: item, 
+            registry, 
+        }).data)
             .toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
+        // one without a name maps the relations alike.
+        expect(applyQuery(query, records, {
+            keyResolvers, 
+            schema: defineSchema({ schemaMapping: { author: 'user' } }), 
+            registry, 
+        }).data)
+            .toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
+        // the registered `item` maps no `author`: its keys are properties.
+        expect(applyQuery(query, records, {
+            keyResolvers, 
+            schema: 'item', 
+            registry, 
+        }).data)
+            .toEqual([{ id: 1, author: {} }]);
     });
 
-    it('serves the resolvers a schema declares to a query built by hand through the schema options, and none without', () => {
+    it('serves the resolvers a schema declares through the schema options, and none without', () => {
         const registry = new SchemaRegistry();
 
         registry.add(defineSchema({ name: 'item', schemaMapping: { author: 'user' } }));

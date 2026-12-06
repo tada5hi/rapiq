@@ -5,7 +5,11 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyResolverMap, SchemaRegistry } from '@rapiq/core';
+import type {
+    KeyResolverMap,
+    Schema,
+    SchemaRegistry,
+} from '@rapiq/core';
 import type { MemoryKeyResolver } from './keys';
 
 export type Predicate = (input: unknown) => boolean;
@@ -51,16 +55,18 @@ export type QueryVisitorOptions = {
     keyResolvers?: KeyResolverMap<MemoryKeyResolver>,
 
     /**
-     * The name of the schema of the root records and the registry the
-     * schemas of their relations resolve through, for a query built by
-     * hand. A parsed query carries the schema it was parsed
-     * against, which wins (`createQuerySchemaNameLookup()`): its relations map
-     * through that schema, and one without a name takes the name of its
-     * root records from here. A read with key resolvers but no schema
-     * information is refused as a whole
-     * (`featureUnsupported('key-resolver:schema')`).
+     * The schema of the root records: a name in `registry`, or a schema
+     * object (registered or not). Key resolvers read the schema of the
+     * records at each relation path from it (`SchemaRegistry.resolve()`):
+     * the schema declares its own resolvers, and its name selects those of
+     * `keyResolvers`. A read with key resolvers but no `schema` is refused
+     * as a whole (`featureUnsupported('key-resolver:schema')`).
      */
-    schema?: string,
+    schema?: Schema<any> | string,
 
+    /**
+     * The registry the schemas of their related records resolve
+     * through; without it only the root has a schema.
+     */
     registry?: SchemaRegistry,
 };

@@ -50,7 +50,7 @@ export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = {
     context: (path: string) => CONTEXT,
     /**
      * The name of the schema of the records a relation path reaches,
-     * undefined for records without one (see `createQuerySchemaNameLookup()`).
+     * undefined for records without one.
      */
     schemaOf: (path: string) => string | undefined,
     /**

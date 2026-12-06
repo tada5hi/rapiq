@@ -254,20 +254,16 @@ export class PrismaAdapter<
     }
 
     /**
-     * The key resolvers of the read of `query`
-     * (`KeyResolverRegistry.forRead`): the adapter's and the read's
-     * `resolvers`, bound to the schema of the query's records, else to
-     * the adapter's `schema` and `registry` options; undefined without
-     * resolvers.
+     * The key resolvers of a read (`KeyResolverRegistry.forRead`): the
+     * adapter's and the read's `resolvers`, bound to the adapter's
+     * `schema` and `registry` options; undefined without resolvers.
      *
      * @internal
      */
     protected bindKeyResolverRegistry(
-        query: IQuery,
         resolvers?: KeyResolverMap<PrismaKeyResolver>,
     ) : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver> | undefined {
         const bound = this.keyResolverRegistry.forRead({
-            query,
             resolvers,
             schema: this.options.schema,
             registry: this.options.registry,
@@ -308,7 +304,7 @@ export class PrismaAdapter<
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const keyResolverRegistry = this.bindKeyResolverRegistry(query, options.keyResolvers);
+        const keyResolverRegistry = this.bindKeyResolverRegistry(options.keyResolvers);
 
         if (keyResolverRegistry) {
             assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));

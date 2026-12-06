@@ -81,10 +81,9 @@ export const customKeyResolverData = {
 
 /**
  * The schema of the root records of a query and the registry of every
- * schema it reaches (the queries are built by hand, so the adapters take
- * both as options): every resolver of this suite is registered under
- * `user` and serves the root of a users query and `user` of an items
- * query alike.
+ * schema it reaches, both adapter options: every resolver of this suite
+ * is registered under `user` and serves the root of a users query and
+ * `user` of an items query alike.
  */
 export const createCustomKeyResolverSchema = createKeyResolverParitySchema;
 

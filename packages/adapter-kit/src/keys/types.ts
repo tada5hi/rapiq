@@ -7,14 +7,12 @@
 
 import type {
     IKeyResolver,
-    IQuery,
     KeyLoad,
     KeyLoaded,
     KeyResolverMap,
     PathKey,
-    QuerySchemaLookup,
-    QuerySchemaNameLookup,
     ResolvedKey,
+    Schema,
     SchemaRegistry,
 } from '@rapiq/core';
 
@@ -82,21 +80,18 @@ export type KeyLoadPlan<
  */
 export type KeyResolverReadInput<RESOLVER = unknown> = {
     /**
-     * The query read: the schema it was parsed against names the schema
-     * of its records.
-     */
-    query?: IQuery,
-    /**
      * The read's own resolvers, by the name of the schema whose records
      * they serve.
      */
     resolvers?: KeyResolverMap<RESOLVER>,
     /**
-     * The adapter's `schema` option, for a query built by hand.
+     * The adapter's `schema` option: the schema of the root records, a
+     * name in `registry` or a schema object.
      */
-    schema?: string,
+    schema?: Schema<any> | string,
     /**
-     * The adapter's `registry` option, for a query built by hand.
+     * The adapter's `registry` option: the registry the schemas of
+     * related records resolve through.
      */
     registry?: SchemaRegistry,
 };
@@ -117,7 +112,7 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      *
      * @internal
      */
-    schemaOf?: QuerySchemaNameLookup,
+    schemaOf?: (path: string) => string | undefined,
     /**
      * The schema object of the records at a relation path, whose
      * declared key resolvers (`Schema.keyResolvers`) serve them before
@@ -126,7 +121,7 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      *
      * @internal
      */
-    schemaAt?: QuerySchemaLookup,
+    schemaAt?: (path: string) => Schema<any> | undefined,
     /**
      * Whether a schema object the read reaches declares key resolvers,
      * set by {@link KeyResolverRegistry.bindRead}.

@@ -537,13 +537,13 @@ describe('custom key resolvers (typeorm)', () => {
             .not.toThrow();
     });
 
-    it('continues a parsed read with its schema, never the adapter\'s, and refuses one across roots', async () => {
+    it('continues a read with its key resolvers and its schema', async () => {
         const { registry } = createCustomKeyResolverSchema('items');
         const parser = new SimpleParser(registry);
         const queryBuilder = createQueryBuilder('users');
         const adapter = new TypeormAdapter({
             queryBuilder,
-            schema: 'item',
+            schema: 'user',
             registry,
         });
         const keyResolvers = { user: [contactKey] };
@@ -570,9 +570,5 @@ describe('custom key resolvers (typeorm)', () => {
 
         expect(await readUser(adapter.execute(defineQuery({ fields: ['contact'] }), { clear: false, keyResolvers }).hydrate))
             .toEqual({ id: 1, contact: contactOf('1@example.com') });
-
-        // a server fault, not the request's: no issue trace.
-        expect(() => adapter.execute(parser.parse({ fields: ['id'] }, { schema: 'item' }), { clear: false }))
-            .toThrow(expect.objectContaining({ feature: 'key-resolver:continuation', issues: [] }));
     });
 });

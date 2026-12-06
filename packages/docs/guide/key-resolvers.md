@@ -29,7 +29,7 @@ export const userSchema = defineSchema<User>({
 });
 ```
 
-Every adapter reading the schema serves them, with no option of its own. A key is relative to its schema, never to the query's root: the resolvers of `user` serve `fullName` on a users query, `user.fullName` on an items query, and every other relation path reaching a user, two paths of one query included. Declaring a key does not allow it: the allow-lists stay explicit (`fields.allowed` above names `fullName`). Parsing and the URL codec ignore the option. A storage resolver on a schema is a type error (`keyResolvers` takes a `GenericKeyResolver[]`).
+Every adapter given the schema (its [`schema` option](#where-the-schema-of-a-path-comes-from)) serves them, with no option of its own. A key is relative to its schema, never to the query's root: the resolvers of `user` serve `fullName` on a users query, `user.fullName` on an items query, and every other relation path reaching a user, two paths of one query included. Declaring a key does not allow it: the allow-lists stay explicit (`fields.allowed` above names `fullName`). Parsing and the URL codec ignore the option. A storage resolver on a schema is a type error (`keyResolvers` takes a `GenericKeyResolver[]`).
 
 A schema travels: one shared between the server and a client bundle carries the `compute` and `fetch` functions of its resolvers, and with them every client they import (the weather service above). Keep such keys on schemas the server alone imports, or register them in the adapter's map instead.
 
@@ -47,7 +47,7 @@ const keyResolvers = defineKeyResolvers({
     ],
 });
 
-const adapter = new TypeormAdapter({ queryBuilder, keyResolvers });
+const adapter = new TypeormAdapter({ queryBuilder, schema: 'user', registry, keyResolvers });
 
 const users = await adapter.findMany(query, { keyResolvers: { user: [auditKey] } });
 ```
@@ -56,15 +56,13 @@ The map is frozen and holds no state, so one module-level map serves every read.
 
 ### Where the schema of a path comes from
 
-An adapter reads the schema of the records each relation path reaches, the schema object for its declared resolvers and its name for the map:
+An adapter reads the schema of the records each relation path reaches from its `schema` and `registry` options: the schema object for the resolvers it declares, its name for the map. The query carries none: it is the request alone, so a parsed query and one built by hand (`defineQuery()`) read alike.
 
-- A **parsed query** carries the schema it was parsed against (the schema object, registered or not) and the parser's registry, in memory only: no comparison and no encoding reads it, and `mergeQueries()` carries it along (the left query's, else the right one's). It wins over the adapter's options: its relations map through that schema's `schemaMapping` and the registry. Its name names the schema of the root records; a schema **without a name** takes the name from the adapter's `schema` option, else the root records have no schema (their keys are columns) while its relations still map.
-- A **query built by hand** (`defineQuery()`, no parser) needs the adapter's `schema` option (the name of the root schema) and its `registry` option (the registry its relations and the declared resolvers come from); without the registry only the root has a schema name, and no schema object.
-- A **read with resolvers of a map but no schema information** is refused as a whole, whatever it names (`featureUnsupported('key-resolver:schema')`, a server configuration fault): the adapter never guesses which records a key belongs to. Without schema information no declared resolver is found either: every key is a column. A read without key resolvers is unaffected.
+- `schema` is the schema of the root records: a name in `registry`, or a schema object, registered or not (one from `defineSchemaWithEntity()` included). Pass the schema the request was parsed against. A schema object without a name maps the relations of its records, but the records themselves have no schema name, so no resolver serves their own keys.
+- `registry` resolves the schemas of related records: a relation maps to the schema its parent's `schemaMapping` names, else to the schema of its own name, the way a parse resolves it (`registry.resolve(schema, path)`). Without it only the root has a schema.
+- A **read with resolvers of a map but no `schema`** is refused as a whole, whatever it names (`featureUnsupported('key-resolver:schema')`, a server configuration fault): the adapter never guesses which records a key belongs to. Without a `schema` no declared resolver is found either: every key is a column. A read without key resolvers is unaffected.
 - A relation the registry maps to **no schema** serves no resolved key: its keys are columns.
-- A read **continuing** another (`{ clear: false }` on sql and typeorm) keeps that read's key resolvers and its schema: neither the schema its own query carries nor the adapter's options replace it, and its own `keyResolvers` add to the earlier ones. A continuing read with key resolvers whose query was parsed against another root schema is refused (`featureUnsupported('key-resolver:continuation')`, a server configuration fault): a read cannot continue across roots.
-
-`createQuerySchemaNameLookup(query, { schema, registry })` and `createQuerySchemaLookup(query, { schema, registry })` of `@rapiq/core` answer the schema name and the schema object of a path the way the adapters read them.
+- A read **continuing** another (`{ clear: false }` on sql and typeorm) keeps that read's key resolvers and its schema, and its own `keyResolvers` add to the earlier ones.
 
 Each entity, model or table has a schema of its own. An entity of single-table inheritance (`Lead extends Person`) is no exception: declare or register the keys on each schema whose records they serve (`{ person: [settings], lead: [settings, scores] }`).
 
