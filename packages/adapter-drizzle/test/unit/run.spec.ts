@@ -14,6 +14,8 @@ import {
     Filters,
     Pagination,
     Query,
+    Relation,
+    Relations,
     Sort,
     Sorts,
     eq,
@@ -33,7 +35,7 @@ describe('src/adapter/module.ts (runners)', () => {
     const engine = createEngine(records);
     const adapter = new DrizzleAdapter(createAdapterOptions({
         provider: 'sqlite',
-        query: engine.query.users,
+        model: engine.query.users,
     }));
 
     const adults = new Filters(FilterCompoundOperator.AND, [gte('age', 30)]);
@@ -87,8 +89,47 @@ describe('src/adapter/module.ts (runners)', () => {
             pagination: new Pagination(2),
         }));
 
-        expect(rows[0]).not.toHaveProperty('email');
-        expect(rows[1]!.email).toEqual('ashton.nel@gmail.com');
+        // `age` was selected only for the condition
+        expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'ashton.nel@gmail.com' }]);
+    });
+
+    it('should keep a requested column a condition reads', async () => {
+        const rows = await adapter.findMany(new Query({
+            fields: new Fields([new Field('age'), new Field('email', undefined, eq('age', 60))]),
+            sorts: new Sorts([new Sort('id')]),
+            pagination: new Pagination(1),
+        }));
+
+        expect(rows).toEqual([{ age: 18 }]);
+    });
+
+    it('should remove a relation selected only for a condition', async () => {
+        const rows = await adapter.findMany(new Query({
+            fields: new Fields([new Field('id'), new Field('email', undefined, eq('realm.name', 'master'))]),
+            sorts: new Sorts([new Sort('id')]),
+            pagination: new Pagination(2),
+        }));
+
+        expect(rows).toEqual([{ id: 1, email: 'caleb.barrows@gmail.com' }, { id: 2 }]);
+    });
+
+    it('should remove an operand column of an included relation', async () => {
+        const rows = await adapter.findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('realm.id'),
+                new Field('email', undefined, eq('realm.name', 'master')),
+            ]),
+            relations: new Relations([new Relation('realm')]),
+            sorts: new Sorts([new Sort('id')]),
+            pagination: new Pagination(1),
+        }));
+
+        expect(rows).toEqual([{
+            id: 1, 
+            email: 'caleb.barrows@gmail.com', 
+            realm: { id: 1 }, 
+        }]);
     });
 
     it('should reject typed on an unbound adapter', async () => {

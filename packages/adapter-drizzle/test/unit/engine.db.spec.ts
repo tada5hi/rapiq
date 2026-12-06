@@ -210,7 +210,7 @@ suite('engine: postgres parity and case contract', () => {
     it('should count through the bound table query', async () => {
         const bound = new DrizzleAdapter(createAdapterOptions({
             provider: 'pg',
-            query: db.query.users,
+            model: db.query.users,
         }));
         const condition = eq('items.title', 'book');
 

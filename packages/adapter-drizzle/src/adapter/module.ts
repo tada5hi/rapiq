@@ -5,7 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { KeyResolverRegistry, createKeyRelationHydrator, planKeyRelationLoads } from '@rapiq/adapter-kit';
+import type { RecordKey } from '@rapiq/adapter-kit';
+import {
+    KeyResolverRegistry,
+    createKeyRelationHydrator,
+    planKeyRelationLoads,
+    removeRecordKeys,
+} from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { IQuery, IQueryVisitor } from '@rapiq/core';
 import {
@@ -18,7 +24,7 @@ import {
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
 import { isRelationSelected } from '../keys';
 import { resolveProviderOptions } from '../provider';
-import { buildSelection } from './fields';
+import { buildSelection, collectOperandKeys, stripFieldConditions } from './fields';
 import { mergeConfig } from './merge';
 import { collectRelationPaths } from './relations';
 import { buildOrderBy } from './sort';
@@ -60,7 +66,7 @@ const COUNT_KEY = 'count';
  * await hydrate(users);
  * ```
  *
- * Bound to a table query (`query: db.query.users`), `findMany()` and
+ * Bound to a table query (`model: db.query.users`), `findMany()` and
  * `findManyAndCount()` run the serialization, the hydration and the
  * post-fetch pass of the field conditions in one call.
  */
@@ -164,22 +170,16 @@ export class DrizzleAdapter<
             planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
             [];
 
-        Object.assign(
-            produced,
-            buildSelection(
-                query.fields,
-                relationPaths,
-                this.options.metadata,
-                keyResolverRegistry ? {
-                    claimed: (name) => {
-                        const resolved = keyResolverRegistry.resolve(name);
+        const keys = keyResolverRegistry ? {
+            claimed: (name: string) => {
+                const resolved = keyResolverRegistry.resolve(name);
 
-                        return resolved.resolver ? resolved.key : undefined;
-                    },
-                    loads: loads.map(({ load }) => load),
-                } : undefined,
-            ),
-        );
+                return resolved.resolver ? resolved.key : undefined;
+            },
+            loads: loads.map(({ load }) => load),
+        } : undefined;
+
+        Object.assign(produced, buildSelection(query.fields, relationPaths, this.options.metadata, keys));
 
         const orderBy = buildOrderBy(query.sorts);
 
@@ -212,11 +212,22 @@ export class DrizzleAdapter<
             config.limit = 0;
         }
 
+        let operands : RecordKey[] = [];
+
+        if (hasFieldConditions(query.fields)) {
+            // what the same selection holds without the operands, merged
+            // with the same baseline
+            const plain = buildSelection(stripFieldConditions(query.fields), relationPaths, this.options.metadata, keys);
+
+            operands = collectOperandKeys(config, base ? mergeConfig(base, plain) : plain);
+        }
+
         return {
             output: {
                 config: config as CONFIG,
                 pagination: { limit, offset },
                 hydrate: createKeyRelationHydrator(loads),
+                operands,
             },
             impossible: filters.impossible,
         };
@@ -234,16 +245,16 @@ export class DrizzleAdapter<
      * key resolvers, then the post-fetch pass of the field conditions
      * (`applyFieldConditions` of `@rapiq/adapter-memory`), which hides
      * the values a field condition or a name suffix condition denies.
-     * Only available on an adapter constructed with `query`.
+     * Only available on an adapter constructed with `model`.
      */
     async findMany<T = Record<string, any>>(
         query: IQuery,
         options: ExecuteOptions<CONFIG> = {},
     ) : Promise<T[]> {
-        const { config, hydrate } = this.execute(query, options);
-        const records = await this.tableQuery().findMany(config);
+        const output = this.execute(query, options);
+        const records = await this.tableQuery().findMany(output.config);
 
-        return this.complete<T>(query, records, hydrate, options);
+        return this.complete<T>(query, records, output, options);
     }
 
     /**
@@ -279,43 +290,47 @@ export class DrizzleAdapter<
             total = Number(row?.[COUNT_KEY] ?? 0);
         }
 
-        return [await this.complete<T>(query, records, output.hydrate, options), total];
+        return [await this.complete<T>(query, records, output, options), total];
     }
 
     /**
-     * Mount the keys of the key resolvers, then hide what the field
-     * conditions deny.
+     * Mount the keys of the key resolvers, hide what the field conditions
+     * deny, then remove the keys selected only as their operands.
      *
      * @internal
      */
     protected async complete<T>(
         query: IQuery,
         records: Record<string, any>[],
-        hydrate: DrizzleAdapterOutput<CONFIG>['hydrate'],
+        output: DrizzleAdapterOutput<CONFIG>,
         options: ExecuteOptions<CONFIG>,
     ) : Promise<T[]> {
-        await hydrate(records);
+        await output.hydrate(records);
 
         if (!hasFieldConditions(query.fields)) {
             return records as T[];
         }
 
-        return applyFieldConditions(query.fields, records as T[], { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
+        const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
+
+        removeRecordKeys(redacted, output.operands);
+
+        return redacted as T[];
     }
 
     /**
      * @internal
      */
     protected tableQuery() : DrizzleTableQuery {
-        if (!this.options.query) {
+        if (!this.options.model) {
             throw new AdapterError({
                 message: 'The adapter is not bound to a table query; ' +
-                    'construct it with `{ query: db.query.<table> }` to run queries.',
+                    'construct it with `{ model: db.query.<table> }` to run queries.',
                 code: ErrorCode.FEATURE_UNSUPPORTED,
             });
         }
 
-        return this.options.query;
+        return this.options.model;
     }
 }
 

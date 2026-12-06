@@ -32,7 +32,7 @@ describe('engine: key resolver parity (drizzle vs memory)', () => {
 
     const runDrizzle = async (root: KeyResolverParityCase['root'], query: IQuery) => {
         const adapter = new DrizzleAdapter({
-            query: engine.query[root],
+            model: engine.query[root],
             provider: 'sqlite',
             metadata: defineMetadata(keyValueDatamodel, root),
             // one list for every table: a resolver serves the records of

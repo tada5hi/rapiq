@@ -5,9 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { RecordKey } from '@rapiq/adapter-kit';
 import type { IFields } from '@rapiq/core';
 import {
+    Field,
     FieldOperator,
+    Fields,
     ITSELF,
     collectConditionFields,
     toIssuePath,
@@ -260,6 +263,60 @@ export function buildSelection(
 
     if (hasChildren) {
         output.with = children;
+    }
+
+    return output;
+}
+
+/**
+ * The fields without their conditions: what the query selects when no
+ * operand is force-projected.
+ */
+export function stripFieldConditions(fields: IFields) : IFields {
+    return new Fields(fields.value.map((field) => new Field(field.name, field.operator)));
+}
+
+function isLevel(input: unknown) : input is Record<string, any> {
+    return typeof input === 'object' && input !== null;
+}
+
+/**
+ * The keys a selection (`{ columns, with }`, a level of the config)
+ * holds that `plain`, the same selection without the force-projected
+ * condition operands, does not: the columns and relations selected only
+ * for the post-fetch pass of the field conditions (rapiq#830).
+ */
+export function collectOperandKeys(selection: unknown, plain: unknown, scope = '') : RecordKey[] {
+    if (!isLevel(selection) || !isLevel(plain)) {
+        return [];
+    }
+
+    const output : RecordKey[] = [];
+
+    if (isLevel(selection.columns) && isLevel(plain.columns)) {
+        for (const key of Object.keys(selection.columns)) {
+            if (!(key in plain.columns)) {
+                output.push({ scope, key });
+            }
+        }
+    }
+
+    if (isLevel(selection.with)) {
+        const plainWith = isLevel(plain.with) ? plain.with : {};
+
+        for (const [key, entry] of Object.entries(selection.with)) {
+            if (!(key in plainWith)) {
+                output.push({ scope, key });
+
+                continue;
+            }
+
+            output.push(...collectOperandKeys(
+                entry,
+                plainWith[key],
+                scope.length > 0 ? `${scope}.${key}` : key,
+            ));
+        }
     }
 
     return output;
