@@ -31,8 +31,8 @@ const RELATION_KIND = 'object';
  * a renamed field) into a boot-time failure instead of a dead
  * allow-list entry or a runtime validation error.
  *
- * Pass `keyResolvers` to accept the keys the key relation resolvers of
- * the model serve: undotted names of `keys`, `<prefix>.<key>` of a
+ * Pass `keyResolvers` to accept the keys the key relation resolvers
+ * registered under the schema's name serve: undotted names of `keys`, `<prefix>.<key>` of a
  * prefix, and in `fields` the prefix itself (a whole-prefix read). A
  * wildcard entry (`'attributes.*'`) must name a scalar field
  * (a JSON map) or the prefix of one of them. A served key backs no
@@ -72,10 +72,9 @@ export function assertSchemaMatchesModel<
 
     const invalid = new Set<string>();
 
-    // a resolver of another model serves that model, not this one.
-    const served = createServedKeys((options.keyResolvers || [])
+    // the resolvers registered under the schema serve its records.
+    const served = createServedKeys(((schema.name && options.keyResolvers?.[schema.name]) || [])
         .filter(isKeyRelationResolver)
-        .filter((resolver) => resolver.owner === model)
         .map((resolver) => resolver.source.mount));
     const isServed = (key: string) => served.has(key);
     const isServedPrefix = (name: string) => served.hasPrefix(name);

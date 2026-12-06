@@ -71,7 +71,7 @@ export const datamodel : Datamodel = {
 
 /**
  * The fixture with the key-value side tables and the back relations
- * their scopes reach (`realm.users`, `items.user`): the key-value
+ * reaching their records (`realm.users`, `items.user`): the key-value
  * source specs only, so the schema derivation specs keep their shape.
  */
 export const keyValueDatamodel : Datamodel = {

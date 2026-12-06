@@ -9,14 +9,12 @@ import type { KeyRelationSourceOptions } from '@rapiq/adapter-kit';
 import type { ObjectLiteral } from '@rapiq/core';
 
 /**
- * `(name, value)` rows held by a to-many relation of a model serving
- * keys of that model: either the flat names `keys` (`locale`) or every
- * key below the wildcard `prefix` (`attributes` for `'attributes.*'`).
- * `owner` is the model (`User`), whose records a query reaches at the
- * root and at every relation path of it (`IMetadata.getModel`);
- * `relation` its to-many relation holding the rows (`settings`).
- * `keyField`, `valueField` (default `name`, `value`) and the fields of
- * `condition` (also of the condition an `encode` returns) are fields of
- * the rows.
+ * `(name, value)` rows held by a to-many relation of the records of a
+ * schema serving keys of those records: either the flat names `keys`
+ * (`locale`) or every key below the wildcard `prefix` (`attributes` for
+ * `'attributes.*'`). `relation` is their to-many relation holding the
+ * rows (`settings`). `keyField`, `valueField` (default `name`, `value`)
+ * and the fields of `condition` (also of the condition an `encode`
+ * returns) are fields of the rows.
  */
 export type KeyRelationResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> = KeyRelationSourceOptions<ROW>;

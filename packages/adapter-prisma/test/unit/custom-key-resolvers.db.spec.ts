@@ -10,10 +10,11 @@
 import type {
     ConditionPlan,
     KeyLoadRequest,
+    KeyResolverMap,
     ObjectLiteral,
-    ScopedKey,
+    SchemaKey,
 } from '@rapiq/core';
-import { eq } from '@rapiq/core';
+import { defineKeyResolvers, eq } from '@rapiq/core';
 import type {
     PrismaKeyContext,
     PrismaKeyFragment,
@@ -35,13 +36,13 @@ import {
     computeContactValues,
     contactKeys,
     contactOf,
+    createCustomKeyResolverSchema,
     createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
     customKeyResolverData,
     customKeyResolverPage,
-    customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
     pageCustomKeyCalls,
@@ -51,7 +52,7 @@ import {
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
-    selectCustomKeyReads,
+    selectCustomKeyRead,
     temperatureKeys,
     temperatureOf,
     weatherKeys,
@@ -67,31 +68,28 @@ type NamedLoad = PrismaKeyLoad & { names: string[] };
 class ComputedKeys implements PrismaKeyResolver {
     constructor(readonly serving: CustomKeyServing) {}
 
-    has(key: ScopedKey, context: PrismaKeyContext) : boolean {
-        return !!readCustomKeyName(this.serving, key.name) && context.ownerOf(key.scope) === 'User';
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
-    filter(key: ScopedKey, plan: ConditionPlan, context: PrismaKeyContext) : PrismaKeyFragment {
+    filter(key: SchemaKey, plan: ConditionPlan, context: PrismaKeyContext) : PrismaKeyFragment {
         const leaf = planContactLeaf(key, plan);
 
         if (typeof leaf.email === 'undefined') {
             return leaf.negated;
         }
 
-        const path = key.scope.length > 0 ? `${key.scope}.email` : 'email';
+        const path = context.path.length > 0 ? `${context.path}.email` : 'email';
         const where = { email: { equals: leaf.email, ...context.buildMode(path, leaf.caseFold, [leaf.email]) } };
 
         // `email` holds no null: NOT is the exact complement.
         return leaf.negated ? { NOT: where } : where;
     }
 
-    planLoads(request: KeyLoadRequest, context: PrismaKeyContext) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'User')
-            .map((read) => ({
-                scope: read.scope,
-                names: read.names,
-                requires: requireContactColumns(read.names),
-            }));
+    planLoads(request: KeyLoadRequest) : NamedLoad[] {
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ names, requires: requireContactColumns(names) }] : [];
     }
 
     mount(entities: ObjectLiteral[], { load }: PrismaKeyLoaded<NamedLoad>) : void {
@@ -108,13 +106,14 @@ class ComputedKeys implements PrismaKeyResolver {
 class ConstantKeys implements PrismaKeyResolver {
     constructor(readonly serving: CustomKeyServing) {}
 
-    has(key: ScopedKey, context: PrismaKeyContext) : boolean {
-        return !!readCustomKeyName(this.serving, key.name) && context.ownerOf(key.scope) === 'User';
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
-    planLoads(request: KeyLoadRequest, context: PrismaKeyContext) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'User')
-            .map((read) => ({ scope: read.scope, names: read.names }));
+    planLoads(request: KeyLoadRequest) : NamedLoad[] {
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ names }] : [];
     }
 
     mount(entities: ObjectLiteral[], { load }: PrismaKeyLoaded<NamedLoad>) : void {
@@ -124,14 +123,19 @@ class ConstantKeys implements PrismaKeyResolver {
     }
 }
 
-function createKeyResolvers(root: CustomKeyResolverCase['root'], service: WeatherService) : PrismaKeyResolver[] {
-    return [
-        createRemoteKeys(temperatureKeys, customKeyResolverPaths[root], service),
-        createRemoteKeys(weatherKeys, customKeyResolverPaths[root], service),
-        new ComputedKeys(contactKeys),
-        new ComputedKeys(displayKeys),
-        new ConstantKeys(revisionKeys),
-    ];
+/**
+ * The resolvers of the user records, wherever a query reaches them.
+ */
+function createKeyResolvers(service: WeatherService) : KeyResolverMap<PrismaKeyResolver> {
+    return defineKeyResolvers({
+        user: [
+            createRemoteKeys(temperatureKeys, service),
+            createRemoteKeys(weatherKeys, service),
+            new ComputedKeys(contactKeys),
+            new ComputedKeys(displayKeys),
+            new ConstantKeys(revisionKeys),
+        ],
+    });
 }
 
 /**
@@ -171,16 +175,17 @@ describe('custom key resolvers (prisma)', () => {
         await database.destroy();
     });
 
-    const createAdapter = (root: CustomKeyResolverCase['root'], keyResolvers: PrismaKeyResolver[]) => new PrismaAdapter({
+    const createAdapter = (root: CustomKeyResolverCase['root'], keyResolvers: KeyResolverMap<PrismaKeyResolver>) => new PrismaAdapter({
         provider: database.provider,
         metadata: defineMetadata(keyValueDatamodel, root === 'users' ? 'User' : 'Item'),
         keyResolvers,
+        ...createCustomKeyResolverSchema(root),
     });
 
     it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
         const run = async () => {
-            const { args, hydrate } = createAdapter(item.root, createKeyResolvers(item.root, service))
+            const { args, hydrate } = createAdapter(item.root, createKeyResolvers(service))
                 .execute(buildCustomKeyResolverQuery(item.input));
             const delegate = item.root === 'users' ? database.client.user : database.client.item;
             const records = await (delegate.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(args);
@@ -206,7 +211,8 @@ describe('custom key resolvers (prisma)', () => {
             model: root === 'users' ? database.client.user : database.client.item,
             provider: database.provider,
             metadata: defineMetadata(keyValueDatamodel, root === 'users' ? 'User' : 'Item'),
-            keyResolvers: createKeyResolvers(root, service),
+            keyResolvers: createKeyResolvers(service),
+            ...createCustomKeyResolverSchema(root),
         });
 
         it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s (findMany)', async (_id, _label, item) => {
@@ -249,7 +255,8 @@ describe('custom key resolvers (prisma)', () => {
                 model: database.client.user,
                 provider: database.provider,
                 metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
-                keyResolvers: createKeyResolvers('users', createWeatherService()),
+                keyResolvers: createKeyResolvers(createWeatherService()),
+                schema: 'user',
             });
             const item = customKeyResolverConditionCases.find((entry) => entry.id === 'F4')!;
 
@@ -288,11 +295,8 @@ describe('custom key resolvers (prisma)', () => {
             model: shape.root === 'users' ? database.client.user : database.client.item,
             provider: database.provider,
             metadata: defineMetadata(keyValueDatamodel, shape.root === 'users' ? 'User' : 'Item'),
-            keyResolvers: [resolver || keyRelationResolver({
-                ...matrixSettings,
-                owner: 'User',
-                relation: 'settings',
-            })],
+            keyResolvers: { user: [resolver || keyRelationResolver({ ...matrixSettings, relation: 'settings' })] },
+            ...createCustomKeyResolverSchema(shape.root),
         });
         const base = { select: Object.fromEntries(MATRIX_BASE_COLUMNS.map((column) => [column, true])) };
         const records = await adapter.findMany<ObjectLiteral>(
@@ -304,7 +308,7 @@ describe('custom key resolvers (prisma)', () => {
     });
 
     it('selects the fields a load requires on a narrowed level, none on a level read whole', () => {
-        const adapter = createAdapter('items', createKeyResolvers('items', createWeatherService()));
+        const adapter = createAdapter('items', createKeyResolvers(createWeatherService()));
 
         expect(adapter.execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.temperature', 'user.display'] })).args.select)
             .toEqual({ id: true, user: { select: { id: true, email: true } } });
@@ -325,7 +329,7 @@ describe('custom key resolvers (prisma)', () => {
                 return service.read(ids);
             },
         };
-        const { args, hydrate } = createAdapter('users', createKeyResolvers('users', flaky))
+        const { args, hydrate } = createAdapter('users', createKeyResolvers(flaky))
             .execute(buildCustomKeyResolverQuery({ fields: ['email', 'temperature'] }));
         const records = await (database.client.user.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(args);
 
@@ -341,7 +345,7 @@ describe('custom key resolvers (prisma)', () => {
 
     it('adds the fields a load requires to a root the caller\'s base narrows, without a fieldset', async () => {
         const read = async (base: Record<string, any>) => {
-            const { args, hydrate } = createAdapter('users', createKeyResolvers('users', createWeatherService()))
+            const { args, hydrate } = createAdapter('users', createKeyResolvers(createWeatherService()))
                 .execute(buildCustomKeyResolverQuery({}), { base });
             const records = await (database.client.user.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(args);
 
@@ -387,10 +391,11 @@ describe('custom key resolvers (prisma)', () => {
         const keyless = new PrismaAdapter({
             provider: database.provider,
             metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
-            keyResolvers: createKeyResolvers('items', createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            ...createCustomKeyResolverSchema('items'),
         });
 
-        expect(await read(createAdapter('items', createKeyResolvers('items', createWeatherService())), ['id', 'user', 'user.contact']))
+        expect(await read(createAdapter('items', createKeyResolvers(createWeatherService())), ['id', 'user', 'user.contact']))
             .toEqual(customKeyResolverData.items.map((item) => ({
                 id: item.id,
                 user: { ...userOf(item.user_id), contact: contactOf(userOf(item.user_id).email) },
@@ -402,11 +407,11 @@ describe('custom key resolvers (prisma)', () => {
     });
 
     it('selects the primary key of a level narrowed to a key reading and requiring nothing', () => {
-        const keyResolvers = (root: CustomKeyResolverCase['root']) => createKeyResolvers(root, createWeatherService());
+        const keyResolvers = () => createKeyResolvers(createWeatherService());
 
-        expect(createAdapter('users', keyResolvers('users')).execute(buildCustomKeyResolverQuery({ fields: ['revision'] })).args.select)
+        expect(createAdapter('users', keyResolvers()).execute(buildCustomKeyResolverQuery({ fields: ['revision'] })).args.select)
             .toEqual({ id: true });
-        expect(createAdapter('items', keyResolvers('items')).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.revision'] })).args.select)
+        expect(createAdapter('items', keyResolvers()).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.revision'] })).args.select)
             .toEqual({ id: true, user: { select: { id: true } } });
     });
 
@@ -415,7 +420,8 @@ describe('custom key resolvers (prisma)', () => {
         const adapter = new PrismaAdapter({
             provider: database.provider,
             metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
-            keyResolvers: createKeyResolvers('users', createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            schema: 'user',
         });
 
         expect(() => adapter.execute(buildCustomKeyResolverQuery({ fields: ['revision'] })))
@@ -426,31 +432,29 @@ describe('custom key resolvers (prisma)', () => {
     // field of the records spells.
     it.each<[string, string, PrismaKeyLoad]>([
         ['key-load:reference', 'realm.id', {
-            scope: '',
             reference: 'realm.id',
             fetch: async () => [],
         }],
-        ['key-load:requires', 'realm.name', { scope: '', requires: ['realm.name'] }],
+        ['key-load:requires', 'realm.name', { requires: ['realm.name'] }],
         ['key-load:reference', 'a\\.b', {
-            scope: '',
             reference: 'a\\.b',
             fetch: async () => [],
         }],
-        ['key-load:requires', 'a\\.b', { scope: '', requires: ['a\\.b'] }],
+        ['key-load:requires', 'a\\.b', { requires: ['a\\.b'] }],
     ])('refuses a load reading no plain field of its records when it is planned (%s, %s)', (feature, _key, load) => {
         const resolver : PrismaKeyResolver = {
-            has: (key) => key.scope === '' && key.name === 'label',
+            has: (key) => key.name === 'label',
             planLoads: () => [load],
             mount: () => undefined,
         };
 
-        expect(() => createAdapter('users', [resolver]).execute(buildCustomKeyResolverQuery({ fields: ['id', 'label'] })))
+        expect(() => createAdapter('users', { user: [resolver] }).execute(buildCustomKeyResolverQuery({ fields: ['id', 'label'] })))
             .toThrow(expect.objectContaining({ feature, issues: [] }));
     });
 
     it('refuses a resolver claiming a field of a model when the key is read', () => {
         // `email` is a scalar, `realm` a relation of every user.
-        const shadow = () => [new ComputedKeys({ names: ['email', 'realm'] })];
+        const shadow = () => ({ user: [new ComputedKeys({ names: ['email', 'realm'] })] });
         const overlap = expect.objectContaining({ feature: 'key-resolver:overlap' });
 
         // constructing the adapter reads no key.
@@ -461,7 +465,64 @@ describe('custom key resolvers (prisma)', () => {
         expect(() => createAdapter('items', shadow()).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.email'] })))
             .toThrow(overlap);
         // a key the model does not store stays the resolver's.
-        expect(() => createAdapter('items', createKeyResolvers('items', createWeatherService()))
+        expect(() => createAdapter('items', createKeyResolvers(createWeatherService()))
             .execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.contact'] }))).not.toThrow();
+    });
+
+    it('refuses a key of a query without schema information, and serves it with the schema options', async () => {
+        const query = buildCustomKeyResolverQuery({ fields: ['id', 'user.contact'] });
+        const without = new PrismaAdapter({
+            provider: database.provider,
+            metadata: defineMetadata(keyValueDatamodel, 'Item'),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+        });
+
+        // a server configuration fault: no issue trace.
+        expect(() => without.execute(query)).toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
+
+        expect(createAdapter('items', createKeyResolvers(createWeatherService())).execute(query).args.select)
+            .toEqual({ id: true, user: { select: { email: true } } });
+    });
+
+    it('serves no resolved key on a relation without a schema', () => {
+        const { registry } = createCustomKeyResolverSchema('items');
+
+        registry.drop('user');
+
+        const { args } = new PrismaAdapter({
+            provider: database.provider,
+            metadata: defineMetadata(keyValueDatamodel, 'Item'),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            schema: 'item',
+            registry,
+        }).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.contact'] }));
+
+        // a field of the user.
+        expect(args.select).toEqual({ id: true, user: { select: { contact: true } } });
+    });
+
+    it('adds the resolvers of a read to the adapter\'s, for that read only', async () => {
+        const service = createWeatherService();
+        const adapter = new PrismaAdapter({
+            model: database.client.user,
+            provider: database.provider,
+            metadata: defineMetadata(keyValueDatamodel, 'User'),
+            keyResolvers: { user: [createRemoteKeys(temperatureKeys, service)] },
+            schema: 'user',
+        });
+        const query = buildCustomKeyResolverQuery({ fields: ['id', 'temperature', 'contact'], filters: eq('id', 1) });
+        const own = { keyResolvers: { user: [new ComputedKeys(contactKeys)] } };
+
+        expect(await adapter.findMany(query, own)).toEqual([{
+            id: 1, 
+            temperature: temperatureOf(1), 
+            contact: contactOf('1@example.com'), 
+        }]);
+        // the next read without them knows no `contact`: a field of the
+        // model it is not.
+        expect(adapter.execute(query).args.select).toEqual({ id: true, contact: true });
+        // two resolvers of one key, one the adapter's, one the read's.
+        expect(() => adapter.execute(query, { keyResolvers: { user: [createRemoteKeys(temperatureKeys, service)] } }))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
     });
 });

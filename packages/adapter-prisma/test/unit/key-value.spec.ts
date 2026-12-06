@@ -34,7 +34,9 @@ import type { IMetadata, KeyRelationResolverOptions, PrismaKeyResolver } from '.
 import {
     PrismaAdapter,
     assertSchemaMatchesModel,
+    buildModelSchemaName,
     defineMetadata,
+    defineSchemaRegistryWithDatamodel,
     keyRelationResolver,
 } from '../../src';
 import { keyValueDatamodel } from '../data/datamodel';
@@ -42,7 +44,6 @@ import { keyValueDatamodel } from '../data/datamodel';
 const encode = (operand: unknown) => (typeof operand === 'string' ? { value: operand } : undefined);
 
 const settings : KeyRelationResolverOptions = {
-    owner: 'User',
     relation: 'settings',
     condition: eq('kind', 'setting'),
     keys: ['locale', 'theme'],
@@ -50,7 +51,6 @@ const settings : KeyRelationResolverOptions = {
 };
 
 const attributes : KeyRelationResolverOptions = {
-    owner: 'User',
     relation: 'attributeRows',
     prefix: 'attributes',
     encode,
@@ -61,11 +61,23 @@ const resolvers = () => [keyRelationResolver(settings), keyRelationResolver(attr
 // the row filter of `settings`.
 const kind = { kind: { equals: 'setting' } };
 
+/**
+ * The schemas of the models, the relations mapped to the schemas of
+ * their models.
+ */
+const registry = defineSchemaRegistryWithDatamodel(keyValueDatamodel);
+
+/**
+ * An adapter of `model` serving `keyResolvers` on every user a query
+ * reaches.
+ */
 function createAdapter(model: string, keyResolvers: PrismaKeyResolver[] = resolvers()) {
     return new PrismaAdapter({
         provider: 'postgresql',
         metadata: defineMetadata(keyValueDatamodel, model),
-        keyResolvers,
+        keyResolvers: { user: keyResolvers },
+        schema: buildModelSchemaName(model),
+        registry,
     });
 }
 
@@ -183,7 +195,8 @@ describe('src/key-value (keyRelationResolver)', () => {
             const adapter = new PrismaAdapter({
                 provider: 'postgresql',
                 metadata: defineMetadata(keyValueDatamodel, 'User'),
-                keyResolvers: resolvers(),
+                keyResolvers: { user: resolvers() },
+                schema: 'user',
                 caseSensitive: ['locale'],
             });
 
@@ -231,7 +244,8 @@ describe('src/key-value (keyRelationResolver)', () => {
                         fields: model.fields.map((field) => (field.name === 'value' ? { ...field, type: 'DateTime' } : field)),
                     } : model)),
                 }, 'User'),
-                keyResolvers: resolvers(),
+                keyResolvers: { user: resolvers() },
+                schema: 'user',
             });
 
             expectCode(() => adapter.execute(buildQuery({ fields: ['id'], filters: eq('locale', 'not a date') })), ErrorCode.KEY_VALUE_INVALID);
@@ -317,8 +331,8 @@ describe('src/key-value (keyRelationResolver)', () => {
 
         it('should select a required field named like an inherited member, and drop it after the loads', () => {
             const resolver : PrismaKeyResolver = {
-                has: (key) => key.scope === '' && key.name === 'code',
-                planLoads: (request) => (request.keys.length > 0 ? [{ scope: '', requires: ['toString'] }] : []),
+                has: (key) => key.name === 'code',
+                planLoads: (request) => (request.keys.length > 0 ? [{ requires: ['toString'] }] : []),
                 mount: (entities) => {
                     for (const entity of entities) {
                         entity.code = entity.toString;
@@ -364,7 +378,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(createAdapter('User').execute(buildQuery({ fields: ['id'] })).args).toEqual({ select: { id: true } });
         });
 
-        it('should load the same owner at two paths', () => {
+        it('should load the keys of one schema at two paths', () => {
             const { args } = createAdapter('User').execute(buildQuery({
                 relations: ['realm', 'realm.users'],
                 fields: ['id', 'locale', 'realm.users.theme'],
@@ -399,7 +413,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(records).toEqual([{ id: 1, attributes: { DEPARTMENT: 'ops' } }]);
         });
 
-        it('should project the operands of a field condition on a key from the record of its scope', () => {
+        it('should project the operands of a field condition on a key from the record it belongs to', () => {
             const root = createAdapter('User').execute(buildQuery({ fields: ['id', new Field('attributes.app.theme', undefined, eq('email', 'x'))] }));
 
             expect(root.args.select).toEqual({
@@ -481,7 +495,7 @@ describe('src/key-value (keyRelationResolver)', () => {
     });
 
     describe('hydrate', () => {
-        it('should mount onto each scope entity and drop the relation of rows', () => {
+        it('should mount onto each entity of its path and drop the relation of rows', () => {
             const adapter = createAdapter('Realm');
             const { hydrate } = adapter.execute(buildQuery({ relations: ['users'] }));
 
@@ -645,8 +659,13 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(records[0]!.settings).toHaveLength(2);
         });
 
-        it('should refuse a served name the owner model stores itself', () => {
-            expectFeature(() => createAdapter('Item', [keyRelationResolver({ ...settings, keys: ['email'] })]), 'key-value:overlap');
+        it('should refuse a served name the model of its records stores itself when it is read', () => {
+            const adapter = createAdapter('Item', [keyRelationResolver({ ...settings, keys: ['email'] })]);
+
+            expectFeature(() => adapter.execute(buildQuery({ fields: ['id', 'user.email'] })), 'key-resolver:overlap');
+        });
+
+        it('should refuse two resolvers of one schema serving one name', () => {
             expectFeature(() => createAdapter('Item', [
                 keyRelationResolver(settings),
                 keyRelationResolver({
@@ -657,14 +676,14 @@ describe('src/key-value (keyRelationResolver)', () => {
             ]), 'key-value:overlap');
         });
 
-        it('should refuse two resolvers of one model reading one relation', () => {
+        it('should refuse two resolvers of one schema reading one relation', () => {
             expectFeature(() => createAdapter('Item', [
                 keyRelationResolver(settings),
                 keyRelationResolver({ ...settings, keys: ['other'] }),
             ]), 'key-value:relation-shared');
         });
 
-        it('should require a metadata naming the model of a scope and its fields', () => {
+        it('should require a metadata naming the model of a relation path and its fields', () => {
             const base = defineMetadata(keyValueDatamodel, 'User');
             const metadata : IMetadata = {
                 isRelation: (path) => base.isRelation(path),
@@ -676,24 +695,26 @@ describe('src/key-value (keyRelationResolver)', () => {
             expectFeature(() => new PrismaAdapter({
                 provider: 'postgresql',
                 metadata,
-                keyResolvers: [keyRelationResolver(settings)],
+                keyResolvers: { user: [keyRelationResolver(settings)] },
             }), 'key-resolver:metadata');
             expectFeature(() => new PrismaAdapter({
                 provider: 'postgresql',
                 metadata: { ...metadata, getModel: (path) => base.getModel(path) },
-                keyResolvers: [keyRelationResolver(settings)],
+                keyResolvers: { user: [keyRelationResolver(settings)] },
             }), 'key-resolver:metadata');
 
             // without key resolvers, neither is needed.
             expect(() => new PrismaAdapter({ provider: 'postgresql', metadata })).not.toThrow();
         });
 
-        it('should ignore a resolver whose model the query never reaches', () => {
-            const adapter = createAdapter('Item', [keyRelationResolver({
-                ...settings,
-                owner: 'Realm',
-                relation: 'users',
-            })]);
+        it('should ignore a resolver whose schema the query never reaches', () => {
+            const adapter = new PrismaAdapter({
+                provider: 'postgresql',
+                metadata: defineMetadata(keyValueDatamodel, 'Item'),
+                keyResolvers: { realm: [keyRelationResolver({ ...settings, relation: 'users' })] },
+                schema: 'item',
+                registry,
+            });
 
             expect(adapter.execute(buildQuery({ fields: ['id', 'title'] })).args).toEqual({ select: { id: true, title: true } });
         });
@@ -707,10 +728,10 @@ describe('src/key-value (keyRelationResolver)', () => {
                 filters: { allowed: ['locale', 'attributes.*'] },
             });
 
-            expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: resolvers() })).not.toThrow();
+            expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: { user: resolvers() } })).not.toThrow();
 
-            // a resolver of another model serves nothing here.
-            expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: [keyRelationResolver({ ...attributes, owner: 'Item' })] })).toThrow();
+            // a resolver of another schema serves nothing here.
+            expect(() => assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: { item: [keyRelationResolver(attributes)] } })).toThrow();
         });
 
         it('should accept a served prefix as a whole-prefix read of the fields, never as a filter or a sort key', () => {
@@ -723,8 +744,8 @@ describe('src/key-value (keyRelationResolver)', () => {
                 fields: { allowed: ['id', 'attributes', 'attributes.*'] },
             });
 
-            expect(() => assertSchemaMatchesModel(defaults, keyValueDatamodel, 'User', { keyResolvers: resolvers() })).not.toThrow();
-            expect(() => assertSchemaMatchesModel(allowed, keyValueDatamodel, 'User', { keyResolvers: resolvers() })).not.toThrow();
+            expect(() => assertSchemaMatchesModel(defaults, keyValueDatamodel, 'User', { keyResolvers: { user: resolvers() } })).not.toThrow();
+            expect(() => assertSchemaMatchesModel(allowed, keyValueDatamodel, 'User', { keyResolvers: { user: resolvers() } })).not.toThrow();
 
             const keyed = defineSchema<any>({
                 name: 'user',
@@ -734,7 +755,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             });
 
             try {
-                assertSchemaMatchesModel(keyed, keyValueDatamodel, 'User', { keyResolvers: resolvers() });
+                assertSchemaMatchesModel(keyed, keyValueDatamodel, 'User', { keyResolvers: { user: resolvers() } });
                 expect.unreachable();
             } catch (error: any) {
                 expect(error.keys).toEqual(['attributes']);
@@ -749,7 +770,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             });
 
             try {
-                assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: resolvers() });
+                assertSchemaMatchesModel(schema, keyValueDatamodel, 'User', { keyResolvers: { user: resolvers() } });
                 expect.unreachable();
             } catch (error: any) {
                 expect(error.keys).toEqual(['secrets.*', 'locale']);

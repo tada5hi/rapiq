@@ -41,15 +41,17 @@ class KeyRelationResolver<
 }
 
 /**
- * Serve keys from the `(name, value)` rows of a to-many relation of a
- * model (`owner`, `relation`): the flat names `keys` (`locale`, a
- * requested name without a row mounts `null`) or every key below the
- * wildcard `prefix` (`attributes` for `'attributes.*'`, mounted as a
- * map), on every record of the model a query reaches: the root and each
- * relation path whose model it is (`IMetadata.getModel`). A filter on a
- * served key renders as a relation filter (`eq`, `ne`, `in`, `nin` and
- * null checks); a selected one adds the relation to the selection and is
- * mounted by `hydrate()`.
+ * Serve keys from the `(name, value)` rows of a to-many relation of the
+ * records (`relation`): the flat names `keys` (`locale`, a requested
+ * name without a row mounts `null`) or every key below the wildcard
+ * `prefix` (`attributes` for `'attributes.*'`, mounted as a map), on
+ * every record of the schema it is registered under
+ * (`defineKeyResolvers()`) a query reaches: the root of a query on it and
+ * each relation path reaching it (`user.locale`); register it under
+ * every schema whose records hold the relation. A filter
+ * on a served key renders as a relation filter (`eq`, `ne`, `in`, `nin`
+ * and null checks); a selected one adds the relation to the selection
+ * and is mounted by `hydrate()`.
  */
 export function keyRelationResolver<ROW extends ObjectLiteral = ObjectLiteral>(
     options: KeyRelationResolverOptions<ROW>,

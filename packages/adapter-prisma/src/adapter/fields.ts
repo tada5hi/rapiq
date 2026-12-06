@@ -6,7 +6,8 @@
  */
 
 import { collectLoadKeys } from '@rapiq/adapter-kit';
-import type { IFields, ObjectLiteral, ScopedKey } from '@rapiq/core';
+import type { PathKey } from '@rapiq/adapter-kit';
+import type { IFields, ObjectLiteral } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,
@@ -174,7 +175,7 @@ function materialize(node: SelectionNode, keys: Keys) : true | Record<string, an
  * the resolution every other rapiq backend applies.
  *
  * A key a resolver claims (`keys`) is no field: it narrows the level of
- * its scope like a pick, and its resolver's loads select the relations
+ * its records like a pick, and its resolver's loads select the relations
  * of rows it is mounted from and, on a level projected sparsely, the
  * fields they require; a level they leave without a field selects its
  * primary key (`keys.primaryKey`). Each field selected only for them is
@@ -193,9 +194,9 @@ export function buildSelection(
         }
 
         const key = keys ? keys.claimed(field.name) : undefined;
-        // an empty scope (the root) has no segment; a field name is split
+        // an empty path (the root) has no segment; a field name is split
         // at the dots only (`metric[0]` is a field of its own).
-        const segments = key ? toIssuePath(key.scope) : field.name.split('.');
+        const segments = key ? toIssuePath(key.path) : field.name.split('.');
         const last = key ? field.name : segments.pop() as string;
 
         root.refined = true;
@@ -229,9 +230,9 @@ export function buildSelection(
         // A condition is evaluated against the record its field is read
         // from: a condition on `items.secret` has operands relative to the
         // item record, one on a claimed key (`attributes.app.theme`)
-        // relative to the record of the key's scope.
+        // relative to the record the key belongs to.
         const key = keys ? keys.claimed(field.name) : undefined;
-        const prefix = key ? toIssuePath(key.scope) : field.name.split('.').slice(0, -1);
+        const prefix = key ? toIssuePath(key.path) : field.name.split('.').slice(0, -1);
 
         for (const operand of collectConditionFields(field.condition)) {
             // ITSELF addresses the record (or bound element) itself,
@@ -259,7 +260,7 @@ export function buildSelection(
     // selecting one itself. The fields a load requires are selected on
     // a level projected sparsely; a level read whole has them anyway.
     for (const load of keys ? keys.loads : []) {
-        const node = descend(root, toIssuePath(load.scope));
+        const node = descend(root, toIssuePath(load.path));
 
         if (typeof load.relation !== 'undefined') {
             const child = childOf(node, load.relation);
@@ -335,7 +336,7 @@ function levelEntries(level: unknown) : Record<string, unknown> | undefined {
  * condition operands, does not: the columns and relations selected only
  * for the post-fetch pass of the field conditions (rapiq#830).
  */
-export function collectOperandKeys(selection: unknown, plain: unknown, scope = '') : ScopedKey[] {
+export function collectOperandKeys(selection: unknown, plain: unknown, path = '') : PathKey[] {
     const entries = levelEntries(selection);
     const plainEntries = levelEntries(plain);
 
@@ -343,11 +344,11 @@ export function collectOperandKeys(selection: unknown, plain: unknown, scope = '
         return [];
     }
 
-    const output : ScopedKey[] = [];
+    const output : PathKey[] = [];
 
     for (const [key, entry] of Object.entries(entries)) {
         if (!(key in plainEntries)) {
-            output.push({ scope, name: key });
+            output.push({ path, name: key });
 
             continue;
         }
@@ -355,7 +356,7 @@ export function collectOperandKeys(selection: unknown, plain: unknown, scope = '
         output.push(...collectOperandKeys(
             entry,
             plainEntries[key],
-            scope.length > 0 ? `${scope}.${key}` : key,
+            path.length > 0 ? `${path}.${key}` : key,
         ));
     }
 
