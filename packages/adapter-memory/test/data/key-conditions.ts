@@ -17,8 +17,10 @@ import {
     defineKeyResolvers,
     eq,
     gte,
+    inArray,
     isBaseError,
     ne,
+    nin,
     not,
     notStartsWith,
     or,
@@ -120,18 +122,52 @@ export const inFirstRealmKey = computedKey({
 });
 
 /**
- * Whether a realm is the realm 1.
+ * Whether a realm is the realm 1: never null on a realm that exists, so
+ * a null check, and the null of a membership, matches no realm.
  */
 export const isFirstKey = computedKey({
     name: 'isFirst',
     compute: (record) => Number(record.id) === 1,
     requires: ['id'],
     filter: (plan: ConditionPlan) => {
+        const of = (value: unknown) => (value ? eq('id', 1) : ne('id', 1));
+
+        if (plan.kind === 'null-check') {
+            return or();
+        }
+
+        if (plan.kind === 'one-of') {
+            const booleans = plan.values.every((value) => typeof value === 'boolean');
+
+            return booleans ? or(...plan.values.map(of)) : undefined;
+        }
+
         if (plan.kind !== 'compare' || plan.op !== 'eq' || typeof plan.value !== 'boolean') {
             return undefined;
         }
 
-        return plan.value ? eq('id', 1) : ne('id', 1);
+        return of(plan.value);
+    },
+});
+
+/**
+ * Ten times a realm's id, never null on a realm that exists: a filter
+ * supports `gte` and the null check.
+ */
+export const rankKey = computedKey({
+    name: 'rank',
+    compute: (record) => Number(record.id) * 10,
+    requires: ['id'],
+    filter: (plan: ConditionPlan) => {
+        if (plan.kind === 'null-check') {
+            return or();
+        }
+
+        if (plan.kind === 'compare' && plan.op === 'gte' && typeof plan.value === 'number') {
+            return gte('id', Math.ceil(plan.value / 10));
+        }
+
+        return undefined;
     },
 });
 
@@ -152,7 +188,7 @@ export const hasMembersKey = computedKey({
 export function createKeyConditionResolvers() {
     return defineKeyResolvers({
         user: [membershipsKey, realmScoreKey, hasRealmKey, inFirstRealmKey, contactKey],
-        realm: [isFirstKey, hasMembersKey],
+        realm: [isFirstKey, rankKey, hasMembersKey],
     });
 }
 
@@ -323,6 +359,76 @@ export const keyConditionCases : KeyConditionCase[] = [
         caseSensitive: ['email'],
         expected: [1],
         expectedCaseSensitive: [],
+    },
+    {
+        id: 'K21',
+        label: 'a null check on a key of an absent to-one record matches it',
+        root: 'users',
+        filters: eq('realm.isFirst', null),
+        expected: [2],
+    },
+    {
+        id: 'K22',
+        label: 'a negated null check on a key of an absent to-one record does not match it',
+        root: 'users',
+        filters: ne('realm.isFirst', null),
+        expected: [1, 3, 4],
+    },
+    {
+        id: 'K23',
+        label: 'a membership holding null on a key of an absent to-one record matches it',
+        root: 'users',
+        filters: inArray('realm.isFirst', [true, null]),
+        expected: [1, 2, 4],
+    },
+    {
+        id: 'K24',
+        label: 'a negated membership holding null on a key of an absent to-one record does not match it',
+        root: 'users',
+        filters: nin('realm.isFirst', [true, null]),
+        expected: [3],
+    },
+    {
+        id: 'K25',
+        label: 'a membership without null on a key of an absent to-one record does not match it',
+        root: 'users',
+        filters: inArray('realm.isFirst', [true]),
+        expected: [1, 4],
+    },
+    {
+        id: 'K26',
+        label: 'a negated membership without null on a key of an absent to-one record matches it',
+        root: 'users',
+        filters: nin('realm.isFirst', [true]),
+        expected: [2, 3],
+    },
+    {
+        id: 'K27',
+        label: 'a comparison on a key of an absent to-one record does not match it',
+        root: 'users',
+        filters: gte('realm.rank', 15),
+        expected: [3],
+    },
+    {
+        id: 'K28',
+        label: 'a negated comparison on a key of an absent to-one record matches it',
+        root: 'users',
+        filters: not(gte('realm.rank', 15)),
+        expected: [1, 2, 4],
+    },
+    {
+        id: 'K29',
+        label: 'a null check on a key of an absent to-many record matches it',
+        root: 'users',
+        filters: eq('realm.users.realmScore', null),
+        expected: [2],
+    },
+    {
+        id: 'K30',
+        label: 'a negated null check on a key of an absent to-many record does not match it',
+        root: 'users',
+        filters: ne('realm.users.realmScore', null),
+        expected: [1, 3, 4],
     },
     {
         id: 'K20',

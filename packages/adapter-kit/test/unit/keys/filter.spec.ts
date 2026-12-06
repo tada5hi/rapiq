@@ -13,6 +13,7 @@ import {
     elemMatch,
     eq,
     gte,
+    inArray,
     isBaseError,
     mod,
     ne,
@@ -127,6 +128,31 @@ describe('src/keys/filter', () => {
                 .toEqual(planCondition(and(gte('user.age', 18), ne('user.id', null))));
             // a column stays a column.
             expect(plan(eq('email', 'a@b'), adult().resolver)).toEqual(planCondition(eq('email', 'a@b')));
+        });
+
+        it('keeps the verdict of the positive leaf for a null value on an absent related record', () => {
+            const answer = createResolver(() => eq('age', null)).resolver;
+            const present = planCondition(ne('user.id', null))!;
+            const absent = planCondition(eq('user.id', null))!;
+            const placed = planCondition(eq('user.age', null))!;
+
+            // a null check holds for a null value: an absent record matches.
+            expect(plan(eq('user.isAdult', null), answer)).toEqual({
+                kind: 'compound',
+                operator: 'or',
+                negated: false,
+                children: [{
+                    kind: 'compound',
+                    operator: 'and',
+                    negated: false,
+                    children: [placed, present],
+                }, absent],
+            });
+            // a membership holding null too, one without null does not.
+            expect(plan(inArray('user.isAdult', [true, null]), answer)).toMatchObject({ operator: 'or' });
+            expect(plan(inArray('user.isAdult', [true]), answer)).toMatchObject({ operator: 'and', children: [placed, present] });
+            // a comparison never holds for null.
+            expect(plan(gte('user.isAdult', 1), answer)).toMatchObject({ operator: 'and', children: [placed, present] });
         });
 
         it('hands the resolver the positive leaf relative to its records, and negates the answer null-inclusive', () => {

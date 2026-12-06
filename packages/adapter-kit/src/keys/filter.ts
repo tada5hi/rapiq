@@ -18,6 +18,7 @@ import {
     FilterFieldOperator,
     Filters,
     ITSELF,
+    eq,
     isCondition,
     isFilter,
     isFilters,
@@ -194,6 +195,25 @@ function lowerAnswer(condition: ICondition, caseSensitive: boolean) : ConditionP
 }
 
 /**
+ * Whether a positive leaf holds for a null value: a null check, and a
+ * membership listing null; a comparison, a pattern, an arithmetic, a
+ * size and an element match never do.
+ */
+function holdsForNull(plan: ConditionPlan) : boolean {
+    switch (plan.kind) {
+        case 'null-check': {
+            return true;
+        }
+        case 'one-of': {
+            return plan.includesNull;
+        }
+        default: {
+            return false;
+        }
+    }
+}
+
+/**
  * Whether the read compares `field` case-sensitively.
  */
 function isCaseSensitive(field: string, policy: string[] | boolean | undefined) : boolean {
@@ -203,8 +223,9 @@ function isCaseSensitive(field: string, policy: string[] | boolean | undefined) 
 /**
  * The plan of a leaf on a claimed key whose resolver answers a
  * condition: the answer for the positive leaf, placed at the key's
- * relation path, pinned to records that exist there and negated for a
- * negated leaf. Undefined for any other leaf.
+ * relation path, holding on records that exist there (an absent one,
+ * whose key is null, takes the verdict of the positive leaf for null)
+ * and negated for a negated leaf. Undefined for any other leaf.
  */
 function lowerKeyLeaf<CONTEXT>(
     plan: Exclude<ConditionPlan, { kind: 'compound' | 'constant' }>,
@@ -243,7 +264,8 @@ function lowerKeyLeaf<CONTEXT>(
     let output = lowerAnswer(placeAt(answer, path), isCaseSensitive(plan.field, options.caseSensitive));
 
     // a key of a related record that does not exist is null, like a
-    // column: the answer holds on records that exist.
+    // column: the answer holds on records that exist, and an absent one
+    // takes the verdict of the positive leaf for a null value.
     if (path.length > 0) {
         output = {
             kind: 'compound',
@@ -251,6 +273,15 @@ function lowerKeyLeaf<CONTEXT>(
             negated: false,
             children: [output, planCondition(ne(`${path}.id`, null))!],
         };
+
+        if (holdsForNull(positive)) {
+            output = {
+                kind: 'compound',
+                operator: 'or',
+                negated: false,
+                children: [output, planCondition(eq(`${path}.id`, null))!],
+            };
+        }
     }
 
     // the null-inclusive complement of the positive answer.
@@ -289,9 +320,10 @@ function rewrite<CONTEXT>(plan: ConditionPlan, options: KeyFilterOptions<CONTEXT
  * interpretation). Each answer is asked for the positive leaf (`ne`,
  * `nin` and a `not()` around a leaf arrive as `eq`, `in` and the leaf),
  * placed at the key's relation path, compared by the case policy of the
- * key, pinned to records that exist on a relation path (a key of an
- * absent record is null) and negated with the null-inclusive complement
- * for a negated leaf. An empty `and()` stands for every record, an
+ * key, holding on records that exist on a relation path (a key of an
+ * absent record is null: such a record takes the verdict of the
+ * positive leaf for a null value) and negated with the null-inclusive
+ * complement for a negated leaf. An empty `and()` stands for every record, an
  * empty `or()` for none. An answer that is no condition, reads a
  * claimed key, crosses a to-many relation (`isToMany`) or holds a
  * condition of the application's own class is a server configuration
