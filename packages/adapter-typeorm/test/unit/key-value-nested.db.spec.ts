@@ -72,7 +72,7 @@ const settings : TypeormKeyTableResolverOptions<MemberSetting> = {
 const flags : TypeormKeyTableResolverOptions<MemberFlag> = {
     target: MemberFlag,
     parent: Member,
-    parentKey: 'code',
+    reference: 'code',
     foreignKey: 'memberCode',
     keys: ['badge'],
     decode: (row) => row.value,

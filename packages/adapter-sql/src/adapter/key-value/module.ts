@@ -22,7 +22,7 @@ export class KeyTableResolver<
 > extends BaseKeyTableResolver<SqlKeyContext, KeyTableLoad, ROW> {
     readonly table: string;
 
-    readonly parentKey: string;
+    readonly reference: string;
 
     readonly paths: string[];
 
@@ -30,7 +30,7 @@ export class KeyTableResolver<
         super(defineKeyValueSource(options), options.foreignKey);
 
         this.table = options.table;
-        this.parentKey = options.parentKey || 'id';
+        this.reference = options.reference || 'id';
         this.paths = [...(options.paths ?? [''])];
     }
 
@@ -50,8 +50,8 @@ export class KeyTableResolver<
         return escapeTableName(this.table, context.escapeField);
     }
 
-    protected parentKeyOf() : string {
-        return this.parentKey;
+    protected referenceOf() : string {
+        return this.reference;
     }
 
     /**
@@ -69,7 +69,7 @@ export class KeyTableResolver<
 
         return selections.map((selection) => ({
             scope: selection.scope,
-            reference: this.parentKey,
+            reference: this.reference,
             names: selection.names,
             selection,
             build: (referenceIds) => {

@@ -175,7 +175,7 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
         const filters = withKeyResolvers(new Filters(relations, {
             ...pg,
             rootAlias: 'user_role',
-        }), [keyTableResolver({ ...settings, parentKey: 'uid' })]);
+        }), [keyTableResolver({ ...settings, reference: 'uid' })]);
 
         new FiltersVisitor(filters).visitFilters(eq('user.locale', 'de'));
 

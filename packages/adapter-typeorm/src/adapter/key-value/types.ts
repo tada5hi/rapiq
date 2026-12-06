@@ -14,7 +14,7 @@ import type { EntityTarget } from 'typeorm';
  * entity they hang off (see `keyTableResolver()`). `foreignKey`,
  * `keyColumn`, `valueColumn` and the fields of `condition` (also of the
  * condition an `encode` returns) are property names of `target`;
- * `parentKey` is a property of the owner and defaults to its single
+ * `reference` is a property of the owner and defaults to its single
  * primary column.
  */
 export type TypeormKeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueSourceOptions<ROW> & {
@@ -34,8 +34,8 @@ export type TypeormKeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLit
      */
     parent?: EntityTarget<any>,
     /**
-     * The property of the owner the foreign key references. Default: the
-     * owner's single primary column.
+     * The property of the owner the foreign key references: the
+     * reference of the loads. Default: the owner's single primary column.
      */
-    parentKey?: string,
+    reference?: string,
 };

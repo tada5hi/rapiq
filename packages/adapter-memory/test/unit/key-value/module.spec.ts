@@ -106,7 +106,7 @@ function settings(...paths: string[]) : KeyRowsResolverOptions {
 function flags(...paths: string[]) : KeyRowsResolverOptions {
     return {
         rows: flagRows,
-        parentKey: 'code',
+        reference: 'code',
         foreignKey: 'memberCode',
         keys: ['badge'],
         encode,
@@ -477,7 +477,7 @@ describe('src/key-value (keyRowsResolver)', () => {
             expect(titles(run(buildQuery([], [], eq('member.badge', 'gold')), buildTickets()))).toEqual(['one']);
         });
 
-        it('should filter and mount through a parent key of an embedded, read by its path', () => {
+        it('should filter and mount through a reference of an embedded, read by its path', () => {
             const resolver = keyRowsResolver({
                 keys: ['tier'],
                 rows: [{
@@ -486,7 +486,7 @@ describe('src/key-value (keyRowsResolver)', () => {
                     value: 'gold',
                 }],
                 foreignKey: 'badgeId',
-                parentKey: 'identity.id',
+                reference: 'identity.id',
             });
             const query = new Query({
                 fields: new Fields([new Field('tier')]),

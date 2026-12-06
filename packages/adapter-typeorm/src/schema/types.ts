@@ -71,8 +71,8 @@ export type AssertSchemaMatchesEntityOptions = {
      * every key below its `prefix`, and the wildcard entry
      * `'<prefix>.*'`) are accepted as fields/filters keys and checked
      * against the schema and the entity; a problem of the resolver is
-     * reported as `<TargetName>.<property>` (`<EntityName>.<parentKey>`
-     * for the parent key). A served name is a single segment: a `keys`
+     * reported as `<TargetName>.<property>` (`<EntityName>.<reference>`
+     * for the reference). A served name is a single segment: a `keys`
      * entry containing a dot is reported as `<TargetName>.mount:<name>`.
      * Other resolvers are not inspected.
      */

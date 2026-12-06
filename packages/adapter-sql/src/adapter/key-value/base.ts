@@ -91,7 +91,7 @@ export abstract class BaseKeyTableResolver<
     /**
      * The property of the records of `scope` the foreign key references.
      */
-    protected abstract parentKeyOf(scope: string, context: CONTEXT): string;
+    protected abstract referenceOf(scope: string, context: CONTEXT): string;
 
     /**
      * The database column a column property of the table names. Plain
@@ -178,7 +178,7 @@ export abstract class BaseKeyTableResolver<
 
     /**
      * Render `exists (select 1 from <table> <kv> where <kv>.<fk> =
-     * <parent>.<parentKey> [and <row conditions>] [and <condition>] and
+     * <parent>.<reference> [and <row conditions>] [and <condition>] and
      * <kv>.<key> = ? [and (<operands>) | and <kv>.<value> is not null])`.
      * The parent is the root alias at the root (refused without one:
      * `filters:key-value-without-root-alias`), else the alias of the
@@ -199,16 +199,16 @@ export abstract class BaseKeyTableResolver<
         const parentAlias = filters.buildRecordAlias(key.scope);
 
         if (typeof parentAlias === 'undefined') {
-            // an unqualified parent key would bind to the table's own
+            // an unqualified reference would bind to the table's own
             // column inside the subquery.
             throw AdapterError.featureUnsupported('filters:key-value-without-root-alias');
         }
 
         const alias = `${parentAlias}_kv${filters.nextAliasIndex()}`;
         const scope = this.createScope(filters, alias, context);
-        const parentKey = filters.resolveFieldName(this.parentKeyOf(key.scope, context), key.scope || undefined);
+        const reference = filters.resolveFieldName(this.referenceOf(key.scope, context), key.scope || undefined);
 
-        scope.whereRaw(`${scope.buildField(this.foreignKey)} = ${escapeField(parentAlias)}.${escapeField(parentKey)}`);
+        scope.whereRaw(`${scope.buildField(this.foreignKey)} = ${escapeField(parentAlias)}.${escapeField(reference)}`);
 
         this.applyRowConditions(scope, escapeField(alias), context);
 

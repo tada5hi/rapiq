@@ -43,7 +43,8 @@ export type CacheInvalidationKeyValueTable = {
     parent?: EntityTarget<any>,
     /**
      * The property of {@link parent} that `foreignKey` holds. Default:
-     * its single primary column. Like the adapter's `parentKey`.
+     * its single primary column. The `reference` of the adapter's key
+     * table resolver.
      */
     parentKey?: string,
 };

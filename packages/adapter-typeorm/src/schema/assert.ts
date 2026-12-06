@@ -319,17 +319,17 @@ export function assertSchemaMatchesEntity<
                 }
             }
 
-            if (table.parentKey) {
-                // the adapter refuses a parent key inside an embedded.
-                if (table.parentKey.includes('.')) {
-                    invalid.add(`${metadata.name}.parentKey`);
-                } else if (!columns.has(table.parentKey)) {
-                    invalid.add(`${metadata.name}.${table.parentKey}`);
+            if (table.reference) {
+                // the adapter refuses a reference inside an embedded.
+                if (table.reference.includes('.')) {
+                    invalid.add(`${metadata.name}.reference`);
+                } else if (!columns.has(table.reference)) {
+                    invalid.add(`${metadata.name}.${table.reference}`);
                 }
             } else if (primary.length !== 1 || primary[0]!.includes('.')) {
                 // the adapter infers the single primary column, and
                 // refuses it inside an embedded like an explicit key.
-                invalid.add(`${metadata.name}.parentKey`);
+                invalid.add(`${metadata.name}.reference`);
             }
         }
     }

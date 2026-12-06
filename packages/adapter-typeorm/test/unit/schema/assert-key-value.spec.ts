@@ -169,7 +169,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
     });
 
     it('should report an unknown parent key, and refuse a resolver without keys or prefix', () => {
-        expect(grabKeys(run({}, [createTable({ parentKey: 'nope' })])))
+        expect(grabKeys(run({}, [createTable({ reference: 'nope' })])))
             .toEqual(['User.nope']);
         expect(() => keyTableResolver(createTable({ keys: undefined }))).toThrow(AdapterError);
     });
@@ -189,7 +189,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
         expect(run({}, [createTable({
             keyColumn: 'name',
             valueColumn: 'value',
-            parentKey: 'id',
+            reference: 'id',
         })])).not.toThrow();
     });
 
@@ -219,8 +219,8 @@ describe('src/schema/assert.ts (key-value tables)', () => {
     });
 
     it('should report a parent key inside an embedded', () => {
-        expect(grabKeys(run({}, [createTable({ parentKey: 'profile.firstName' })])))
-            .toEqual(['User.parentKey']);
+        expect(grabKeys(run({}, [createTable({ reference: 'profile.firstName' })])))
+            .toEqual(['User.reference']);
     });
 
     it('should report an inferred parent key inside an embedded', async () => {
@@ -243,7 +243,7 @@ describe('src/schema/assert.ts (key-value tables)', () => {
                     encode: (operand: unknown) => ({ value: String(operand) }),
                 }].map((item) => keyTableResolver(item)),
             },
-        ))).toEqual(['Badge.parentKey']);
+        ))).toEqual(['Badge.reference']);
     });
 
     it('should report a key column that is a relation, not a column property', () => {

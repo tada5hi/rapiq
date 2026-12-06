@@ -109,7 +109,7 @@ const setting : TypeormKeyTableResolverOptions<AccountSetting> = {
     target: AccountSetting,
     foreignKey: 'accountCode',
     parent: Account,
-    parentKey: 'code',
+    reference: 'code',
     keys: ['color'],
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
@@ -715,7 +715,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             target: AccountSecret,
             foreignKey: 'accountCode',
             parent: Account,
-            parentKey: 'code',
+            reference: 'code',
             condition: eq('scope', null),
             keys: ['apiKey'],
             decode: (row) => row.value,
@@ -807,7 +807,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             target: AccountPublicEntry,
             foreignKey: 'accountCode',
             parent: Account,
-            parentKey: 'code',
+            reference: 'code',
             keys: ['motto'],
             decode: (row) => row.value,
             encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
@@ -1034,17 +1034,17 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
             // eslint-disable-next-line no-new
             new TypeormAdapter({
                 queryBuilder: build(),
-                keyResolvers: [{ ...internal, parentKey: 'profile.firstName' }].map((item) => keyTableResolver(item)),
+                keyResolvers: [{ ...internal, reference: 'profile.firstName' }].map((item) => keyTableResolver(item)),
             });
         } catch (e) {
             error = e;
         }
 
         expect(isBaseError(error)).toBe(true);
-        expect((error as { feature?: string }).feature).toEqual('key-value:embedded-parent-key');
+        expect((error as { feature?: string }).feature).toEqual('key-value:embedded-reference');
     });
 
-    it('should refuse a root with a composite primary key without parentKey', async () => {
+    it('should refuse a root with a composite primary key without reference', async () => {
         const unconnected = await createUnconnectedDataSource({
             type: 'better-sqlite3',
             database: ':memory:',
@@ -1098,7 +1098,7 @@ describe('src/adapter/module.ts (key-value table hydrate, rapiq#917)', () => {
                     ...setting,
                     target: AccountFlag,
                     foreignKey: 'account',
-                    parentKey: undefined,
+                    reference: undefined,
                 } as TypeormKeyTableResolverOptions,
             ),
             // a relation next to its own column: the column is `userId`.

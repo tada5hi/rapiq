@@ -103,7 +103,7 @@ export class KeyRowsResolver<
 
     readonly foreignKey: string;
 
-    readonly parentKey: string;
+    readonly reference: string;
 
     readonly paths: string[];
 
@@ -112,7 +112,7 @@ export class KeyRowsResolver<
 
         this.rows = options.rows;
         this.foreignKey = options.foreignKey;
-        this.parentKey = options.parentKey || 'id';
+        this.reference = options.reference || 'id';
         this.paths = [...(options.paths ?? [''])];
     }
 
@@ -176,7 +176,7 @@ export class KeyRowsResolver<
 
         return selections.map((selection) => ({
             scope: selection.scope,
-            reference: this.parentKey,
+            reference: this.reference,
             selection,
             fetch: (referenceIds) => {
                 const ids = new Set(referenceIds.map((id) => normalizeReference(id)));
@@ -267,7 +267,7 @@ export class KeyRowsResolver<
         return (entity) => {
             // read by its path, as the load reads it: an embedded
             // primary key is a nested property.
-            const parent = isObject(entity) ? readKeyPath(entity, this.parentKey) : undefined;
+            const parent = isObject(entity) ? readKeyPath(entity, this.reference) : undefined;
 
             if (parent === null || typeof parent === 'undefined') {
                 return false;

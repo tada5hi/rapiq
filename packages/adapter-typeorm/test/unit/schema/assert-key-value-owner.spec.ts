@@ -41,7 +41,7 @@ const settings : TypeormKeyTableResolverOptions = {
 const flags : TypeormKeyTableResolverOptions = {
     target: MemberFlag,
     parent: Member,
-    parentKey: 'code',
+    reference: 'code',
     foreignKey: 'memberCode',
     keys: ['badge'],
     ...codec,

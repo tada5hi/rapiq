@@ -26,12 +26,12 @@ import { expandKeyValueOwner, resolveKeyValueOwner } from './owner';
 import type { TypeormKeyTableResolverOptions } from './types';
 
 /**
- * Entities carry the parent id under the bare parent key, so a parent
- * key inside an embedded (`profile.code`) is refused.
+ * Entities carry the reference under its bare property, so a reference
+ * inside an embedded (`profile.code`) is refused.
  */
-function assertParentKey(parentKey: string | undefined) {
-    if (parentKey && parentKey.includes('.')) {
-        throw AdapterError.featureUnsupported('key-value:embedded-parent-key');
+function assertReference(reference: string | undefined) {
+    if (reference && reference.includes('.')) {
+        throw AdapterError.featureUnsupported('key-value:embedded-reference');
     }
 }
 
@@ -74,7 +74,7 @@ export class TypeormKeyTableResolver<
 
     readonly parent: EntityTarget<any> | undefined;
 
-    readonly parentKey: string | undefined;
+    readonly reference: string | undefined;
 
     /**
      * The owner and the entities inheriting from it, per metadata
@@ -88,7 +88,7 @@ export class TypeormKeyTableResolver<
 
         this.target = options.target;
         this.parent = options.parent;
-        this.parentKey = options.parentKey;
+        this.reference = options.reference;
         this.owners = new WeakMap();
     }
 
@@ -154,7 +154,7 @@ export class TypeormKeyTableResolver<
      * is constructed: a `foreignKey` must be a column property of the
      * target, not a relation, and neither it nor `keyColumn` or
      * `valueColumn` may be an embedded path; the owner must resolve; a
-     * resolver without `parentKey` correlates on its owner's single
+     * resolver without `reference` correlates on its owner's single
      * primary column. Then the overlap with the other key table
      * resolvers and with the names the owner stores itself.
      */
@@ -184,16 +184,16 @@ export class TypeormKeyTableResolver<
             }
         }
 
-        assertParentKey(this.parentKey);
+        assertReference(this.reference);
 
         const owner = this.ownerOf(connection);
 
-        if (!this.parentKey) {
+        if (!this.reference) {
             if (owner.primaryColumns.length !== 1) {
                 throw AdapterError.featureUnsupported('key-value:composite-key');
             }
 
-            assertParentKey(owner.primaryColumns[0]!.propertyPath);
+            assertReference(owner.primaryColumns[0]!.propertyPath);
         }
 
         super.validate(resolvers, context);
@@ -226,13 +226,13 @@ export class TypeormKeyTableResolver<
     }
 
     /**
-     * `parentKey`, else the single primary column of the owner.
+     * `reference`, else the single primary column of the owner.
      */
-    protected parentKeyOf(_scope: string, context: TypeormKeyContext) : string {
-        if (this.parentKey) {
-            assertParentKey(this.parentKey);
+    protected referenceOf(_scope: string, context: TypeormKeyContext) : string {
+        if (this.reference) {
+            assertReference(this.reference);
 
-            return this.parentKey;
+            return this.reference;
         }
 
         const owner = this.ownerOf(context.queryBuilder.connection);
@@ -241,11 +241,11 @@ export class TypeormKeyTableResolver<
             throw AdapterError.featureUnsupported('key-value:composite-key');
         }
 
-        const parentKey = owner.primaryColumns[0]!.propertyPath;
+        const reference = owner.primaryColumns[0]!.propertyPath;
 
-        assertParentKey(parentKey);
+        assertReference(reference);
 
-        return parentKey;
+        return reference;
     }
 
     protected metadata(context: TypeormKeyContext) : EntityMetadata {
@@ -323,7 +323,7 @@ export class TypeormKeyTableResolver<
 
             return {
                 scope: selection.scope,
-                reference: this.parentKeyOf(selection.scope, context),
+                reference: this.referenceOf(selection.scope, context),
                 names: selection.names,
                 selection,
                 // an array parameter stays bound on every driver; sqlite
