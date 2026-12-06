@@ -29,7 +29,7 @@ import {
     isPropertySet,
     toIssuePath,
 } from '@rapiq/core';
-import { resolveProperty } from '../helpers';
+import { resolvePath } from '../helpers';
 import type { Predicate } from '../types';
 import type {
     KeyMounter,
@@ -278,7 +278,9 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
     // the records of the load's scope, and the rows of their references.
     const prepare = (output: ObjectLiteral[], { load }: MemoryKeyLoadItem) => {
         const entities = collectScopeRecords(output, load.scope);
-        const index = new ReferenceIndex(load.reference, (record, key) => resolveProperty(record, key));
+        // a reference column is read by its path, as every other adapter
+        // reads it: an embedded primary key is a nested property.
+        const index = new ReferenceIndex(load.reference, (record, key) => resolvePath(record, key));
         const ids = index.collect(entities);
         const rows : MaybeAsync<ObjectLiteral[]> = ids.length > 0 && load.fetch ?
             load.fetch(ids) :

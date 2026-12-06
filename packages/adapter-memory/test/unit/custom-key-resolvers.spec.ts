@@ -271,6 +271,26 @@ describe('custom key resolvers (memory)', () => {
         expect(service.calls).toEqual([[1]]);
     });
 
+    it('reads a reference naming a nested property, an embedded primary key say', async () => {
+        const resolver : MemoryKeyResolver = {
+            has: (key) => key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{
+                scope: '',
+                reference: 'identity.id',
+                fetch: (references) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
+            }] : []),
+            mount: (entities, { rows, referenceOf }) => {
+                for (const entity of entities) {
+                    entity.code = rows.find((row) => row.reference === referenceOf(entity))?.code ?? null;
+                }
+            },
+        };
+        const records = [{ identity: { id: 'b1' } }, { identity: { id: 'b2' } }];
+
+        expect((await applyQueryAsync(defineQuery({ fields: ['code'] }), records, { keyResolvers: [resolver] })).data)
+            .toEqual([{ code: '#b1' }, { code: '#b2' }]);
+    });
+
     it('refuses a load reading rows without a reference', () => {
         const resolver : MemoryKeyResolver = {
             has: (key) => key.name === 'temperature',
