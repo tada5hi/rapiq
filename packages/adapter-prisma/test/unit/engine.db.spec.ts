@@ -343,6 +343,30 @@ describe('engine parity (prisma vs memory)', () => {
         }]);
     });
 
+    it('should not leave an empty baseline relation a condition reads when running (#1069)', async () => {
+        const bound = new PrismaAdapter({
+            model: database.client.user,
+            metadata: defineMetadata(datamodel, 'User'),
+        });
+
+        const query = new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, eq('realm.name', 'master')),
+            ]),
+            sorts: new Sorts([new Sort('id', SortDirection.ASC)]),
+            pagination: new Pagination(1, 0),
+        });
+
+        // the fieldset's root `select` replaces a baseline selection, so
+        // the relation is the operand's alone and is removed again.
+        for (const base of [{ include: { realm: true } }, { select: { id: true, realm: { select: { id: true } } } }]) {
+            const rows = await bound.findMany(query, { base });
+
+            expect(rows).toEqual([{ id: 1, email: 'caleb.barrows@gmail.com' }]);
+        }
+    });
+
     it('should conjoin a baseline where when running', async () => {
         const bound = new PrismaAdapter({
             model: database.client.user,
