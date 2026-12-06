@@ -365,6 +365,8 @@ registry.getAll();                    // every registered schema
 registry.resolve('user', 'items');    // → 'item' schema, via schemaMapping
 ```
 
+`resolve()` takes the root (a registered name or a schema object, registered or not) and the relation path as separate arguments or as one dotted string (`resolve('user.items')`). Each relation maps to the schema its parent's `schemaMapping` names, else to the schema of its own name, the way a parse resolves it. It answers `undefined` for an unknown root and for any path at or below a relation without a registered schema: `resolve('user', 'unknown.realm')` is `undefined`, even with `realm` registered.
+
 `getAll()` lists every registered schema in registration order, as a fresh array you own: sorting or splicing it changes nothing in the registry, and a later `add()` / `drop()` leaves an array you already hold untouched. Re-registering a name replaces the entry in place and keeps its position; a `drop()` followed by an `add()` moves it to the end. The elements are the same live instances `get()` returns, so one can be handed straight back to a parser or codec. It never throws: an empty registry yields `[]`.
 
 That makes the registry the iteration source for server-side sweeps over the whole queryable surface, such as asserting that every schema's declared [indexes](#indexes) actually cover its allow-lists:
