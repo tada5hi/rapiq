@@ -10,6 +10,7 @@ import {
     FieldOperator,
     ITSELF,
     collectConditionFields,
+    isPropertySet,
     toIssuePath,
 } from '@rapiq/core';
 import type { IMetadata } from '../metadata';
@@ -74,7 +75,8 @@ function buildColumns(node: SelectionNode, keys: Keys, traverses: boolean) : Rec
 
     // a column a key load reads, selected for it alone.
     node.required.forEach((key) => {
-        if (columns[key]) {
+        // own: a column named like an inherited member (`toString`)
+        if (isPropertySet(columns, key)) {
             return;
         }
 

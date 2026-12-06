@@ -30,7 +30,7 @@ import {
     regex,
     startsWith,
 } from '@rapiq/core';
-import type { IMetadata, KeyRelationResolverOptions } from '../../src';
+import type { IMetadata, KeyRelationResolverOptions, PrismaKeyResolver } from '../../src';
 import {
     PrismaAdapter,
     assertSchemaMatchesModel,
@@ -61,7 +61,7 @@ const resolvers = () => [keyRelationResolver(settings), keyRelationResolver(attr
 // the row filter of `settings`.
 const kind = { kind: { equals: 'setting' } };
 
-function createAdapter(model: string, keyResolvers = resolvers()) {
+function createAdapter(model: string, keyResolvers: PrismaKeyResolver[] = resolvers()) {
     return new PrismaAdapter({
         provider: 'postgresql',
         metadata: defineMetadata(keyValueDatamodel, model),
@@ -313,6 +313,27 @@ describe('src/key-value (keyRelationResolver)', () => {
 
                 expect(records).toEqual([{ user: { id: 7, ...mounted } }]);
             }
+        });
+
+        it('should select a required field named like an inherited member, and drop it after the loads', () => {
+            const resolver : PrismaKeyResolver = {
+                has: (key) => key.scope === '' && key.name === 'code',
+                planLoads: (request) => (request.keys.length > 0 ? [{ scope: '', requires: ['toString'] }] : []),
+                mount: (entities) => {
+                    for (const entity of entities) {
+                        entity.code = entity.toString;
+                    }
+                },
+            };
+            const { args, hydrate } = createAdapter('User', [resolver]).execute(buildQuery({ fields: ['id', 'code'] }));
+            const records : ObjectLiteral[] = [{ id: 1, toString: 'stored' }];
+
+            expect(args.select).toEqual({ id: true, toString: true });
+
+            hydrate(records);
+
+            expect(records).toEqual([{ id: 1, code: 'stored' }]);
+            expect(Object.hasOwn(records[0]!, 'toString')).toBe(false);
         });
 
         it('should load a requested served name of a relation without an include', () => {

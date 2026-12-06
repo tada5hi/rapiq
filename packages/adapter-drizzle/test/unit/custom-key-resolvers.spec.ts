@@ -282,6 +282,28 @@ describe('custom key resolvers (drizzle)', () => {
             .toMatchObject({ columns: { id: true }, with: { user: { columns: { id: true, email: true } } } });
     });
 
+    it('selects a required column named like an inherited member, and drops it after the loads', () => {
+        const resolver : DrizzleKeyResolver = {
+            has: (key) => key.scope === '' && key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{ scope: '', requires: ['toString'] }] : []),
+            mount: (entities) => {
+                for (const entity of entities) {
+                    entity.code = entity.toString;
+                }
+            },
+        };
+        const { config, hydrate } = createAdapter('users', [resolver])
+            .execute(buildCustomKeyResolverQuery({ fields: ['id', 'code'] }));
+        const records : ObjectLiteral[] = [{ id: 1, toString: 'stored' }];
+
+        expect(config.columns).toEqual({ id: true, toString: true });
+
+        hydrate(records);
+
+        expect(records).toEqual([{ id: 1, code: 'stored' }]);
+        expect(Object.hasOwn(records[0]!, 'toString')).toBe(false);
+    });
+
     it('keeps a column the caller\'s base selects, though a load requires it', async () => {
         const { config, hydrate } = createAdapter('users', createKeyResolvers(createWeatherService()))
             .execute(buildCustomKeyResolverQuery({ fields: ['id', 'contact'] }), { base: { columns: { email: true } } });

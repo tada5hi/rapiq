@@ -10,6 +10,7 @@ import {
     FieldOperator,
     ITSELF,
     collectConditionFields,
+    isPropertySet,
     toIssuePath,
 } from '@rapiq/core';
 import type { Selection, SelectionKeys, SelectionNode } from './types';
@@ -75,7 +76,8 @@ function buildSelect(node: SelectionNode, children: Record<string, any>, keys: K
 
     // a field a key load reads, selected for it alone.
     node.required.forEach((key) => {
-        if (!(typeof select[key] === 'undefined')) {
+        // own: a field named like an inherited member (`toString`)
+        if (isPropertySet(select, key)) {
             return;
         }
 
