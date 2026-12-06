@@ -28,6 +28,7 @@ import {
     buildCustomKeyResolverRecords,
     computeContactValues,
     contactKeys,
+    createHandleResolver,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
@@ -35,6 +36,7 @@ import {
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
+    handleCases,
     pageCustomKeyCalls,
     pageCustomKeyRecords,
     planContactLeaf,
@@ -204,6 +206,18 @@ describe('custom key resolvers (memory)', () => {
         expect(projectCustomKeyRecords(output.data, item.root)).toEqual(pageCustomKeyRecords(expected));
         expect(output.total).toBe(expected.length);
         expect(service.sortedCalls()).toEqual(pageCustomKeyCalls(item));
+    });
+
+    it.each(handleCases.map((item) => [item.root, item] as const))('reads a remote key referenced by two columns (%s)', async (_root, item) => {
+        const { calls, resolver } = createHandleResolver(customKeyResolverPaths[item.root]);
+        const output = await applyQueryAsync(
+            buildCustomKeyResolverQuery({ fields: item.fields }),
+            buildCustomKeyResolverRecords(item.root),
+            { keyResolvers: [resolver] },
+        );
+
+        expect(projectCustomKeyRecords(output.data, item.root)).toEqual(item.expected);
+        expect(calls).toEqual(item.calls);
     });
 
     it('applies a synchronous resolver synchronously, and refuses an asynchronous read there', () => {

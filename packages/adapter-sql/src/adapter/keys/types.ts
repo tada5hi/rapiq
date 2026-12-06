@@ -118,7 +118,9 @@ export type SqlLoadStatement = {
     /**
      * The distinct references of the scope's records reached from the
      * root `records` (null and undefined skipped); none for a load
-     * without a reference.
+     * without a reference. For a reference of several columns, one
+     * object per distinct combination, the very objects the mount of
+     * the load finds through `KeyLoaded.referenceOf`.
      */
     referenceIds(records: ObjectLiteral[]): unknown[],
     /**

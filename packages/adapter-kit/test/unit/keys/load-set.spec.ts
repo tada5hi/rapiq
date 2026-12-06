@@ -9,6 +9,7 @@ import type { ObjectLiteral } from '@rapiq/core';
 import {
     KeyLoadSet,
     assertKeyLoad,
+    collectLoadKeys,
     collectScopeRecords,
     normalizeReference,
     removeScopedKeys,
@@ -733,11 +734,104 @@ describe('src/keys', () => {
         });
     });
 
+    describe('a reference of several columns', () => {
+        // a remote value per (realm, email): the mount finds a record's
+        // value by the very reference object the read received.
+        const directory = (fetched: unknown[][]) : Item => ({
+            load: { scope: 'user', reference: ['realm_id', 'email'] },
+            resolver: {
+                mount: (entities, { rows, referenceOf }) => {
+                    const values = new Map(rows.map((row) => [row.reference, row.value]));
+
+                    for (const entity of entities) {
+                        entity.handle = values.get(referenceOf(entity)) ?? null;
+                    }
+
+                    fetched.push(entities.map((entity) => referenceOf(entity)));
+                },
+            },
+        });
+
+        it('reads one object per distinct combination, and answers each record the same object', async () => {
+            const fetched : unknown[][] = [];
+            const set = new KeyLoadSet({
+                items: [directory(fetched)],
+                appended: [{ scope: 'user', key: 'realm_id' }, { scope: 'user', key: 'email' }],
+            });
+            const records : ObjectLiteral[] = [
+                { id: 1, user: { realm_id: 1, email: 'a' } },
+                // equal by value, a driver handing the id back as a string.
+                { id: 2, user: { realm_id: '1', email: 'a' } },
+                { id: 3, user: { realm_id: 2, email: 'a' } },
+                // a combination holding null references nothing.
+                { id: 4, user: { realm_id: null, email: 'b' } },
+            ];
+            const read : unknown[][] = [];
+
+            await set.hydrate(records, async (_item, references) => {
+                read.push(references);
+
+                return references.map((reference) => ({
+                    reference,
+                    value: `${String((reference as ObjectLiteral).email)}@${String((reference as ObjectLiteral).realm_id)}`,
+                }));
+            });
+
+            expect(read).toEqual([[{ realm_id: 1, email: 'a' }, { realm_id: 2, email: 'a' }]]);
+            expect(records.map((record) => record.user)).toEqual([
+                { handle: 'a@1' },
+                { handle: 'a@1' },
+                { handle: 'a@2' },
+                { handle: null },
+            ]);
+            // the instances the read received.
+            expect(fetched[0]![0]).toBe(read[0]![0]);
+            expect(fetched[0]![1]).toBe(read[0]![0]);
+            expect(fetched[0]![3]).toBeUndefined();
+        });
+
+        it('reads the references of the stripped columns for the documented loop', () => {
+            const fetched : unknown[][] = [];
+            const set = new KeyLoadSet({
+                items: [directory(fetched)],
+                appended: [{ scope: 'user', key: 'realm_id' }, { scope: 'user', key: 'email' }],
+            });
+            const [item] = set.items as [Item];
+            const records : ObjectLiteral[] = [{ user: { realm_id: 1, email: 'a' } }];
+            const references = set.referenceIds(records, item);
+
+            set.merge(records, item, [{ reference: references[0], value: 'x' }]);
+
+            expect(records).toEqual([{ user: { handle: 'x' } }]);
+            // a repeated read finds the stripped columns, as one object again.
+            expect(set.referenceIds(records, item)).toEqual([{ realm_id: 1, email: 'a' }]);
+        });
+    });
+
+    describe('collectLoadKeys', () => {
+        it('lists the reference columns, then the required ones, each once', () => {
+            expect(collectLoadKeys({ scope: '' })).toEqual([]);
+            expect(collectLoadKeys({
+                scope: '', 
+                reference: 'id', 
+                requires: ['email', 'id'], 
+            })).toEqual(['id', 'email']);
+            expect(collectLoadKeys({
+                scope: '', 
+                reference: ['lat', 'lon'], 
+                requires: ['lon', 'name'], 
+            })).toEqual(['lat', 'lon', 'name']);
+        });
+    });
+
     describe('assertKeyLoad', () => {
         it('refuses a load reading rows without a reference to read them for', () => {
             expectFeature(() => assertKeyLoad({ scope: '' }, true), 'key-load:reference');
             expect(() => assertKeyLoad({ scope: '' }, false)).not.toThrow();
             expect(() => assertKeyLoad({ scope: '', reference: 'id' }, true)).not.toThrow();
+            expect(() => assertKeyLoad({ scope: '', reference: ['lat', 'lon'] }, true)).not.toThrow();
+            // no column is no reference.
+            expectFeature(() => assertKeyLoad({ scope: '', reference: [] }, true), 'key-load:reference');
         });
 
         it('refuses a required column that is no property of the records of its scope', () => {

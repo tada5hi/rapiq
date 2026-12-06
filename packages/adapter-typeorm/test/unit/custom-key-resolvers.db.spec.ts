@@ -40,6 +40,7 @@ import {
     computeContactValues,
     contactKeys,
     contactOf,
+    createHandleResolver,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
@@ -47,6 +48,7 @@ import {
     customKeyResolverPage,
     displayKeys,
     expectCustomKeyRefusal,
+    handleCases,
     pageCustomKeyCalls,
     pageCustomKeyRecords,
     planContactLeaf,
@@ -363,6 +365,17 @@ describe('custom key resolvers (typeorm)', () => {
                 contact: contactOf(user.email),
             })));
         });
+    });
+
+    it.each(handleCases.map((item) => [item.root, item] as const))('reads a remote key referenced by two columns (%s)', async (_root, item) => {
+        const { calls, resolver } = createHandleResolver(item.root === 'users' ? [''] : ['user']);
+        const adapter = new TypeormAdapter({ queryBuilder: createQueryBuilder(item.root), keyResolvers: [resolver] });
+
+        const records = await adapter.findMany(buildCustomKeyResolverQuery({ fields: item.fields }));
+
+        // the reference columns are selected for the read and dropped again.
+        expect(projectCustomKeyRecords(JSON.parse(JSON.stringify(records)), item.root)).toEqual(item.expected);
+        expect(calls).toEqual(item.calls);
     });
 
     it('loads the keys a fieldset names on a relation hydrated by its key, never its closed set', async () => {

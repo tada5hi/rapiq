@@ -6,7 +6,12 @@
  */
 
 import type { KeyLoadPlanItem } from '@rapiq/adapter-kit';
-import { KeyResolverRegistry, assertKeyLoad, collectScopeRecords } from '@rapiq/adapter-kit';
+import {
+    KeyResolverRegistry,
+    ReferenceIndex,
+    assertKeyLoad,
+    collectScopeRecords,
+} from '@rapiq/adapter-kit';
 import type {
     ICondition,
     IField,
@@ -273,27 +278,15 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
     // the records of the load's scope, and the rows of their references.
     const prepare = (output: ObjectLiteral[], { load }: MemoryKeyLoadItem) => {
         const entities = collectScopeRecords(output, load.scope);
-        const { reference } = load;
-        const referenceOf = (record: ObjectLiteral) => (typeof reference === 'undefined' ?
-            undefined :
-            resolveProperty(record, reference));
-        const ids = new Set<unknown>();
-
-        for (const entity of entities) {
-            const id = referenceOf(entity);
-
-            if (id !== null && typeof id !== 'undefined') {
-                ids.add(id);
-            }
-        }
-
-        const rows : MaybeAsync<ObjectLiteral[]> = ids.size > 0 && load.fetch ?
-            load.fetch([...ids]) :
+        const index = new ReferenceIndex(load.reference, (record, key) => resolveProperty(record, key));
+        const ids = index.collect(entities);
+        const rows : MaybeAsync<ObjectLiteral[]> = ids.length > 0 && load.fetch ?
+            load.fetch(ids) :
             [];
 
         return {
             entities,
-            referenceOf,
+            referenceOf: (record: ObjectLiteral) => index.of(record),
             rows,
         };
     };

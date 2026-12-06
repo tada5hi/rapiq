@@ -20,15 +20,17 @@ export type KeyLoad = {
      */
     scope: string,
     /**
-     * The property of those records the rows it reads point at (`id`):
-     * the load reads for the distinct values of it. A load reading rows
-     * names it (else it is refused with
-     * `featureUnsupported('key-load:reference')`); one reading none
-     * leaves it out. A read whose fieldset narrows the scope selects it
-     * and drops it from the records again after the loads, unless the
-     * fieldset picked it itself.
+     * The property of those records the rows it reads point at (`id`),
+     * or several (`['lat', 'lon']`): the load reads for the distinct
+     * values of one, or for one object per distinct combination of
+     * several (`{ lat, lon }`, compared by value, a combination holding
+     * null or undefined skipped). A load reading rows names it (else it
+     * is refused with `featureUnsupported('key-load:reference')`); one
+     * reading none leaves it out. A read whose fieldset narrows the scope
+     * selects its columns and drops them from the records again after
+     * the loads, unless the fieldset picked them itself.
      */
-    reference?: string,
+    reference?: string | string[],
     /**
      * Columns of the records of `scope` the resolver's mount reads
      * without reading rows (`first_name`, `last_name` for a computed
@@ -44,8 +46,11 @@ export type KeyLoad = {
 /**
  * What a load set hands to `IKeyResolver.mount` for one load: the load,
  * the rows it read, the reference of a record of its scope (also after
- * the reference was stripped; undefined without one) and the hydration
- * round it belongs to.
+ * its columns were stripped; undefined without one) and the hydration
+ * round it belongs to. For a reference of several columns,
+ * `referenceOf(record)` answers the very object the read received for
+ * the record's combination, so a `Map` keyed by those objects finds a
+ * record's value by identity.
  */
 export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
     load: LOAD,

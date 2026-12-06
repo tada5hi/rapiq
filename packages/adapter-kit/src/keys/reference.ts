@@ -165,14 +165,14 @@ export function restoreKey(
 /**
  * Refuse a load an adapter cannot run, when it is planned: one reading
  * rows (`reads`: it has a fetch or a statement) without a reference
- * to read them for (`featureUnsupported('key-load:reference')`: it
+ * column to read them for (`featureUnsupported('key-load:reference')`: it
  * would never read), and one requiring a column that is no property
  * of the records of its scope, a dotted path say
  * (`featureUnsupported('key-load:requires')`: a backend selects and
  * strips a property of the records only).
  */
 export function assertKeyLoad(load: KeyLoad, reads: boolean) : void {
-    if (reads && typeof load.reference === 'undefined') {
+    if (reads && toReferenceKeys(load.reference).length === 0) {
         throw AdapterError.featureUnsupported(
             'key-load:reference',
             `A load of the scope "${load.scope}" reads rows but names no reference to read them for.`,
@@ -213,4 +213,117 @@ export function normalizeReference(value: unknown) : unknown {
     }
 
     return value;
+}
+
+/**
+ * The columns `reference` names (`KeyLoad.reference`): one, several or
+ * none.
+ */
+export function toReferenceKeys(reference: string | string[] | undefined) : string[] {
+    if (typeof reference === 'undefined') {
+        return [];
+    }
+
+    return typeof reference === 'string' ? [reference] : [...reference];
+}
+
+/**
+ * The columns of the records of its scope a load reads: its reference
+ * columns, then the columns it requires, each once. A read whose
+ * fieldset narrows the scope selects those it lacks and drops them again
+ * after the loads.
+ */
+export function collectLoadKeys(load: KeyLoad) : string[] {
+    const output = toReferenceKeys(load.reference);
+
+    for (const key of load.requires || []) {
+        if (!output.includes(key)) {
+            output.push(key);
+        }
+    }
+
+    return output;
+}
+
+/**
+ * The references of the records of one load (`KeyLoad.reference`): for
+ * one column its values, for several one object per distinct
+ * combination of their values (`{ lat, lon }`), compared by
+ * {@link normalizeReference} so a driver handing an id back as a string
+ * meets the same object. `of(record)` answers a record the very object
+ * `collect()` answered for its combination, so a `Map` keyed by the
+ * references a read received finds the value of a record by identity.
+ * `read` reads a column of a record (a stripped one included).
+ */
+export class ReferenceIndex {
+    readonly keys: string[];
+
+    protected read: (record: ObjectLiteral, key: string) => unknown;
+
+    protected combinations: Map<string, ObjectLiteral>;
+
+    constructor(
+        reference: string | string[] | undefined,
+        read: (record: ObjectLiteral, key: string) => unknown,
+    ) {
+        this.keys = toReferenceKeys(reference);
+        this.read = read;
+        this.combinations = new Map();
+    }
+
+    /**
+     * The distinct references of `records` in the order first met, null
+     * and undefined skipped (for several columns: a combination holding
+     * one); none without a reference. Starts the index anew, so the
+     * objects stay the ones `of()` answers until the next call.
+     */
+    collect(records: ObjectLiteral[]) : unknown[] {
+        this.combinations = new Map();
+
+        const output = new Set<unknown>();
+
+        for (const record of records) {
+            const reference = this.of(record);
+
+            if (reference !== null && typeof reference !== 'undefined') {
+                output.add(reference);
+            }
+        }
+
+        return [...output];
+    }
+
+    /**
+     * The reference of `record`: the value of its one column (as read,
+     * null included), or the object of the combination of its values
+     * (undefined when one of them is null or undefined); undefined
+     * without a reference.
+     */
+    of(record: ObjectLiteral) : unknown {
+        if (this.keys.length === 0) {
+            return undefined;
+        }
+
+        if (this.keys.length === 1) {
+            return this.read(record, this.keys[0]!);
+        }
+
+        const values = this.keys.map((key) => this.read(record, key));
+        const incomplete = values.some((value) => value === null || typeof value === 'undefined');
+
+        if (incomplete) {
+            return undefined;
+        }
+
+        const id = JSON.stringify(values.map((value) => normalizeReference(value)));
+        let reference = this.combinations.get(id);
+
+        if (!reference) {
+            // own properties, a column named `__proto__` included.
+            reference = Object.fromEntries(this.keys.map((key, index) => [key, values[index]]));
+            this.combinations.set(id, reference);
+        }
+
+        return reference;
+    }
 }

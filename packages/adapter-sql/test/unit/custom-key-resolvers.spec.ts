@@ -41,12 +41,14 @@ import {
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
+    createHandleResolver,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverData,
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
+    handleCases,
     planContactLeaf,
     projectCustomKeyRecords,
     readCustomKeyName,
@@ -374,6 +376,15 @@ describe('custom key resolvers (sql)', () => {
 
         expect(projectCustomKeyRecords(await run(), item.root)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    it.each(handleCases.map((item) => [item.root, item] as const))('reads a remote key referenced by two columns (%s)', async (_root, item) => {
+        const { calls, resolver } = createHandleResolver(customKeyResolverPaths[item.root]);
+        const records = await execute(db, item.root, buildCustomKeyResolverQuery({ fields: item.fields }), [resolver]);
+
+        // the reference columns are selected for the read and dropped again.
+        expect(projectCustomKeyRecords(records, item.root)).toEqual(item.expected);
+        expect(calls).toEqual(item.calls);
     });
 
     it('refuses a level narrowed to a key reading and requiring nothing: plain SQL knows no primary key', () => {

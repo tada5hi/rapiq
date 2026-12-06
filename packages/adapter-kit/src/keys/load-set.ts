@@ -7,7 +7,12 @@
 
 import { AdapterError, isPromiseLike } from '@rapiq/core';
 import type { MaybeAsync, ObjectLiteral } from '@rapiq/core';
-import { readLoadKey, restoreKey, stripKey } from './reference';
+import { 
+    ReferenceIndex, 
+    readLoadKey, 
+    restoreKey, 
+    stripKey, 
+} from './reference';
 import { collectScopeRecords } from './scope';
 import type {
     KeyLoad,
@@ -59,6 +64,14 @@ export class KeyLoadSet<
 
     protected round: WeakSet<ObjectLiteral>;
 
+    /**
+     * Per item, the references of its records: an object of a reference
+     * of several columns stays the one its read received.
+     *
+     * @internal
+     */
+    protected references: Map<KeyLoadPlanItem<LOAD, RESOLVER>, ReferenceIndex>;
+
     protected mounting: boolean;
 
     protected hydrating: boolean;
@@ -72,6 +85,7 @@ export class KeyLoadSet<
         this.dropped = new WeakMap();
         this.merged = new Set();
         this.round = new WeakSet();
+        this.references = new Map();
         this.mounting = false;
         this.hydrating = false;
     }
@@ -79,20 +93,12 @@ export class KeyLoadSet<
     /**
      * The distinct references of the records of the load's scope reached
      * from the root `records`, null and undefined skipped; none for a
-     * load without a reference.
+     * load without a reference. For a reference of several columns, one
+     * object per distinct combination: the merge of the load hands its
+     * mount these very objects through `KeyLoaded.referenceOf`.
      */
     referenceIds(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : unknown[] {
-        const ids = new Set<unknown>();
-
-        for (const record of collectScopeRecords(records, item.load.scope)) {
-            const id = readLoadKey(record, item.load.reference, this.dropped);
-
-            if (id !== null && typeof id !== 'undefined') {
-                ids.add(id);
-            }
-        }
-
-        return [...ids];
+        return this.referenceIndex(item).collect(collectScopeRecords(records, item.load.scope));
     }
 
     /**
@@ -161,7 +167,7 @@ export class KeyLoadSet<
             output = item.resolver.mount(collectScopeRecords(records, load.scope), {
                 load,
                 rows,
-                referenceOf: (record) => readLoadKey(record, load.reference, this.dropped),
+                referenceOf: (record) => this.referenceIndex(item).of(record),
                 round: this.round,
             });
         } catch (error) {
@@ -278,6 +284,22 @@ export class KeyLoadSet<
                 'A load set merges one load at a time; a merge of it is still unfinished.',
             );
         }
+    }
+
+    /**
+     * The references of the records of an item.
+     *
+     * @internal
+     */
+    protected referenceIndex(item: KeyLoadPlanItem<LOAD, RESOLVER>) : ReferenceIndex {
+        let index = this.references.get(item);
+
+        if (!index) {
+            index = new ReferenceIndex(item.load.reference, (record, key) => readLoadKey(record, key, this.dropped));
+            this.references.set(item, index);
+        }
+
+        return index;
     }
 
     protected startRound() : void {

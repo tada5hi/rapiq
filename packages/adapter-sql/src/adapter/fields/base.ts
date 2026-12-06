@@ -13,7 +13,7 @@ import type {
     KeyLoadSelectedKey,
     KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
-import { assertKeyLoad } from '@rapiq/adapter-kit';
+import { assertKeyLoad, collectLoadKeys } from '@rapiq/adapter-kit';
 import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
 import type { IKeyResolver, KeyClaim, ScopedKey } from '@rapiq/core';
 import { parseField } from '../../helpers';
@@ -113,8 +113,8 @@ export abstract class FieldsBaseAdapter<
      * - A claimed include (a relation path a resolver claims) reads the
      *   whole name without narrowing the root.
      *
-     * Records carry a reference under its bare column name, so the
-     * reference column of a scope, and every column a load of it
+     * Records carry a reference under its bare column names, so the
+     * reference columns of a scope, and every column a load of it
      * requires, is appended to `columns` (mutating it) when the fieldset
      * narrows the scope and lacks it; the appended keys are listed per
      * scope, to be stripped after the loads. A relation's columns are
@@ -344,19 +344,11 @@ export abstract class FieldsBaseAdapter<
 
     /**
      * The columns of the records of its scope a load reads: its
-     * reference and the columns it requires. A narrowed selection gains those
+     * reference columns and the columns it requires. A narrowed selection gains those
      * it lacks, dropped again after the loads.
      */
     protected collectLoadColumns(load: KeyLoad) : string[] {
-        const output = typeof load.reference === 'undefined' ? [] : [load.reference];
-
-        for (const key of load.requires || []) {
-            if (!output.includes(key)) {
-                output.push(key);
-            }
-        }
-
-        return output;
+        return collectLoadKeys(load);
     }
 
     // -----------------------------------------------------------
