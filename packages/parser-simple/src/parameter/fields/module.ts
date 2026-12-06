@@ -938,15 +938,17 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             if (typeof input === 'string') {
                 temp = input.split(',');
             } else {
-                temp = input;
+                // a string element is a list as well: qs keeps
+                // `fields=id,name&fields[user]=locale` as
+                // `['id,name', { user: 'locale' }]`, and no key holds a comma.
+                temp = input.flatMap((element) => (typeof element === 'string' ? element.split(',') : [element]));
             }
 
             const output : Record<string, string[]> = Object.create(null);
 
             for (const element of temp) {
-                // qs parses `fields=role&fields[user]=locale` as
-                // `['role', { user: 'locale' }]`: an object entry narrows
-                // its relations exactly as the object-only form does.
+                // an object entry narrows its relations exactly as the
+                // object-only form does.
                 if (isObject(element)) {
                     for (const [key, value] of Object.entries(this.normalize(element, scope, path, level))) {
                         this.append(output, key, value);

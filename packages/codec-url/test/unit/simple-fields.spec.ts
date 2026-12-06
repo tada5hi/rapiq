@@ -100,6 +100,14 @@ describe('fields', () => {
             expect(dialect.decodeFields('fields[user]=locale&fields=role')).toEqual(expected);
         });
 
+        it.each(dialects)('should split a comma-separated root list next to a relation group (%s)', (_name, _encoder, dialect) => {
+            expect(dialect.decodeFields('fields=id,role&fields[user]=locale')).toEqual(new Fields([
+                new Field('id'),
+                new Field('role'),
+                new Field('user.locale'),
+            ]));
+        });
+
         it.each(dialects)('should round-trip the mixed form (%s)', (_name, dialectEncoder, dialect) => {
             const decoded = dialect.decodeFields('fields=role&fields[user]=locale');
             const encoded = dialectEncoder.encodeFields(decoded!);
