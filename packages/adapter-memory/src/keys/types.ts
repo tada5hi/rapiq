@@ -19,6 +19,11 @@ import type { Predicate } from '../types';
  */
 export type MemoryKeyContext = {
     /**
+     * The relation path of the records a key or a load is resolved for
+     * (`''` for the root).
+     */
+    path: string,
+    /**
      * Compile a server-authored condition (a restriction of the rows a
      * resolver reads, say) into a predicate, by the plan rules of a
      * filter and case-sensitively.
@@ -35,15 +40,15 @@ export type MemoryKeyContext = {
 
 /**
  * The fragment a filter leaf on a claimed key becomes: a predicate over
- * a record of the key's scope (the root record, or the element bound to
+ * a record the key belongs to (the root record, or the element bound to
  * the relation path, `null` for an absent one).
  */
 export type MemoryKeyFragment = Predicate;
 
 /**
  * One batched load of a key resolver of `@rapiq/adapter-memory`: the
- * generic load shape (`scope`, `reference`) and the rows it reads for
- * the references of its scope. A load without `fetch` reads no rows and
+ * generic load shape (`reference`, `requires`) and the rows it reads for
+ * the references of its records. A load without `fetch` reads no rows and
  * mounts with none (a key computed from the record).
  */
 export type MemoryKeyLoad = KeyLoad & {

@@ -5,40 +5,41 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { defineKeyResolvers } from '@rapiq/core';
 import { applyQuery, keyRowsResolver } from '../../../src';
 import type { KeyResolverParityCase } from '../../data/key-resolver-parity';
 import {
     buildKeyResolverParityQuery,
     buildKeyResolverParityRecords,
+    createKeyResolverParitySchema,
     keyResolverParityCases,
     keyResolverParityData,
-    keyResolverParityPaths,
     keyResolverParitySettingsCondition,
     projectKeyResolverParityRecords,
 } from '../../data/key-resolver-parity';
 
+// the resolvers of the user records, wherever a query reaches them.
+const keyResolvers = defineKeyResolvers({
+    user: [
+        keyRowsResolver({
+            rows: keyResolverParityData.user_settings,
+            foreignKey: 'user_id',
+            keys: ['locale', 'theme'],
+            condition: keyResolverParitySettingsCondition,
+        }),
+        keyRowsResolver({
+            rows: keyResolverParityData.user_attributes,
+            foreignKey: 'user_id',
+            prefix: 'attributes',
+        }),
+    ],
+});
+
 function run(parityCase: KeyResolverParityCase) {
-    const paths = keyResolverParityPaths[parityCase.root];
     const { data } = applyQuery(
         buildKeyResolverParityQuery(parityCase.input),
         buildKeyResolverParityRecords(parityCase.root),
-        {
-            keyResolvers: [
-                keyRowsResolver({
-                    rows: keyResolverParityData.user_settings,
-                    foreignKey: 'user_id',
-                    keys: ['locale', 'theme'],
-                    condition: keyResolverParitySettingsCondition,
-                    paths: paths.settings,
-                }),
-                keyRowsResolver({
-                    rows: keyResolverParityData.user_attributes,
-                    foreignKey: 'user_id',
-                    prefix: 'attributes',
-                    paths: paths.attributes,
-                }),
-            ],
-        },
+        { keyResolvers, ...createKeyResolverParitySchema(parityCase.root) },
     );
 
     return projectKeyResolverParityRecords(data, parityCase);

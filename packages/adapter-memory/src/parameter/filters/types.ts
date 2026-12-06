@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyResolverMap, SchemaRegistry } from '@rapiq/core';
 import type { MemoryKeyResolver } from '../../keys';
 
 /**
@@ -39,8 +40,21 @@ export type FiltersVisitorOptions = {
 
     /**
      * Key resolvers serving keys that are no properties of the records
-     * (`keyRowsResolver()`): a leaf on a key one of them claims is
-     * evaluated by it.
+     * (`keyRowsResolver()`), by the name of the schema whose records they
+     * serve (`defineKeyResolvers()`): a leaf on a key one of them claims
+     * is evaluated by it.
      */
-    keyResolvers?: MemoryKeyResolver[],
+    keyResolvers?: KeyResolverMap<MemoryKeyResolver>,
+
+    /**
+     * The name of the schema of the root records and the registry the
+     * schemas of their relations resolve through, for a query built by
+     * hand: a parsed query carries the schema it was parsed against
+     * (`readQuerySchema()`). Without either, no key resolver serves a
+     * key and a key one of them would claim is refused
+     * (`featureUnsupported('key-resolver:schema')`).
+     */
+    schema?: string,
+
+    registry?: SchemaRegistry,
 };

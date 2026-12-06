@@ -24,6 +24,7 @@ import {
     createKeyMounter,
     createKeyResolverRegistry,
     planKeyLoads,
+    readSchemaLookup,
 } from './keys';
 import type { FieldsVisitorOptions, FiltersVisitorOptions } from './parameter';
 import {
@@ -53,11 +54,15 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
     }
 
     visitQuery(expr: IQuery) : CompiledQuery<T> {
-        const keyResolverRegistry = createKeyResolverRegistry(this.options.keyResolvers, compileStrict);
+        const keyResolverRegistry = createKeyResolverRegistry(
+            this.options.keyResolvers,
+            compileStrict,
+            readSchemaLookup(expr, this.options),
+        );
 
         if (keyResolverRegistry) {
-            // a resolver checks its declaration against the others once:
-            // two key rows resolvers serving one name of one path, say.
+            // a resolver checks its declaration against the others of its
+            // schema once: two key rows resolvers serving one name, say.
             keyResolverRegistry.validate();
 
             assertKeyUsage(expr, (name) => keyResolverRegistry.resolve(name));

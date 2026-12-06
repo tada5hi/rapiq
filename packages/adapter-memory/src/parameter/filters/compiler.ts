@@ -262,7 +262,7 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
 
     /**
      * Hand a leaf on a key a resolver claims to that resolver: its
-     * fragment, a predicate over the record of the key's scope (the root
+     * fragment, a predicate over the record the key belongs to (the root
      * record, or the element bound to the relation path), is the
      * condition (`IKeyResolver.filter`). Undefined for a property path.
      * A claimed key inside an `elemMatch` interior is refused
@@ -278,9 +278,9 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
         }
 
         const name = this.fieldPrefix + plan.field;
-        const { key, resolver } = this.keyResolverRegistry.resolve(name);
+        const resolved = this.keyResolverRegistry.resolve(name);
 
-        if (!resolver) {
+        if (!resolved.key) {
             return undefined;
         }
 
@@ -288,15 +288,16 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
             throw AdapterError.keyResolverElemMatchUnsupported(name);
         }
 
-        const fragment = filterKey(resolver, key, plan, this.keyResolverRegistry.context());
+        const { path } = resolved;
+        const fragment = filterKey(resolved.resolver, resolved.key, plan, this.keyResolverRegistry.context(path), path);
 
-        if (key.scope.length === 0) {
+        if (path.length === 0) {
             return (_ctx, root) => fragment(root);
         }
 
-        this.registerPath(key.scope);
+        this.registerPath(path);
 
-        return (ctx) => fragment(ctx.get(key.scope));
+        return (ctx) => fragment(ctx.get(path));
     }
 
     // -----------------------------------------------------------

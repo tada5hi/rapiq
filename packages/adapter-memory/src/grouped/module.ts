@@ -25,7 +25,7 @@ import {
     toDate,
 } from '@rapiq/core';
 import { resolvePath } from '../helpers';
-import { createKeyResolverRegistry } from '../keys';
+import { createKeyResolverRegistry, readSchemaLookup } from '../keys';
 import type { ApplyOutput, QueryVisitorOptions  } from '../types';
 import { FiltersVisitor, PaginationVisitor, SortsVisitor } from '../parameter';
 import { compileStrict } from '../parameter/filters/strict';
@@ -168,7 +168,7 @@ export function compileGroupedQuery(
 ) : (data: unknown[]) => ApplyOutput<ObjectLiteral> {
     assertGroupedQuery(query);
 
-    const keyResolverRegistry = createKeyResolverRegistry(options.keyResolvers, compileStrict);
+    const keyResolverRegistry = createKeyResolverRegistry(options.keyResolvers, compileStrict, readSchemaLookup(query, options));
 
     if (keyResolverRegistry) {
         keyResolverRegistry.validate();

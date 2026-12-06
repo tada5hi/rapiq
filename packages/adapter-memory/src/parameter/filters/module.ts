@@ -17,7 +17,7 @@ import {
     planCondition,
 } from '@rapiq/core';
 import type { MemoryKeyRegistry } from '../../keys';
-import { createKeyResolverRegistry } from '../../keys';
+import { createKeyResolverRegistry, readSchemaLookup } from '../../keys';
 import type { Predicate } from '../../types';
 import { createBoundPredicate } from './binding';
 import { FiltersCompiler } from './compiler';
@@ -44,6 +44,7 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
             this.keyResolverRegistry = createKeyResolverRegistry(
                 options.keyResolvers,
                 (condition) => new FiltersVisitor({ caseSensitive: true }).compile(condition),
+                readSchemaLookup(undefined, options),
             );
 
             if (this.keyResolverRegistry) {

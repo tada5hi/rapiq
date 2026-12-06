@@ -10,7 +10,7 @@ import type {
     ICondition,
     KeyLoadRequest,
     ObjectLiteral,
-    ScopedKey,
+    SchemaKey,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -30,21 +30,22 @@ import {
     isObject,
     not,
 } from '@rapiq/core';
-import { keyResolverParityData } from './key-resolver-parity';
+import { createKeyResolverParitySchema, keyResolverParityData } from './key-resolver-parity';
 
 /**
  * Conformance cases for custom key resolvers: resolvers an application
  * writes against each adapter's `IKeyResolver` seam from scratch, no
- * key-value factory involved. Every adapter suite serves the archetypes
- * on every `users` record a query reaches (the root of a `users` query,
- * `user` of an `items` query), runs each case against its engine over
+ * key-value factory involved. Every adapter suite registers the
+ * archetypes under the schema `user`, so they serve every user record a
+ * query reaches (the root of a `users` query, `user` of an `items`
+ * query), runs each case against its engine over
  * {@link customKeyResolverData} and compares the records, after
  * {@link projectCustomKeyRecords}, with `expected`. The remote keys are
  * one resolver ({@link createRemoteKeys}) all five adapters run
  * unchanged; the computed and constant keys are written per backend:
  *
  * - A `temperature`: a value of a remote service per user, read in one
- *   batched call per scope (remote, flat).
+ *   batched call per relation path (remote, flat).
  * - C `weather.*`: a map per user (`temperature`, `humidity`) from one
  *   remote response (remote, wildcard prefix).
  * - B `contact` (`mailto:<email>`) and `display.*` (`contact`, `label` as
@@ -67,13 +68,13 @@ export const customKeyResolverData = {
 };
 
 /**
- * The relation paths a resolver of a backend without metadata (memory,
- * sql) serves, by query root.
+ * The schema of the root records of a query and the registry of every
+ * schema it reaches (the queries are built by hand, so the adapters take
+ * both as options): every resolver of this suite is registered under
+ * `user` and serves the root of a users query and `user` of an items
+ * query alike.
  */
-export const customKeyResolverPaths = {
-    users: [''],
-    items: ['user'],
-};
+export const createCustomKeyResolverSchema = createKeyResolverParitySchema;
 
 export const temperatureOf = (id: unknown) => ((Number(id) * 37) % 50) - 10;
 
@@ -147,7 +148,7 @@ export const displayKeys : CustomKeyServing = { names: ['contact', 'label'], pre
 export const revisionKeys : CustomKeyServing = { names: ['revision'] };
 
 /**
- * The stored name a scoped name reads: the flat name, a name below the
+ * The stored name a requested name reads: the flat name, a name below the
  * prefix, or `*` for the prefix itself (a whole-prefix read).
  */
 export function readCustomKeyName(serving: CustomKeyServing, name: string) : string | undefined {
@@ -171,36 +172,15 @@ export function readCustomKeyName(serving: CustomKeyServing, name: string) : str
 }
 
 /**
- * What one scope of a record read asks of a resolver: the names to
- * mount there.
+ * The names a resolver mounts for the records at one relation path, by
+ * the rules every adapter shares: records read without a fieldset read
+ * every flat name (never a prefix), a fieldset the names it requests (a
+ * whole prefix every name below it), minus the excluded names. Empty
+ * when nothing loads there.
  */
-export type CustomKeyRead = {
-    scope: string,
-    names: string[],
-};
-
-/**
- * The reads of a record read, by the rules every adapter shares: a
- * scope read without a fieldset reads every flat name (never a prefix),
- * a fieldset the names it requests (a whole prefix every name below
- * it), minus the excluded names.
- */
-export function selectCustomKeyReads(
-    request: KeyLoadRequest,
-    serving: CustomKeyServing,
-    serves: (scope: string) => boolean,
-) : CustomKeyRead[] {
-    const scopes = new Map<string, { names: Set<string>, excluded: Set<string> }>();
-    const entry = (scope: string) => {
-        let output = scopes.get(scope);
-
-        if (!output) {
-            output = { names: new Set(), excluded: new Set() };
-            scopes.set(scope, output);
-        }
-
-        return output;
-    };
+export function selectCustomKeyRead(request: KeyLoadRequest, serving: CustomKeyServing) : string[] {
+    const names = new Set<string>();
+    const excluded = new Set<string>();
 
     for (const key of request.keys) {
         const name = readCustomKeyName(serving, key.name);
@@ -209,21 +189,14 @@ export function selectCustomKeyReads(
             continue;
         }
 
-        const read = entry(key.scope);
-        const names = name === '*' ? serving.names : [name];
-
-        names.forEach((item) => (key.excluded ? read.excluded : read.names).add(item));
+        (name === '*' ? serving.names : [name]).forEach((item) => (key.excluded ? excluded : names).add(item));
     }
 
-    if (!serving.prefix) {
-        for (const scope of request.scopes.filter(serves)) {
-            serving.names.forEach((name) => entry(scope).names.add(name));
-        }
+    if (!serving.prefix && request.whole) {
+        serving.names.forEach((name) => names.add(name));
     }
 
-    return [...scopes]
-        .map(([scope, read]) => ({ scope, names: [...read.names].filter((name) => !read.excluded.has(name)) }))
-        .filter((read) => read.names.length > 0);
+    return [...names.difference(excluded)];
 }
 
 /**
@@ -249,7 +222,6 @@ export function writeCustomKeys(
  * A load naming the keys it mounts.
  */
 export type CustomKeyLoad = {
-    scope: string,
     names: string[],
     reference?: string | string[],
     requires?: string[],
@@ -261,58 +233,54 @@ export type CustomKeyLoad = {
  * resolvers of this suite read it.
  */
 export type CustomKeyLoaded = {
-    load: { scope: string, names?: string[] },
+    load: unknown,
     rows: ObjectLiteral[],
     referenceOf: (record: ObjectLiteral) => unknown,
 };
 
 /**
  * A key resolver written against the seam alone, the same object on all
- * five adapters: it serves `serving` on the relation `paths` of a query
- * root ({@link customKeyResolverPaths}), plans one load per scope by the
- * shared rules ({@link selectCustomKeyReads}) with the members `load`
- * adds (a reference and a fetch, the columns it requires), and mounts
- * the values `valuesOf` reads for an entity. It uses no context and has
- * no `filter`: a filter on one of its keys is refused (D).
+ * five adapters: registered under a schema, it serves `serving` on its
+ * records wherever a query reaches them, plans one load per relation
+ * path by the shared rules ({@link selectCustomKeyRead}) with the
+ * members `load` adds (a reference and a fetch, the columns it
+ * requires), and mounts the values `valuesOf` reads for an entity. It
+ * uses no context and has no `filter`: a filter on one of its keys is
+ * refused (D).
  */
 export class SeamKeys {
     constructor(
         readonly serving: CustomKeyServing,
-        readonly paths: string[],
-        readonly load: Omit<CustomKeyLoad, 'scope' | 'names'>,
+        readonly load: Omit<CustomKeyLoad, 'names'>,
         readonly valuesOf: (entity: ObjectLiteral, loaded: CustomKeyLoaded) => ObjectLiteral | undefined,
     ) {}
 
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
     planLoads(request: KeyLoadRequest) : CustomKeyLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({
-                ...this.load,
-                scope: read.scope,
-                names: read.names,
-            }));
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ ...this.load, names }] : [];
     }
 
     mount(entities: ObjectLiteral[], loaded: CustomKeyLoaded) : void {
         for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, loaded.load.names || [], this.valuesOf(entity, loaded));
+            writeCustomKeys(entity, this.serving, (loaded.load as CustomKeyLoad).names, this.valuesOf(entity, loaded));
         }
     }
 }
 
 /**
  * A and C: values of the remote `service`, read by the load's `fetch` in
- * one batched call per scope for the ids of its records (the
+ * one batched call per relation path for the ids of its records (the
  * `reference`, selected for the read and dropped again). A remote value
  * is only known after the records were read, so no filter reads it (D).
  */
-export function createRemoteKeys(serving: CustomKeyServing, paths: string[], service: WeatherService) : SeamKeys {
+export function createRemoteKeys(serving: CustomKeyServing, service: WeatherService) : SeamKeys {
     return new SeamKeys(
         serving,
-        paths,
         { reference: 'id', fetch: (ids) => service.read(ids) },
         (entity, { rows, referenceOf }) => rows.find((row) => row.user_id === referenceOf(entity)),
     );
@@ -339,7 +307,7 @@ export function requireContactColumns(names: string[]) : string[] {
  * operand naming none (a leaf no record matches). Every other operator,
  * and a leaf on `label`, is refused.
  */
-export function planContactLeaf(key: ScopedKey, plan: ConditionPlan) : {
+export function planContactLeaf(key: SchemaKey, plan: ConditionPlan) : {
     email: string | undefined,
     caseFold: boolean,
     negated: boolean,
