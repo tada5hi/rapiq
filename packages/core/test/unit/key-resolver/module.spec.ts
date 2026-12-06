@@ -23,16 +23,19 @@ import {
     Sort,
     Sorts,
     assertKeyUsage,
+    computedKey,
     defineKeyResolvers,
     defineSchema,
     eq,
+    isKeyDeclaration,
     mergeQueries,
     querySchemaLookup,
+    remoteKey,
     resolveKey,
 } from '../../../src';
 import { stampQuerySchema } from '../../../src/key-resolver/schema';
 import { toKeyReadings } from '../../../src/key-resolver/module';
-import type { IKeyResolver, KeyResolverMap, SchemaKey } from '../../../src';
+import type { IKeyResolver, SchemaKey } from '../../../src';
 
 /**
  * The context a resolver is asked in: the relation path of the key's
@@ -101,7 +104,7 @@ const isRelationPath = (path: string) => relations.includes(path);
 /**
  * Resolve through `resolvers` with the schemas above.
  */
-function resolveWith(resolvers: KeyResolverMap<IKeyResolver<Context>>, calls: Context['calls'] = []) {
+function resolveWith(resolvers: Record<string, IKeyResolver<Context>[]>, calls: Context['calls'] = []) {
     return (name: string) => resolveKey(name, {
         resolvers,
         context: (path) => ({ path, calls }),
@@ -223,7 +226,47 @@ describe('src/key-resolver', () => {
         });
     });
 
+    describe('computedKey and remoteKey', () => {
+        it('declares a key of every adapter, a flat name or a prefix map', () => {
+            const fullName = computedKey({
+                name: 'fullName',
+                requires: ['first', 'last'],
+                compute: (record) => `${record.first} ${record.last}`,
+            });
+            const weather = remoteKey({
+                name: 'weather.*',
+                reference: ['lat', 'lon'],
+                fetch: () => new Map(),
+            });
+
+            expect(isKeyDeclaration(fullName)).toBe(true);
+            expect(isKeyDeclaration(weather)).toBe(true);
+            expect(isKeyDeclaration(claim(['fullName']))).toBe(false);
+            expect(fullName.kind).toEqual('computed');
+            expect(weather.kind).toEqual('remote');
+            expect(Object.isFrozen(fullName)).toBe(true);
+            expect(fullName.compute({ first: 'Ada', last: 'Lovelace' })).toEqual('Ada Lovelace');
+        });
+
+        it('refuses a name that is no undotted key or wildcard prefix', () => {
+            for (const name of ['', 'user.fullName', 'a.*.b', '.*', '__proto__.*']) {
+                expect(() => computedKey({ name, compute: () => null }))
+                    .toThrow(expect.objectContaining({ feature: 'key-declaration:name' }));
+                expect(() => remoteKey({ name, fetch: () => new Map() }))
+                    .toThrow(expect.objectContaining({ feature: 'key-declaration:name' }));
+            }
+        });
+    });
+
     describe('defineKeyResolvers', () => {
+        it('registers declarations next to low-level resolvers', () => {
+            const resolver = claim(['locale']);
+            const fullName = computedKey({ name: 'fullName', compute: () => null });
+            const map = defineKeyResolvers({ user: [fullName, resolver] });
+
+            expect(map).toEqual({ user: [fullName, resolver] });
+        });
+
         it('freezes a copy of the lists by schema name', () => {
             const resolver = claim(['locale']);
             const list = [resolver];

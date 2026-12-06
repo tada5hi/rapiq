@@ -106,14 +106,24 @@ export interface IKeyResolver<
     has(key: SchemaKey, context: CONTEXT): boolean;
 
     /**
-     * The backend fragment of a filter leaf on a claimed key. A leaf the
-     * resolver cannot express is refused with a typed `AdapterError`.
-     * Without it, no filter reads the resolver's keys (a value fetched
-     * from a remote source, say): the adapter refuses a filter leaf on
-     * one with `AdapterError.keyResolverUnsupported('filters', key)`,
-     * traced at the key, so it is answered with a 400.
+     * What a filter leaf on a claimed key stands for: a condition on the
+     * records of the key's schema (`gte('age', 18)` for `isAdult`), the
+     * same for every adapter, or a backend fragment (the correlated
+     * `exists` of a key table, say). The adapter places a condition at
+     * the key's relation path (`user.age >= 18` for `user.isAdult`) and
+     * renders it like any other filter; a condition answers the positive
+     * leaf, so for `ne`, `nin` and a `not()` around a leaf the adapter
+     * negates it with `not()`, the null-inclusive complement. A
+     * condition must not read a claimed key
+     * (`featureUnsupported('filters:key-resolver-condition')`). A
+     * fragment reads `negated` itself. A leaf the resolver cannot
+     * express is refused with a typed `AdapterError`. Without it, no
+     * filter reads the resolver's keys (a value fetched from a remote
+     * source, say): the adapter refuses a filter leaf on one with
+     * `AdapterError.keyResolverUnsupported('filters', key)`, traced at
+     * the key, so it is answered with a 400.
      */
-    filter?(key: SchemaKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
+    filter?(key: SchemaKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT | ICondition;
 
     /**
      * Plan the batched loads a record read needs from the resolver for
@@ -144,10 +154,83 @@ export interface IKeyResolver<
 }
 
 /**
- * The key resolvers of an adapter by the name of the schema whose
- * records they serve (see `defineKeyResolvers()`).
+ * A key computed from the columns of its records (see `computedKey()`).
  */
-export type KeyResolverMap<RESOLVER = IKeyResolver<any, any, any, any>> = Readonly<Record<string, readonly RESOLVER[]>>;
+export type ComputedKeyOptions<RECORD extends ObjectLiteral = ObjectLiteral> = {
+    /**
+     * The key (`fullName`), or `'<prefix>.*'` for a map of keys below
+     * `prefix`.
+     */
+    name: string,
+    /**
+     * The columns of the records `compute` reads, read with them and
+     * dropped again when the request did not ask for them.
+     */
+    requires?: string[],
+    /**
+     * The value of the key for a record; for a prefix name the map of
+     * its keys (`{ contact, label }`).
+     */
+    compute(record: RECORD): unknown,
+    /**
+     * The condition on the columns of the records a filter leaf on the
+     * key stands for (`plan.field`: the key relative to its records),
+     * the same for every adapter: `isAdult` `eq` `true` stands for
+     * `gte('age', 18)`. The leaf arrives positive: for `ne`, `nin` and
+     * a `not()` around it the adapter negates the condition (the
+     * null-inclusive complement). `undefined` for a leaf the key cannot
+     * express: it is refused (`filters:key-resolver`, a 400). Without it
+     * no filter reads the key.
+     */
+    filter?(plan: ConditionPlan): ICondition | undefined,
+};
+
+/**
+ * A key read from another source (see `remoteKey()`).
+ */
+export type RemoteKeyOptions = {
+    /**
+     * The key (`temperature`), or `'<prefix>.*'` for a map of keys
+     * below `prefix`.
+     */
+    name: string,
+    /**
+     * The column, or columns, of the records the key is read for.
+     * Default: the primary key the adapter knows for the records'
+     * schema, else `id`.
+     */
+    reference?: string | string[],
+    /**
+     * The value of the key per reference, for the distinct references of
+     * the records of one relation path (values for one column, one
+     * object per distinct combination for several, the very instances
+     * the map is read with); for a prefix name a map of its keys per
+     * reference. Never called without references.
+     */
+    fetch(references: unknown[]): MaybeAsync<Map<unknown, unknown>>,
+};
+
+export type ComputedKey<RECORD extends ObjectLiteral = ObjectLiteral> = Readonly<ComputedKeyOptions<RECORD> & {
+    kind: 'computed',
+}>;
+
+export type RemoteKey = Readonly<RemoteKeyOptions & {
+    kind: 'remote',
+}>;
+
+/**
+ * A key declared independently of any adapter (`computedKey()`,
+ * `remoteKey()`): every adapter interprets it, registered next to the
+ * low-level resolvers in the same map.
+ */
+export type KeyDeclaration = ComputedKey<any> | RemoteKey;
+
+/**
+ * The key resolvers of an adapter, and the keys declared for it, by the
+ * name of the schema whose records they serve (see
+ * `defineKeyResolvers()`).
+ */
+export type KeyResolverMap<RESOLVER = IKeyResolver<any, any, any, any>> = Readonly<Record<string, readonly (RESOLVER | KeyDeclaration)[]>>;
 
 /**
  * A key of the records at a relation path: the path (`''` for the root)
@@ -182,7 +265,7 @@ export type ResolveKeyOptions<CONTEXT = unknown, RESOLVER = IKeyResolver> = {
     /**
      * The resolvers by the name of the schema whose records they serve.
      */
-    resolvers: KeyResolverMap<RESOLVER>,
+    resolvers: Readonly<Record<string, readonly RESOLVER[]>>,
     /**
      * The context `IKeyResolver.has` is asked in for the records of a
      * relation path.

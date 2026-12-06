@@ -13,6 +13,7 @@ import { FieldOperator } from '../schema';
 import { toIssuePath } from '../utils';
 import type {
     IKeyResolver,
+    KeyDeclaration,
     KeyResolverMap,
     PathKey,
     ResolveKeyOptions,
@@ -124,10 +125,11 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
  * paths of one query alike. The map is frozen and holds no state, so
  * one module-level map serves every read of an adapter; an adapter
  * takes it as its `keyResolvers` option, and a read may add a map of its
- * own.
+ * own. The low-level resolvers and the declared keys (`computedKey()`,
+ * `remoteKey()`) register side by side.
  */
 export function defineKeyResolvers<RESOLVER>(
-    input: Readonly<Record<string, readonly RESOLVER[]>>,
+    input: Readonly<Record<string, readonly (RESOLVER | KeyDeclaration)[]>>,
 ) : KeyResolverMap<RESOLVER> {
     return Object.freeze(Object.fromEntries(
         Object.entries(input).map(([schema, items]) => [schema, Object.freeze([...items])]),
