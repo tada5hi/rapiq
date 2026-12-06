@@ -249,18 +249,25 @@ export function collectLoadKeys(load: KeyLoad) : string[] {
  * The references of the records of one load (`KeyLoad.reference`): for
  * one column its values, for several one object per distinct
  * combination of their values (`{ lat, lon }`), compared by
- * {@link normalizeReference} so a driver handing an id back as a string
- * meets the same object. `of(record)` answers a record the very object
- * `collect()` answered for its combination, so a `Map` keyed by the
- * references a read received finds the value of a record by identity.
- * `read` reads a column of a record (a stripped one included).
+ * {@link normalizeReference}. `collect()` remembers the reference it
+ * answered for each record, and `of(record)` answers it, so a `Map`
+ * keyed by the references a read received finds the value of a record
+ * by identity, also when the references of another page were collected
+ * between that read and the mount. `read` reads a column of a record (a
+ * stripped one included).
  */
 export class ReferenceIndex {
     readonly keys: string[];
 
     protected read: (record: ObjectLiteral, key: string) => unknown;
 
-    protected combinations: Map<string, ObjectLiteral>;
+    /**
+     * The reference each record answers, as `collect()` (or `of()`, for a
+     * record no read collected) found it.
+     *
+     * @internal
+     */
+    protected recorded: WeakMap<ObjectLiteral, unknown>;
 
     constructor(
         reference: string | string[] | undefined,
@@ -268,22 +275,23 @@ export class ReferenceIndex {
     ) {
         this.keys = toReferenceKeys(reference);
         this.read = read;
-        this.combinations = new Map();
+        this.recorded = new WeakMap();
     }
 
     /**
      * The distinct references of `records` in the order first met, null
      * and undefined skipped (for several columns: a combination holding
-     * one); none without a reference. Starts the index anew, so the
-     * objects stay the ones `of()` answers until the next call.
+     * one); none without a reference. Each record answers its reference
+     * through `of()` from now on.
      */
     collect(records: ObjectLiteral[]) : unknown[] {
-        this.combinations = new Map();
-
+        const combinations = new Map<string, ObjectLiteral>();
         const output = new Set<unknown>();
 
         for (const record of records) {
-            const reference = this.of(record);
+            const reference = this.compute(record, combinations);
+
+            this.recorded.set(record, reference);
 
             if (reference !== null && typeof reference !== 'undefined') {
                 output.add(reference);
@@ -294,12 +302,30 @@ export class ReferenceIndex {
     }
 
     /**
-     * The reference of `record`: the value of its one column (as read,
-     * null included), or the object of the combination of its values
-     * (undefined when one of them is null or undefined); undefined
-     * without a reference.
+     * The reference of `record`: the one `collect()` answered for it last,
+     * else the value of its one column (as read, null included), or the
+     * object of the combination of its values (undefined when one of
+     * them is null or undefined); undefined without a reference.
      */
     of(record: ObjectLiteral) : unknown {
+        if (this.recorded.has(record)) {
+            return this.recorded.get(record);
+        }
+
+        const reference = this.compute(record, new Map());
+
+        this.recorded.set(record, reference);
+
+        return reference;
+    }
+
+    /**
+     * The reference of `record`, the object of a combination of several
+     * columns taken from `combinations` (one per distinct combination).
+     *
+     * @internal
+     */
+    protected compute(record: ObjectLiteral, combinations: Map<string, ObjectLiteral>) : unknown {
         if (this.keys.length === 0) {
             return undefined;
         }
@@ -316,12 +342,12 @@ export class ReferenceIndex {
         }
 
         const id = JSON.stringify(values.map((value) => normalizeReference(value)));
-        let reference = this.combinations.get(id);
+        let reference = combinations.get(id);
 
         if (!reference) {
             // own properties, a column named `__proto__` included.
             reference = Object.fromEntries(this.keys.map((key, index) => [key, values[index]]));
-            this.combinations.set(id, reference);
+            combinations.set(id, reference);
         }
 
         return reference;

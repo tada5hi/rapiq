@@ -790,6 +790,34 @@ describe('src/keys', () => {
             expect(fetched[0]![3]).toBeUndefined();
         });
 
+        it.each<[string, string | string[]]>([
+            ['one column', 'realm_id'],
+            ['two columns', ['realm_id', 'email']],
+        ])('mounts each page by the references of its own read, read before either merge (%s)', (_name, reference) => {
+            const item : Item = {
+                load: { scope: '', reference },
+                resolver: {
+                    mount: (entities, { rows, referenceOf }) => {
+                        for (const entity of entities) {
+                            entity.handle = rows.find((row) => row.reference === referenceOf(entity))?.value ?? null;
+                        }
+                    },
+                },
+            };
+            const set = new KeyLoadSet({ items: [item], appended: [] });
+            const fetch = (references: unknown[]) => references.map((reference) => ({ reference, value: JSON.stringify(reference) }));
+            const first : ObjectLiteral[] = [{ realm_id: 1, email: 'a' }];
+            const second : ObjectLiteral[] = [{ realm_id: 2, email: 'b' }];
+            const firstReferences = set.referenceIds(first, item);
+            const secondReferences = set.referenceIds(second, item);
+
+            set.merge(first, item, fetch(firstReferences));
+            set.merge(second, item, fetch(secondReferences));
+
+            expect(first[0]!.handle).toEqual(JSON.stringify(firstReferences[0]));
+            expect(second[0]!.handle).toEqual(JSON.stringify(secondReferences[0]));
+        });
+
         it('reads the references of the stripped columns for the documented loop', () => {
             const fetched : unknown[][] = [];
             const set = new KeyLoadSet({

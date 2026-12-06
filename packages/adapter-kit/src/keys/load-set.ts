@@ -7,11 +7,11 @@
 
 import { AdapterError, isPromiseLike } from '@rapiq/core';
 import type { MaybeAsync, ObjectLiteral } from '@rapiq/core';
-import { 
-    ReferenceIndex, 
-    readLoadKey, 
-    restoreKey, 
-    stripKey, 
+import {
+    ReferenceIndex,
+    readLoadKey,
+    restoreKey,
+    stripKey,
 } from './reference';
 import { collectScopeRecords } from './scope';
 import type {
@@ -65,8 +65,8 @@ export class KeyLoadSet<
     protected round: WeakSet<ObjectLiteral>;
 
     /**
-     * Per item, the references of its records: an object of a reference
-     * of several columns stays the one its read received.
+     * Per item, the references of its records: a record answers the
+     * reference the last read of the item collected for it.
      *
      * @internal
      */
@@ -85,7 +85,10 @@ export class KeyLoadSet<
         this.dropped = new WeakMap();
         this.merged = new Set();
         this.round = new WeakSet();
-        this.references = new Map();
+        this.references = new Map(this.items.map((item) => [
+            item,
+            new ReferenceIndex(item.load.reference, (record, key) => readLoadKey(record, key, this.dropped)),
+        ]));
         this.mounting = false;
         this.hydrating = false;
     }
@@ -95,9 +98,13 @@ export class KeyLoadSet<
      * from the root `records`, null and undefined skipped; none for a
      * load without a reference. For a reference of several columns, one
      * object per distinct combination: the merge of the load hands its
-     * mount these very objects through `KeyLoaded.referenceOf`.
+     * mount these very objects through `KeyLoaded.referenceOf`, also when
+     * the references of another page were read in between. An item the
+     * plan does not hold is refused (`key-load:item`).
      */
     referenceIds(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : unknown[] {
+        this.assertItem(item);
+
         return this.referenceIndex(item).collect(collectScopeRecords(records, item.load.scope));
     }
 
@@ -287,19 +294,12 @@ export class KeyLoadSet<
     }
 
     /**
-     * The references of the records of an item.
+     * The references of the records of an item of the plan.
      *
      * @internal
      */
     protected referenceIndex(item: KeyLoadPlanItem<LOAD, RESOLVER>) : ReferenceIndex {
-        let index = this.references.get(item);
-
-        if (!index) {
-            index = new ReferenceIndex(item.load.reference, (record, key) => readLoadKey(record, key, this.dropped));
-            this.references.set(item, index);
-        }
-
-        return index;
+        return this.references.get(item)!;
     }
 
     protected startRound() : void {
