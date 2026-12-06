@@ -7,7 +7,7 @@
 
 import { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { KeyResolverMap } from '@rapiq/core';
-import { SchemaRegistry, createSchemaLookup, defineSchema } from '@rapiq/core';
+import { SchemaRegistry, defineSchema } from '@rapiq/core';
 import type { FiltersAdapter, SqlKeyResolver } from '../../../src';
 
 /**
@@ -35,10 +35,13 @@ export function withKeyResolvers<T extends FiltersAdapter>(
     resolvers: KeyResolverMap<SqlKeyResolver> | SqlKeyResolver[],
     schema = 'user_role',
 ) : T {
-    filters.setKeyResolverRegistry(new KeyResolverRegistry(Array.isArray(resolvers) ? { [schema]: resolvers } : resolvers, {
+    filters.setKeyResolverRegistry(new KeyResolverRegistry<any, SqlKeyResolver>({}, {
         context: (path) => filters.keyContext(path),
         isRelationPath: () => true,
-        schemaOf: createSchemaLookup({ schema, registry: createSchemaRegistry() }),
+    }).forRead({
+        resolvers: Array.isArray(resolvers) ? { [schema]: resolvers } : resolvers,
+        schema,
+        registry: createSchemaRegistry(),
     }));
 
     return filters;

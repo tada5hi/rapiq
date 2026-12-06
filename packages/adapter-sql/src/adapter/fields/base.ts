@@ -86,6 +86,7 @@ export abstract class FieldsBaseAdapter<
         return resolveKey(input, {
             resolvers: {},
             context: () => undefined,
+            schemaOf: () => undefined,
             isRelationPath: (path) => this.relations.isRelationPath(path),
         }).path;
     }

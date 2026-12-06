@@ -168,9 +168,9 @@ export abstract class BaseKeyTableResolver<
         operands?: KeyValueLeafOperand[],
     ) : SqlKeyFragment {
         const {
-            filters, 
-            escapeField, 
-            path, 
+            filters,
+            escapeField,
+            path,
         } = context;
         const parentAlias = filters.buildRecordAlias(path);
 

@@ -227,7 +227,12 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
     });
 
     it('refuses a sort on a served name handed to the sorts adapter', () => {
-        expectAdapterError(() => createAdapter().sorts.add('user.locale', 'ASC'), ErrorCode.FEATURE_UNSUPPORTED, 'sorts:key-resolver');
+        const adapter = createAdapter();
+
+        // the sub-adapter reads keys through the resolvers of the last read.
+        adapter.execute(new Query());
+
+        expectAdapterError(() => adapter.sorts.add('user.locale', 'ASC'), ErrorCode.FEATURE_UNSUPPORTED, 'sorts:key-resolver');
     });
 
     it('refuses a group on a nested served name', () => {
@@ -311,19 +316,19 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         });
 
         load!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([
             {
                 id: 1,
                 user: {
-                    id: 7, 
-                    name: 'a', 
-                    locale: 'de', 
-                }, 
+                    id: 7,
+                    name: 'a',
+                    locale: 'de',
+                },
             },
             { id: 2, user: null },
         ]);
@@ -345,9 +350,9 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(load!.referenceIds(records)).toEqual([7, 8]);
 
         load!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([{ user: { locale: 'de' } }, { user: { locale: null } }]);
@@ -373,9 +378,9 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         const records : Record<string, any>[] = [{ user: { id: 7 } }];
 
         kept.loads![0]!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([{ user: { id: 7, locale: 'de' } }]);
@@ -448,14 +453,14 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
 
         load!.merge(records, [
             {
-                user_id: 7, 
-                name: 'locale', 
-                value: 'de', 
+                user_id: 7,
+                name: 'locale',
+                value: 'de',
             },
             {
-                user_id: 8, 
-                name: 'locale', 
-                value: 'en', 
+                user_id: 8,
+                name: 'locale',
+                value: 'en',
             },
         ]);
 
@@ -478,9 +483,9 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(load!.referenceIds(records)).toEqual([7]);
 
         load!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([{ session: { user: { locale: 'de' } } }, { session: null }]);
@@ -541,9 +546,9 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(userLoad!.referenceIds(records)).toEqual([7]);
 
         rootLoad!.merge(records, [{
-            role_id: 1, 
-            name: 'locale', 
-            value: 'en', 
+            role_id: 1,
+            name: 'locale',
+            value: 'en',
         }]);
 
         // every merge drops the references; the next load still reads them.
@@ -551,9 +556,9 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(userLoad!.referenceIds(records)).toEqual([7]);
 
         userLoad!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([{ locale: 'en', user: { locale: 'de' } }]);

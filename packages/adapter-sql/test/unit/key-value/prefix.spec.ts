@@ -212,6 +212,9 @@ describe('src/adapter/key-value (prefix)', () => {
         it('refuses to traverse a claimed name as a relation', () => {
             const adapter = createAdapter();
 
+            // the sub-adapter reads keys through the resolvers of the last read.
+            adapter.execute(query({ fields: [['name']] }));
+
             expectUnsupported(() => adapter.relations.add('attributes'), 'relations:key-resolver-join');
         });
 

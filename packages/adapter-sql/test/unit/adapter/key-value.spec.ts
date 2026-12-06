@@ -172,10 +172,10 @@ describe('src/adapter/module.ts (key-value tables)', () => {
             rootAlias: 'user',
             keyResolvers: {
                 user: [keyTableResolver({
-                    ...table, 
-                    keys: undefined, 
-                    prefix: 'attributes', 
-                })], 
+                    ...table,
+                    keys: undefined,
+                    prefix: 'attributes',
+                })],
             },
             schema: 'user',
         });
@@ -233,9 +233,14 @@ describe('src/adapter/module.ts (key-value tables)', () => {
             ['clientId'],
         );
 
-        // the sub-adapter refuses it on its own too.
+        // the sub-adapter refuses it on its own too, through the key
+        // resolvers of the last read.
+        const adapter = createAdapter();
+
+        adapter.execute(defineQuery({ fields: ['name'] }));
+
         expectAdapterError(
-            () => createAdapter().sorts.add('clientId', 'ASC'),
+            () => adapter.sorts.add('clientId', 'ASC'),
             ErrorCode.FEATURE_UNSUPPORTED,
             'sorts:key-resolver',
             ['clientId'],
@@ -326,7 +331,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
                     table: 'user_settings',
                     where: undefined,
                     keys: ['theme'],
-                }].map((item) => keyTableResolver(item)), 
+                }].map((item) => keyTableResolver(item)),
             },
             schema: 'user',
         });
@@ -357,7 +362,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
                     table: 'user_settings',
                     where: undefined,
                     keys: ['theme'],
-                }].map((item) => keyTableResolver(item)), 
+                }].map((item) => keyTableResolver(item)),
             },
             schema: 'user',
         });
@@ -401,7 +406,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
                     table: 'user_settings',
                     where: undefined,
                     keys: ['theme'],
-                }].map((item) => keyTableResolver(item)), 
+                }].map((item) => keyTableResolver(item)),
             },
             schema: 'user',
         });

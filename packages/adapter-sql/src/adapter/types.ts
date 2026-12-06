@@ -24,7 +24,11 @@ export type ExecuteOptions<RESOLVER = SqlKeyResolver> = {
      * Reset the accumulated state before walking the query.
      *
      * `true` (default) makes execute() self-contained and re-runnable;
-     * pass `false` to accumulate across multiple execute() calls.
+     * pass `false` to accumulate across multiple execute() calls. A read
+     * accumulating continues the previous one with its key resolvers
+     * (and its schema, for a query carrying none): its own
+     * `keyResolvers` add to them, so the keys the earlier reads claimed
+     * stay claimed.
      */
     clear?: boolean,
 
@@ -40,7 +44,8 @@ export type ExecuteOptions<RESOLVER = SqlKeyResolver> = {
 
     /**
      * Key resolvers of this read by the name of the schema whose records
-     * they serve, added after the adapter's own (`keyResolvers`).
+     * they serve, added after the adapter's own (`keyResolvers`; a list
+     * registered by both counts once). They serve this read only.
      */
     keyResolvers?: KeyResolverMap<RESOLVER>,
 };
@@ -165,9 +170,9 @@ export type AdapterOptions = DialectOptions & {
     /**
      * The name of the schema of the root records and the registry the
      * schemas of their relations resolve through, for a query built by
-     * hand: a parsed query carries the schema it was parsed against
-     * (`readQuerySchema()`). Without either, no key resolver serves a
-     * key and a key one of them would claim is refused
+     * hand: a parsed query carries the name of the schema it was parsed
+     * against (`querySchemaLookup()`). A read with key resolvers but
+     * neither is refused as a whole
      * (`featureUnsupported('key-resolver:schema')`).
      */
     schema?: string,

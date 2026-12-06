@@ -638,65 +638,49 @@ describe('custom key resolvers (sql)', () => {
 
         expect(records).toEqual([{ email: '1@example.com' }]);
     });
-    it('refuses a key of a query without schema information, and serves it with the schema options', () => {
-        const query = defineQuery({ fields: ['id', 'user.contact'] });
-        const without = new Adapter({
-            ...sqlite, 
-            rootAlias: 'items', 
-            keyResolvers: createKeyResolvers(createWeatherService()), 
-        });
-
-        // a server configuration fault: no issue trace.
-        expect(() => without.execute(query)).toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
-
-        const output = new Adapter({
-            ...sqlite,
-            rootAlias: 'items',
-            keyResolvers: createKeyResolvers(createWeatherService()),
-            ...createCustomKeyResolverSchema('items'),
-        }).execute(query);
-
-        expect(output.loads!.map((load) => [load.path, load.names])).toEqual([['user', ['contact']]]);
-    });
-
-    it('serves no resolved key on a relation without a schema', () => {
-        const { registry } = createCustomKeyResolverSchema('items');
-
-        registry.drop('user');
-
-        const output = new Adapter({
-            ...sqlite,
-            rootAlias: 'items',
-            keyResolvers: createKeyResolvers(createWeatherService()),
-            schema: 'item',
-            registry,
-        }).execute(defineQuery({ fields: ['id', 'user.contact'] }));
-
-        // a column of the user.
-        expect(output.columns).toEqual(['`items`.`id`', '`r4_user`.`contact`']);
-        expect(output.loads).toEqual([]);
-    });
-
-    it('adds the resolvers of a read to the adapter\'s, checked together', async () => {
+    it('binds every read to the schema of its query and its own resolvers', () => {
         const service = createWeatherService();
+        const temperature = createRemoteKeys(temperatureKeys, service);
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'items',
+            keyResolvers: { user: [temperature] },
+            ...createCustomKeyResolverSchema('items'),
+        });
+        const query = defineQuery({ fields: ['id', 'user.temperature', 'user.contact'] });
+
+        // the resolvers of a read serve that read only.
+        expect(adapter.execute(query, { keyResolvers: { user: [new ComputedKeys(contactKeys)] } }).loads!.map((load) => load.names))
+            .toEqual([['temperature'], ['contact']]);
+        expect(adapter.execute(query).loads!.map((load) => load.names)).toEqual([['temperature']]);
+
+        // a read with resolvers but no schema information is refused as a
+        // whole, whatever it names: a server configuration fault.
+        expect(() => new Adapter({
+            ...sqlite,
+            rootAlias: 'items',
+            keyResolvers: { user: [temperature] },
+        }).execute(defineQuery({ fields: ['id'] })))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
+        // an empty map registers no resolver.
+        expect(new Adapter({
+            ...sqlite,
+            rootAlias: 'items',
+            keyResolvers: {},
+        }).execute(query).loads).toBeUndefined();
+    });
+
+    it('continues a read with clear: false, the keys the earlier read claimed staying claimed', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: { user: [createRemoteKeys(temperatureKeys, service)] },
             ...createCustomKeyResolverSchema('users'),
         });
-        const query = defineQuery({ fields: ['id', 'temperature', 'contact'] });
 
-        // the adapter's own resolvers serve no `contact`.
-        expect(adapter.execute(query).columns).toEqual(['`users`.`id`', '`users`.`contact`']);
+        adapter.execute(defineQuery({ fields: ['id', 'contact'] }), { keyResolvers: { user: [new ComputedKeys(contactKeys)] } });
 
-        const output = adapter.execute(query, { keyResolvers: { user: [new ComputedKeys(contactKeys)] } });
+        const output = adapter.execute(defineQuery({ fields: ['email'] }), { clear: false });
 
-        expect(output.loads!.map((load) => load.names)).toEqual([['temperature'], ['contact']]);
-        // the next read without them serves the adapter's alone.
-        expect(adapter.execute(query).loads).toHaveLength(1);
-        // two resolvers of one key, one the adapter's, one the read's.
-        expect(() => adapter.execute(query, { keyResolvers: { user: [createRemoteKeys(temperatureKeys, service)] } }))
-            .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
+        expect(output.loads!.map((load) => load.names)).toEqual([['contact']]);
     });
 });
