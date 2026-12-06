@@ -19,7 +19,7 @@ import { ErrorMessage } from './messages';
  */
 function buildKeyRefusal(
     feature: string,
-    parameter: 'filters' | 'sorts' | 'groups' | 'aggregates' | 'relations',
+    parameter: 'fields' | 'filters' | 'sorts' | 'groups' | 'aggregates' | 'relations',
     key: string,
     message: string,
 ) : AdapterErrorOptions {
@@ -181,6 +181,24 @@ export class AdapterError extends BaseError {
             'filters',
             key,
             ErrorMessage.keyResolverPrefixUnsupported(key),
+        ));
+    }
+
+    /**
+     * The relation a key resolver loads its keys from, requested by the
+     * request itself: an include of it (`parameter` `relations`) or a
+     * field below it (`fields`), so `key` names the include or the field
+     * (`featureUnsupported('key-value:relation-selected')`). The load
+     * would replace the selection, and the adapter removes the relation
+     * after mounting. Traced at the key, like
+     * {@link keyResolverUnsupported}.
+     */
+    static keyResolverRelationSelected(parameter: 'fields' | 'relations', key: string) {
+        return new this(buildKeyRefusal(
+            'key-value:relation-selected',
+            parameter,
+            key,
+            ErrorMessage.keyResolverRelationSelected(key),
         ));
     }
 

@@ -38,6 +38,18 @@ describe('src/errors/adapter.ts', () => {
         });
     });
 
+    describe('keyResolverRelationSelected', () => {
+        it('refuses a request selecting the relation of a key load, traced at the key it named', () => {
+            const error = AdapterError.keyResolverRelationSelected('fields', 'settings.name');
+
+            expect(error.feature).toBe('key-value:relation-selected');
+            expect(error.issues).toEqual([expect.objectContaining({
+                meta: { parameter: 'fields' },
+                path: ['settings', 'name'],
+            })]);
+        });
+    });
+
     describe('operatorUnsupported / conditionDetached', () => {
         it('leave feature undefined: the tag is featureUnsupported-specific', () => {
             expect(AdapterError.operatorUnsupported('mod').feature).toBeUndefined();

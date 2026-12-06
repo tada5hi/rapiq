@@ -8,6 +8,7 @@
 import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
 import {
     Field,
+    FieldOperator,
     Fields,
     Query,
     Relation,
@@ -195,6 +196,38 @@ describe('src/key-relation', () => {
             () => planKeyRelationLoads(keyResolverRegistry, read(['locale']), [], (scope, relation) => scope === '' && relation === 'settings'),
             'key-value:relation-selected',
         );
+    });
+
+    it('refuses a relation of rows the request selects with an issue trace, the server\'s own selections without', () => {
+        const keyResolverRegistry = createKeyResolverRegistry();
+        const fieldset = (...fields: Field[]) => new Query({ fields: new Fields(fields) });
+        const refuse = (fn: () => unknown) => {
+            try {
+                fn();
+            } catch (e) {
+                return e;
+            }
+
+            return expect.unreachable();
+        };
+
+        expect(refuse(() => planKeyRelationLoads(keyResolverRegistry, new Query({ relations: new Relations([new Relation('settings')]) }), ['settings']))).toMatchObject({
+            feature: 'key-value:relation-selected',
+            issues: [expect.objectContaining({ meta: { parameter: 'relations' }, path: ['settings'] })],
+        });
+        expect(refuse(() => planKeyRelationLoads(keyResolverRegistry, fieldset(new Field('locale'), new Field('settings.name')), [])))
+            .toMatchObject({
+                feature: 'key-value:relation-selected',
+                issues: [expect.objectContaining({ meta: { parameter: 'fields' }, path: ['settings', 'name'] })],
+            });
+
+        // a field condition is the server's own, so is the caller's base.
+        const conditioned = new Field('email', FieldOperator.INCLUDE, eq('settings.name', 'x'));
+
+        expect(refuse(() => planKeyRelationLoads(keyResolverRegistry, fieldset(new Field('locale'), conditioned), [])))
+            .toMatchObject({ feature: 'key-value:relation-selected', issues: [] });
+        expect(refuse(() => planKeyRelationLoads(keyResolverRegistry, fieldset(new Field('locale')), [], () => true)))
+            .toMatchObject({ feature: 'key-value:relation-selected', issues: [] });
     });
 
     /**

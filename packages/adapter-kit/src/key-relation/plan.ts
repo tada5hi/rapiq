@@ -60,7 +60,10 @@ function pickScope(name: string) : string {
  * is refused with `featureUnsupported('key-value:relation-selected')`,
  * since the load would replace the caller's selection (a condition
  * would see only the rows of the requested names) and `hydrate` remove
- * it. A load without a relation selects none.
+ * it. The refusal of an include or a field the request named carries an
+ * issue trace at it (a 400, `AdapterError.keyResolverRelationSelected`);
+ * a field condition's and the base's are the server's own (a 500). A
+ * load without a relation selects none.
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
     keyResolverRegistry: KeyResolverRegistry<CONTEXT, RESOLVER>,
@@ -110,9 +113,28 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
 
     const covers = (path: string, item: string) => item === path || item.startsWith(`${path}.`);
 
-    const requests = (path: string) => relationPaths.some((item) => covers(path, item)) ||
-        operands.some((item) => covers(path, item)) ||
-        fields.some((field) => field.operator !== FieldOperator.EXCLUDE && covers(path, field.name));
+    // the request selecting the relation itself is the client's to fix
+    // (a 400); a field condition and the caller's base are the server's.
+    const assertNotSelected = (scope: string, relation: string) => {
+        const path = join(scope, relation);
+        const include = relationPaths.find((item) => covers(path, item));
+
+        if (typeof include !== 'undefined') {
+            throw AdapterError.keyResolverRelationSelected('relations', include);
+        }
+
+        const field = fields.find((item) => item.operator !== FieldOperator.EXCLUDE && covers(path, item.name));
+
+        if (field) {
+            throw AdapterError.keyResolverRelationSelected('fields', field.name);
+        }
+
+        const operand = operands.some((item) => covers(path, item));
+
+        if (operand || isSelected(scope, relation)) {
+            throw AdapterError.featureUnsupported('key-value:relation-selected');
+        }
+    };
 
     const items : KeyRelationLoadItem<RESOLVER>[] = [];
 
@@ -122,10 +144,8 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
-            const { relation } = load;
-
-            if (typeof relation !== 'undefined' && (requests(join(load.scope, relation)) || isSelected(load.scope, relation))) {
-                throw AdapterError.featureUnsupported('key-value:relation-selected');
+            if (typeof load.relation !== 'undefined') {
+                assertNotSelected(load.scope, load.relation);
             }
 
             items.push({ resolver, load });

@@ -57,6 +57,8 @@ export const ErrorMessage = {
     keyResolverPrefixUnsupported: (key: string) => `The key ${key} is the prefix of the keys a key resolver serves: ` +
         'filter on a key below it.',
 
+    keyResolverRelationSelected: (key: string) => `The key ${key} reads the relation a key resolver loads its keys from.`,
+
 
     mergeConflict: (parameter: string) => `Merging would combine two different ${parameter} definitions.`,
 
