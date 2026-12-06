@@ -50,6 +50,15 @@ function declare<T extends KeyDeclaration>(declaration: Omit<T, typeof KEY_DECLA
 
     Object.defineProperty(declaration, KEY_DECLARATION, { value: true });
 
+    // a list the application keeps cannot change the declaration.
+    for (const name of ['requires', 'reference'] as const) {
+        const value = (declaration as Record<string, unknown>)[name];
+
+        if (Array.isArray(value)) {
+            (declaration as Record<string, unknown>)[name] = Object.freeze([...value]);
+        }
+    }
+
     return Object.freeze(declaration) as T;
 }
 
@@ -75,10 +84,10 @@ export function computedKey<RECORD extends ObjectLiteral = ObjectLiteral>(
  * Declare a key read from another source, the same object for every
  * adapter: `name` is the key (`temperature`), or `'<prefix>.*'` for a
  * map of keys below `prefix`. The adapter reads the `reference` columns
- * of the records (default: the primary key the adapter knows for their
- * schema, else `id`), calls `fetch` once per relation path with the
- * distinct references (values for one column, one object per distinct
- * combination for several) and mounts the value its `Map` holds for the
+ * of the records (default: `id`, on every adapter), calls `fetch` once
+ * per relation path with the distinct references (values for one
+ * column, one object per distinct combination for several) and mounts
+ * the value its `Map` holds for the
  * reference of each record (a map of keys below the prefix for a prefix
  * name). A remote value is only known after the records were read, so
  * no filter reads the key (`filters:key-resolver`, a 400).

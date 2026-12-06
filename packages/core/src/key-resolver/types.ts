@@ -106,24 +106,48 @@ export interface IKeyResolver<
     has(key: SchemaKey, context: CONTEXT): boolean;
 
     /**
-     * What a filter leaf on a claimed key stands for: a condition on the
-     * records of the key's schema (`gte('age', 18)` for `isAdult`), the
-     * same for every adapter, or a backend fragment (the correlated
-     * `exists` of a key table, say). The adapter places a condition at
-     * the key's relation path (`user.age >= 18` for `user.isAdult`) and
-     * renders it like any other filter; a condition answers the positive
-     * leaf, so for `ne`, `nin` and a `not()` around a leaf the adapter
-     * negates it with `not()`, the null-inclusive complement. A
-     * condition must not read a claimed key
-     * (`featureUnsupported('filters:key-resolver-condition')`). A
-     * fragment reads `negated` itself. A leaf the resolver cannot
-     * express is refused with a typed `AdapterError`. Without it, no
-     * filter reads the resolver's keys (a value fetched from a remote
-     * source, say): the adapter refuses a filter leaf on one with
-     * `AdapterError.keyResolverUnsupported('filters', key)`, traced at
-     * the key, so it is answered with a 400.
+     * The condition on the records of the key's schema a filter leaf on
+     * a claimed key stands for (`gte('age', 18)` for `isAdult` `eq`
+     * `true`), the same for every adapter; `plan.field` is the key
+     * relative to its records. The adapter asks it before it plans the
+     * filter, places the answer at the key's relation path (`user.age >=
+     * 18` for `user.isAdult`) and renders it like any other filter:
+     *
+     * - The leaf arrives positive: for `ne`, `nin` and a `not()` around
+     *   a leaf the adapter negates the answer with `not()`, the
+     *   null-inclusive complement.
+     * - The answer is compared by the case policy of the key, not that
+     *   of the columns it reads.
+     * - An empty `and()` stands for every record, an empty `or()` for
+     *   none.
+     * - A key of a related record that does not exist is null, like a
+     *   column: the answer only holds on records that exist (their `id`
+     *   is not null), and a negated leaf matches an absent record.
+     * - Its fields are columns of the key's records, or of records
+     *   reached through to-one relations; a field reading a claimed key
+     *   or crossing a to-many relation, and a condition of the
+     *   application's own class, are a server configuration fault
+     *   (`featureUnsupported('filters:key-resolver-condition')`), as is
+     *   an answer that is no condition.
+     *
+     * `undefined` leaves the leaf to {@link filter}, or, without it,
+     * refuses it like a key without either.
      */
-    filter?(key: SchemaKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT | ICondition;
+    condition?(key: SchemaKey, plan: ConditionPlan, context: CONTEXT): ICondition | undefined;
+
+    /**
+     * The backend fragment a filter leaf on a claimed key renders as
+     * (the correlated `exists` of a key table, say), for a leaf
+     * {@link condition} did not answer: it reads `negated` itself. A leaf
+     * the resolver cannot express is refused with a typed
+     * `AdapterError`; an answer that is no fragment of the adapter is
+     * refused with `featureUnsupported('filters:key-resolver-fragment')`.
+     * Without either, no filter reads the resolver's keys (a value
+     * fetched from a remote source, say): the adapter refuses a filter
+     * leaf on one with `AdapterError.keyResolverUnsupported('filters',
+     * key)`, traced at the key, so it is answered with a 400.
+     */
+    filter?(key: SchemaKey, plan: ConditionPlan, context: CONTEXT): FRAGMENT;
 
     /**
      * Plan the batched loads a record read needs from the resolver for
@@ -176,11 +200,15 @@ export type ComputedKeyOptions<RECORD extends ObjectLiteral = ObjectLiteral> = {
      * The condition on the columns of the records a filter leaf on the
      * key stands for (`plan.field`: the key relative to its records),
      * the same for every adapter: `isAdult` `eq` `true` stands for
-     * `gte('age', 18)`. The leaf arrives positive: for `ne`, `nin` and
-     * a `not()` around it the adapter negates the condition (the
-     * null-inclusive complement). `undefined` for a leaf the key cannot
-     * express: it is refused (`filters:key-resolver`, a 400). Without it
-     * no filter reads the key.
+     * `gte('age', 18)`. Keep it consistent with `compute`: a filter
+     * never reads the computed value. The rules of
+     * `IKeyResolver.condition` apply: the leaf arrives positive and the
+     * adapter negates the answer, the case policy is the key's, an empty
+     * `and()` stands for every record and an empty `or()` for none, an
+     * absent related record is null, and the fields stay on the
+     * records or their to-one relations. `undefined` for a leaf the key
+     * cannot express: it is refused (`filters:key-resolver`, a 400).
+     * Without it no filter reads the key.
      */
     filter?(plan: ConditionPlan): ICondition | undefined,
 };
@@ -196,8 +224,8 @@ export type RemoteKeyOptions = {
     name: string,
     /**
      * The column, or columns, of the records the key is read for.
-     * Default: the primary key the adapter knows for the records'
-     * schema, else `id`.
+     * Default: `id`, on every adapter; a record identified otherwise (a
+     * composite primary key, say) names its columns.
      */
     reference?: string | string[],
     /**
