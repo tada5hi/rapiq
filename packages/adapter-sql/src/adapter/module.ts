@@ -187,8 +187,23 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             if (load.fetch) {
                 const { fetch } = load;
 
-                // no parent ids, nothing to read.
-                return { ...statement, fetch: (parentIds) => (parentIds.length > 0 ? fetch.call(load, parentIds) : []) };
+                return {
+                    ...statement,
+                    fetch: (parentIds) => {
+                        // no parent ids, nothing to read.
+                        if (parentIds.length === 0) {
+                            return [];
+                        }
+
+                        // a read throwing reaches merge as a rejection,
+                        // which drops the appended keys.
+                        try {
+                            return fetch.call(load, parentIds);
+                        } catch (error) {
+                            return Promise.reject(error);
+                        }
+                    },
+                };
             }
 
             if (load.build) {

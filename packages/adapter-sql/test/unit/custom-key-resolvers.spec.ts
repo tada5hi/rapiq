@@ -484,6 +484,32 @@ describe('custom key resolvers (sql)', () => {
         expect(records).toEqual([{ email: '1@example.com', code: 'c1' }]);
     });
 
+    it('drops the appended keys when a fetch throws synchronously', async () => {
+        const resolver : SqlKeyResolver = {
+            has: (key) => key.scope === '' && key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{
+                scope: '',
+                parentKey: 'id',
+                fetch: () : ObjectLiteral[] => {
+                    throw new Error('remote down');
+                },
+            }] : []),
+            mount: () => undefined,
+        };
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: [resolver],
+        });
+        const [load] = adapter.execute(defineQuery({ fields: ['email', 'code'] })).loads!;
+        const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
+
+        // the loop of the docs: the failed read reaches merge.
+        await expect(async () => load!.merge(records, load!.fetch!(load!.parentIds(records))))
+            .rejects.toThrow('remote down');
+        expect(records).toEqual([{ email: '1@example.com' }]);
+    });
+
     it('leaks no appended key when the loop merges its loads at once', async () => {
         const adapter = new Adapter({
             ...sqlite,

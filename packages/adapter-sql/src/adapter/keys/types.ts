@@ -140,7 +140,8 @@ export type SqlLoadStatement = {
 } | {
     /**
      * Read the rows of the parent ids (the load's own `fetch`, skipped
-     * without parent ids); a load reading no rows answers none.
+     * without parent ids); a load reading no rows answers none, and one
+     * whose `fetch` throws a rejected Promise, for `merge` to fail with.
      */
     fetch(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
     build?: undefined,
