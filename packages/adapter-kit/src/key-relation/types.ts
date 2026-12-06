@@ -49,12 +49,13 @@ export type KeyRelationLoad = {
 /**
  * What a hydrate step hands to `IKeyResolver.mount` for one load: the
  * rows of the load's relation read off the records of its scope (none
- * without a relation), and the record each row was read off.
+ * without a relation), and `recordOf(row)`, the record a row was read
+ * off.
  */
 export type KeyRelationLoaded<LOAD extends KeyRelationLoad = KeyRelationLoad> = {
     load: LOAD,
     rows: ObjectLiteral[],
-    parentOf: (row: ObjectLiteral) => ObjectLiteral | undefined,
+    recordOf: (row: ObjectLiteral) => ObjectLiteral | undefined,
 };
 
 /**

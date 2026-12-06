@@ -246,7 +246,7 @@ describe('src/key-relation', () => {
                 for (const entity of entities) {
                     if (loaded.load.relation) {
                         entity.tags = loaded.rows
-                            .filter((row) => loaded.parentOf(row) === entity)
+                            .filter((row) => loaded.recordOf(row) === entity)
                             .map((row) => row.name);
                     } else {
                         entity.label = `<${entity.email}>`;

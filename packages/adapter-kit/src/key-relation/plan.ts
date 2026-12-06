@@ -277,7 +277,7 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
             const output = item.resolver.mount(entities, {
                 load: item.load,
                 rows,
-                parentOf: (row) => parents.get(row),
+                recordOf: (row) => parents.get(row),
             });
 
             if (isPromiseLike(output)) {

@@ -287,7 +287,7 @@ export abstract class BaseKeyRelationResolver<
 
         mountKeyValueRows(entities, loaded.load.selection, loaded.rows, this.source.mount, {
             parentOf: (record) => record,
-            parentOfRow: (row) => loaded.parentOf(row),
+            parentOfRow: (row) => loaded.recordOf(row),
             nameOfRow: (row) => row[keyColumn],
             decode: (row) => this.source.decode(row as ROW),
         });
