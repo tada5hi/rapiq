@@ -407,7 +407,7 @@ describe('custom key resolvers (typeorm)', () => {
             revision: REVISION,
             realm: user.realm_id === null ? null : { name: `realm-${user.realm_id}` },
         }));
-        const query = defineQuery({ fields: ['revision', 'realm.name'] });
+        const query = defineQuery({ fields: ['revision', 'realm.name'], sorts: ['id'] });
 
         expect(await execute('users', query, createKeyResolvers(createWeatherService()))).toEqual(expected);
 
