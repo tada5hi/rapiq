@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { filterKey } from '@rapiq/adapter-kit';
+import { filterKey, isPlanNegated, placeKeyCondition } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     CompoundPlan,
@@ -25,6 +25,7 @@ import type {
 import {
     AdapterError,
     interpretPlan,
+    isCondition,
     planCondition,
 } from '@rapiq/core';
 import type { IFiltersAdapter } from '../adapter';
@@ -282,8 +283,10 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
 
     /**
      * Hand a leaf on a key a resolver claims to that resolver: its
-     * fragment is the condition (`IKeyResolver.filter`). False for a
-     * column.
+     * fragment is the condition (`IKeyResolver.filter`), and a condition
+     * it answers is placed at the key's relation path
+     * (`placeKeyCondition()`) and rendered like the filter around it.
+     * False for a column.
      */
     protected whereKey(
         plan: NullCheckPlan | ComparePlan | OneOfPlan | MatchPlan | ModPlan | SizePlan | ElemMatchPlan,
@@ -294,7 +297,25 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             return false;
         }
 
-        const [sql, params] = filterKey(claimed.resolver, claimed.key, plan, this.adapter.keyContext(claimed.path), claimed.path);
+        const answer = filterKey(claimed.resolver, claimed.key, plan, this.adapter.keyContext(claimed.path), claimed.path);
+
+        if (isCondition(answer)) {
+            const condition = placeKeyCondition(answer, {
+                path: claimed.path,
+                name: claimed.name,
+                negated: isPlanNegated(plan),
+                isClaimed: (field) => !!this.adapter.resolveKey?.(field)?.resolver,
+            });
+            const lowered = planCondition(condition, { caseSensitive: this.options.caseSensitive });
+
+            if (lowered) {
+                interpretPlan(lowered, this);
+            }
+
+            return true;
+        }
+
+        const [sql, params] = answer;
 
         this.adapter.whereRaw(sql, ...params);
 
