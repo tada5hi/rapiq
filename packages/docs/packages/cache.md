@@ -49,7 +49,7 @@ new CacheInvalidationSubscriber({
 });
 ```
 
-`foreignKey` is the column (property or database name) on `target` that names the parent: the join column of a `@ManyToOne`, whose related entity is the parent, or a plain column such as `@Column() providerId`, which `@rapiq/adapter-typeorm` serves as well. A plain column has no relation to read the parent from, so name it with `parent` (and `parentKey` when the column holds something other than the parent's single primary column, as with the adapter's `parentKey`):
+`foreignKey` is the column (property or database name) on `target` that names the parent: the join column of a `@ManyToOne`, whose related entity is the parent, or a plain column such as `@Column() providerId`, which `@rapiq/adapter-typeorm` serves as well. A plain column has no relation to read the parent from, so name it with `parent` (and `parentKey` when the column holds something other than the parent's single primary column, as with the `reference` of the adapter's key table):
 
 ```typescript
 keyValueTables: [{ target: ProviderAttribute, foreignKey: 'providerId', parent: Provider }],

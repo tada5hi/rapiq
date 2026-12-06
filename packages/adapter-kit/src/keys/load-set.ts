@@ -6,7 +6,7 @@
  */
 
 import { AdapterError, isPromiseLike } from '@rapiq/core';
-import type { MaybeAsync, ObjectLiteral } from '@rapiq/core';
+import type { KeyLoad, MaybeAsync, ObjectLiteral } from '@rapiq/core';
 import {
     ReferenceIndex,
     readLoadKey,
@@ -15,7 +15,6 @@ import {
 } from './reference';
 import { collectPathRecords } from './path';
 import type {
-    KeyLoad,
     KeyLoadAppendedKey,
     KeyLoadMounter,
     KeyLoadPlan,

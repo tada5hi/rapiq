@@ -5,7 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueMount } from './mount';
+
+import type { KeyMount } from '@rapiq/core';
 import type { ServedKeys } from './types';
 
 /**
@@ -14,7 +15,7 @@ import type { ServedKeys } from './types';
  * flat mount lists, `<prefix>.<key>` of a prefix mount (dots kept), and
  * a prefix itself, which is served as a whole map.
  */
-export function createServedKeys(mounts: KeyValueMount[]) : ServedKeys {
+export function createServedKeys(mounts: KeyMount[]) : ServedKeys {
     return {
         has: (key) => mounts.some((mount) => typeof mount.resolve(key) !== 'undefined'),
         hasPrefix: (name) => mounts.some((mount) => mount.prefix === name),

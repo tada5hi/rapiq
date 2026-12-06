@@ -7,12 +7,13 @@
 
 import {
     AdapterError,
+    encodeReference,
     isObject,
     isPropertySet,
     toIssuePath,
 } from '@rapiq/core';
-import type { ObjectLiteral } from '@rapiq/core';
-import type { KeyLoad } from './types';
+import type { KeyLoad, ObjectLiteral } from '@rapiq/core';
+
 
 /**
  * The own value of `key` on `record`: an inherited member (`toString`,
@@ -229,53 +230,6 @@ export function assertKeyLoad(
 }
 
 /**
- * The bytes of a binary value as hex.
- */
-function toHex(value: Uint8Array) : string {
-    let output = '';
-
-    for (const byte of value) {
-        output += byte.toString(16).padStart(2, '0');
-    }
-
-    return output;
-}
-
-/**
- * The form a reference value is compared in, tagged by its type, so
- * values of different types never meet (`1` and `'1'`, `1n` and `1`, a
- * date and its ISO string, a binary and its hex string) while equal
- * dates, binaries and bigints do. `widen` lets a numeric or binary value
- * meet its string form: a key-value row's foreign key is another column
- * than the reference it points at, and a driver may hand the same id back
- * as a number on one side and a string on the other (a pg int4 primary
- * key next to an int8 foreign key). Undefined for a value of any other
- * type (an object, an array).
- */
-function encodeValue(value: unknown, widen: boolean) : string | undefined {
-    if (value instanceof Date) {
-        return `d${String(value.getTime())}`;
-    }
-
-    if (value instanceof Uint8Array) {
-        return widen ? `s${toHex(value)}` : `x${toHex(value)}`;
-    }
-
-    switch (typeof value) {
-        case 'string':
-            return `s${value}`;
-        case 'number':
-            return widen ? `s${String(value)}` : `n${String(value)}`;
-        case 'bigint':
-            return widen ? `s${String(value)}` : `i${String(value)}`;
-        case 'boolean':
-            return `b${String(value)}`;
-        default:
-            return undefined;
-    }
-}
-
-/**
  * The form the rows of a key-value source and the records they point at
  * are matched in: the compared form of a {@link ReferenceIndex}, a
  * numeric or binary value meeting its string form (a pg int8 foreign key
@@ -283,19 +237,19 @@ function encodeValue(value: unknown, widen: boolean) : string | undefined {
  * relation of rows was read off, matched by identity).
  */
 export function normalizeReference(value: unknown) : unknown {
-    const encoded = encodeValue(value, true);
+    const encoded = encodeReference(value, true);
 
     return typeof encoded === 'undefined' ? value : encoded;
 }
 
 /**
  * The form the reference column `key` of a record is compared in by a
- * {@link ReferenceIndex} (see `encodeValue`). A value that cannot be a
+ * {@link ReferenceIndex} (`encodeReference()` of `@rapiq/core`). A value that cannot be a
  * reference (an object or an array: a relation, a JSON value) is refused
  * (`featureUnsupported('key-load:reference')`).
  */
-function encodeReference(key: string, value: unknown) : string {
-    const encoded = encodeValue(value, false);
+function encodeReferenceColumn(key: string, value: unknown) : string {
+    const encoded = encodeReference(value);
 
     if (typeof encoded === 'undefined') {
         throw AdapterError.featureUnsupported(
@@ -310,14 +264,14 @@ function encodeReference(key: string, value: unknown) : string {
 
 /**
  * The columns `reference` names (`KeyLoad.reference`): one, several or
- * none.
+ * none, each once (`['id', 'id']` names the one column `id`).
  */
 export function toReferenceKeys(reference: string | string[] | undefined) : string[] {
     if (typeof reference === 'undefined') {
         return [];
     }
 
-    return typeof reference === 'string' ? [reference] : [...reference];
+    return typeof reference === 'string' ? [reference] : [...new Set(reference)];
 }
 
 /**
@@ -416,7 +370,7 @@ export class ReferenceIndex {
                 return value;
             }
 
-            id = encodeReference(this.keys[0]!, value);
+            id = encodeReferenceColumn(this.keys[0]!, value);
         } else {
             const incomplete = values.some((value) => value === null || typeof value === 'undefined');
 
@@ -424,7 +378,7 @@ export class ReferenceIndex {
                 return undefined;
             }
 
-            id = JSON.stringify(values.map((value, index) => encodeReference(this.keys[index]!, value)));
+            id = JSON.stringify(values.map((value, index) => encodeReferenceColumn(this.keys[index]!, value)));
         }
 
         if (!this.canonical.has(id)) {

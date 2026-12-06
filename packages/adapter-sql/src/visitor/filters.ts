@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { filterKey } from '@rapiq/adapter-kit';
+import { filterKey, planKeyFilters } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     CompoundPlan,
@@ -25,7 +25,6 @@ import type {
 import {
     AdapterError,
     interpretPlan,
-    planCondition,
 } from '@rapiq/core';
 import type { IFiltersAdapter } from '../adapter';
 import { LIKE_ESCAPE_CHARACTER, escapeLikePattern } from '../helpers';
@@ -72,7 +71,13 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
     }
 
     protected run(expr: ICondition) : IFiltersAdapter {
-        const plan = planCondition(expr, { caseSensitive: this.options.caseSensitive });
+        const { adapter } = this;
+        const plan = planKeyFilters(expr, {
+            caseSensitive: this.options.caseSensitive,
+            ...(adapter.resolveKey && adapter.keyContext ? { resolve: (name: string) => adapter.resolveKey!(name) } : {}),
+            context: (path) => (adapter.keyContext ? adapter.keyContext(path) : undefined),
+            ...(adapter.isToManyPath ? { isToMany: (path: string) => adapter.isToManyPath!(path) } : {}),
+        });
 
         if (!plan) {
             return this.adapter;
@@ -282,8 +287,11 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
 
     /**
      * Hand a leaf on a key a resolver claims to that resolver: its
-     * fragment is the condition (`IKeyResolver.filter`). False for a
-     * column.
+     * fragment (`IKeyResolver.filter`), a statement and its parameters,
+     * is the condition; a condition it answers was planned in its place
+     * before (`planKeyFilters()`). An answer that is no fragment is
+     * refused (`featureUnsupported('filters:key-resolver-fragment')`).
+     * False for a column.
      */
     protected whereKey(
         plan: NullCheckPlan | ComparePlan | OneOfPlan | MatchPlan | ModPlan | SizePlan | ElemMatchPlan,
@@ -294,7 +302,14 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             return false;
         }
 
-        const [sql, params] = filterKey(claimed.resolver, claimed.key, plan, this.adapter.keyContext(claimed.path), claimed.path);
+        const [sql, params] = filterKey(
+            claimed.resolver,
+            claimed.key!,
+            plan,
+            this.adapter.keyContext(claimed.path),
+            claimed.path,
+            (input) => Array.isArray(input) && typeof input[0] === 'string' && Array.isArray(input[1]),
+        );
 
         this.adapter.whereRaw(sql, ...params);
 

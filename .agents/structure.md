@@ -16,7 +16,7 @@ npm-workspaces monorepo (`packages/*`, `examples/*`) orchestrated by Nx. Every p
 | [@rapiq/adapter-prisma](../packages/adapter-prisma)                       | Library  | Adapter serializing a parsed `Query` into a Prisma `findMany` args object (pure value, no prisma dependency) |
 | [@rapiq/adapter-drizzle](../packages/adapter-drizzle)                     | Library  | Adapter serializing a parsed `Query` into a drizzle relational-queries v2 `findMany` config (pure value, no drizzle dependency) |
 | [@rapiq/adapter-memory](../packages/adapter-memory)                       | Library  | Evaluates a parsed `Query` against in-memory objects/arrays: visitors compile the AST into plain functions (predicate/comparator/projector/slicer) |
-| [@rapiq/adapter-kit](../packages/adapter-kit)                             | Library  | Shared code for adapter authors used by two or more adapters, no backend imports; applications never import it. `src/keys/`: generic key loads (`KeyResolverRegistry`, the `KeyLoad`/`KeyLoaded` shape, `KeyLoadSet`, references, scope walk); `src/key-value/`: the row-shaped half of a key-value `IKeyResolver` (sources, flat/prefix mounts, load selection, filter leaf planning, mount, overlap checks, served keys of a schema check, `BaseKeyValueResolver`); `src/key-relation/`: resolvers over a relation of rows nested in the records (prisma, drizzle): `BaseKeyRelationResolver`, the load planner and the `hydrate` step |
+| [@rapiq/adapter-kit](../packages/adapter-kit)                             | Library  | Shared code for adapter authors used by two or more adapters, no backend imports; applications never import it. `src/keys/`: generic key loads (`KeyResolverRegistry` by schema name with `forRead()`, the `KeyLoad`/`KeyLoaded` shape, `KeyLoadSet`, references, relation path walk, the resolvers of a path merged from its schema object, the adapter's map and the read's, `planKeyFilters`: the filter pre-pass replacing each claimed leaf a resolver answers with a condition); `src/key-value/`: the row-shaped half of a key-value `IKeyResolver` (sources, filter leaf planning, mount of rows, served keys of a schema check, `BaseKeyValueResolver`); `src/key-relation/`: resolvers over a relation of rows nested in the records (prisma, drizzle): `BaseKeyRelationResolver`, the load planner and the `hydrate` step |
 | [@rapiq/cache](../packages/cache)                         | Library  | Tag-invalidated result cache: `TaggedCache` over an `ICacheDriver` (tag versions on one logical clock), `MemoryCacheDriver`, query tag derivation (`collectQueryTags`, `isCacheable`, `rememberQuery`), the TypeORM write side (`CacheInvalidationSubscriber`, behind the `@rapiq/cache/typeorm` subpath; `typeorm` as an optional type-only peer), the shared driver contract suite |
 | [@rapiq/cache-redis](../packages/cache-redis)             | Library  | Redis `ICacheDriver` for `@rapiq/cache` over `ioredis`: `RedisCacheDriver`, the write/read/invalidate steps as three Lua scripts registered through `defineCommand`; an entry is a hash (`clock`, `tags`, `value` as JSON) so the read script decodes the tag list and never the value; keys `<prefix>:e:`, `<prefix>:t:`, `<prefix>:c`; the spec suite is `describe.runIf`-gated on a live Redis at `REDIS_URL` (db 15) and runs its files sequentially, since they share that database |
 | [@rapiq/docs](../packages/docs)                           | Docs app | VitePress documentation site (rapiq.dev); private, not published    |
@@ -80,8 +80,8 @@ packages/core/src/
 │   └── module.ts         # Query, IQueryVisitor (queries are built via defineQuery or parsed)
 ├── build/                # typed build layer: defineQuery + per-parameter define* factories
 │   └── parameter/        # Build*Input types + defineFields/defineFilters/… (schema-free, direct-to-AST)
-├── key-resolver/         # the key resolver seam: ScopedKey, IKeyResolver (has/filter/load/mount), resolveKey (longest relation path first), assertKeyUsage
-├── schema/               # Schema, defineSchema(), per-parameter sub-schemas
+├── key-resolver/         # the key resolver seam: SchemaKey, IKeyResolver (keyMount/has/condition/filter/planLoads/mount), KeyLoad/KeyLoaded/PortableKeyResolver, defineKeyResolvers (registration by schema name), resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage; portable.ts: computedKey/remoteKey (plain portable resolvers); mount.ts: flat/prefix mounts, isKeyMap, selectKeyRead, assertKeyMountOverlap, encodeReference; schema.ts: the parse stamp, querySchemaLookup, querySchemaObjectLookup
+├── schema/               # Schema, defineSchema() (incl. the portable `keyResolvers` of its records), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
 │   ├── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution, wildcard keys)
@@ -104,26 +104,26 @@ Backend/codec packages:
 
 ```
 packages/adapter-sql/src/
-├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; keys/ holds the generic seam types (SqlKeyContext, SqlKeyLoad, SqlKeyResolver, SqlLoadStatement; the resolver and load sets come from @rapiq/adapter-kit); key-value/ is keyTableResolver() (BaseKeyTableResolver: correlated EXISTS per filter leaf, load statements, the `validate` overlap hook and `isKeyTableResolver` brand; KeyTableResolver: table name + paths)
+├── adapter/              # Adapter + per-parameter sub-adapters (accumulate SQL fragments); grouped/ builds executeGrouped clauses + row normalization; keys/ holds the generic seam types (SqlKeyContext, SqlKeyLoad, SqlKeyResolver, SqlLoadStatement; the resolver and load sets come from @rapiq/adapter-kit); key-value/ is keyTableResolver() (BaseKeyTableResolver: correlated EXISTS per filter leaf, load statements, the `validate` overlap hook and `isKeyTableResolver` brand; KeyTableResolver: table name)
 ├── dialect/              # pg, mysql, sqlite, mssql, oracle DialectOptions presets; bucket.ts holds the mysql/sqlite bucket formats
 ├── visitor/              # QueryVisitor walking the AST into the adapter
 └── helpers/
 
 packages/adapter-typeorm/src/
-├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; metadata.ts walks relation paths and refuses keys below a map column (`*:map-key`); keys/ holds the generic seam types (TypeormKeyContext, TypeormKeyLoad, TypeormKeyResolver); key-value/ is keyTableResolver() over an entity target (owner inference incl. inheritance, required `parent` otherwise, column mapping, row conditions, hydrate loads, the `validate` construction checks)
+├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; metadata.ts walks relation paths and refuses keys below a map column (`*:map-key`); keys/ holds the generic seam types (TypeormKeyContext, TypeormKeyLoad, TypeormKeyResolver); key-value/ is keyTableResolver() over an entity target (reference from the entity's primary column, the `key-value:schema` check of the entity at a key's path incl. inheritance, column mapping, row conditions, hydrate loads, the `validate` construction checks)
 └── schema/               # defineSchemaWithEntity, assertSchemaMatchesEntity (incl. keyResolvers, wildcard entries)
 
 packages/adapter-prisma/src/
 ├── adapter/              # PrismaAdapter + per-parameter sub-adapters building the args object
 ├── keys/                 # seam glue: PrismaKeyContext/Load/Resolver types, isRelationSelected (a `base` selecting a relation of rows is refused); planner and hydrate come from the kit
-├── key-value/            # keyRelationResolver({ owner, relation }): the kit's BaseKeyRelationResolver with prisma's render hooks (some/none)
+├── key-value/            # keyRelationResolver({ relation }): the kit's BaseKeyRelationResolver with prisma's render hooks (some/none)
 ├── metadata/             # IMetadata + Metadata/defineMetadata over a prisma datamodel (DMMF-shaped); getModel/hasField, required with key resolvers
 └── provider/             # per-connector capability presets (mode: 'insensitive' support)
 
 packages/adapter-drizzle/src/
 ├── adapter/              # DrizzleAdapter + pure renderers (where/fields/sort/merge) for the RQBv2 findMany config
 ├── keys/                 # seam glue mirroring adapter-prisma's (DrizzleKey* types, isRelationSelected over `with`)
-├── key-value/            # keyRelationResolver({ owner, relation }): the kit's BaseKeyRelationResolver with drizzle's render hooks (NOT)
+├── key-value/            # keyRelationResolver({ relation }): the kit's BaseKeyRelationResolver with drizzle's render hooks (NOT)
 ├── metadata/             # IMetadata + defineMetadata over a hand-written drizzle-vocabulary datamodel; getTable/hasField, required with key resolvers
 └── provider/             # per-dialect capability presets (ilike availability, LIKE escape)
 
@@ -133,13 +133,13 @@ packages/adapter-memory/src/
 ├── grouped/              # compileGroupedQuery/applyGroupedQuery (group, aggregate, UTC bucket truncation): the grouped parity oracle
 ├── helpers/              # value semantics (normalize/equal/compare/resolve)
 ├── keys/                 # seam glue: MemoryKey* types, createKeyResolverRegistry (per-apply evaluate/memo), planKeyLoads, createKeyMounter (loads mounted onto copies of the page)
-├── key-value/            # keyRowsResolver(): (name, value) rows held in memory, existence predicates per scope record
+├── key-value/            # keyRowsResolver(): (name, value) rows held in memory, existence predicates per record of the key
 └── module.ts             # QueryVisitor + compileQuery/applyQuery/compile* helpers
 
 packages/adapter-kit/src/
-├── keys/                 # resolver-registry.ts (KeyResolverRegistry), load-set.ts (KeyLoadSet: references, merge through each load's resolver, appended-key strip, hydrate loop), reference.ts (reference reads, appended-key strip and restore, assertKeyLoad, normalizeReference), scope.ts, types.ts (KeyLoad, KeyLoaded, KeyLoadPlan)
+├── keys/                 # resolver-registry.ts (KeyResolverRegistry), load-set.ts (KeyLoadSet: references, merge through each load's resolver, appended-key strip, hydrate loop), reference.ts (reference reads, appended-key strip and restore, assertKeyLoad, normalizeReference), path.ts (records of a relation path), filter.ts (planKeyFilters, filterKey), types.ts (KeyLoadPlan, KeyResolverReadInput, KeyFilterOptions; KeyLoad and KeyLoaded come from @rapiq/core)
 ├── key-relation/         # resolver.ts (BaseKeyRelationResolver, isKeyRelationResolver brand), plan.ts (planKeyRelationLoads, createKeyRelationHydrator: one mount per record)
-└── key-value/            # mount/ (flatKeyValueMount, prefixKeyValueMount), source.ts (defineKeyValueSource defaults, key grammar), select.ts (selectKeyValueReads: loads narrow by positive names only), leaf.ts (planKeyValueLeaf, renderKeyValueLeaf), apply.ts (mount rows: exact names, exclusions subtracted), overlap.ts, served.ts (createServedKeys), resolver.ts (BaseKeyValueResolver)
+└── key-value/            # source.ts (defineKeyValueSource defaults, key grammar; the mounts and the selection come from @rapiq/core), leaf.ts (planKeyValueLeaf, renderKeyValueLeaf), apply.ts (mount rows: exact names, exclusions subtracted), served.ts (createServedKeys), resolver.ts (BaseKeyValueResolver)
 
 packages/cache/src/
 ├── tag.ts                # the tag vocabulary: buildCollectionTag / buildRecordTag / buildScopedTag (shared by readers and writers)
@@ -195,5 +195,5 @@ The one deviation is `@rapiq/cache`, which adds a second entry, `@rapiq/cache/ty
 - **Turning the AST into URL transport format** → `@rapiq/codec-url` (expression-default encode; deprecated explicit simple encode)
 - **Turning the AST into backend queries** → `@rapiq/adapter-sql`, `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma`, `@rapiq/adapter-drizzle`
 - **Evaluating the AST against in-memory data** → `@rapiq/adapter-memory` (predicates/comparators/projectors compiled from the AST)
-- **Serving keys that are no columns** → the `IKeyResolver` seam in `@rapiq/core`, the shared key-value rules in `@rapiq/adapter-kit`, a factory per adapter
+- **Serving keys that are no columns** → the `IKeyResolver` seam, the portable resolvers (`computedKey`, `remoteKey`, declared on a schema or in an adapter's map) and the mounts they share in `@rapiq/core`, the registry, the filter pre-pass and the key-value rules in `@rapiq/adapter-kit`, a storage factory per adapter
 - **Caching a result and knowing when it went stale** → `@rapiq/cache` (tags derived from the AST + schema, versioned by a driver), `@rapiq/cache-redis` (the shared-store driver)

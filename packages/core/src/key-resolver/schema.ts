@@ -31,10 +31,8 @@ export function stampQuerySchema(query: IQuery, stamp: QuerySchemaStamp) : void 
 }
 
 /**
- * The schema a query was parsed against, undefined for a query built by
- * hand or parsed without a schema.
- *
- * @internal
+ * The schema a query was parsed against and the parser's registry,
+ * undefined for a query built by hand or parsed without a schema.
  */
 export function readQuerySchemaStamp(query: IQuery) : QuerySchemaStamp | undefined {
     return (query as unknown as Record<symbol, QuerySchemaStamp | undefined>)[QUERY_SCHEMA];
@@ -63,6 +61,41 @@ export function querySchemaLookup(
     query: IQuery | undefined,
     fallback: { schema?: string, registry?: SchemaRegistry } = {},
 ) : ((path: string) => string | undefined) | undefined {
+    const resolved = resolveQuerySchema(query, fallback);
+
+    if (!resolved) {
+        return undefined;
+    }
+
+    return (path) => (path.length === 0 ? resolved.name : resolved.at(path)?.name);
+}
+
+/**
+ * The schema object of the records each relation path of a query
+ * reaches (`''` for the root), undefined for records without one: the
+ * same walk as {@link querySchemaLookup}. The root is the schema object
+ * the query was parsed against (also one without a name), else the
+ * schema of `fallback.schema` in `fallback.registry`; a related schema
+ * resolves through the registry. An adapter reads the key resolvers
+ * declared on it (`defineSchema({ keyResolvers })`).
+ */
+export function querySchemaObjectLookup(
+    query: IQuery | undefined,
+    fallback: { schema?: string, registry?: SchemaRegistry } = {},
+) : ((path: string) => Schema<any> | undefined) | undefined {
+    const resolved = resolveQuerySchema(query, fallback);
+
+    return resolved ? (path) => resolved.at(path) : undefined;
+}
+
+/**
+ * The name of a query's root schema and the schema object at a relation
+ * path, undefined without any schema information.
+ */
+function resolveQuerySchema(
+    query: IQuery | undefined,
+    fallback: { schema?: string, registry?: SchemaRegistry },
+) : { name: string | undefined, at: (path: string) => Schema<any> | undefined } | undefined {
     const stamp = query ? readQuerySchemaStamp(query) : undefined;
 
     if (!stamp && !fallback.schema) {
@@ -79,21 +112,24 @@ export function querySchemaLookup(
         root = registry.get(name);
     }
 
-    return (path) => {
-        if (path.length === 0) {
-            return name;
-        }
+    return {
+        name,
+        at: (path) => {
+            let schema = root;
 
-        let schema = root;
-
-        for (const segment of toIssuePath(path)) {
-            if (!schema || !registry) {
-                return undefined;
+            if (path.length === 0) {
+                return schema;
             }
 
-            schema = registry.get(schema.mapSchema(segment));
-        }
+            for (const segment of toIssuePath(path)) {
+                if (!schema || !registry) {
+                    return undefined;
+                }
 
-        return schema ? schema.name : undefined;
+                schema = registry.get(schema.mapSchema(segment));
+            }
+
+            return schema;
+        },
     };
 }

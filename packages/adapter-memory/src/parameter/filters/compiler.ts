@@ -78,7 +78,8 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
 
     /**
      * @param keyResolverRegistry the key resolvers: a leaf on a key one of them claims
-     * is that resolver's to evaluate.
+     * is that resolver's to evaluate (a condition it answers was planned
+     * in its place before, `planKeyFilters()`).
      */
     constructor(keyResolverRegistry?: KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>) {
         this.paths = new Set();
@@ -250,6 +251,10 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
         this.bindingPrefix = `${oldBindingPrefix}${plan.field}${BINDING_SCOPE_SEPARATOR}${this.scopeSequence}.`;
         this.fieldPrefix = `${oldFieldPrefix}${plan.field}.`;
 
+        // the element binding exists even for an interior reading no
+        // field (a constant a key resolver's condition settled to).
+        this.registerPath(this.bindingPrefix.slice(0, -1));
+
         try {
             return interpretPlan(plan.condition, this);
         } finally {
@@ -264,8 +269,10 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
      * Hand a leaf on a key a resolver claims to that resolver: its
      * fragment, a predicate over the record the key belongs to (the root
      * record, or the element bound to the relation path), is the
-     * condition (`IKeyResolver.filter`). Undefined for a property path.
-     * A claimed key inside an `elemMatch` interior is refused
+     * condition (`IKeyResolver.filter`); an answer that is no function is
+     * refused (`featureUnsupported('filters:key-resolver-fragment')`).
+     * Undefined for a property path. A claimed key inside an `elemMatch`
+     * interior is refused
      * (`featureUnsupported('filters:key-resolver-elem-match')`, traced at
      * the key): the interior binds every leaf to one element, which a
      * fragment per leaf cannot express.
@@ -289,7 +296,14 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
         }
 
         const { path } = resolved;
-        const fragment = filterKey(resolved.resolver, resolved.key, plan, this.keyResolverRegistry.context(path), path);
+        const fragment = filterKey(
+            resolved.resolver,
+            resolved.key,
+            plan,
+            this.keyResolverRegistry.context(path),
+            path,
+            (input) => typeof input === 'function',
+        );
 
         if (path.length === 0) {
             return (_ctx, root) => fragment(root);

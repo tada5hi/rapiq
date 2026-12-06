@@ -57,7 +57,7 @@ const config = { relations: { joinAndSelect: true } };
 new TypeormAdapter({ ...config, queryBuilder }).execute(query);
 ```
 
-By default each call clears the adapter's own accumulated state. The bound `queryBuilder`, however, is mutated in place (joins and the selected projection are not rolled back), so build a fresh adapter (with a fresh builder) per query rather than re-running one onto an already-applied builder. `execute` takes two per-call options as its second argument: `{ clear: false }` accumulates several queries' conditions onto the same builder, and `{ caseSensitive }` opts fields out of [case folding](#case-folding-column-types):
+By default each call clears the adapter's own accumulated state. The bound `queryBuilder`, however, is mutated in place (joins and the selected projection are not rolled back), so build a fresh adapter (with a fresh builder) per query rather than re-running one onto an already-applied builder. `execute` takes two per-call options as its second argument: `{ clear: false }` accumulates several queries' conditions onto the same builder, and `{ caseSensitive }` opts fields out of [case folding](#case-folding-column-types). A `{ clear: false }` read continues the previous one with its [key resolvers](/guide/key-resolvers#where-the-schema-of-a-path-comes-from) and its schema, which neither the schema its query carries nor the adapter's `schema` option replaces; with key resolvers present, one whose query was parsed against another root schema is refused (`featureUnsupported('key-resolver:continuation')`):
 
 ```typescript
 adapter.execute(query, { clear: false });
@@ -169,28 +169,31 @@ Dotted field paths resolve against the entity metadata segment by segment: only 
 
 ## Key resolvers {#key-value-table-fields}
 
-Some entities keep part of their properties in a side table of `(name, value)` rows: a user's `locale` stored as a row of a `user_settings` table, or operator-defined `attributes` stored as rows of `user_attributes`. A [key resolver](/guide/key-resolvers) serves those keys as ordinary keys of the parent's schema, so a client can select and filter them like columns: flat names listed in the schema (`locale`), or every key below a [wildcard](/guide/schemas#wildcards) entry (`'attributes.*'`). `keyTableResolver()` describes the side table once; hand the resolvers to the adapter:
+Some entities keep part of their properties in a side table of `(name, value)` rows: a user's `locale` stored as a row of a `user_settings` table, or operator-defined `attributes` stored as rows of `user_attributes`. A [key resolver](/guide/key-resolvers) serves those keys as ordinary keys of the parent's schema, so a client can select and filter them like columns: flat names listed in the schema (`locale`), or every key below a [wildcard](/guide/schemas#wildcards) entry (`'attributes.*'`). `keyTableResolver()` describes the side table once; register it under the schema of the entities its rows hang off and hand the map to the adapter:
 
 ```typescript
-import { eq } from '@rapiq/core';
+import { defineKeyResolvers, eq } from '@rapiq/core';
 import { TypeormAdapter, keyTableResolver } from '@rapiq/adapter-typeorm';
 
-const keyResolvers = [
-    keyTableResolver({
-        target: UserSetting,              // entity of the side table
-        foreignKey: 'userId',             // column property naming the parent
-        keys: ['locale', 'colorMode'],    // flat names
-        condition: eq('kind', 'ui'),      // condition every row satisfies
-    }),
-    keyTableResolver({
-        target: UserAttribute,
-        foreignKey: 'userId',
-        prefix: 'attributes',             // every key below attributes.*
-    }),
-];
+const keyResolvers = defineKeyResolvers({
+    user: [
+        keyTableResolver({
+            target: UserSetting,              // entity of the side table
+            foreignKey: 'userId',             // column property naming the user
+            keys: ['locale', 'colorMode'],    // flat names
+            condition: eq('kind', 'ui'),      // condition every row satisfies
+        }),
+        keyTableResolver({
+            target: UserAttribute,
+            foreignKey: 'userId',
+            prefix: 'attributes',             // every key below attributes.*
+        }),
+    ],
+});
 
 const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
 
+// a parsed query carries its schema; one built by hand needs `schema` (and `registry`)
 const adapter = new TypeormAdapter({ queryBuilder, keyResolvers });
 
 // loads and mounts the served keys of the page
@@ -203,20 +206,19 @@ After an `execute()` of your own, `hydrate(entities)` of its output does the loa
 |---|---|
 | `target` | The entity of the side table. |
 | `keys` / `prefix` | Exactly one: the flat names served (a requested name without a row mounts `null`; each one undotted free-form key), or the wildcard prefix whose keys are served as a map (`attributes: { department: 'sales' }`, dots kept in a key: `attributes.app.theme` is the key `app.theme`; a key without a row is absent, a parent without rows gets `{}`). Anything else is refused when the resolver is created (`key-value:key`, `key-value:prefix`). |
-| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the parent, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. A `keyColumn` naming a relation is refused with `featureUnsupported('key-value:relation-key-column')` for the same reason, and a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` with `featureUnsupported('key-value:embedded-column')`. |
-| `parent` | The entity owning the rows. Required when `target` has no many-to-one relation whose join column is `foreignKey`: the adapter refuses a resolver without an owner when it is constructed (`featureUnsupported('key-value:owner')`, naming the target). |
-| `parentKey` | Property of the owner the foreign key refers to. Defaults to the owner's single primary column. |
+| `foreignKey`, `keyColumn`, `valueColumn` | Property names of `target`: the column naming the record a row hangs off, the stored name (default `name`) and the stored value (default `value`). `foreignKey` must be a column property: a relation (a `@ManyToOne` without its own foreign key `@Column`) is refused with `featureUnsupported('key-value:relation-foreign-key')`, since the loads read the foreign key off each row. A `keyColumn` naming a relation is refused with `featureUnsupported('key-value:relation-key-column')` for the same reason, and a dotted (embedded) `foreignKey`, `keyColumn` or `valueColumn` with `featureUnsupported('key-value:embedded-column')`. |
+| `reference` | Property of the records the foreign key refers to. Defaults to the single primary column of their entity (a composite primary key needs it: `key-value:composite-key`). |
 | `condition` | A rapiq condition every row of the table satisfies (`eq('kind', 'internal')`, `and(...)`, `inArray(...)`, `eq('deletedAt', null)`, ...), its fields property names of `target`. Rows outside it are invisible to rapiq. It renders through the same plan rules as a filter and always compares case-sensitively, whatever the execute's `caseSensitive`, so the side table's `(kind, name, fk)` key can serve the correlation; an `encode` result's `condition` does too. Only the comparison of the served value follows the [case policy](#case-folding-column-types). |
 | `decode` | Turns a stored row into the value mounted on the entity; default the value column. The row carries the target's selected columns plus `foreignKey`, `keyColumn`, `valueColumn` and the fields of `condition`, even when one of those is declared `select: false`. |
 | `encode` | Turns a filter operand into the stored `value` (and an optional `condition` on the row for that operand, e.g. `eq('valueType', 'boolean')`, which qualifies that filter operand only and never restricts a load, unlike the resolver's `condition`); returning `undefined` refuses the operand (`keyValueInvalid`). Default: a string as it is, a finite number, a bigint or a boolean as its string form. A parser coerces a numeric-looking value (`filter[locale]=12345` arrives as the number `12345`), so compare the operand's text rather than refusing every non-string. |
 
-The rows are served on every entity of their **owner** a query reaches: the root (`locale`) and each joined relation path whose entity is the owner or inherits from it (single-table inheritance), keyed `<relation path>.<name>` there (`user.locale` on a `user_role` root). The owner is `parent`, else the target of the many-to-one relation of `target` joined on `foreignKey`; a resolver resolving neither is refused, since it would claim its keys on every root. Every resolver has an owner, and one whose owner a query never reaches is ignored, so one global list serves every adapter. A name the owner stores itself as a column or relation, a prefix named like one (it would take over the keys of that relation: `realm.name` would read as the key `name`), or a name two resolvers of one owner serve, is a configuration fault refused when the adapter is constructed with `featureUnsupported('key-value:overlap')`. The one exception is a prefix named like the owner's relation to the resolver's own target (`User.attributes` holding the `UserAttribute` rows of `prefix: 'attributes'`): the prefix reads those rows as a map, and the relation is no longer joined.
+The rows are served on every entity of the schema the resolver is registered under a query reaches: the root (`locale`) and each joined relation path whose entity has that schema, keyed `<relation path>.<name>` there (`user.locale` on a `user_role` root). An entity of single-table inheritance has a schema of its own: register the resolver under each schema whose entities it serves (`{ person: [settings], lead: [settings] }`). A target whose many-to-one relation joins on `foreignKey` names the entity of its rows: the entity at a key's path must be that entity, or inherit from it, else the key is refused when it is read (`featureUnsupported('key-value:schema')`, a registration under the wrong schema). A name two key tables of one schema serve is refused when the adapter is constructed with `featureUnsupported('key-value:overlap')`. A name the entity stores itself as a column or relation, or a prefix named like one (it would take over the keys of that relation: `realm.name` would read as the key `name`), is refused when the key is read, or when the entities are read without a fieldset, with `featureUnsupported('key-resolver:overlap')`. The one exception is a prefix named like the entity's relation to the resolver's own target (`User.attributes` holding the `UserAttribute` rows of `prefix: 'attributes'`): the prefix reads those rows as a map, and the relation is no longer joined.
 
 ### Selecting
 
-A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per resolver and scope** for the whole page (`foreignKey IN (ids)`, every id of the page bound in one list, so keep pages bounded with `pagination.maxLimit`: Oracle caps an `IN` list at 1000 items and mssql a statement at 2100 parameters) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction.
+A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per resolver and relation path** for the whole page (`foreignKey IN (ids)`, every id of the page bound in one list, so keep pages bounded with `pagination.maxLimit`: Oracle caps an `IN` list at 1000 items and mssql a statement at 2100 parameters) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction.
 
-- A scope (the root, or an included relation) read without a fieldset loads every name of `keys`.
+- Entities (the root, or an included relation) read without a fieldset load every name of `keys`.
 - A fieldset loads only the names it requests; a fieldset of columns only loads none. A served name of a relation (`user.locale`) loads for that relation even without an include; a relation joined only for a filter loads nothing.
 - A relation hydrated key-only (`relations.hydrationMode: 'key'`) is never read whole: it loads the names the fieldset requests (`fields=user.locale`), like a narrowed relation, and nothing for an include without a fieldset.
 - Exclusions subtract from the keys a read returns.
@@ -236,7 +238,7 @@ A request without a `fields` parameter selects the schema's `fields.default`, or
 
 ### Custom resolvers
 
-A [custom resolver](/guide/key-resolvers#writing-a-custom-resolver) implements `TypeormKeyResolver` (with `TypeormKeyContext`, `TypeormKeyLoad` and `TypeormKeyLoaded`; the fragment is `SqlKeyFragment` of `@rapiq/adapter-sql`): a load reads its rows with `fetch(referenceIds)` for the references of its entities (a query, a remote service; the rows or a Promise of them, never called without references) or reads none, and names the columns its mount reads in `requires`, which a narrowed select gains like a reference and loses again after each mount. `hydrate` runs the loads one after the other, each reading for the references its scope carries once the earlier loads mounted. When the fieldset narrows a scope to keys whose loads select no column of it, the select gains the primary key of its entity (also joining a relation named only by such a key), dropped after the loads. A resolver without `filter` serves keys no filter reads (`filters:key-resolver`, a 400). A resolver without a `validate` hook claiming a column or relation of the entity its scope reaches is refused when the key is read (`key-resolver:overlap`); `keyTableResolver()` checks its names itself.
+The [portable resolvers](/guide/key-resolvers#portable-resolvers) (`computedKey()`, `remoteKey()`) register next to the key tables, or on the schema itself (`defineSchema({ keyResolvers })`, passed through by `defineSchemaWithEntity()`); a remote key reads by `id` unless it names a `reference` (an entity with another primary key names it). The condition a key answers may not cross a one-to-many or many-to-many relation (`filters:key-resolver-condition`). A [custom resolver](/guide/key-resolvers#the-low-level-seam) implements `TypeormKeyResolver` (with `TypeormKeyContext`, `TypeormKeyLoad` and `TypeormKeyLoaded`; the fragment is `SqlKeyFragment` of `@rapiq/adapter-sql`; `condition` answers a condition on the key's entity instead): a load reads its rows with `fetch(referenceIds)` for the references of its entities (a query, a remote service; the rows or a Promise of them, never called without references) or reads none, and names the columns its mount reads in `requires`, which a narrowed select gains like a reference and loses again after each mount. `hydrate` runs the loads one after the other, each reading for the references its entities carry once the earlier loads mounted. When the fieldset narrows a level to keys whose loads select no column of it, the select gains the primary key of its entity (also joining a relation named only by such a key), dropped after the loads. A resolver with neither `condition` nor `filter` serves keys no filter reads (`filters:key-resolver`, a 400). A resolver claiming a column or relation of the entity of its records is refused when the key is read (`key-resolver:overlap`).
 
 ### Filtering
 
@@ -354,7 +356,7 @@ Schemas produced by `defineSchemaWithEntity` don't need this: their structure co
 
 ### Served keys {#key-value-tables}
 
-A schema that exposes served names lists them in `allowed` (or a wildcard entry such as `'attributes.*'`), and none of them is a column. Pass the same resolvers so they are accepted as keys and checked against the entity:
+A schema that exposes served names lists them in `allowed` (or a wildcard entry such as `'attributes.*'`), and none of them is a column. Pass the same map so the keys registered under the schema's name are accepted and checked against the entity:
 
 ```typescript
 assertSchemaMatchesEntity(userSchema, User, dataSource, {
@@ -362,7 +364,7 @@ assertSchemaMatchesEntity(userSchema, User, dataSource, {
 });
 ```
 
-Only the key table resolvers the entity owns (or inherits from its parent entity) are considered, so one global list serves every schema; other resolvers are not inspected, and one without a resolvable owner throws `featureUnsupported('key-value:owner')` as in the adapter. Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A wildcard entry must name a map column of the entity (`json`, `jsonb`, `simple-json` or `hstore`; `'id.*'` over a numeric `id` is reported) or the `prefix` of a resolver, and a `prefix` the schema admits by no wildcard entry, or that names a column of the entity (the map would replace it), is reported as `<TargetName>.mount:<prefix>`. A problem with a resolver is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<parentKey>` for the parent key (`<EntityName>.parentKey` when it sits inside an embedded, which the adapter refuses). A served name is a single segment: a `keys` entry containing a dot is refused when the resolver is created.
+Only the resolvers the schema declares and those registered under its name are considered, the names each serves (`keyMount`) and the entity checks of a key table; other resolvers are not inspected. Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A wildcard entry must name a map column of the entity (`json`, `jsonb`, `simple-json` or `hstore`; `'id.*'` over a numeric `id` is reported) or the `prefix` of a resolver, and a `prefix` the schema admits by no wildcard entry, or that names a column of the entity (the map would replace it), is reported as `<TargetName>.mount:<prefix>`. A problem with a resolver is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<reference>` for the reference (`<EntityName>.reference` when it sits inside an embedded, which the adapter refuses). A served name is a single segment: a `keys` entry containing a dot is refused when the resolver is created.
 
 A served prefix is no relation: `relations.allowed` and `relations.default` entries must be entity relations. Keys of a prefix in `sorts` or `indexes` are mismatches.
 

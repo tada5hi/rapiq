@@ -9,21 +9,22 @@ import type {
     ConditionPlan,
     IKeyResolver,
     KeyLoadRequest,
+    KeyLoaded,
+    KeyMount,
+    KeySelection,
     MaybeAsync,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import type { KeyLoaded } from '../keys';
+import { isKeyMountName, selectKeyRead } from '@rapiq/core';
 import { mountKeyValueRows } from './apply';
-import { isKeyValueMountName } from './mount/module';
-import { selectKeyValueRead } from './select';
-import type { KeyValueLoad, KeyValueSelection, KeyValueSource } from './types';
+import type { KeyValueLoad, KeyValueSource } from './types';
 
 /**
  * The backend-independent half of a key resolver serving the rows of a
  * key-value source: which keys it claims (the names of its mount, on the
  * records of the schema it is registered under), which load the records
- * at a relation path need (`selectKeyValueRead()`) and how the rows of a
+ * at a relation path need (`selectKeyRead()`) and how the rows of a
  * load mount onto them. A backend adds the filter fragment, the load in
  * its own form (a `KeyValueLoad`) and the reference a row points at.
  */
@@ -35,6 +36,13 @@ export abstract class BaseKeyValueResolver<
 > implements IKeyResolver<CONTEXT, FRAGMENT, LOAD[], KeyLoaded<LOAD>> {
     readonly source: KeyValueSource<ROW>;
 
+    /**
+     * The names the source serves (`IKeyResolver.keyMount`).
+     */
+    get keyMount() : KeyMount {
+        return this.source.mount;
+    }
+
     protected constructor(source: KeyValueSource<ROW>) {
         this.source = source;
     }
@@ -45,7 +53,7 @@ export abstract class BaseKeyValueResolver<
      * The load of a selection, in the backend's form, for the records
      * the context's path reaches.
      */
-    protected abstract buildLoad(selection: KeyValueSelection, context: CONTEXT): LOAD;
+    protected abstract buildLoad(selection: KeySelection, context: CONTEXT): LOAD;
 
     /**
      * The reference a row points at (its foreign key).
@@ -53,11 +61,11 @@ export abstract class BaseKeyValueResolver<
     protected abstract referenceOfRow(row: ObjectLiteral): unknown;
 
     has(key: SchemaKey) : boolean {
-        return isKeyValueMountName(this.source.mount, key.name);
+        return isKeyMountName(this.source.mount, key.name);
     }
 
     planLoads(request: KeyLoadRequest, context: CONTEXT) : LOAD[] {
-        const selection = selectKeyValueRead(this.source.mount, request);
+        const selection = selectKeyRead(this.source.mount, request);
 
         return selection ? [this.buildLoad(selection, context)] : [];
     }

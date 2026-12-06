@@ -8,11 +8,13 @@
 import type {
     ICondition,
     IKeyResolver,
+    KeyLoad,
+    KeyLoaded,
+    KeySelection,
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
-import type { KeyLoad, KeyLoaded } from '../keys';
-import type { KeyValueSelection, KeyValueSourceOptions } from '../key-value';
+import type { KeyValueSourceOptions } from '../key-value';
 
 /**
  * One load of a record read of a backend nesting relations in the
@@ -138,5 +140,5 @@ export type KeyRelationSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> 
 export type KeyValueRelationLoad = KeyRelationLoad & {
     relation: string,
     args: ObjectLiteral | true,
-    selection: KeyValueSelection,
+    selection: KeySelection,
 };

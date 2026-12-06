@@ -80,6 +80,17 @@ export interface IFiltersAdapter extends ISubAdapter {
      */
     keyContext?(path?: string) : SqlKeyContext;
 
+    /**
+     * Whether a relation path from the root is a to-many relation: the
+     * condition a key resolver answers may not cross one
+     * (`featureUnsupported('filters:key-resolver-condition')`). The
+     * standalone adapter cannot see cardinality and implements none; a
+     * backend reading metadata does.
+     *
+     * @experimental
+     */
+    isToManyPath?(path: string) : boolean;
+
     merge<
         T extends IFiltersAdapter,
     >(

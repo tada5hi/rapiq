@@ -5,9 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, ObjectLiteral } from '@rapiq/core';
-import type { KeyLoad } from '../keys';
-import type { KeyValueMount } from './mount';
+import type {
+    ICondition,
+    KeyLoad,
+    KeyMount,
+    KeySelection,
+    ObjectLiteral,
+} from '@rapiq/core';
+
 
 /**
  * A filter operand in the form a key-value row stores it.
@@ -73,7 +78,7 @@ export type KeyValueSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> = {
  * A key-value source with its defaults applied.
  */
 export type KeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = {
-    mount: KeyValueMount,
+    mount: KeyMount,
     keyColumn: string,
     valueColumn: string,
     condition: ICondition | undefined,
@@ -82,33 +87,11 @@ export type KeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = {
 };
 
 /**
- * Which stored names a source loads for the records at one relation
- * path.
- */
-export type KeyValueSelection = {
-    /**
-     * The stored names to load, the only names a load may narrow by
-     * (`in (<names>)`, a superset of the exact names under any
-     * collation; the mount takes only the exact names); undefined loads
-     * every row.
-     */
-    names: string[] | undefined,
-    /**
-     * Stored names the request excluded, set only when `names` is
-     * undefined. The mount skips exactly these names; a load must not
-     * narrow by them, since `not in` under a case-insensitive collation
-     * would also drop a case variant (`SALARY` for `salary`) the mount
-     * keeps.
-     */
-    excluded?: string[],
-};
-
-/**
  * A load of a key-value resolver: correlated on the reference of its
  * records, it reads the rows of one selection.
  */
 export type KeyValueLoad = KeyLoad & {
-    selection: KeyValueSelection,
+    selection: KeySelection,
 };
 
 /**
@@ -147,7 +130,7 @@ export type KeyValueLeafRender<T> = {
 };
 
 /**
- * The keys a set of key-value mounts serves (`createServedKeys()`).
+ * The keys a set of mounts serves (`createServedKeys()`).
  */
 export type ServedKeys = {
     /**

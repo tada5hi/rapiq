@@ -8,67 +8,14 @@
 import type {
     IKeyResolver,
     IQuery,
+    KeyLoad,
+    KeyLoaded,
     KeyResolverMap,
-    ObjectLiteral,
     PathKey,
+    ResolvedKey,
+    Schema,
     SchemaRegistry,
 } from '@rapiq/core';
-
-/**
- * One batched load of a record read: what a resolver reads for the
- * records at the relation path the adapter asked it for, correlated on
- * their `reference`; the adapter places the load there. A backend
- * extends it with what it needs to run the load (a statement, a fetch);
- * a load without one reads no rows and mounts with none (a key computed
- * from the record, say).
- */
-export type KeyLoad = {
-    /**
-     * The property of those records the rows it reads point at (`id`),
-     * or several (`['lat', 'lon']`): the load reads for the distinct
-     * values of one, or for one object per distinct combination of
-     * several (`{ lat, lon }`, compared by value, a combination holding
-     * null or undefined skipped). A load reading rows names it (else it
-     * is refused with `featureUnsupported('key-load:reference')`); one
-     * reading none leaves it out. A read whose fieldset narrows the
-     * records selects its columns and drops them from the records again after
-     * the loads, unless the fieldset picked them itself.
-     */
-    reference?: string | string[],
-    /**
-     * Columns of the records the resolver's mount reads
-     * without reading rows (`first_name`, `last_name` for a computed
-     * `fullName`), each a property of them (a dotted path is refused
-     * with `featureUnsupported('key-load:requires')`): a read whose
-     * fieldset narrows the records selects them too and drops them from
-     * the records again after the loads, unless the fieldset picked them
-     * itself.
-     */
-    requires?: string[],
-};
-
-/**
- * What a load set hands to `IKeyResolver.mount` for one load: the load,
- * the rows it read, the reference of a record it mounts onto (also after
- * its columns were stripped; undefined without one) and the hydration
- * round it belongs to. For a reference of several columns,
- * `referenceOf(record)` answers the very object the read received for
- * the record's combination, so a `Map` keyed by those objects finds a
- * record's value by identity.
- */
-export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
-    load: LOAD,
-    rows: ObjectLiteral[],
-    referenceOf: (record: ObjectLiteral) => unknown,
-    /**
-     * The objects the mounts of this hydration round created (a map
-     * under a prefix, say). A mount extends one it meets again, since
-     * another load of the round reached the same record, and replaces
-     * anything else, so a repeated load drops what its rows no longer
-     * hold. Without it, every mount replaces.
-     */
-    round?: WeakSet<ObjectLiteral>,
-};
 
 /**
  * A key resolver mounting the loads of a load set.
@@ -171,6 +118,37 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      */
     schemaOf?: (path: string) => string | undefined,
     /**
+     * The schema object of the records at a relation path, whose
+     * declared key resolvers (`Schema.keyResolvers`) serve them before
+     * the registry's own, set by {@link KeyResolverRegistry.bindRead}
+     * for a read.
+     *
+     * @internal
+     */
+    schemaAt?: (path: string) => Schema<any> | undefined,
+    /**
+     * Whether a schema object the read reaches declares key resolvers,
+     * set by {@link KeyResolverRegistry.bindRead}.
+     *
+     * @internal
+     */
+    declares?: boolean,
+    /**
+     * The names of the schemas whose resolvers the read added to the
+     * adapter's, set by {@link KeyResolverRegistry.bindRead}.
+     *
+     * @internal
+     */
+    added?: ReadonlySet<string>,
+    /**
+     * The schema objects whose declared resolvers were checked with the
+     * adapter's own, shared by a registry and the registries of its
+     * reads.
+     *
+     * @internal
+     */
+    validated?: WeakSet<object>,
+    /**
      * Whether the registry is bound to a read
      * ({@link KeyResolverRegistry.bindRead}): a read bound through it
      * continues that one.
@@ -188,4 +166,31 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      * resolver claiming a column serves it in its place.
      */
     isStored?: (key: PathKey, resolver: RESOLVER) => boolean,
+};
+
+/**
+ * How a read plans its filter for {@link planKeyFilters}.
+ */
+export type KeyFilterOptions<CONTEXT> = {
+    /**
+     * The case policy of the read (`planCondition()`).
+     */
+    caseSensitive?: string[] | boolean,
+    /**
+     * How a query key reads: the relation path of its records, the key
+     * and the resolver claiming it, or undefined (or no resolver) for a
+     * column. Without it, no key is claimed.
+     */
+    resolve?: (name: string) => ResolvedKey<IKeyResolver<CONTEXT, any, any, any>> | undefined,
+    /**
+     * The context a resolver is asked in for the records at a relation
+     * path.
+     */
+    context: (path: string) => CONTEXT,
+    /**
+     * Whether a relation path from the root is a to-many relation: a
+     * condition a key resolver answers may not cross one. Without it,
+     * no crossing is refused.
+     */
+    isToMany?: (path: string) => boolean,
 };

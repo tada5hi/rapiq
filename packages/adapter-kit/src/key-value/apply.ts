@@ -5,10 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral } from '@rapiq/core';
+import type { KeyMount, KeySelection, ObjectLiteral } from '@rapiq/core';
 import { normalizeReference } from '../keys/reference';
-import type { KeyValueMount } from './mount';
-import type { KeyValueSelection } from './types';
+
 
 /**
  * How the rows of a load are matched with their records and read.
@@ -46,9 +45,9 @@ type KeyValueRowReader = {
  */
 export function mountKeyValueRows(
     records: ObjectLiteral[],
-    selection: KeyValueSelection,
+    selection: KeySelection,
     rows: ObjectLiteral[],
-    mount: KeyValueMount,
+    mount: KeyMount,
     reader: KeyValueRowReader,
     round?: WeakSet<ObjectLiteral>,
 ) : void {

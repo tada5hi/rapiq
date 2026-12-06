@@ -8,17 +8,21 @@
 import type {
     IKeyResolver,
     KeyClaim,
+    KeyMount,
     KeyResolverMap,
     ResolvedKey,
+    Schema,
+    SchemaRegistry,
 } from '@rapiq/core';
 import {
     AdapterError,
     isObject,
     querySchemaLookup,
+    querySchemaObjectLookup,
+    readQuerySchemaStamp,
     resolveKey,
     stringifyKey,
 } from '@rapiq/core';
-import type { KeyValueMount } from '../key-value/mount/types';
 import type { KeyResolverReadInput, KeyResolverRegistryOptions } from './types';
 
 /**
@@ -31,7 +35,7 @@ import type { KeyResolverReadInput, KeyResolverRegistryOptions } from './types';
  */
 export function mergeKeyResolvers<RESOLVER>(
     ...maps: (KeyResolverMap<RESOLVER> | undefined)[]
-) : KeyResolverMap<RESOLVER> | undefined {
+) : Record<string, RESOLVER[]> | undefined {
     const output = new Map<string, RESOLVER[]>();
 
     for (const map of maps) {
@@ -54,16 +58,14 @@ export function mergeKeyResolvers<RESOLVER>(
 }
 
 /**
- * The mount of a resolver serving the names of a key-value source (a
- * key table, key rows or key relation resolver), undefined for any
- * other.
+ * The names a resolver serves (`IKeyResolver.keyMount`), undefined for
+ * a resolver naming none.
  */
-function readKeyValueMount(resolver: unknown) : KeyValueMount | undefined {
-    const source = isObject(resolver) ? (resolver as { source?: unknown }).source : undefined;
-    const mount = isObject(source) ? (source as { mount?: unknown }).mount : undefined;
+function readKeyMount(resolver: unknown) : KeyMount | undefined {
+    const mount = isObject(resolver) ? (resolver as { keyMount?: unknown }).keyMount : undefined;
 
-    return isObject(mount) && typeof (mount as Partial<KeyValueMount>).resolve === 'function' ?
-        mount as KeyValueMount :
+    return isObject(mount) && typeof (mount as Partial<KeyMount>).resolve === 'function' ?
+        mount as KeyMount :
         undefined;
 }
 
@@ -71,20 +73,37 @@ function readKeyValueMount(resolver: unknown) : KeyValueMount | undefined {
  * The key resolvers of one adapter, by the name of the schema whose
  * records they serve, shared by its sub-adapters: a key is read by the
  * relation paths the adapter knows, longest first, and asked of the
- * resolvers of the schema of each path's records (`resolveKey()`), in
- * the context of that path.
+ * resolvers of each path's records (`resolveKey()`), in the context of
+ * that path. Bound to a read, the resolvers of a path are those its
+ * schema object declares (`defineSchema({ keyResolvers })`), then the
+ * adapter's, then the read's own, each once.
  */
 export class KeyResolverRegistry<
     CONTEXT = unknown,
     RESOLVER extends IKeyResolver<CONTEXT, any, any, any> = IKeyResolver<CONTEXT, any, any, any>,
 > {
-    readonly resolvers: KeyResolverMap<RESOLVER>;
+    /**
+     * The resolvers of the adapter (and of a read, for a bound registry)
+     * by the name of the schema whose records they serve.
+     */
+    readonly resolvers: Readonly<Record<string, readonly RESOLVER[]>>;
 
     protected options: KeyResolverRegistryOptions<CONTEXT, RESOLVER>;
 
+    /**
+     * The resolvers of the records at each relation path met.
+     *
+     * @internal
+     */
+    protected lists: Map<string, readonly RESOLVER[]>;
+
     constructor(resolvers: KeyResolverMap<RESOLVER>, options: KeyResolverRegistryOptions<CONTEXT, RESOLVER>) {
-        this.resolvers = resolvers;
-        this.options = options;
+        this.resolvers = mergeKeyResolvers(resolvers) ?? {};
+        this.options = {
+            ...options,
+            validated: options.validated ?? new WeakSet(),
+        };
+        this.lists = new Map();
     }
 
     /**
@@ -101,13 +120,22 @@ export class KeyResolverRegistry<
      * constructed, and a read calls it for a registry adding resolvers.
      */
     validate() : void {
+        for (const items of Object.values(this.resolvers)) {
+            this.validateList(items);
+        }
+    }
+
+    /**
+     * Ask every resolver of one list to check itself against the list.
+     *
+     * @internal
+     */
+    protected validateList(items: readonly RESOLVER[]) : void {
         const context = this.options.context('');
 
-        for (const items of Object.values(this.resolvers)) {
-            for (const resolver of items) {
-                if (resolver.validate) {
-                    resolver.validate(items, context);
-                }
+        for (const resolver of items) {
+            if (resolver.validate) {
+                resolver.validate(items, context);
             }
         }
     }
@@ -126,15 +154,19 @@ export class KeyResolverRegistry<
 
     /**
      * This registry bound to the read of `input.query`, with or without
-     * resolvers: `input.resolvers`, the read's own, added per schema after
-     * this registry's ones (a list registered by both counts once) and
-     * checked with them, and the schema of each relation path's records,
-     * the schema the query was parsed against, else the adapter's
-     * `schema` and `registry` (`querySchemaLookup()`). A read with
-     * resolvers but no schema information is refused as a whole, whatever
-     * it names (`featureUnsupported('key-resolver:schema')`, a server
+     * resolvers: the resolvers each schema object the read reaches
+     * declares (`defineSchema({ keyResolvers })`), then this registry's,
+     * then `input.resolvers`, the read's own (a resolver listed twice
+     * counts once), each list checked as a whole; and the schema of each
+     * relation path's records, the schema the query was parsed against,
+     * else the adapter's `schema` and `registry` (`querySchemaLookup()`).
+     * A read with resolvers of a map but no schema information is
+     * refused as a whole, whatever it names
+     * (`featureUnsupported('key-resolver:schema')`, a server
      * configuration fault: parse the query against a named schema, or
-     * pass the adapter the schema of a query built by hand).
+     * pass the adapter the schema of a query built by hand); the
+     * resolvers a schema declares need its schema information, so
+     * without it no key is found.
      *
      * Bound through the registry of a read, it continues that read (an
      * adapter's `clear: false`): with its resolvers, and with its schema,
@@ -146,26 +178,46 @@ export class KeyResolverRegistry<
      * schema information reads the schema its query carries.
      */
     bindRead(input: KeyResolverReadInput<RESOLVER>) : KeyResolverRegistry<CONTEXT, RESOLVER> {
-        const resolvers = mergeKeyResolvers(this.resolvers, input.resolvers) ?? {};
+        const resolvers = mergeKeyResolvers<RESOLVER>(this.resolvers, input.resolvers) ?? {};
         let schemaOf : ((path: string) => string | undefined) | undefined;
+        let schemaAt : ((path: string) => Schema<any> | undefined) | undefined;
+        let declares = false;
         let root : string | undefined;
 
-        if (this.options.read) {
+        if (this.options.read && this.options.schemaOf) {
             const own = querySchemaLookup(input.query);
 
-            schemaOf = this.options.schemaOf ?? own;
-            root = this.options.schemaOf && own ? own('') : undefined;
+            ({ schemaOf, schemaAt } = this.options);
+            declares = !!this.options.declares;
+            root = own ? own('') : undefined;
         } else {
-            schemaOf = querySchemaLookup(input.query, { schema: input.schema, registry: input.registry });
+            const fallback = this.options.read ? {} : { schema: input.schema, registry: input.registry };
+
+            schemaOf = querySchemaLookup(input.query, fallback);
+            schemaAt = querySchemaObjectLookup(input.query, fallback);
+
+            if (schemaAt) {
+                const stamp = input.query ? readQuerySchemaStamp(input.query) : undefined;
+                const registry : SchemaRegistry | undefined = stamp ? stamp.registry : input.registry;
+                const reached = [schemaAt(''), ...(registry ? registry.getAll() : [])];
+
+                declares = reached.some((schema) => !!schema && schema.keyResolvers.length > 0);
+            }
         }
 
+        const added = new Set(Object.keys(input.resolvers ?? {}).filter((name) => (input.resolvers![name] ?? []).length > 0));
         const output = new KeyResolverRegistry<CONTEXT, RESOLVER>(resolvers, {
             ...this.options,
             schemaOf,
+            schemaAt,
+            declares,
+            added: new Set([...this.options.added ?? [], ...added]),
             read: true,
         });
 
-        if (output.isEmpty()) {
+        const registers = Object.values(resolvers).some((items) => items.length > 0);
+
+        if (!registers) {
             return output;
         }
 
@@ -199,7 +251,47 @@ export class KeyResolverRegistry<
      * every key as a column.
      */
     isEmpty() : boolean {
-        return Object.values(this.resolvers).every((items) => items.length === 0);
+        return !this.options.declares && Object.values(this.resolvers).every((items) => items.length === 0);
+    }
+
+    /**
+     * The resolvers of the records at `path`: those their schema object
+     * declares, then the registry's own of their schema, each once;
+     * none for records without a schema. A list adding declared
+     * resolvers is checked as a whole the first time it is met
+     * (`IKeyResolver.validate`), once per schema object unless the read
+     * added resolvers of that schema.
+     */
+    resolversAt(path: string) : readonly RESOLVER[] {
+        const cached = this.lists.get(path);
+
+        if (cached) {
+            return cached;
+        }
+
+        const name = this.schemaOf(path);
+        const own = name && Object.hasOwn(this.resolvers, name) ? this.resolvers[name]! : [];
+        const schema = name && this.options.schemaAt ? this.options.schemaAt(path) : undefined;
+        const declared = (schema ? schema.keyResolvers : []) as readonly unknown[] as readonly RESOLVER[];
+        let list : readonly RESOLVER[] = own;
+
+        if (declared.length > 0) {
+            list = [...new Set([...declared, ...own])];
+
+            const added = !!name && !!this.options.added && this.options.added.has(name);
+
+            if (added || !this.options.validated!.has(schema!)) {
+                this.validateList(list);
+
+                if (!added) {
+                    this.options.validated!.add(schema!);
+                }
+            }
+        }
+
+        this.lists.set(path, list);
+
+        return list;
     }
 
     /**
@@ -226,7 +318,7 @@ export class KeyResolverRegistry<
      */
     resolve(name: string, context: (path: string) => CONTEXT = this.options.context) : ResolvedKey<RESOLVER> {
         const resolved = resolveKey<CONTEXT, RESOLVER>(name, {
-            resolvers: this.resolvers,
+            resolvers: (path) => this.resolversAt(path),
             context,
             isRelationPath: this.options.isRelationPath,
             schemaOf: (path) => this.schemaOf(path),
@@ -252,7 +344,7 @@ export class KeyResolverRegistry<
      * @internal
      */
     protected assertWholeRead(path: string, resolver: RESOLVER) : void {
-        const mount = this.options.isStored ? readKeyValueMount(resolver) : undefined;
+        const mount = this.options.isStored ? readKeyMount(resolver) : undefined;
 
         if (!mount) {
             return;
@@ -296,8 +388,9 @@ export class KeyResolverRegistry<
      * claimed keys. A resolver is asked once per path with the keys it
      * claims there; one claiming none at a path not read whole is not
      * asked. Each load comes back with the path it mounts onto, in the
-     * order of the resolvers (by schema, then registration) and of the
-     * paths (the root first). `accept` checks a load before it is
+     * order of the resolvers (those a schema declares as first met, the
+     * root first, then the registry's by schema and registration) and of
+     * their paths (the root first). `accept` checks a load before it is
      * planned. A path read whole mounts every name a key-value source
      * serves: one its records store themselves (`isStored`: a column, a
      * relation) is refused before any load is planned
@@ -322,33 +415,48 @@ export class KeyResolverRegistry<
             path: string
         }[] = [];
 
-        for (const [schema, items] of Object.entries(this.resolvers)) {
-            const at = paths.filter((path) => this.schemaOf(path) === schema);
+        // the paths of each resolver's records, the root first.
+        const at = new Map<RESOLVER, string[]>();
 
-            for (const resolver of items) {
-                for (const path of at) {
-                    const keys = claims
-                        .filter((claim) => claim.resolver === resolver && claim.path === path)
-                        .map((claim) => claim.key);
-                    const read = whole.includes(path);
+        for (const path of paths) {
+            for (const resolver of this.resolversAt(path)) {
+                at.set(resolver, [...at.get(resolver) ?? [], path]);
+            }
+        }
 
-                    if (keys.length === 0 && !read) {
-                        continue;
-                    }
+        // the resolvers schemas declare in the order first met, then the
+        // registry's in the order of their schemas and registration.
+        const registered = Object.values(this.resolvers).flat();
+        const order = [
+            ...Array.from(at.keys()).filter((resolver) => !registered.includes(resolver)),
+            ...registered.filter((resolver) => at.has(resolver)),
+        ];
 
-                    if (read) {
-                        this.assertWholeRead(path, resolver);
-                    }
+        for (const resolver of new Set(order)) {
+            const items = at.get(resolver)!;
 
-                    for (const load of resolver.planLoads({ keys, whole: read }, this.context(path)) as LOAD[]) {
-                        accept(load, path);
+            for (const path of items) {
+                const keys = claims
+                    .filter((claim) => claim.resolver === resolver && claim.path === path)
+                    .map((claim) => claim.key);
+                const read = whole.includes(path);
 
-                        output.push({
-                            resolver,
-                            load,
-                            path,
-                        });
-                    }
+                if (keys.length === 0 && !read) {
+                    continue;
+                }
+
+                if (read) {
+                    this.assertWholeRead(path, resolver);
+                }
+
+                for (const load of resolver.planLoads({ keys, whole: read }, this.context(path)) as LOAD[]) {
+                    accept(load, path);
+
+                    output.push({
+                        resolver,
+                        load,
+                        path,
+                    });
                 }
             }
         }

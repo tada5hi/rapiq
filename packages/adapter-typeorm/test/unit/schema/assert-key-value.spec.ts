@@ -8,13 +8,20 @@
 import {
     AdapterError,
     and,
+    computedKey,
     defineSchema,
     eq,
+    remoteKey,
 } from '@rapiq/core';
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
 import type { DataSource } from 'typeorm';
 import type { TypeormKeyTableResolverOptions } from '../../../src';
-import { SchemaEntityMismatchError, assertSchemaMatchesEntity, keyTableResolver } from '../../../src';
+import {
+    SchemaEntityMismatchError,
+    assertSchemaMatchesEntity,
+    defineSchemaWithEntity,
+    keyTableResolver,
+} from '../../../src';
 import { createUnconnectedDataSource } from '../../data/factory';
 import {
     Account,
@@ -75,6 +82,42 @@ describe('src/schema/assert.ts (key-value tables)', () => {
 
         expect(run(options, [createTable()])).not.toThrow();
         expect(grabKeys(run(options))).toEqual(['clientId', 'tokenUrl']);
+    });
+
+    it('should accept the names of the declared keys of the schema', () => {
+        const schema = defineSchema({ name: 'user', fields: { allowed: ['id', 'fullName', 'weather.*'] } });
+        const keyResolvers = { user: [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })] };
+
+        expect(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User), { keyResolvers })).not.toThrow();
+        expect(grabKeys(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User)))).toEqual(['fullName', 'weather.*']);
+    });
+
+    it('should accept the names of the keys the schema declares itself, a derived schema passing them through', () => {
+        const keyResolvers = [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })];
+        const schema = defineSchemaWithEntity<any>(User, dataSource, {
+            name: 'user',
+            fields: { allowed: ['id', 'fullName', 'weather.*'] },
+            keyResolvers,
+        });
+
+        expect(schema.keyResolvers).toEqual(keyResolvers);
+        expect(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User))).not.toThrow();
+    });
+
+    it('should accept a served prefix as a whole-prefix read of the fields, never as a filter key', () => {
+        const keyResolvers = { user: [remoteKey({ name: 'weather.*', fetch: () => new Map() })] };
+        const fields = defineSchema({
+            name: 'user',
+            fields: { default: ['id', 'weather'], allowed: ['id', 'weather', 'weather.*'] },
+        });
+        const filters = defineSchema({
+            name: 'user',
+            fields: { allowed: ['id', 'weather.*'] },
+            filters: { allowed: ['weather'], default: eq('weather', 'x') },
+        });
+
+        expect(() => assertSchemaMatchesEntity(fields, dataSource.getMetadata(User), { keyResolvers })).not.toThrow();
+        expect(grabKeys(() => assertSchemaMatchesEntity(filters, dataSource.getMetadata(User), { keyResolvers }))).toEqual(['weather']);
     });
 
     it('should accept the data source overload with options', () => {

@@ -16,6 +16,7 @@ import {
 } from '@rapiq/core';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
+import type { TypeormKeyResolver } from '../adapter';
 import { isTypeormKeyTableResolver } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
 import { isMapColumn } from '../adapter/metadata';
@@ -106,20 +107,26 @@ export function assertSchemaMatchesEntity<
 
     const invalid = new Set<string>();
 
-    // the resolvers registered under the schema serve its records.
+    // the resolvers the schema declares and those registered under its
+    // name serve its records.
     const connection = dataSource || metadata.connection;
-    const tables = (schema.name && options?.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
-        options.keyResolvers[schema.name]! :
-        [])
-        .filter(isTypeormKeyTableResolver);
+    const registered = [
+        ...schema.keyResolvers as readonly unknown[] as readonly TypeormKeyResolver[],
+        ...schema.name && options?.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
+            options.keyResolvers[schema.name]! :
+            [],
+    ];
+    const tables = registered.filter(isTypeormKeyTableResolver);
+    // the names every resolver naming them serves.
+    const mounts = registered.flatMap((resolver) => (resolver.keyMount ? [resolver.keyMount] : []));
     // a prefix resolver serves its prefix as a whole (`<prefix>.<key>`
     // keys); every other one serves undotted root names only.
-    const isServedRelation = (name: string) => tables.some(
-        (table) => table.source.mount.prefix === name,
+    const isServedRelation = (name: string) => mounts.some(
+        (mount) => mount.prefix === name,
     );
-    const isServed = (key: string) => tables.some(
-        (table) => (typeof table.source.mount.prefix !== 'undefined' || !key.includes('.')) &&
-            table.source.mount.resolve(key) !== undefined,
+    const isServed = (key: string) => mounts.some(
+        (mount) => (typeof mount.prefix !== 'undefined' || !key.includes('.')) &&
+            mount.resolve(key) !== undefined,
     );
     // a wildcard entry admits the keys of a map column (JSON or hstore)
     // or of a served prefix; any other column holds no keys.
@@ -181,8 +188,18 @@ export function assertSchemaMatchesEntity<
         }
     };
 
-    checkColumnKeys(schema.fields.default);
-    checkColumnKeys(schema.fields.allowed);
+    // a served prefix is read whole through the fields (`fields=weather`),
+    // never filtered as one: the filter lists below keep refusing it.
+    const checkFieldKeys = (keys: string[]) => {
+        for (const key of keys) {
+            if (!isServedRelation(key)) {
+                checkColumnKey(key);
+            }
+        }
+    };
+
+    checkFieldKeys(schema.fields.default);
+    checkFieldKeys(schema.fields.allowed);
 
     checkColumnKeys(schema.filters.allowed);
 

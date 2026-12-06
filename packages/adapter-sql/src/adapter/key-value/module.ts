@@ -5,9 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueSelection } from '@rapiq/adapter-kit';
 import { defineKeyValueSource } from '@rapiq/adapter-kit';
-import type { ObjectLiteral } from '@rapiq/core';
+import type { KeySelection, ObjectLiteral } from '@rapiq/core';
 import { escapeTableName } from '../../helpers';
 import type { SqlKeyContext } from '../keys';
 import { BaseKeyTableResolver } from './base';
@@ -47,7 +46,7 @@ export class KeyTableResolver<
      * (`regex` on sqlite, say) is refused by `execute()` rather than by a
      * later `build`.
      */
-    protected buildLoad(selection: KeyValueSelection, context: SqlKeyContext) : KeyTableLoad {
+    protected buildLoad(selection: KeySelection, context: SqlKeyContext) : KeyTableLoad {
         this.whereRows(this.createRowFilters(context.createFilters(), undefined, context), selection);
 
         return {

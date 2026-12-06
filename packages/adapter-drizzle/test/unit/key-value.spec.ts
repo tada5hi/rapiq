@@ -19,6 +19,7 @@ import {
     Sort,
     Sorts,
     and,
+    computedKey,
     contains,
     defineSchema,
     elemMatch,
@@ -28,6 +29,7 @@ import {
     isBaseError,
     not,
     regex,
+    remoteKey,
     startsWith,
 } from '@rapiq/core';
 import type { IMetadata, KeyRelationResolverOptions } from '../../src';
@@ -668,6 +670,24 @@ describe('src/key-value (keyRelationResolver)', () => {
 
             // a resolver of another table serves nothing here.
             expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: { items: resolvers(attributes) } })).toThrow();
+        });
+
+        it('should accept the names of the declared keys of the schema', () => {
+            const schema = defineSchema<any>({ name: 'user', fields: { allowed: ['id', 'fullName', 'weather.*'] } });
+            const keyResolvers = { user: [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })] };
+
+            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers })).not.toThrow();
+            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users')).toThrow();
+        });
+
+        it('should accept the names of the keys the schema declares itself', () => {
+            const schema = defineSchema<any>({
+                name: 'user',
+                fields: { allowed: ['id', 'fullName', 'weather.*'] },
+                keyResolvers: [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })],
+            });
+
+            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users')).not.toThrow();
         });
 
         it('should accept a served prefix as a whole-prefix read of the fields, never as a filter or a sort key', () => {

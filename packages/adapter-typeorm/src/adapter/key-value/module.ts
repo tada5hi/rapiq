@@ -5,9 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyValueLoad, KeyValueSelection } from '@rapiq/adapter-kit';
+import type { KeyValueLoad } from '@rapiq/adapter-kit';
 import { defineKeyValueSource } from '@rapiq/adapter-kit';
-import type { IKeyResolver, ObjectLiteral } from '@rapiq/core';
+import type { IKeyResolver, KeySelection, ObjectLiteral } from '@rapiq/core';
 import { AdapterError, collectConditionFields } from '@rapiq/core';
 import type { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import { BaseKeyTableResolver, escapeTableName, isKeyTableResolver } from '@rapiq/adapter-sql';
@@ -238,7 +238,7 @@ export class TypeormKeyTableResolver<
      * express (`regex` on sqlite, say) is refused by `execute()` rather
      * than by `hydrate()`.
      */
-    protected buildLoad(selection: KeyValueSelection, context: TypeormKeyContext) : TypeormKeyTableLoad {
+    protected buildLoad(selection: KeySelection, context: TypeormKeyContext) : TypeormKeyTableLoad {
         // read at execute(), like the filters' soft-delete clause: a
         // later withDeleted() call must not make the loads disagree with
         // them.
@@ -269,7 +269,7 @@ export class TypeormKeyTableResolver<
      */
     protected buildRowQuery(
         context: TypeormKeyContext,
-        selection: KeyValueSelection,
+        selection: KeySelection,
         withDeleted: boolean,
     ) : { queryBuilder: SelectQueryBuilder<any>, foreignKey: string } {
         const root = context.queryBuilder;

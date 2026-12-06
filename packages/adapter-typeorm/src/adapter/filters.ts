@@ -12,7 +12,7 @@ import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
 import { resolveQueryDialect } from '../dialect';
 import type { TypeormKeyContext } from './keys';
-import { assertNoMapKey } from './metadata';
+import { assertNoMapKey, findRelationPathMetadata } from './metadata';
 import type { RelationsAdapter } from './relations';
 
 /**
@@ -496,6 +496,24 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         }
 
         return super.buildField(input);
+    }
+
+    /**
+     * Whether the relation path `path` ends in a one-to-many or
+     * many-to-many relation, read from the entity metadata.
+     */
+    override isToManyPath(path: string) : boolean {
+        const { mainAlias } = this.queryBuilder.expressionMap;
+        const index = path.lastIndexOf('.');
+
+        if (!mainAlias || !mainAlias.hasMetadata) {
+            return false;
+        }
+
+        const parent = findRelationPathMetadata(mainAlias.metadata, index === -1 ? '' : path.substring(0, index));
+        const relation = parent ? parent.findRelationWithPropertyPath(path.substring(index + 1)) : undefined;
+
+        return !!relation && (relation.isOneToMany || relation.isManyToMany);
     }
 
     /**

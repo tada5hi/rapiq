@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { createServedKeys, isKeyRelationResolver } from '@rapiq/adapter-kit';
+import { createServedKeys } from '@rapiq/adapter-kit';
 import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
 import {
     AdapterError,
@@ -72,12 +72,16 @@ export function assertSchemaMatchesModel<
 
     const invalid = new Set<string>();
 
-    // the resolvers registered under the schema serve its records.
-    const served = createServedKeys((schema.name && options.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
-        options.keyResolvers[schema.name]! :
-        [])
-        .filter(isKeyRelationResolver)
-        .map((resolver) => resolver.source.mount));
+    // the resolvers the schema declares and those registered under its
+    // name serve its records: the names every resolver naming them
+    // serves.
+    const registered = [
+        ...schema.keyResolvers,
+        ...schema.name && options.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
+            options.keyResolvers[schema.name]! :
+            [],
+    ];
+    const served = createServedKeys(registered.flatMap((resolver) => (resolver.keyMount ? [resolver.keyMount] : [])));
     const isServed = (key: string) => served.has(key);
     const isServedPrefix = (name: string) => served.hasPrefix(name);
 

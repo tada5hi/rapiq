@@ -9,20 +9,25 @@ import type {
     ConditionPlan,
     IKeyResolver,
     KeyLoadRequest,
+    KeyMount,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import { AdapterError, isObject } from '@rapiq/core';
+import {
+    AdapterError,
+    assertKeyMountOverlap,
+    isKeyMountName,
+    isObject,
+    selectKeyRead,
+} from '@rapiq/core';
 import type { KeyValueLeafOperand, KeyValueSource } from '../key-value';
 import {
-    assertKeyValueOverlap,
     defineKeyValueSource,
     planKeyValueLeaf,
+    refuseKeyValueOverlap,
     renderKeyValueLeaf,
-    selectKeyValueRead,
 } from '../key-value';
 import { mountKeyValueRows } from '../key-value/apply';
-import { isKeyValueMountName } from '../key-value/mount/module';
 import type {
     KeyRelationContext,
     KeyRelationLoaded,
@@ -106,6 +111,13 @@ export abstract class BaseKeyRelationResolver<
 
     readonly source: KeyValueSource<ROW>;
 
+    /**
+     * The names the source serves (`IKeyResolver.keyMount`).
+     */
+    get keyMount() : KeyMount {
+        return this.source.mount;
+    }
+
     readonly relation: string;
 
     protected constructor(options: KeyRelationSourceOptions<ROW>) {
@@ -154,7 +166,7 @@ export abstract class BaseKeyRelationResolver<
     // -----------------------------------------------------------
 
     has(key: SchemaKey) : boolean {
-        return isKeyValueMountName(this.source.mount, key.name);
+        return isKeyMountName(this.source.mount, key.name);
     }
 
     /**
@@ -180,7 +192,7 @@ export abstract class BaseKeyRelationResolver<
             mounts.push(other.source.mount);
         }
 
-        assertKeyValueOverlap(mounts);
+        assertKeyMountOverlap(mounts, refuseKeyValueOverlap);
     }
 
     // -----------------------------------------------------------
@@ -213,7 +225,7 @@ export abstract class BaseKeyRelationResolver<
 
     /**
      * The load of the selection of the records at the context's path
-     * (`selectKeyValueRead()`): the relation under them, restricted to
+     * (`selectKeyRead()`): the relation under them, restricted to
      * the rows the `condition` admits and, for a read of named keys, to
      * those names. A whole-prefix read is never narrowed by its
      * exclusions or its name suffix condition: the mount subtracts the
@@ -222,7 +234,7 @@ export abstract class BaseKeyRelationResolver<
      */
     planLoads(request: KeyLoadRequest, context: CONTEXT) : KeyValueRelationLoad[] {
         const { keyColumn, condition } = this.source;
-        const selection = selectKeyValueRead(this.source.mount, request);
+        const selection = selectKeyRead(this.source.mount, request);
 
         if (!selection) {
             return [];

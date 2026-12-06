@@ -6,7 +6,7 @@
  */
 
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
-import { filterKey } from '@rapiq/adapter-kit';
+import { filterKey, planKeyFilters } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     ConditionPlan,
@@ -22,6 +22,7 @@ import {
     ITSELF,
     createFilterRegexPattern,
     distributeNegation,
+    isObject,
     planCondition,
     toDate,
     toIssuePath,
@@ -66,6 +67,7 @@ type Context = {
      * those records, never keys a resolver claims.
      */
     raw?: boolean,
+
 
     /**
      * The key resolvers of the read: a leaf on a key one of them claims
@@ -246,7 +248,12 @@ export class WhereRenderer {
         where?: Where,
         impossible: boolean,
     } {
-        const plan = planCondition(condition, { caseSensitive: options.caseSensitive });
+        const plan = planKeyFilters(condition, {
+            caseSensitive: options.caseSensitive,
+            ...(keyResolverRegistry ? { resolve: (name: string) => keyResolverRegistry.resolve(name, (path) => this.keyContext(path)) } : {}),
+            context: (path) => this.keyContext(path),
+            isToMany: (path) => this.metadata.isToMany(path) === true,
+        });
 
         if (!plan) {
             return { impossible: false };
@@ -707,9 +714,18 @@ export class WhereRenderer {
             hops = toIssuePath(ctx.base ? path.substring(ctx.base.length + 1) : path);
         }
 
+        const answer = filterKey(
+            resolver,
+            key,
+            plan,
+            this.keyContext(path),
+            path,
+            (input) => typeof input === 'boolean' || isObject(input),
+        );
+
         return this.wrapToOne(
             hops,
-            filterKey(resolver, key, plan, this.keyContext(path), path),
+            answer,
             this.evalAtNull(plan),
             ctx,
         );

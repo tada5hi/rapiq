@@ -5,26 +5,22 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type {
-    KeyValueLeafOperand,
-    KeyValueLoad,
-    KeyValueSelection,
-    KeyValueSource,
-} from '@rapiq/adapter-kit';
+import type { KeyValueLeafOperand, KeyValueLoad, KeyValueSource } from '@rapiq/adapter-kit';
 import {
     BaseKeyValueResolver,
-    assertKeyValueOverlap,
     planKeyValueLeaf,
+    refuseKeyValueOverlap,
     renderKeyValueLeaf,
 } from '@rapiq/adapter-kit';
 import type {
     ConditionPlan,
     ICondition,
     IKeyResolver,
+    KeySelection,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import { AdapterError, isObject } from '@rapiq/core';
+import { AdapterError, assertKeyMountOverlap, isObject } from '@rapiq/core';
 import { FiltersVisitor } from '../../visitor';
 import type { FiltersBaseAdapter } from '../filters';
 import type { SqlKeyContext, SqlKeyFragment } from '../keys';
@@ -118,12 +114,12 @@ export abstract class BaseKeyTableResolver<
      * read, and so is a name the records store themselves.
      */
     validate(resolvers: readonly IKeyResolver<CONTEXT, any, any, any>[], _context?: CONTEXT) : void {
-        assertKeyValueOverlap([
+        assertKeyMountOverlap([
             this.source.mount,
             ...resolvers
                 .filter((other) => other !== this && isKeyTableResolver(other))
                 .map((other) => (other as BaseKeyTableResolver<any, any, any>).source.mount),
-        ]);
+        ], refuseKeyValueOverlap);
     }
 
     /**
@@ -237,7 +233,7 @@ export abstract class BaseKeyTableResolver<
      * post-fetch pass keep. The mount takes only the exact names and
      * subtracts the excluded. The backend adds the parent restriction.
      */
-    protected whereRows(rows: FiltersBaseAdapter, selection: KeyValueSelection) : void {
+    protected whereRows(rows: FiltersBaseAdapter, selection: KeySelection) : void {
         if (this.source.condition) {
             this.renderInto(rows, this.source.condition);
         }

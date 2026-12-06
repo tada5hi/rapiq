@@ -5,14 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ConditionPlan, ObjectLiteral, SchemaKey } from '@rapiq/core';
-import { resolveKey } from '@rapiq/core';
 import type {
-    KeyLoadPlanItem,
-    KeyValueLoad,
-    KeyValueSelection,
-    KeyValueSourceOptions,
-} from '../../../src';
+    ConditionPlan,
+    KeySelection,
+    ObjectLiteral,
+    SchemaKey,
+} from '@rapiq/core';
+import { resolveKey } from '@rapiq/core';
+import type { KeyLoadPlanItem, KeyValueLoad, KeyValueSourceOptions } from '../../../src';
 import { BaseKeyValueResolver, KeyLoadSet, defineKeyValueSource } from '../../../src';
 
 type Context = { path: string };
@@ -26,7 +26,7 @@ class RowsResolver extends BaseKeyValueResolver<Context, string, KeyValueLoad> {
         return `${context.path}:${key.schema}.${key.name}:${condition.kind}`;
     }
 
-    protected buildLoad(selection: KeyValueSelection) : KeyValueLoad {
+    protected buildLoad(selection: KeySelection) : KeyValueLoad {
         return { reference: 'id', selection };
     }
 
