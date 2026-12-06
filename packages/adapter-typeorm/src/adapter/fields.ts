@@ -9,8 +9,8 @@ import type {
     KeyLoadAppendedKey,
     KeyLoadPlan,
     KeyLoadSelectedKey,
-    RecordKey,
 } from '@rapiq/adapter-kit';
+import type { ScopedKey } from '@rapiq/core';
 import { FieldOperator } from '@rapiq/core';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
@@ -234,7 +234,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      *
      * @internal
      */
-    getOperandKeys() : RecordKey[] {
+    getOperandKeys() : ScopedKey[] {
         const { relations } = this;
         const operandPaths = new Set(relations.getOperandPaths());
         const paths = relations.getPaths();
@@ -288,13 +288,13 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             columns.some((column) => column.operand && within(column.path, path))
         ));
 
-        const output : RecordKey[] = [];
+        const output : ScopedKey[] = [];
         const push = (path: string) => {
             const index = path.lastIndexOf('.');
 
             output.push({
                 scope: index === -1 ? '' : path.substring(0, index),
-                key: path.substring(index + 1),
+                name: path.substring(index + 1),
             });
         };
 

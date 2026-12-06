@@ -6,8 +6,7 @@
  */
 
 import { isObject, toIssuePath } from '@rapiq/core';
-import type { ObjectLiteral } from '@rapiq/core';
-import type { RecordKey } from './types';
+import type { ObjectLiteral, ScopedKey } from '@rapiq/core';
 
 /**
  * Collect the records a scope addresses, walking the relation path
@@ -55,10 +54,10 @@ export function collectScopeRecords(records: ObjectLiteral[], scope: string) : O
  * adapter selected only for its own use (a field condition operand,
  * say) once that use is over.
  */
-export function removeRecordKeys(records: ObjectLiteral[], keys: RecordKey[]) : void {
-    for (const { scope, key } of keys) {
+export function removeScopedKeys(records: ObjectLiteral[], keys: ScopedKey[]) : void {
+    for (const { scope, name } of keys) {
         for (const record of collectScopeRecords(records, scope)) {
-            delete record[key];
+            delete record[name];
         }
     }
 }

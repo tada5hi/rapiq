@@ -5,8 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { RecordKey } from '@rapiq/adapter-kit';
-import type { IFields } from '@rapiq/core';
+import type { IFields, ScopedKey } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,
@@ -260,7 +259,7 @@ function levelEntries(level: unknown) : Record<string, unknown> | undefined {
  * condition operands, does not: the columns and relations selected only
  * for the post-fetch pass of the field conditions (rapiq#830).
  */
-export function collectOperandKeys(selection: unknown, plain: unknown, scope = '') : RecordKey[] {
+export function collectOperandKeys(selection: unknown, plain: unknown, scope = '') : ScopedKey[] {
     const entries = levelEntries(selection);
     const plainEntries = levelEntries(plain);
 
@@ -268,11 +267,11 @@ export function collectOperandKeys(selection: unknown, plain: unknown, scope = '
         return [];
     }
 
-    const output : RecordKey[] = [];
+    const output : ScopedKey[] = [];
 
     for (const [key, entry] of Object.entries(entries)) {
         if (!(key in plainEntries)) {
-            output.push({ scope, key });
+            output.push({ scope, name: key });
 
             continue;
         }

@@ -9,12 +9,16 @@ import {
     KeyResolverRegistry,
     createKeyRelationHydrator,
     planKeyRelationLoads,
-    removeRecordKeys,
+    removeScopedKeys,
     stripFieldConditions,
 } from '@rapiq/adapter-kit';
-import type { RecordKey } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
-import type { IQuery, IQueryVisitor, ISorts } from '@rapiq/core';
+import type {
+    IQuery, 
+    IQueryVisitor, 
+    ISorts, 
+    ScopedKey,
+} from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -242,7 +246,7 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS>,
         operands = false,
-    ) : { output: PrismaAdapterOutput<ARGS>, operands: RecordKey[] } {
+    ) : { output: PrismaAdapterOutput<ARGS>, operands: ScopedKey[] } {
         // prisma's groupBy is a different call with a different result
         // shape; grouped queries are not supported by this adapter.
         // findMany() and count() serialize through here.
@@ -319,7 +323,7 @@ export class PrismaAdapter<
                 { OR: [] };
         }
 
-        let operandKeys : RecordKey[] = [];
+        let operandKeys : ScopedKey[] = [];
 
         if (operands && hasFieldConditions(query.fields)) {
             // what the same selection holds without the operands, merged
@@ -410,7 +414,7 @@ export class PrismaAdapter<
         query: IQuery,
         records: T[],
         output: PrismaAdapterOutput<ARGS>,
-        operands: RecordKey[],
+        operands: ScopedKey[],
         options: ExecuteOptions<ARGS>,
     ) : Promise<T[]> {
         await output.hydrate(records as Record<string, any>[]);
@@ -421,7 +425,7 @@ export class PrismaAdapter<
 
         const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
 
-        removeRecordKeys(redacted as Record<string, any>[], operands);
+        removeScopedKeys(redacted as Record<string, any>[], operands);
 
         return redacted;
     }

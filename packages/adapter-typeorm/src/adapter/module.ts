@@ -13,7 +13,7 @@ import {
     hasFieldConditions,
     isGroupedQuery,
 } from '@rapiq/core';
-import { KeyLoadSet, KeyResolverRegistry, removeRecordKeys } from '@rapiq/adapter-kit';
+import { KeyLoadSet, KeyResolverRegistry, removeScopedKeys } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
@@ -241,7 +241,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         const records = applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
 
         // the builder still holds the joins and the select of this read
-        removeRecordKeys(records, this.fields.getOperandKeys());
+        removeScopedKeys(records, this.fields.getOperandKeys());
 
         return records;
     }

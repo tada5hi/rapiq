@@ -10,7 +10,7 @@ import {
     KeyLoadSet,
     collectScopeRecords,
     normalizeParentKey,
-    removeRecordKeys,
+    removeScopedKeys,
 } from '../../../src';
 import type { KeyLoad, KeyLoadMounter, KeyLoadPlanItem } from '../../../src';
 import { readParentKey, stripParentKey } from '../../../src/keys/parent';
@@ -82,7 +82,7 @@ describe('src/keys', () => {
         });
     });
 
-    describe('removeRecordKeys', () => {
+    describe('removeScopedKeys', () => {
         it('removes each key from the records of its scope', () => {
             const records : ObjectLiteral[] = [
                 {
@@ -97,7 +97,7 @@ describe('src/keys', () => {
                 },
             ];
 
-            removeRecordKeys(records, [{ scope: '', key: 'age' }, { scope: 'items', key: 'kind' }]);
+            removeScopedKeys(records, [{ scope: '', name: 'age' }, { scope: 'items', name: 'kind' }]);
 
             expect(records).toEqual([{ id: 1, items: [{ id: 3 }] }, { id: 2, items: [] }]);
         });

@@ -50,15 +50,6 @@ export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
 export type KeyLoadMounter<LOAD extends KeyLoad = KeyLoad> = Pick<IKeyResolver<any, any, any, KeyLoaded<LOAD>>, 'mount'>;
 
 /**
- * A key of the records a scope (a relation path, `''` for the root)
- * addresses.
- */
-export type RecordKey = {
-    scope: string,
-    key: string,
-};
-
-/**
  * A parent key the adapter added to the selection of a scope only for
  * the loads.
  */

@@ -5,16 +5,15 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { RecordKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
     createKeyRelationHydrator,
     planKeyRelationLoads,
-    removeRecordKeys,
+    removeScopedKeys,
     stripFieldConditions,
 } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
-import type { IQuery, IQueryVisitor } from '@rapiq/core';
+import type { IQuery, IQueryVisitor, ScopedKey } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -146,7 +145,7 @@ export class DrizzleAdapter<
     ) : {
         output: DrizzleAdapterOutput<CONFIG>, 
         impossible: boolean, 
-        operands: RecordKey[] 
+        operands: ScopedKey[] 
     } {
         // the relational-queries findMany config has no grouping;
         // grouped queries are not supported by this adapter.
@@ -220,7 +219,7 @@ export class DrizzleAdapter<
             config.limit = 0;
         }
 
-        let operandKeys : RecordKey[] = [];
+        let operandKeys : ScopedKey[] = [];
 
         if (operands && hasFieldConditions(query.fields)) {
             // what the same selection holds without the operands, merged
@@ -315,7 +314,7 @@ export class DrizzleAdapter<
         query: IQuery,
         records: Record<string, any>[],
         output: DrizzleAdapterOutput<CONFIG>,
-        operands: RecordKey[],
+        operands: ScopedKey[],
         options: ExecuteOptions<CONFIG>,
     ) : Promise<T[]> {
         await output.hydrate(records);
@@ -326,7 +325,7 @@ export class DrizzleAdapter<
 
         const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
 
-        removeRecordKeys(redacted, operands);
+        removeScopedKeys(redacted, operands);
 
         return redacted as T[];
     }
