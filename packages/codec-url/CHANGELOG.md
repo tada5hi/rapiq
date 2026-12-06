@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.7.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.6.0...codec-url-v2.7.0) (2026-12-06)
+
+
+### Features
+
+* **core:** add the key resolver seam and @rapiq/adapter-kit ([#1055](https://github.com/tada5hi/rapiq/issues/1055)) ([dbdaea6](https://github.com/tada5hi/rapiq/commit/dbdaea6969577e2d496def0674e89ebe21de1997))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+* **core:** give client-caused adapter and codec errors an issue trace ([#1045](https://github.com/tada5hi/rapiq/issues/1045)) ([4dc1655](https://github.com/tada5hi/rapiq/commit/4dc16558f2b80b84273a602c4bb4ec422c509979))
+
+
+### Bug Fixes
+
+* **parser-simple:** keep relation groups of a mixed fields array ([#1068](https://github.com/tada5hi/rapiq/issues/1068)) ([041a117](https://github.com/tada5hi/rapiq/commit/041a1178c12cd80987135525b4a09fdf62074fd3)), closes [#1054](https://github.com/tada5hi/rapiq/issues/1054)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/parser-expression bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/parser-simple bumped from ^2.6.0 to ^2.7.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/parser-expression bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/parser-simple bumped from ^2.6.0 to ^2.7.0
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.5.1...codec-url-v2.6.0) (2026-12-04)
 
 
