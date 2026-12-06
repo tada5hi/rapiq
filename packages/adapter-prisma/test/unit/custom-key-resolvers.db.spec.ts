@@ -346,6 +346,35 @@ describe('custom key resolvers (prisma)', () => {
         expect(records[0]).toEqual({ email: '1@example.com', temperature: temperatureOf(1) });
     });
 
+    it('keeps every field of a relation picked whole next to a key of it', async () => {
+        const read = async (adapter: PrismaAdapter, fields: string[]) => {
+            const { args, hydrate } = adapter.execute(buildCustomKeyResolverQuery({ fields }));
+            const records = await (database.client.item.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(args);
+
+            await hydrate(records);
+
+            return projectCustomKeyRecords(records, 'items', IGNORE);
+        };
+        const userOf = (id: number) => customKeyResolverData.users.find((user) => user.id === id)!;
+        const metadata = defineMetadata(keyValueDatamodel, 'Item');
+        // a metadata naming no primary key: a relation read whole needs none.
+        const keyless = new PrismaAdapter({
+            provider: database.provider,
+            metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+        });
+
+        expect(await read(createAdapter('items', createKeyResolvers(createWeatherService())), ['id', 'user', 'user.contact']))
+            .toEqual(customKeyResolverData.items.map((item) => ({
+                id: item.id,
+                user: { ...userOf(item.user_id), contact: contactOf(userOf(item.user_id).email) },
+            })));
+        expect(await read(keyless, ['id', 'user', 'user.revision'])).toEqual(customKeyResolverData.items.map((item) => ({
+            id: item.id,
+            user: { ...userOf(item.user_id), revision: REVISION },
+        })));
+    });
+
     it('selects the primary key of a level narrowed to a key reading and requiring nothing', () => {
         const keyResolvers = createKeyResolvers(createWeatherService());
 

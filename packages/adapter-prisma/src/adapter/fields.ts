@@ -54,20 +54,14 @@ function descend(node: SelectionNode, segments: string[]) : SelectionNode {
  */
 type Keys = SelectionKeys | undefined;
 
-/**
- * A pick of the property itself wins over a refinement of it:
- * `fields: ['realm', 'realm.name']` hydrates the whole relation,
- * matching the `@rapiq/adapter-memory` projection contract. The
- * relations selected below it stay (the relation of rows a key resolver
- * loads, say): `include` keeps every scalar alongside them.
- */
 function buildSelect(node: SelectionNode, children: Record<string, any>, keys: Keys) : Record<string, any> {
     const select : Record<string, any> = { ...children };
 
     node.picks.forEach((pick) => {
-        const child = node.children.get(pick);
-
-        select[pick] = child ? materializeWhole(child, keys) : true;
+        // a pick of a selected relation is materialized whole already.
+        if (!node.children.has(pick)) {
+            select[pick] = true;
+        }
     });
 
     node.operands.forEach((operand) => {
@@ -108,15 +102,22 @@ function materializeChildren(node: SelectionNode, keys: Keys) : Record<string, a
     const output : Record<string, any> = {};
 
     node.children.forEach((child, name) => {
-        output[name] = materialize(child, keys);
+        output[name] = node.picks.has(name) ?
+            materializeWhole(child, keys) :
+            materialize(child, keys);
     });
 
     return output;
 }
 
 /**
- * A relation picked whole: every scalar, and the relations selected
- * below it.
+ * A pick of the property itself wins over a refinement of it:
+ * `fields: ['realm', 'realm.name']` hydrates the whole relation,
+ * matching the `@rapiq/adapter-memory` projection contract. The
+ * relations selected below it stay (the relation of rows a key resolver
+ * loads, say): `include` keeps every scalar alongside them. A relation
+ * picked whole is never selected sparsely first, so a field a load
+ * requires of it is no field appended for the load.
  */
 function materializeWhole(node: SelectionNode, keys: Keys) : true | Record<string, any> {
     if (node.args) {

@@ -282,6 +282,35 @@ describe('custom key resolvers (drizzle)', () => {
             .toMatchObject({ columns: { id: true }, with: { user: { columns: { id: true, email: true } } } });
     });
 
+    it('keeps every column of a relation picked whole next to a key of it', async () => {
+        const read = async (adapter: DrizzleAdapter, fields: string[]) => {
+            const { config, hydrate } = adapter.execute(buildCustomKeyResolverQuery({ fields }));
+            const records = await (engine.query.items.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
+
+            await hydrate(records);
+
+            return projectCustomKeyRecords(records, 'items');
+        };
+        const userOf = (id: number) => customKeyResolverData.users.find((user) => user.id === id)!;
+        const metadata = defineMetadata(keyValueDatamodel, 'items');
+        // a metadata naming no primary key: a relation read whole needs none.
+        const keyless = new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+        });
+
+        expect(await read(createAdapter('items', createKeyResolvers(createWeatherService())), ['id', 'user', 'user.contact']))
+            .toEqual(customKeyResolverData.items.map((item) => ({
+                id: item.id,
+                user: { ...userOf(item.user_id), contact: contactOf(userOf(item.user_id).email) },
+            })));
+        expect(await read(keyless, ['id', 'user', 'user.revision'])).toEqual(customKeyResolverData.items.map((item) => ({
+            id: item.id,
+            user: { ...userOf(item.user_id), revision: REVISION },
+        })));
+    });
+
     it('selects a required column named like an inherited member, and drops it after the loads', () => {
         const resolver : DrizzleKeyResolver = {
             has: (key) => key.scope === '' && key.name === 'code',
