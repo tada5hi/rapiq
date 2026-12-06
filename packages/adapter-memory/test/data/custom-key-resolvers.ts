@@ -300,10 +300,17 @@ export function createRemoteKeys(service: WeatherService) : RemoteKey[] {
 
 /**
  * The condition a filter leaf on a contact (`mailto:<email>`) stands
- * for: the email it names, compared like a filter on it, no record for
- * an operand naming none. Every other leaf is unsupported.
+ * for: the email it names, compared like a filter on it, no record
+ * (an empty `or()`) for an operand naming none; every record (an empty
+ * `and()`) for a prefix of `mailto:`. Every other leaf is unsupported.
  */
 function filterContact(plan: ConditionPlan) : ICondition | undefined {
+    if (plan.kind === 'match' && plan.pattern.mode === 'starts') {
+        const text = plan.ignoreCase ? plan.pattern.text.toLowerCase() : plan.pattern.text;
+
+        return 'mailto:'.startsWith(text) ? and() : undefined;
+    }
+
     if (plan.kind !== 'compare' || plan.op !== 'eq' || typeof plan.value !== 'string') {
         return undefined;
     }
@@ -621,6 +628,20 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         root: 'items',
         input: { fields: ['id'], filters: ne('user.isMaster', true) },
         expected: [{ id: 3 }, { id: 5 }],
+    },
+    {
+        id: 'B20',
+        label: 'B computed key whose condition is an empty or(): an operand naming no email matches no record',
+        root: 'users',
+        input: { fields: ['id'], filters: eq('contact', 'tel:1') },
+        expected: [],
+    },
+    {
+        id: 'B21',
+        label: 'B computed key whose condition is an empty or(), negated: every record',
+        root: 'users',
+        input: { fields: ['id'], filters: ne('contact', 'tel:1') },
+        expected: users.map((user) => ({ id: user.id })),
     },
     {
         id: 'X1',

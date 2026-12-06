@@ -7,10 +7,12 @@
 
 import type { ICondition, ObjectLiteral } from '@rapiq/core';
 import {
+    Condition,
     SchemaRegistry,
     computedKey,
     defineQuery,
     defineSchema,
+    elemMatch,
     eq,
     gte,
     ne,
@@ -19,6 +21,13 @@ import { SimpleParser } from '@rapiq/parser-simple';
 import type { MemoryKeyResolver } from '../../src';
 import { applyQuery, applyQueryAsync } from '../../src';
 import { createMatrixResolver } from '../data/key-resolver-matrix';
+import {
+    buildKeyConditionQuery,
+    createKeyConditionResolvers,
+    expectKeyConditionRefusal,
+    keyConditionCases,
+} from '../data/key-conditions';
+import { buildKeyResolverParityRecords, createKeyResolverParitySchema } from '../data/key-resolver-parity';
 import {
     buildCustomKeyResolverQuery,
     buildCustomKeyResolverRecords,
@@ -283,7 +292,7 @@ describe('custom key resolvers (memory)', () => {
         const people = [{ id: 1, age: 30 }, { id: 2, age: 10 }, { id: 3, age: null }];
         const adult : MemoryKeyResolver = {
             has: (key) => key.name === 'isAdult',
-            filter: (_key, plan) => {
+            condition: (_key, plan) => {
                 if (plan.kind !== 'compare' || plan.value !== true) {
                     throw new Error('unexpected leaf');
                 }
@@ -315,6 +324,92 @@ describe('custom key resolvers (memory)', () => {
             // a server configuration fault: no issue trace.
             expect(() => read(eq('isGrownUp', true), { person: [adult, loop] as never }))
                 .toThrow(expect.objectContaining({ feature: 'filters:key-resolver-condition', issues: [] }));
+        });
+
+        it('refuses a claimed key or a condition of its own class inside an elemMatch of the answer', () => {
+            class Near extends Condition<number> {
+                constructor() {
+                    super('near', 1);
+                }
+            }
+
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({ name: 'user', schemaMapping: { items: 'item' } }));
+            registry.add(defineSchema({ name: 'item' }));
+
+            const isCheap = computedKey({
+                name: 'isCheap',
+                compute: () => null,
+                filter: () => eq('price', 1),
+            });
+            const keys = (answer: ICondition) => ({
+                user: [computedKey({
+                    name: 'hasCheap',
+                    compute: () => null,
+                    filter: () => answer,
+                })],
+                item: [isCheap],
+            });
+            const run = (answer: ICondition) => applyQuery(
+                defineQuery({ filters: eq('hasCheap', true) }),
+                [{ id: 1, items: [{ price: 1 }] }],
+                {
+                    keyResolvers: keys(answer),
+                    schema: 'user',
+                    registry,
+                },
+            );
+            const refusal = expect.objectContaining({ feature: 'filters:key-resolver-condition', issues: [] });
+
+            expect(() => run(elemMatch('items', eq('isCheap', true)))).toThrow(refusal);
+            expect(() => run(elemMatch('items', new Near()))).toThrow(refusal);
+        });
+
+        it('refuses an answer that is no condition, and a fragment that is no predicate', () => {
+            const answer = (value: unknown) : MemoryKeyResolver => ({
+                has: (key) => key.name === 'isAdult',
+                condition: () => value as ICondition,
+                planLoads: () => [],
+                mount: () => undefined,
+            });
+            const fragment = (value: unknown) : MemoryKeyResolver => ({
+                has: (key) => key.name === 'isAdult',
+                filter: () => value as never,
+                planLoads: () => [],
+                mount: () => undefined,
+            });
+
+            for (const value of [Promise.resolve(gte('age', 18)), {
+                operator: 'gte',
+                field: 'age',
+                value: 18,
+            }]) {
+                expect(() => read(eq('isAdult', true), { person: [answer(value)] }))
+                    .toThrow(expect.objectContaining({ feature: 'filters:key-resolver-condition', issues: [] }));
+            }
+
+            // a condition is no fragment: it belongs to `condition`.
+            expect(() => read(eq('isAdult', true), { person: [fragment(gte('age', 18))] }))
+                .toThrow(expect.objectContaining({ feature: 'filters:key-resolver-fragment', issues: [] }));
+        });
+    });
+
+    describe('the condition a key filter answers', () => {
+        it.each(keyConditionCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+            const run = () => applyQuery(buildKeyConditionQuery(item), buildKeyResolverParityRecords(item.root), {
+                keyResolvers: createKeyConditionResolvers(),
+                ...createKeyResolverParitySchema(item.root),
+                ...(item.caseSensitive ? { caseSensitive: item.caseSensitive } : {}),
+            }).data;
+
+            if (!Array.isArray(item.expected)) {
+                await expectKeyConditionRefusal(run, item.expected);
+
+                return;
+            }
+
+            expect(run().map((record) => record.id)).toEqual(item.expected);
         });
     });
 });

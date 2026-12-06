@@ -12,10 +12,8 @@ import type {
     IFilters,
     IFiltersVisitor,
 } from '@rapiq/core';
-import {
-    interpretPlan,
-    planCondition,
-} from '@rapiq/core';
+import { planKeyFilters } from '@rapiq/adapter-kit';
+import { interpretPlan } from '@rapiq/core';
 import type { MemoryKeyRegistry } from '../../keys';
 import { createKeyResolverRegistry } from '../../keys';
 import type { Predicate } from '../../types';
@@ -66,7 +64,20 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
      * consumer that understands its semantics.
      */
     compile(expr: ICondition) : Predicate {
-        const plan = planCondition(expr, { caseSensitive: this.options.caseSensitive });
+        const registry = this.keyResolverRegistry;
+        // the relation paths a condition a key resolver answered crosses:
+        // one holding an array is refused when the records are read.
+        const singular = new Set<string>();
+        const plan = planKeyFilters(expr, {
+            caseSensitive: this.options.caseSensitive,
+            ...(registry ? { resolve: (name: string) => registry.resolve(name) } : {}),
+            context: (path) => (registry ? registry.context(path) : undefined),
+            isToMany: (path) => {
+                singular.add(path);
+
+                return false;
+            },
+        });
 
         if (!plan) {
             return () => true;
@@ -75,10 +86,10 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
         const compiler = this.createCompiler();
         const evaluate = interpretPlan(plan, compiler);
 
-        return createBoundPredicate(evaluate, compiler.paths);
+        return createBoundPredicate(evaluate, compiler.paths, singular);
     }
 
     protected createCompiler() : FiltersCompiler {
-        return new FiltersCompiler(this.keyResolverRegistry, this.options.caseSensitive);
+        return new FiltersCompiler(this.keyResolverRegistry);
     }
 }

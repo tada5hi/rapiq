@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { ITSELF } from '@rapiq/core';
+import { AdapterError, ITSELF } from '@rapiq/core';
 import { resolveProperty } from '../../helpers';
 import type { Predicate } from '../../types';
 import { BINDING_ELEMENT_FLAG, BINDING_SCOPE_SEPARATOR } from './constants';
@@ -46,13 +46,30 @@ function bindingCandidates(raw: unknown) : unknown[] {
 }
 
 /**
+ * A binding path as the relation path it reads: every elemMatch scope
+ * discriminator stripped.
+ */
+function toRelationPath(path: string) : string {
+    return path.split('.').map((segment) => {
+        const separatorIndex = segment.indexOf(BINDING_SCOPE_SEPARATOR);
+
+        return separatorIndex === -1 ? segment : segment.slice(0, separatorIndex);
+    }).join('.');
+}
+
+/**
  * Quantify a compiled condition tree over all assignments of
  * elements to binding paths (LEFT-join row semantics): the input
- * matches if some assignment satisfies the whole tree.
+ * matches if some assignment satisfies the whole tree. A relation path
+ * of `singular` (one the condition a key resolver answered crosses)
+ * holding an array is a to-many relation such a condition may not
+ * cross (`featureUnsupported('filters:key-resolver-condition')`):
+ * memory knows no relation metadata, so it tells by the record.
  */
 export function createBoundPredicate(
     evaluate: ConditionEval,
     paths: Set<string>,
+    singular: Set<string> = new Set(),
 ) : Predicate {
     if (paths.size === 0) {
         return (input) => evaluate(EMPTY_CONTEXT, input);
@@ -80,6 +97,13 @@ export function createBoundPredicate(
                 path.slice(separatorIndex + 1);
 
             const raw = bindingSource(parent, segment);
+
+            if (Array.isArray(raw) && singular.size > 0 && singular.has(toRelationPath(path))) {
+                throw AdapterError.featureUnsupported(
+                    'filters:key-resolver-condition',
+                    `The condition a key resolver answered crosses the to-many relation ${toRelationPath(path)}.`,
+                );
+            }
 
             // ITSELF leaves only match real array elements — never a
             // to-one object, a scalar or the NULL row.
