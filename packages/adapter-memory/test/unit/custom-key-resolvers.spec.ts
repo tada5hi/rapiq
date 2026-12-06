@@ -16,6 +16,7 @@ import {
     eq,
     gte,
     ne,
+    or,
 } from '@rapiq/core';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type { MemoryKeyResolver } from '../../src';
@@ -381,6 +382,8 @@ describe('custom key resolvers (memory)', () => {
 
             expect(() => run(elemMatch('items', eq('isCheap', true)))).toThrow(refusal);
             expect(() => run(elemMatch('items', new Near()))).toThrow(refusal);
+            // an empty interior keeps its target: the to-many relation is refused.
+            expect(() => run(elemMatch('items', or()))).toThrow(refusal);
         });
 
         it('refuses an answer that is no condition, and a fragment that is no predicate', () => {

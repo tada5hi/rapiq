@@ -251,6 +251,10 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
         this.bindingPrefix = `${oldBindingPrefix}${plan.field}${BINDING_SCOPE_SEPARATOR}${this.scopeSequence}.`;
         this.fieldPrefix = `${oldFieldPrefix}${plan.field}.`;
 
+        // the element binding exists even for an interior reading no
+        // field (a constant a key resolver's condition settled to).
+        this.registerPath(this.bindingPrefix.slice(0, -1));
+
         try {
             return interpretPlan(plan.condition, this);
         } finally {
