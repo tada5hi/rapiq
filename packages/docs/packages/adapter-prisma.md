@@ -313,28 +313,29 @@ The MySQL preset requires backslash escaping in `LIKE` (the default SQL mode). I
 
 ## Key resolvers {#key-resolvers}
 
-A key that is no field of the model, such as a user's `locale` stored as a row of a `UserSetting` model, or every key below a [wildcard](/guide/schemas#wildcards) entry `'attributes.*'` stored as `(name, value)` rows, is served by a [key resolver](/guide/key-resolvers), passed as `keyResolvers`. `keyRelationResolver()` serves keys from the rows of a to-many relation of a model:
+A key that is no field of the model, such as a user's `locale` stored as a row of a `UserSetting` model, or every key below a [wildcard](/guide/schemas#wildcards) entry `'attributes.*'` stored as `(name, value)` rows, is served by a [key resolver](/guide/key-resolvers), registered by schema name (`defineKeyResolvers()`) and passed as `keyResolvers` (to the adapter, or to one read, added after the adapter's), next to the declared keys (`computedKey()`, `remoteKey()`; a remote key reads by the model's primary key, `getPrimaryKey`, unless it names a `reference`). `keyRelationResolver()` serves keys from the rows of a to-many relation of a model:
 
 ```typescript
-import { eq } from '@rapiq/core';
+import { defineKeyResolvers, eq } from '@rapiq/core';
 import { PrismaAdapter, defineMetadata, keyRelationResolver } from '@rapiq/adapter-prisma';
 
 const adapter = new PrismaAdapter({
     model: prisma.user,
     metadata: defineMetadata(datamodel, 'User'),
-    keyResolvers: [
-        keyRelationResolver({
-            owner: 'User',                    // the model owning the rows
-            relation: 'settings',             // User.settings: UserSetting[]
-            keys: ['locale', 'colorMode'],    // flat names
-            condition: eq('kind', 'ui'),      // condition every row satisfies
-        }),
-        keyRelationResolver({
-            owner: 'User',
-            relation: 'attributeRows',
-            prefix: 'attributes',             // every key below attributes.*
-        }),
-    ],
+    // the keys of every user record a query reaches
+    keyResolvers: defineKeyResolvers({
+        user: [
+            keyRelationResolver({
+                relation: 'settings',             // User.settings: UserSetting[]
+                keys: ['locale', 'colorMode'],    // flat names
+                condition: eq('kind', 'ui'),      // condition every row satisfies
+            }),
+            keyRelationResolver({
+                relation: 'attributeRows',
+                prefix: 'attributes',             // every key below attributes.*
+            }),
+        ],
+    }),
 });
 
 // loads and mounts the served keys of the page
@@ -345,23 +346,23 @@ After an `execute()` of your own, call `hydrate(users)` of its output on the row
 
 | Option | Meaning |
 |---|---|
-| `owner`, `relation` | The model owning the rows and its to-many relation holding them. |
+| `relation` | The to-many relation of the records holding the rows. |
 | `keys` / `prefix` | Exactly one: the flat names served (a requested name without a row mounts `null`), or the wildcard prefix whose keys are served as a map (`attributes.app.theme` is the key `app.theme`; a key without a row is absent, a record without rows gets `{}`). Anything else is refused when the resolver is created (`key-value:keys-or-prefix`, `key-value:key`, `key-value:prefix`). |
 | `keyField`, `valueField` | Fields of the rows holding the stored name (default `name`) and value (default `value`). |
 | `condition` | A condition every row satisfies, its fields fields of the rows, compared case-sensitively; rows outside it are invisible. |
 | `decode` / `encode` | The mounted value of a row (default: the value field), and the stored form of a filter operand (`{ value, condition? }`, `undefined` refusing it with `keyValueInvalid`; default: a string as it is, a finite number, a bigint or a boolean as its string form). |
 
-The keys are served on every record of the `owner` model a query reaches: the root and each relation path whose model it is, which the metadata answers through `getModel(path)`. A resolver whose model a query never reaches is ignored, so one global list serves every adapter. A name or a prefix the model has a field of (`hasField(model, name)`) is refused when the adapter is constructed (`key-value:overlap`), as are two resolvers of one model serving one name; two resolvers of one model reading one relation are refused with `key-value:relation-shared`, since a level selects a relation once.
+The keys are served on every record of the schema the resolver is registered under a query reaches: the root and each relation path whose records have that schema (a parsed query carries the schema of each path; a query built by hand needs the adapter's `schema` and `registry` options, see [where the schema of a path comes from](/guide/key-resolvers#where-the-schema-of-a-path-comes-from)). Two resolvers of one schema serving one name are refused when the adapter is constructed (`key-value:overlap`); two reading one relation are refused with `key-value:relation-shared`, since a level selects a relation once. A name or a prefix the model at a key's path has a field of (`hasField(model, name)`, the model from `getModel(path)`) is refused when the key is read, or when the records are read without a fieldset (`key-resolver:overlap`).
 
-A filter on a served key renders as a relation filter on the rows of the record of its scope, the row conditions joined by `AND` (`eq('locale', 'de')` is `settings: { some: { AND: [{ name: 'locale' }, { value: { equals: 'de', mode: 'insensitive' } }] } }`, the resolver's `condition` leading the `AND` when it has one), behind the to-one hops to it and inside the `some` of a to-many relation together with the other conditions on the same element. Supported are `eq`, `ne`, `in`, `nin`, `null` and `not-null`; `not()` renders as `none`, the exact complement, and `null` matches a record without the row and one whose row holds `null`. The value comparison follows the [case policy](#case-sensitivity). Every other operator is refused with `operatorUnsupported`, a claimed key inside an `elemMatch` interior with `featureUnsupported('filters:key-resolver-elem-match')` and a filter on the prefix itself with `filters:key-resolver-prefix`, both with an issue trace at the key (a 400).
+A filter on a served key renders as a relation filter on the rows of the record the key belongs to, the row conditions joined by `AND` (`eq('locale', 'de')` is `settings: { some: { AND: [{ name: 'locale' }, { value: { equals: 'de', mode: 'insensitive' } }] } }`, the resolver's `condition` leading the `AND` when it has one), behind the to-one hops to it and inside the `some` of a to-many relation together with the other conditions on the same element. Supported are `eq`, `ne`, `in`, `nin`, `null` and `not-null`; `not()` renders as `none`, the exact complement, and `null` matches a record without the row and one whose row holds `null`. The value comparison follows the [case policy](#case-sensitivity). Every other operator is refused with `operatorUnsupported`, a claimed key inside an `elemMatch` interior with `featureUnsupported('filters:key-resolver-elem-match')` and a filter on the prefix itself with `filters:key-resolver-prefix`, both with an issue trace at the key (a 400).
 
 A requested key adds the relation of rows to the selection, restricted to the requested names (`where: { name: { in: [...] } }`), by the [rules every adapter shares](/guide/key-resolvers#what-a-record-read-loads); a claimed key narrows its level like a picked field. `hydrate(records)` mounts the values onto the records `findMany(args)` returned, in place, and removes the relation of rows again once every load has mounted; a record it hydrated before is left alone, so a second call mounts nothing twice. A call overlapping one in progress waits for it, and a call failing (a custom resolver's mount throwing or rejecting) removes the relations of rows and the fields selected only for the loads from its records as well and leaves them for the next one, which puts both back. A named read mounts only the exact requested names, so a case variant a case-insensitive database returns for the `in` is not mounted. A whole-prefix read reads every row of the relation: neither its excluded names nor its [name suffix condition](/guide/fields#wildcards) narrow the selection, since a negation under a case-insensitive collation would drop a case variant (`APP.secret` for `not(startsWith($this, 'app.'))`). `hydrate` subtracts the excluded names, and `applyFieldConditions` hides the keys the condition fails; `findMany` runs both. `hydrate` is synchronous unless a custom resolver mounts asynchronously; `await` it.
 
 The relation of rows belongs to the load: a query that selects it itself (an include of it, a field below it, or a field condition reading it) or a `base` that selects it at the level of a load (`select` or `include`) is refused with `featureUnsupported('key-value:relation-selected')`, since the load would replace that selection and `hydrate` remove it. The refusal of an include or a field the request named carries an issue trace at it (a 400); a field condition's and the `base`'s are the server's own (a 500). A `base` selecting the relation where no load reads it is left alone.
 
-A [custom resolver](/guide/key-resolvers#writing-a-custom-resolver) implements `PrismaKeyResolver` (with `PrismaKeyContext`, `PrismaKeyFragment`, `PrismaKeyLoad` and `PrismaKeyLoaded`). A load selects a `relation` of rows (its `rows` reach the mount with `recordOf(row)`, the record each was read off), reads its rows through `fetch(referenceIds)` for the references of its records (a remote source; its `rows` reach the mount with `referenceOf(record)`, the `KeyLoaded` shape of the other adapters; never called without references; a load reading both is refused with `key-load:read`), or reads none, and names the fields of its level the mount reads in `requires` (the fields of a computed key): a level the fieldset narrows selects them and the `reference` fields, and `hydrate` drops them again, unless the fieldset or the `base` selects them; a root the `base` narrows (`select` or `omit`) without a fieldset gains them likewise. A level the fieldset narrows to keys whose loads select no field of it (a constant, say) selects its primary key (`getPrimaryKey`), dropped again by `hydrate`, since prisma refuses an empty `select` and reads every field of a root without one; a metadata naming no primary key refuses the level (`featureUnsupported('key-load:primary-key')`). `hydrate` runs the loads one after the other, each reading for the references its scope carries once the earlier loads mounted, and is asynchronous when a `fetch` or a mount answers a Promise. A resolver without `filter` serves keys no filter reads (`filters:key-resolver`, a 400). A resolver without a `validate` hook claiming a field of the model its scope reaches (`hasField`) is refused when the key is read (`key-resolver:overlap`).
+A [custom resolver](/guide/key-resolvers#the-low-level-seam) implements `PrismaKeyResolver` (with `PrismaKeyContext`, `PrismaKeyFragment`, `PrismaKeyLoad` and `PrismaKeyLoaded`). A load selects a `relation` of rows (its `rows` reach the mount with `recordOf(row)`, the record each was read off), reads its rows through `fetch(referenceIds)` for the references of its records (a remote source; its `rows` reach the mount with `referenceOf(record)`, the `KeyLoaded` shape of the other adapters; never called without references; a load reading both is refused with `key-load:read`), or reads none, and names the fields of its level the mount reads in `requires` (the fields of a computed key): a level the fieldset narrows selects them and the `reference` fields, and `hydrate` drops them again, unless the fieldset or the `base` selects them; a root the `base` narrows (`select` or `omit`) without a fieldset gains them likewise. A level the fieldset narrows to keys whose loads select no field of it (a constant, say) selects its primary key (`getPrimaryKey`), dropped again by `hydrate`, since prisma refuses an empty `select` and reads every field of a root without one; a metadata naming no primary key refuses the level (`featureUnsupported('key-load:primary-key')`). `hydrate` runs the loads one after the other, each reading for the references its records carry once the earlier loads mounted, and is asynchronous when a `fetch` or a mount answers a Promise. A filter answers a condition on the key's records, rendered like any filter, or a fragment; a resolver without `filter` serves keys no filter reads (`filters:key-resolver`, a 400). A resolver claiming a field of the model of its records (`hasField`) is refused when the key is read (`key-resolver:overlap`).
 
-A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`) and as an include (`relations:key-resolver`: a prefix is no relation, read it with `fields=+attributes`, see the [migration note](/guide/relations#key-value-relations)), each with an issue trace at the key the request named (a 400), and as an operand of a field condition (`fields:condition-key-resolver`, without a trace: the condition is the server's own, so the refusal is a 500). `assertSchemaMatchesModel(schema, datamodel, model, { keyResolvers })` accepts the names and wildcard entries the resolvers of the model serve (a wildcard entry must name a scalar field or the prefix of one of them); a served name in `sorts` is a mismatch.
+A claimed key is refused as a sort (`featureUnsupported('sorts:key-resolver')`) and as an include (`relations:key-resolver`: a prefix is no relation, read it with `fields=+attributes`, see the [migration note](/guide/relations#key-value-relations)), each with an issue trace at the key the request named (a 400), and as an operand of a field condition (`fields:condition-key-resolver`, without a trace: the condition is the server's own, so the refusal is a 500). `assertSchemaMatchesModel(schema, datamodel, model, { keyResolvers })` accepts the names and wildcard entries the resolvers and declared keys registered under the schema's name serve (a wildcard entry must name a scalar field or the prefix of one of them); a served name in `sorts` is a mismatch.
 
 ## Limitations
 
