@@ -370,7 +370,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
         const records : Record<string, unknown>[] = [{ id: 1 }, { id: 2 }];
 
         for (const load of output.loads ?? []) {
-            const result = run(load.build!(load.parentIds(records)));
+            const result = run(load.build!(load.referenceIds(records)));
 
             load.merge(records, result);
         }
@@ -403,7 +403,7 @@ describe('src/adapter/module.ts (key-value tables)', () => {
 
         expect(records).toEqual([{ theme: 'dark' }]);
         // the next load still reads the parent ids.
-        expect(output.loads![0]!.parentIds(records)).toEqual([1]);
+        expect(output.loads![0]!.referenceIds(records)).toEqual([1]);
 
         output.loads![0]!.merge(records, rows);
 

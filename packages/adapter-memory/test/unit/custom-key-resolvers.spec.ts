@@ -22,19 +22,23 @@ import type {
 } from '../../src';
 import { applyQuery, applyQueryAsync } from '../../src';
 import type { CustomKeyServing, WeatherService } from '../data/custom-key-resolvers';
+import { createMatrixResolver } from '../data/key-resolver-matrix';
 import {
     REVISION,
     buildCustomKeyResolverQuery,
     buildCustomKeyResolverRecords,
     computeContactValues,
     contactKeys,
+    createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
+    customKeyResolverData,
     customKeyResolverPage,
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
+    handleOf,
     pageCustomKeyCalls,
     pageCustomKeyRecords,
     planContactLeaf,
@@ -50,45 +54,6 @@ import {
 } from '../data/custom-key-resolvers';
 
 type NamedLoad = MemoryKeyLoad & { names: string[] };
-
-/**
- * A and C: values of a remote service, read in one batched call per
- * scope. No `filter`: a remote value is only known after the records
- * were read (D).
- */
-class RemoteKeys implements MemoryKeyResolver {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly paths: string[],
-        readonly service: WeatherService,
-    ) {}
-
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
-    }
-
-    planLoads(request: KeyLoadRequest) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({
-                scope: read.scope,
-                parentKey: 'id',
-                names: read.names,
-                fetch: (ids) => this.service.read(ids),
-            }));
-    }
-
-    mount(entities: ObjectLiteral[], {
-        load,
-        rows,
-        parentOf,
-    }: MemoryKeyLoaded<NamedLoad>) : void {
-        const values = new Map(rows.map((row) => [String(row.user_id), row]));
-
-        for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, load.names, values.get(String(parentOf(entity))));
-        }
-    }
-}
 
 /**
  * B: keys computed from the record's own columns, which a load requires
@@ -161,8 +126,8 @@ class ConstantKeys implements MemoryKeyResolver {
 
 function createKeyResolvers(paths: string[], service: WeatherService) : MemoryKeyResolver[] {
     return [
-        new RemoteKeys(temperatureKeys, paths, service),
-        new RemoteKeys(weatherKeys, paths, service),
+        createRemoteKeys(temperatureKeys, paths, service),
+        createRemoteKeys(weatherKeys, paths, service),
         new ComputedKeys(contactKeys, paths),
         new ComputedKeys(displayKeys, paths),
         new ConstantKeys(revisionKeys, paths),
@@ -206,6 +171,29 @@ describe('custom key resolvers (memory)', () => {
         expect(service.sortedCalls()).toEqual(pageCustomKeyCalls(item));
     });
 
+    it.each([
+        // the items of one user reference one combination, read once.
+        ['users', ['id', 'handle']],
+        ['items', ['id', 'user.handle']],
+    ] as const)('reads a remote key referenced by two columns (%s)', async (root, fields) => {
+        const { calls, resolver } = createMatrixResolver('remote-two', customKeyResolverPaths[root])!;
+        const output = await applyQueryAsync(
+            buildCustomKeyResolverQuery({ fields: [...fields] }),
+            buildCustomKeyResolverRecords(root),
+            { keyResolvers: [resolver] },
+        );
+        const handle = (user: ObjectLiteral) => (user.realm_id === null ? null : handleOf(user.realm_id, user.email));
+
+        expect(projectCustomKeyRecords(output.data, root)).toEqual(root === 'users' ?
+            customKeyResolverData.users.map((user) => ({ id: user.id, handle: handle(user) })) :
+            customKeyResolverData.items.map((item) => ({
+                id: item.id,
+                user: { handle: handle(customKeyResolverData.users.find((user) => user.id === item.user_id)!) },
+            })));
+        // a user without a realm references nothing.
+        expect(calls).toEqual([['[1,"1@example.com"]', '[1,"4@example.com"]', '[2,"3@example.com"]']]);
+    });
+
     it('applies a synchronous resolver synchronously, and refuses an asynchronous read there', () => {
         const service = createWeatherService();
         const keyResolvers = createKeyResolvers([''], service);
@@ -236,7 +224,7 @@ describe('custom key resolvers (memory)', () => {
             has: (key) => key.name === 'remote',
             planLoads: (request) => (request.keys.length > 0 ? [{
                 scope: '',
-                parentKey: 'externalId',
+                reference: 'externalId',
                 fetch: (ids) => {
                     events.push(`fetch:${ids.join(',')}`);
 
@@ -245,11 +233,11 @@ describe('custom key resolvers (memory)', () => {
                     return async ? Promise.resolve(rows) : rows;
                 },
             }] : []),
-            mount: (entities, { rows, parentOf }) => {
+            mount: (entities, { rows, referenceOf }) => {
                 events.push('mount:remote');
 
                 for (const entity of entities) {
-                    entity.remote = rows.find((row) => row.id === parentOf(entity))?.value ?? null;
+                    entity.remote = rows.find((row) => row.id === referenceOf(entity))?.value ?? null;
                 }
             },
         });
@@ -295,7 +283,49 @@ describe('custom key resolvers (memory)', () => {
         expect(service.calls).toEqual([[1]]);
     });
 
-    it('refuses a load reading rows without a parent key', () => {
+    it('reads a reference and a required column naming a nested property, an embedded primary key say', async () => {
+        const resolver : MemoryKeyResolver = {
+            has: (key) => key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{
+                scope: '',
+                reference: 'identity.id',
+                // the records keep every property: any path is one of them.
+                requires: ['identity.id'],
+                fetch: (references) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
+            }] : []),
+            mount: (entities, { rows, referenceOf }) => {
+                for (const entity of entities) {
+                    entity.code = rows.find((row) => row.reference === referenceOf(entity))?.code ?? null;
+                }
+            },
+        };
+        const records = [{ identity: { id: 'b1' } }, { identity: { id: 'b2' } }];
+
+        expect((await applyQueryAsync(defineQuery({ fields: ['code'] }), records, { keyResolvers: [resolver] })).data)
+            .toEqual([{ code: '#b1' }, { code: '#b2' }]);
+    });
+
+    it('reads a reference naming a property with an escaped dot as that one property', async () => {
+        const resolver : MemoryKeyResolver = {
+            has: (key) => key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{
+                scope: '',
+                reference: 'a\\.b',
+                fetch: (references) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
+            }] : []),
+            mount: (entities, { rows, referenceOf }) => {
+                for (const entity of entities) {
+                    entity.code = rows.find((row) => row.reference === referenceOf(entity))?.code ?? null;
+                }
+            },
+        };
+        const records = [{ 'a.b': 7, a: { b: 8 } }];
+
+        expect((await applyQueryAsync(defineQuery({ fields: ['code'] }), records, { keyResolvers: [resolver] })).data)
+            .toEqual([{ code: '#7' }]);
+    });
+
+    it('refuses a load reading rows without a reference', () => {
         const resolver : MemoryKeyResolver = {
             has: (key) => key.name === 'temperature',
             planLoads: () => [{ scope: '', fetch: () => [] }],
@@ -303,6 +333,6 @@ describe('custom key resolvers (memory)', () => {
         };
 
         expect(() => applyQuery(defineQuery({ fields: ['temperature'] }), [{ id: 1 }], { keyResolvers: [resolver] }))
-            .toThrow(expect.objectContaining({ feature: 'key-load:parent-key' }));
+            .toThrow(expect.objectContaining({ feature: 'key-load:reference' }));
     });
 });

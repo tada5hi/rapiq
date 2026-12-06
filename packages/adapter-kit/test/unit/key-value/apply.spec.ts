@@ -10,8 +10,8 @@ import { flatKeyValueMount, prefixKeyValueMount } from '../../../src';
 import { mountKeyValueRows } from '../../../src/key-value/apply';
 
 const reader : Parameters<typeof mountKeyValueRows>[4] = {
-    parentOf: (record) => record.id,
-    parentOfRow: (row) => row.user_id,
+    referenceOf: (record) => record.id,
+    referenceOfRow: (row) => row.user_id,
     nameOfRow: (row) => row.name,
     decode: (row) => row.value,
 };
@@ -142,7 +142,7 @@ describe('src/key-value/apply', () => {
             expect(records).toEqual([{ id: 1, attributes: {} }]);
         });
 
-        it('matches parent ids across number, bigint, string and binary keys', () => {
+        it('matches references across number, bigint, string and binary keys', () => {
             const records : ObjectLiteral[] = [{ id: 1 }, { id: '2' }, { id: new Uint8Array([1, 171]) }];
 
             mountKeyValueRows(records, { scope: '', names: ['locale'] }, [
@@ -166,7 +166,26 @@ describe('src/key-value/apply', () => {
             expect(records.map((record) => record.locale)).toEqual(['de', 'en', 'fr']);
         });
 
-        it('matches no row to a null or undefined parent id', () => {
+        it('matches a row to a record of an equal date reference, never to its string form', () => {
+            const records : ObjectLiteral[] = [{ id: new Date(0) }, { id: new Date(1) }];
+
+            mountKeyValueRows(records, { scope: '', names: ['locale'] }, [
+                {
+                    user_id: new Date(0),
+                    name: 'locale',
+                    value: 'de',
+                },
+                {
+                    user_id: new Date(1).toISOString(),
+                    name: 'locale',
+                    value: 'en',
+                },
+            ], flatKeyValueMount(['locale']), reader);
+
+            expect(records.map((record) => record.locale)).toEqual(['de', null]);
+        });
+
+        it('matches no row to a null or undefined reference', () => {
             const records : ObjectLiteral[] = [{ id: null }, { id: undefined }, { id: 1 }];
 
             mountKeyValueRows(records, { scope: '', names: ['locale'] }, [

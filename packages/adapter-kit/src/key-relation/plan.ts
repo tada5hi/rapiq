@@ -21,11 +21,12 @@ import {
     isPromiseLike,
 } from '@rapiq/core';
 import type { KeyLoadAppendedKey, KeyResolverRegistry } from '../keys';
-import { assertKeyLoad, collectScopeRecords } from '../keys';
-import { restoreKey, stripKey } from '../keys/parent';
+import { ReferenceIndex, assertKeyLoad, collectScopeRecords } from '../keys';
+import { readLoadKey, restoreKey, stripKey } from '../keys/reference';
 import type {
     KeyRelationHydrator,
     KeyRelationLoadItem,
+    KeyRelationLoaded,
     KeyRelationResolver,
 } from './types';
 
@@ -65,7 +66,10 @@ function pickScope(name: string) : string {
  * issue trace at it (a 400, `AdapterError.keyResolverRelationSelected`);
  * a field condition's and the base's are the server's own (a 500). A
  * load without a relation selects none. A load requiring a column that
- * is no field of its records is refused (`key-load:requires`).
+ * is no field of its records is refused (`key-load:requires`), one
+ * reading through `fetch` without a reference too
+ * (`key-load:reference`), and one reading both a relation and through
+ * `fetch` (`key-load:read`).
  */
 export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolver<CONTEXT>>(
     keyResolverRegistry: KeyResolverRegistry<CONTEXT, RESOLVER>,
@@ -146,11 +150,18 @@ export function planKeyRelationLoads<CONTEXT, RESOLVER extends KeyRelationResolv
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
-            // a load reads the rows of its relation off the records: it
-            // correlates on no parent key.
-            assertKeyLoad(load, false);
+            // the rows of a relation are read off the records: only a
+            // fetch reads for references.
+            assertKeyLoad(load, typeof load.fetch === 'function');
 
             if (typeof load.relation !== 'undefined') {
+                if (typeof load.fetch === 'function') {
+                    throw AdapterError.featureUnsupported(
+                        'key-load:read',
+                        `A load of the scope "${load.scope}" reads both the relation "${load.relation}" and through fetch.`,
+                    );
+                }
+
                 assertNotSelected(load.scope, load.relation);
             }
 
@@ -196,19 +207,21 @@ function readRelationRows(entities: ObjectLiteral[], relation: string | undefine
  * Compile the loads of a record read into the `hydrate` step of an
  * execute result: each load mounts onto the records of its scope reached
  * from the root records, one after the other, with the rows of its
- * relation read off them (`KeyRelationLoaded`); the relations of rows
- * and the fields `appended` to the selection only for the loads (a
- * load's `requires` the fieldset did not pick) are removed once every
- * load has mounted. A record is hydrated once every load mounted onto
+ * relation read off them, or the rows its `fetch` read for their
+ * references (skipped without references), once the earlier loads
+ * mounted (`KeyRelationLoaded`); the relations of rows and the fields
+ * `appended` to the selection only for the loads (a load's reference
+ * and `requires` the fieldset did not pick) are removed once every load
+ * has mounted. A record is hydrated once every load mounted onto
  * it and both are removed: a repeated call skips it, and a record of a
  * scope that two root records share takes each load once. A call made
  * while another is in progress waits for that one and then hydrates
  * what it left, since the records of both may share a record of a
- * scope whose appended fields a pending mount still reads. A mount
- * failing (a throw or a rejection) fails the call and removes both from
- * its records as well, so a caller answering them anyway leaks neither;
- * a later call puts them back and mounts only the loads that did not
- * mount onto them yet.
+ * scope whose appended fields a pending mount still reads. A read or a
+ * mount failing (a throw or a rejection) fails the call and removes both
+ * from its records as well, so a caller answering them anyway leaks
+ * neither; a later call puts them back and reads and mounts only the
+ * loads that did not mount onto them yet.
  */
 export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
     items: KeyRelationLoadItem<RESOLVER>[],
@@ -260,7 +273,8 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
 
         const targets = [...records];
         const steps = items.map((item, index) => () : MaybeAsync<void> => {
-            const entities = collectScopeRecords(targets, item.load.scope)
+            const { load } = item;
+            const entities = collectScopeRecords(targets, load.scope)
                 .filter((entity) => !mounted[index]!.has(entity));
             const done = () => entities.forEach((entity) => mounted[index]!.add(entity));
 
@@ -268,20 +282,45 @@ export function createKeyRelationHydrator<RESOLVER extends KeyRelationResolver>(
                 return undefined;
             }
 
-            const { rows, parents } = readRelationRows(entities, item.load.relation);
-            const output = item.resolver.mount(entities, {
-                load: item.load,
-                rows,
-                recordOf: (row) => parents.get(row),
-            });
+            const mount = (rows: ObjectLiteral[], loaded: Pick<KeyRelationLoaded, 'recordOf' | 'referenceOf'>) => {
+                const output = item.resolver.mount(entities, {
+                    load,
+                    rows,
+                    ...loaded,
+                });
 
-            if (isPromiseLike(output)) {
-                return Promise.resolve(output).then(done);
+                if (isPromiseLike(output)) {
+                    return Promise.resolve(output).then(done);
+                }
+
+                done();
+
+                return undefined;
+            };
+
+            if (typeof load.fetch !== 'function') {
+                const { rows, parents } = readRelationRows(entities, load.relation);
+
+                return mount(rows, {
+                    recordOf: (row) => parents.get(row),
+                    referenceOf: () => undefined,
+                });
             }
 
-            done();
+            // the reference columns are back on the records for the read.
+            const references = new ReferenceIndex(load.reference, (record, key) => readLoadKey(record, key, dropped));
+            const ids = references.collect(entities);
+            const rows = ids.length > 0 ? load.fetch(ids) : [];
+            const loaded = {
+                recordOf: () => undefined,
+                referenceOf: (record: ObjectLiteral) => references.of(record),
+            };
 
-            return undefined;
+            if (isPromiseLike(rows)) {
+                return Promise.resolve(rows).then((value) => mount(value, loaded));
+            }
+
+            return mount(rows, loaded);
         });
         const settle = () => {
             for (const { scope, key } of removed) {

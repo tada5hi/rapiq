@@ -69,21 +69,21 @@ export class KeyTableResolver<
 
         return selections.map((selection) => ({
             scope: selection.scope,
-            parentKey: this.parentKey,
+            reference: this.parentKey,
             names: selection.names,
             selection,
-            build: (parentIds) => {
+            build: (referenceIds) => {
                 const name = this.tableName(context);
 
-                if (parentIds.length === 0) {
+                if (referenceIds.length === 0) {
                     return { sql: `select * from ${name} where 1 = 0`, params: [] };
                 }
 
                 const scope = this.createScope(context.createFilters(), undefined, context);
 
                 scope.whereRaw(
-                    `${scope.buildField(this.foreignKey)} in (${scope.buildParamsPlaceholders(parentIds).join(', ')})`,
-                    ...parentIds,
+                    `${scope.buildField(this.foreignKey)} in (${scope.buildParamsPlaceholders(referenceIds).join(', ')})`,
+                    ...referenceIds,
                 );
 
                 this.whereRows(scope, selection);

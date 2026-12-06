@@ -43,5 +43,5 @@ export type KeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> =
  * `SqlFragments.loads` and the selection its rows mount by.
  */
 export type KeyTableLoad = SqlKeyLoad & KeyValueLoad & {
-    build(parentIds: unknown[]): { sql: string, params: unknown[] },
+    build(referenceIds: unknown[]): { sql: string, params: unknown[] },
 };

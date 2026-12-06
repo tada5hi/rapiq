@@ -8,6 +8,7 @@
 import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
+    collectLoadKeys,
     createKeyRelationHydrator,
     planKeyRelationLoads,
     removeScopedKeys,
@@ -271,7 +272,7 @@ export class DrizzleAdapter<
         if (base) {
             const required = loads
                 .filter(({ load }) => load.scope.length === 0)
-                .flatMap(({ load }) => load.requires || []);
+                .flatMap(({ load }) => collectLoadKeys(load));
 
             for (const key of requireBaselineColumns(config, required)) {
                 appended.push({ scope: '', key });

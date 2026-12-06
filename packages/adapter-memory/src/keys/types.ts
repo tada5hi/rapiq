@@ -42,19 +42,19 @@ export type MemoryKeyFragment = Predicate;
 
 /**
  * One batched load of a key resolver of `@rapiq/adapter-memory`: the
- * generic load shape (`scope`, `parentKey`) and the rows it reads for
- * the parent ids of its scope. A load without `fetch` reads no rows and
+ * generic load shape (`scope`, `reference`) and the rows it reads for
+ * the references of its scope. A load without `fetch` reads no rows and
  * mounts with none (a key computed from the record).
  */
 export type MemoryKeyLoad = KeyLoad & {
     /**
-     * Read the rows of the parent ids; never called without parent ids.
+     * Read the rows of the references; never called without references.
      * A Promise (a remote source) is awaited by `applyAsync()` /
      * `applyQueryAsync()`; the synchronous `apply()` refuses it
      * (`featureUnsupported('key-resolver:async-mount')`) once the fetch
      * answered with it, so the fetch has started.
      */
-    fetch?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
+    fetch?(referenceIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
     /**
      * Has no effect here: the mount reads the records themselves, which
      * keep every property. Accepted so a resolver shares its load shape

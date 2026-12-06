@@ -26,7 +26,7 @@ import type { KeyValueLoad, KeyValueSelection, KeyValueSource } from './types';
  * (`selectKeyValueReads()`) and how the rows of a load mount onto the
  * records of its scope. A backend adds the scopes it serves, the filter
  * fragment, the loads in its own form (each a `KeyValueLoad`) and the
- * parent id a row hangs off.
+ * reference a row points at.
  */
 export abstract class BaseKeyValueResolver<
     CONTEXT = unknown,
@@ -54,9 +54,9 @@ export abstract class BaseKeyValueResolver<
     protected abstract buildLoads(selections: KeyValueSelection[], context: CONTEXT): LOAD[];
 
     /**
-     * The parent id a row hangs off.
+     * The reference a row points at (its foreign key).
      */
-    protected abstract parentOfRow(row: ObjectLiteral): unknown;
+    protected abstract referenceOfRow(row: ObjectLiteral): unknown;
 
     has(key: ScopedKey, context: CONTEXT) : boolean {
         return isKeyValueMountName(this.source.mount, key.name) &&
@@ -82,8 +82,8 @@ export abstract class BaseKeyValueResolver<
         const { keyColumn } = this.source;
 
         mountKeyValueRows(entities, loaded.load.selection, loaded.rows, this.source.mount, {
-            parentOf: loaded.parentOf,
-            parentOfRow: (row) => this.parentOfRow(row),
+            referenceOf: loaded.referenceOf,
+            referenceOfRow: (row) => this.referenceOfRow(row),
             nameOfRow: (row) => row[keyColumn],
             decode: (row) => this.source.decode(row as ROW),
         }, loaded.round);

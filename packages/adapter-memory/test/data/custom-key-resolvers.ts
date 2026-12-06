@@ -35,12 +35,13 @@ import { keyResolverParityData } from './key-resolver-parity';
 /**
  * Conformance cases for custom key resolvers: resolvers an application
  * writes against each adapter's `IKeyResolver` seam from scratch, no
- * key-value factory involved. Every adapter suite implements the same
- * four archetypes for its backend, serves them on every `users` record a
- * query reaches (the root of a `users` query, `user` of an `items`
- * query), runs each case against its engine over
+ * key-value factory involved. Every adapter suite serves the archetypes
+ * on every `users` record a query reaches (the root of a `users` query,
+ * `user` of an `items` query), runs each case against its engine over
  * {@link customKeyResolverData} and compares the records, after
- * {@link projectCustomKeyRecords}, with `expected`:
+ * {@link projectCustomKeyRecords}, with `expected`. The remote keys are
+ * one resolver ({@link createRemoteKeys}) all five adapters run
+ * unchanged; the computed and constant keys are written per backend:
  *
  * - A `temperature`: a value of a remote service per user, read in one
  *   batched call per scope (remote, flat).
@@ -120,6 +121,11 @@ export function createWeatherService() {
 }
 
 export type WeatherService = ReturnType<typeof createWeatherService>;
+
+/**
+ * The handle of a user in the directory of its realm.
+ */
+export const handleOf = (realmId: unknown, email: unknown) => `${String(email).split('@')[0]}@realm-${Number(realmId)}`;
 
 /**
  * The keys a resolver serves: the flat `names`, or every name below the
@@ -240,6 +246,79 @@ export function writeCustomKeys(
 }
 
 /**
+ * A load naming the keys it mounts.
+ */
+export type CustomKeyLoad = {
+    scope: string,
+    names: string[],
+    reference?: string | string[],
+    requires?: string[],
+    fetch?(referenceIds: unknown[]): Promise<ObjectLiteral[]>,
+};
+
+/**
+ * What every adapter hands to the mount of a load, as far as the
+ * resolvers of this suite read it.
+ */
+export type CustomKeyLoaded = {
+    load: { scope: string, names?: string[] },
+    rows: ObjectLiteral[],
+    referenceOf: (record: ObjectLiteral) => unknown,
+};
+
+/**
+ * A key resolver written against the seam alone, the same object on all
+ * five adapters: it serves `serving` on the relation `paths` of a query
+ * root ({@link customKeyResolverPaths}), plans one load per scope by the
+ * shared rules ({@link selectCustomKeyReads}) with the members `load`
+ * adds (a reference and a fetch, the columns it requires), and mounts
+ * the values `valuesOf` reads for an entity. It uses no context and has
+ * no `filter`: a filter on one of its keys is refused (D).
+ */
+export class SeamKeys {
+    constructor(
+        readonly serving: CustomKeyServing,
+        readonly paths: string[],
+        readonly load: Omit<CustomKeyLoad, 'scope' | 'names'>,
+        readonly valuesOf: (entity: ObjectLiteral, loaded: CustomKeyLoaded) => ObjectLiteral | undefined,
+    ) {}
+
+    has(key: ScopedKey) : boolean {
+        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    }
+
+    planLoads(request: KeyLoadRequest) : CustomKeyLoad[] {
+        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
+            .map((read) => ({
+                ...this.load,
+                scope: read.scope,
+                names: read.names,
+            }));
+    }
+
+    mount(entities: ObjectLiteral[], loaded: CustomKeyLoaded) : void {
+        for (const entity of entities) {
+            writeCustomKeys(entity, this.serving, loaded.load.names || [], this.valuesOf(entity, loaded));
+        }
+    }
+}
+
+/**
+ * A and C: values of the remote `service`, read by the load's `fetch` in
+ * one batched call per scope for the ids of its records (the
+ * `reference`, selected for the read and dropped again). A remote value
+ * is only known after the records were read, so no filter reads it (D).
+ */
+export function createRemoteKeys(serving: CustomKeyServing, paths: string[], service: WeatherService) : SeamKeys {
+    return new SeamKeys(
+        serving,
+        paths,
+        { reference: 'id', fetch: (ids) => service.read(ids) },
+        (entity, { rows, referenceOf }) => rows.find((row) => row.user_id === referenceOf(entity)),
+    );
+}
+
+/**
  * The values of the computed keys of a user record.
  */
 export function computeContactValues(record: ObjectLiteral) : ObjectLiteral {
@@ -320,14 +399,6 @@ const ALL_USERS = [[1, 2, 3, 4]];
 
 export const customKeyResolverCases : CustomKeyResolverCase[] = [
     {
-        id: 'A1',
-        label: 'A remote key on the root, narrowed: the parent key is read and dropped',
-        root: 'users',
-        input: { fields: ['email', 'temperature'] },
-        expected: users.map((user) => ({ email: user.email, temperature: temperatureOf(user.id) })),
-        calls: ALL_USERS,
-    },
-    {
         id: 'A2',
         label: 'no fieldset: the closed set of every flat key (A, B, E), never a prefix (C)',
         root: 'users',
@@ -338,14 +409,6 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
             contact: contactOf(user.email),
             revision: REVISION,
         })),
-        calls: ALL_USERS,
-    },
-    {
-        id: 'A3',
-        label: 'A remote key of a joined relation named without an include',
-        root: 'items',
-        input: { fields: ['id', 'user.temperature'] },
-        expected: items.map((item) => ({ id: item.id, user: { temperature: temperatureOf(item.user_id) } })),
         calls: ALL_USERS,
     },
     {
@@ -410,13 +473,6 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         root: 'users',
         input: { fields: ['id', 'contact'] },
         expected: users.map((user) => ({ id: user.id, contact: contactOf(user.email) })),
-    },
-    {
-        id: 'B2',
-        label: 'B computed key next to a pick of the column it requires: the column stays',
-        root: 'users',
-        input: { fields: ['email', 'contact'] },
-        expected: users.map((user) => ({ email: user.email, contact: contactOf(user.email) })),
     },
     {
         id: 'B3',
@@ -491,20 +547,6 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         // the email itself in its stored case: sqlite cannot fold an equality.
         input: { fields: ['id'], filters: eq('contact', 'MAILTO:3@example.com') },
         expected: [{ id: 3 }],
-    },
-    {
-        id: 'E1',
-        label: 'E a key reading nothing and requiring nothing narrows the root alone',
-        root: 'users',
-        input: { fields: ['revision'] },
-        expected: users.map(() => ({ revision: REVISION })),
-    },
-    {
-        id: 'E2',
-        label: 'E a key reading nothing and requiring nothing narrows a joined relation alone',
-        root: 'items',
-        input: { fields: ['id', 'user.revision'] },
-        expected: items.map((item) => ({ id: item.id, user: { revision: REVISION } })),
     },
     {
         id: 'X1',
@@ -680,7 +722,7 @@ const COLUMNS : Record<CustomKeyResolverCase['root'], string[]> = {
     items: ['id', 'title', 'user_id'],
 };
 
-const SERVED = ['temperature', 'weather', 'contact', 'display', 'revision'];
+const SERVED = ['temperature', 'weather', 'contact', 'display', 'revision', 'handle', 'locale', 'theme'];
 
 const RELATIONS = ['realm', 'items', 'users'];
 

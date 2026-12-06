@@ -7,7 +7,12 @@
 
 import { AdapterError, isPromiseLike } from '@rapiq/core';
 import type { MaybeAsync, ObjectLiteral } from '@rapiq/core';
-import { readParentKey, restoreKey, stripKey } from './parent';
+import {
+    ReferenceIndex,
+    readLoadKey,
+    restoreKey,
+    stripKey,
+} from './reference';
 import { collectScopeRecords } from './scope';
 import type {
     KeyLoad,
@@ -19,14 +24,14 @@ import type {
 } from './types';
 
 /**
- * The loads of one record read (a {@link KeyLoadPlan}): the parent ids
+ * The loads of one record read (a {@link KeyLoadPlan}): the references
  * each load reads for, the merge of its rows through the resolver it
  * came from (`IKeyResolver.mount` with a `KeyLoaded`), and the keys
- * appended to the selection only for the loads (parent keys, required
+ * appended to the selection only for the loads (references, required
  * columns). Every merge puts the appended keys back onto the records
  * for its mount and removes them again afterwards, whether the mount
- * succeeded or failed; `parentIds` and `KeyLoaded.parentOf` read a
- * removed parent key all the same.
+ * succeeded or failed; `referenceIds` and `KeyLoaded.referenceOf` read a
+ * removed reference all the same.
  *
  * The merges up to a repeated one form a hydration round (`hydrate()`
  * is one): what two loads of a round mount onto one record adds up, a
@@ -59,6 +64,14 @@ export class KeyLoadSet<
 
     protected round: WeakSet<ObjectLiteral>;
 
+    /**
+     * Per item, the references of its records: one reference per
+     * distinct value or combination for the life of the set.
+     *
+     * @internal
+     */
+    protected references: Map<KeyLoadPlanItem<LOAD, RESOLVER>, ReferenceIndex>;
+
     protected mounting: boolean;
 
     protected hydrating: boolean;
@@ -72,27 +85,28 @@ export class KeyLoadSet<
         this.dropped = new WeakMap();
         this.merged = new Set();
         this.round = new WeakSet();
+        this.references = new Map(this.items.map((item) => [
+            item,
+            new ReferenceIndex(item.load.reference, (record, key) => readLoadKey(record, key, this.dropped)),
+        ]));
         this.mounting = false;
         this.hydrating = false;
     }
 
     /**
-     * The distinct parent ids of the records of the load's scope reached
+     * The distinct references of the records of the load's scope reached
      * from the root `records`, null and undefined skipped; none for a
-     * load without a parent key.
+     * load without a reference. For a reference of several columns, one
+     * object per distinct combination, the same for every read of the
+     * set: the merge of the load hands its mount these very objects
+     * through `KeyLoaded.referenceOf`, whichever reads are outstanding and
+     * in whatever order they merge. An item the plan does not hold is
+     * refused (`key-load:item`).
      */
-    parentIds(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : unknown[] {
-        const ids = new Set<unknown>();
+    referenceIds(records: ObjectLiteral[], item: KeyLoadPlanItem<LOAD, RESOLVER>) : unknown[] {
+        this.assertItem(item);
 
-        for (const record of collectScopeRecords(records, item.load.scope)) {
-            const id = readParentKey(record, item.load.parentKey, this.dropped);
-
-            if (id !== null && typeof id !== 'undefined') {
-                ids.add(id);
-            }
-        }
-
-        return [...ids];
+        return this.referenceIndex(item).collect(collectScopeRecords(records, item.load.scope));
     }
 
     /**
@@ -161,7 +175,7 @@ export class KeyLoadSet<
             output = item.resolver.mount(collectScopeRecords(records, load.scope), {
                 load,
                 rows,
-                parentOf: (record) => readParentKey(record, load.parentKey, this.dropped),
+                referenceOf: (record) => this.referenceIndex(item).of(record),
                 round: this.round,
             });
         } catch (error) {
@@ -194,14 +208,14 @@ export class KeyLoadSet<
 
     /**
      * Run every load as one hydration round, in plan order: `fetch`
-     * reads the rows of a load for the parent ids of its scope once every
-     * earlier load merged (skipped without parent ids), then the load
-     * merges. A read or a merge failing fails the call, the appended
-     * keys removed.
+     * reads the rows of a load for the references of its scope once every
+     * earlier load merged (skipped without references), then the load
+     * merges. A reference refused, a read or a merge failing fails the
+     * call, the appended keys removed.
      */
     async hydrate(
         records: ObjectLiteral[],
-        fetch: (item: KeyLoadPlanItem<LOAD, RESOLVER>, parentIds: unknown[]) => Promise<ObjectLiteral[]>,
+        fetch: (item: KeyLoadPlanItem<LOAD, RESOLVER>, referenceIds: unknown[]) => Promise<ObjectLiteral[]>,
     ) : Promise<void> {
         if (records.length === 0) {
             return;
@@ -223,10 +237,11 @@ export class KeyLoadSet<
             this.startRound();
 
             for (const item of this.items) {
-                const ids = this.parentIds(records, item);
                 let rows : ObjectLiteral[];
 
                 try {
+                    const ids = this.referenceIds(records, item);
+
                     rows = ids.length > 0 ? await fetch(item, ids) : [];
                 } catch (error) {
                     this.strip(records);
@@ -278,6 +293,15 @@ export class KeyLoadSet<
                 'A load set merges one load at a time; a merge of it is still unfinished.',
             );
         }
+    }
+
+    /**
+     * The references of the records of an item of the plan.
+     *
+     * @internal
+     */
+    protected referenceIndex(item: KeyLoadPlanItem<LOAD, RESOLVER>) : ReferenceIndex {
+        return this.references.get(item)!;
     }
 
     protected startRound() : void {

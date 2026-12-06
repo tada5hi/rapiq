@@ -44,11 +44,11 @@ export type SqlKeyFragment = [string, unknown[]];
 
 /**
  * One batched load a record read needs from a resolver: the generic
- * load shape (`scope`, `parentKey`, `requires`) and how its rows are
+ * load shape (`scope`, `reference`, `requires`) and how its rows are
  * read: a statement the caller runs (`build`), or a `fetch` reading them
  * itself (a remote source, say), which wins over `build`. A load with
  * neither reads no rows and mounts with none (a key computed from the
- * columns it `requires`). `fetch` is never called without parent ids.
+ * columns it `requires`). `fetch` is never called without references.
  */
 export type SqlKeyLoad = KeyLoad & {
     /**
@@ -56,14 +56,14 @@ export type SqlKeyLoad = KeyLoad & {
      */
     names?: string[],
     /**
-     * The statement reading the rows of the parent ids.
+     * The statement reading the rows of the references.
      */
-    build?(parentIds: unknown[]): { sql: string, params: unknown[] },
+    build?(referenceIds: unknown[]): { sql: string, params: unknown[] },
     /**
-     * Read the rows of the parent ids without a statement, at once or
+     * Read the rows of the references without a statement, at once or
      * asynchronously.
      */
-    fetch?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
+    fetch?(referenceIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
 };
 
 /**
@@ -79,30 +79,30 @@ export type SqlKeyResolver = IKeyResolver<SqlKeyContext, SqlKeyFragment, SqlKeyL
 
 /**
  * One follow-up read for a page of records (`SqlFragments.loads`). The
- * caller reads the rows of `parentIds(records)` with the fetched root
+ * caller reads the rows of `referenceIds(records)` with the fetched root
  * records, through `fetch` when the load has one, else by running the
  * statement `build` returns, and hands them to `merge(records, rows)`:
  *
  * ```typescript
  * for (const load of fragments.loads ?? []) {
- *     const parentIds = load.parentIds(records);
+ *     const referenceIds = load.referenceIds(records);
  *
- *     await load.merge(records, load.fetch ? load.fetch(parentIds) : run(load.build(parentIds)));
+ *     await load.merge(records, load.fetch ? load.fetch(referenceIds) : run(load.build(referenceIds)));
  * }
  * ```
  *
  * `merge` takes the rows or a Promise of them. The keys the adapter
- * appended to the selection only for the loads (parent keys, required
+ * appended to the selection only for the loads (references, required
  * columns) are put back onto the records for each mount and dropped
  * again after it, also when the merge fails (the rows rejecting, a
- * mount throwing or rejecting): read the parent ids through
- * `parentIds`, never off the records.
+ * mount throwing or rejecting): read the references through
+ * `referenceIds`, never off the records.
  *
  * For a load of a joined relation (`scope` not `''`), the caller
  * assembles the root records with each related record nested under its
  * relation property name (`{ id, user: { id, ... } }`, an array for a
  * to-many relation, `null` or absent for a missing one), as an ORM
- * hydrates them. The relation's parent key, appended to `columns` when
+ * hydrates them. The relation's reference, appended to `columns` when
  * the relation's selection was narrowed, lives on the nested record.
  */
 export type SqlLoadStatement = {
@@ -116,11 +116,13 @@ export type SqlLoadStatement = {
      */
     names?: string[],
     /**
-     * The distinct parent ids of the scope's records reached from the
+     * The distinct references of the scope's records reached from the
      * root `records` (null and undefined skipped); none for a load
-     * without a parent key.
+     * without a reference. For a reference of several columns, one
+     * object per distinct combination, the very objects the mount of
+     * the load finds through `KeyLoaded.referenceOf`.
      */
-    parentIds(records: ObjectLiteral[]): unknown[],
+    referenceIds(records: ObjectLiteral[]): unknown[],
     /**
      * Mount the rows (or the rows a Promise answers) onto the scope's
      * records reached from the root `records`: the keys the adapter
@@ -133,16 +135,16 @@ export type SqlLoadStatement = {
     merge(records: ObjectLiteral[], rows: MaybeAsync<ObjectLiteral[]>): MaybeAsync<void>,
 } & ({
     /**
-     * The statement reading the rows of the parent ids.
+     * The statement reading the rows of the references.
      */
-    build(parentIds: unknown[]): { sql: string, params: unknown[] },
+    build(referenceIds: unknown[]): { sql: string, params: unknown[] },
     fetch?: undefined,
 } | {
     /**
-     * Read the rows of the parent ids (the load's own `fetch`, skipped
-     * without parent ids); a load reading no rows answers none, and one
+     * Read the rows of the references (the load's own `fetch`, skipped
+     * without references); a load reading no rows answers none, and one
      * whose `fetch` throws a rejected Promise, for `merge` to fail with.
      */
-    fetch(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
+    fetch(referenceIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
     build?: undefined,
 });

@@ -6,7 +6,7 @@
  */
 
 import type { ObjectLiteral } from '@rapiq/core';
-import { normalizeParentKey } from '../keys/parent';
+import { normalizeReference } from '../keys/reference';
 import type { KeyValueMount } from './mount';
 import type { KeyValueSelection } from './types';
 
@@ -15,13 +15,13 @@ import type { KeyValueSelection } from './types';
  */
 type KeyValueRowReader = {
     /**
-     * The parent id of a record of the scope.
+     * The reference of a record of the scope.
      */
-    parentOf(record: ObjectLiteral): unknown,
+    referenceOf(record: ObjectLiteral): unknown,
     /**
-     * The parent id a row hangs off.
+     * The reference a row points at.
      */
-    parentOfRow(row: ObjectLiteral): unknown,
+    referenceOfRow(row: ObjectLiteral): unknown,
     /**
      * The stored name of a row.
      */
@@ -35,9 +35,9 @@ type KeyValueRowReader = {
 /**
  * Mount the rows of one load onto `records`, the records of the
  * selection's scope: each record gets the decoded values of the rows
- * hanging off its parent id (compared by `normalizeParentKey()`),
+ * pointing at its reference (compared by `normalizeReference()`),
  * restricted to the selected names and without the excluded ones. A
- * null or undefined parent id, of a row or of a record, matches nothing.
+ * null or undefined reference, of a row or of a record, matches nothing.
  * A flat mount mounts a requested name without a row as `null`; a prefix
  * mount leaves it absent and mounts `{}` for a record without rows.
  * `round` is the hydration round of the load (`KeyLoaded.round`).
@@ -52,22 +52,22 @@ export function mountKeyValueRows(
     reader: KeyValueRowReader,
     round?: WeakSet<ObjectLiteral>,
 ) : void {
-    const byParent = new Map<unknown, ObjectLiteral[]>();
+    const byReference = new Map<unknown, ObjectLiteral[]>();
 
     for (const row of rows) {
-        const parent = reader.parentOfRow(row);
+        const reference = reader.referenceOfRow(row);
 
-        if (parent === null || typeof parent === 'undefined') {
+        if (reference === null || typeof reference === 'undefined') {
             continue;
         }
 
-        const key = normalizeParentKey(parent);
-        const list = byParent.get(key);
+        const key = normalizeReference(reference);
+        const list = byReference.get(key);
 
         if (list) {
             list.push(row);
         } else {
-            byParent.set(key, [row]);
+            byReference.set(key, [row]);
         }
     }
 
@@ -85,10 +85,10 @@ export function mountKeyValueRows(
             }
         }
 
-        const parent = reader.parentOf(record);
-        const matched = parent === null || typeof parent === 'undefined' ?
+        const reference = reader.referenceOf(record);
+        const matched = reference === null || typeof reference === 'undefined' ?
             [] :
-            byParent.get(normalizeParentKey(parent)) || [];
+            byReference.get(normalizeReference(reference)) || [];
 
         for (const row of matched) {
             const name = reader.nameOfRow(row);

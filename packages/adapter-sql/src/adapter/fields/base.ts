@@ -13,7 +13,7 @@ import type {
     KeyLoadSelectedKey,
     KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
-import { assertKeyLoad } from '@rapiq/adapter-kit';
+import { assertKeyLoad, collectLoadKeys } from '@rapiq/adapter-kit';
 import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
 import type { IKeyResolver, KeyClaim, ScopedKey } from '@rapiq/core';
 import { parseField } from '../../helpers';
@@ -113,8 +113,8 @@ export abstract class FieldsBaseAdapter<
      * - A claimed include (a relation path a resolver claims) reads the
      *   whole name without narrowing the root.
      *
-     * Records carry the parent id under the bare parent key, so the
-     * parent key column of a scope, and every column a load of it
+     * Records carry a reference under its bare column names, so the
+     * reference columns of a scope, and every column a load of it
      * requires, is appended to `columns` (mutating it) when the fieldset
      * narrows the scope and lacks it; the appended keys are listed per
      * scope, to be stripped after the loads. A relation's columns are
@@ -125,8 +125,10 @@ export abstract class FieldsBaseAdapter<
      * key, though another scope appended it. A scope narrowed to claimed
      * keys whose loads select no column of it selects its primary key
      * (`primaryKeyOf()`), appended likewise. A load reading rows without
-     * a parent key is refused (`featureUnsupported('key-load:parent-key')`),
-     * as is one requiring a dotted column (`key-load:requires`).
+     * a reference is refused (`featureUnsupported('key-load:reference')`),
+     * as is one referencing or requiring a dotted path or a name with an
+     * escaped dot the backend does not select and strip
+     * (`key-load:reference`, `key-load:requires`; see `selectsLoadPath()`).
      *
      * @experimental
      */
@@ -194,7 +196,7 @@ export abstract class FieldsBaseAdapter<
             const loads = resolver.planLoads({ keys, scopes }, context ?? this.keyResolverRegistry.context()) as LOAD[];
 
             for (const load of loads) {
-                assertKeyLoad(load, this.readsRows(load));
+                assertKeyLoad(load, this.readsRows(load), (key) => this.selectsLoadPath(load.scope, key));
 
                 items.push({ resolver, load });
             }
@@ -230,7 +232,7 @@ export abstract class FieldsBaseAdapter<
 
         for (const { load } of items) {
             if (load.scope.length > 0 && included.has(load.scope)) {
-                for (const key of this.collectLoadColumns(load)) {
+                for (const key of collectLoadKeys(load)) {
                     append(load.scope, key, this.buildField(`${load.scope}.${key}`, { projected: true }));
                 }
             }
@@ -241,7 +243,7 @@ export abstract class FieldsBaseAdapter<
         if (rootIncluded || columns.length > 0) {
             for (const { load } of items) {
                 if (load.scope.length === 0) {
-                    for (const key of this.collectLoadColumns(load)) {
+                    for (const key of collectLoadKeys(load)) {
                         append('', key, this.buildField(key));
                     }
                 }
@@ -331,8 +333,21 @@ export abstract class FieldsBaseAdapter<
     }
 
     /**
+     * Whether a load of `scope` may reference or require `key`, a dotted
+     * path or a name with an escaped dot: the backend selects it as a
+     * column of the records of the scope and strips it again after the
+     * loads. Plain SQL knows a dotted field as a column of a relation
+     * only, which a load must not join, and selects a column by its plain
+     * name, so it accepts none; a backend knowing embedded columns
+     * accepts those.
+     */
+    protected selectsLoadPath(_scope: string, _key: string) : boolean {
+        return false;
+    }
+
+    /**
      * Whether a load reads rows (a statement or a fetch), so it needs a
-     * parent key to read them for.
+     * reference to read them for.
      *
      * @internal
      */
@@ -340,23 +355,6 @@ export abstract class FieldsBaseAdapter<
         const { build, fetch } = load as { build?: unknown, fetch?: unknown };
 
         return typeof build === 'function' || typeof fetch === 'function';
-    }
-
-    /**
-     * The columns of the records of its scope a load reads: its parent
-     * key and the columns it requires. A narrowed selection gains those
-     * it lacks, dropped again after the loads.
-     */
-    protected collectLoadColumns(load: KeyLoad) : string[] {
-        const output = typeof load.parentKey === 'undefined' ? [] : [load.parentKey];
-
-        for (const key of load.requires || []) {
-            if (!output.includes(key)) {
-                output.push(key);
-            }
-        }
-
-        return output;
     }
 
     // -----------------------------------------------------------

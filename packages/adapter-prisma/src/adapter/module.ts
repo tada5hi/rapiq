@@ -8,6 +8,7 @@
 import type { KeyLoadAppendedKey } from '@rapiq/adapter-kit';
 import {
     KeyResolverRegistry,
+    collectLoadKeys,
     createKeyRelationHydrator,
     planKeyRelationLoads,
     removeScopedKeys,
@@ -335,7 +336,7 @@ export class PrismaAdapter<
         if (base) {
             const required = loads
                 .filter(({ load }) => load.scope.length === 0)
-                .flatMap(({ load }) => load.requires || []);
+                .flatMap(({ load }) => collectLoadKeys(load));
 
             for (const key of requireBaselineFields(args, required)) {
                 appended.push({ scope: '', key });

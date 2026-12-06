@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { collectLoadKeys } from '@rapiq/adapter-kit';
 import type { IFields, ObjectLiteral, ScopedKey } from '@rapiq/core';
 import {
     FieldOperator,
@@ -266,7 +267,7 @@ export function buildSelection(
             child.args = load.args === true || typeof load.args === 'undefined' ? {} : load.args;
         }
 
-        (load.requires || []).forEach((key) => node.required.add(key));
+        collectLoadKeys(load).forEach((key) => node.required.add(key));
     }
 
     const children = materializeChildren(root, keys);

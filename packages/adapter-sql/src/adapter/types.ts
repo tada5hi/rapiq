@@ -114,7 +114,8 @@ export type SqlFragments = {
     /**
      * Follow-up reads the key resolvers need for the selected keys;
      * present only when the adapter has `keyResolvers`. The caller runs
-     * each `build(parentIds(records))` and hands the rows to its
+     * each `fetch(referenceIds(records))`, else runs its
+     * `build(referenceIds(records))`, and hands the rows to its
      * `merge(records, rows)`.
      */
     loads?: SqlLoadStatement[],

@@ -151,7 +151,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         const [where, params] = this.filters.getQueryAndParameters();
         const columns = this.fields.getColumns();
 
-        // before the relations are read: a parent key appended for a
+        // before the relations are read: a reference appended for a
         // relation's load registers that relation's join.
         const loads = keyResolverRegistry ? this.buildLoadStatements(columns) : undefined;
 
@@ -170,7 +170,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     /**
      * The follow-up loads the key resolvers need for the selection
      * `columns` (see `FieldsBaseAdapter.planKeyLoads`), which may gain
-     * the parent keys the loads correlate on.
+     * the references the loads correlate on.
      */
     protected buildLoadStatements(columns: string[]) : SqlLoadStatement[] {
         const set = new KeyLoadSet(this.fields.planKeyLoads<SqlKeyLoad, SqlKeyResolver>(columns));
@@ -180,7 +180,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             const statement = {
                 scope: load.scope,
                 ...(load.names ? { names: load.names } : {}),
-                parentIds: (records: ObjectLiteral[]) => set.parentIds(records, item),
+                referenceIds: (records: ObjectLiteral[]) => set.referenceIds(records, item),
                 merge: (records: ObjectLiteral[], rows: MaybeAsync<ObjectLiteral[]>) => set.merge(records, item, rows),
             };
 
@@ -189,16 +189,16 @@ export class Adapter implements IRootAdapter<SqlFragments> {
 
                 return {
                     ...statement,
-                    fetch: (parentIds) => {
-                        // no parent ids, nothing to read.
-                        if (parentIds.length === 0) {
+                    fetch: (referenceIds) => {
+                        // no references, nothing to read.
+                        if (referenceIds.length === 0) {
                             return [];
                         }
 
                         // a read throwing reaches merge as a rejection,
                         // which drops the appended keys.
                         try {
-                            return fetch.call(load, parentIds);
+                            return fetch.call(load, referenceIds);
                         } catch (error) {
                             return Promise.reject(error);
                         }
@@ -209,7 +209,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             if (load.build) {
                 const { build } = load;
 
-                return { ...statement, build: (parentIds) => build.call(load, parentIds) };
+                return { ...statement, build: (referenceIds) => build.call(load, referenceIds) };
             }
 
             // a load reading no rows: a key computed from the record.

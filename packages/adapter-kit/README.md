@@ -38,8 +38,8 @@ keys stored as `(name, value)` rows of a side table.
 | Export | Rule |
 |---|---|
 | `KeyResolverRegistry` | the key resolvers of one adapter, a key read by the relation paths it knows, longest first |
-| `KeyLoad` / `KeyLoaded` / `KeyLoadPlan` / `KeyLoadSet` | the generic load shape, what `mount` receives, and the loads of one record read: parent ids per scope, the merge through each load's resolver, and the parent keys appended only for the loads, stripped after the last one |
-| `normalizeParentKey` / `collectScopeRecords` | parent ids compared in one form; the records a relation path reaches |
+| `KeyLoad` / `KeyLoaded` / `KeyLoadPlan` / `KeyLoadSet` | the generic load shape, what `mount` receives, and the loads of one record read: references per scope, the merge through each load's resolver, and the keys appended only for the loads, stripped after every merge |
+| `readKeyPath` / `normalizeReference` / `collectScopeRecords` | a load key read by its path; key-value rows and their references compared in one form; the records a relation path reaches |
 | `defineKeyValueSource(options)` | a source of `keys` (flat names) or a `prefix` (a wildcard map), its `name` / `value` columns, row `condition`, `decode` and `encode` |
 | `flatKeyValueMount(names)` / `prefixKeyValueMount(prefix)` | how stored names mount onto a record: flat properties (a requested name without a row is `null`), or a map under the prefix (a key without a row is absent) |
 | `selectKeyValueReads(mount, request, serves)` | which names a record read loads per scope: a scope without a fieldset loads every flat name, a fieldset only the requested, exclusions subtract from the returned keys, a filter-only join nothing, a whole-prefix read fetches every key. A load narrows only by the positive names (a superset under any collation, the mount taking the exact names); a whole-prefix load still fetches the excluded keys and those its name suffix condition fails, which the mount and the consumer's post-fetch pass drop |

@@ -6,7 +6,12 @@
  */
 
 import type { KeyLoadPlanItem } from '@rapiq/adapter-kit';
-import { KeyResolverRegistry, assertKeyLoad, collectScopeRecords } from '@rapiq/adapter-kit';
+import {
+    KeyResolverRegistry,
+    ReferenceIndex,
+    assertKeyLoad,
+    collectScopeRecords,
+} from '@rapiq/adapter-kit';
 import type {
     ICondition,
     IField,
@@ -24,7 +29,6 @@ import {
     isPropertySet,
     toIssuePath,
 } from '@rapiq/core';
-import { resolveProperty } from '../helpers';
 import type { Predicate } from '../types';
 import type {
     KeyMounter,
@@ -134,7 +138,7 @@ function pickScope(name: string) : string {
  *   even without an include; a relation only filtered by loads nothing.
  *   An include of a claimed key is refused before (`assertKeyUsage()`).
  *
- * The records keep every property, so no parent key is appended.
+ * The records keep every property, so no reference is appended.
  *
  * @internal
  */
@@ -192,7 +196,8 @@ export function planKeyLoads(
             .map((keyClaim) => keyClaim.key);
 
         for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
-            assertKeyLoad(load, typeof load.fetch === 'function');
+            // the records keep every property: any path is one of them.
+            assertKeyLoad(load, typeof load.fetch === 'function', () => true);
 
             items.push({ resolver, load });
         }
@@ -241,9 +246,9 @@ function refuseAsync(pending: PromiseLike<unknown>) : never {
  * page of records: copies of the records (along every scope a load
  * mounts onto, so the input is never mutated, and a record two scopes
  * reach is copied for each) with the loaded keys mounted, one load after
- * the other in plan order, each fetching the rows of the parent ids its
+ * the other in plan order, each fetching the rows of the references its
  * scope carries once the earlier loads mounted (a load without `fetch`,
- * or without parent ids, mounts with no rows). Undefined when the read
+ * or without references, mounts with no rows). Undefined when the read
  * loads nothing.
  *
  * @internal
@@ -270,30 +275,21 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
         }
     }
 
-    // the records of the load's scope, and the rows of their parent ids.
+    // the records of the load's scope, and the rows of their references.
     const prepare = (output: ObjectLiteral[], { load }: MemoryKeyLoadItem) => {
         const entities = collectScopeRecords(output, load.scope);
-        const { parentKey } = load;
-        const parentOf = (record: ObjectLiteral) => (typeof parentKey === 'undefined' ?
-            undefined :
-            resolveProperty(record, parentKey));
-        const ids = new Set<unknown>();
-
-        for (const entity of entities) {
-            const id = parentOf(entity);
-
-            if (id !== null && typeof id !== 'undefined') {
-                ids.add(id);
-            }
-        }
-
-        const rows : MaybeAsync<ObjectLiteral[]> = ids.size > 0 && load.fetch ?
-            load.fetch([...ids]) :
+        // a reference column is read by its path, as every other adapter
+        // reads it: an embedded primary key is a nested property, an
+        // escaped dot part of one name.
+        const index = new ReferenceIndex(load.reference);
+        const ids = index.collect(entities);
+        const rows : MaybeAsync<ObjectLiteral[]> = ids.length > 0 && load.fetch ?
+            load.fetch(ids) :
             [];
 
         return {
             entities,
-            parentOf,
+            referenceOf: (record: ObjectLiteral) => index.of(record),
             rows,
         };
     };
@@ -305,7 +301,7 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
             for (const item of items) {
                 const {
                     entities,
-                    parentOf,
+                    referenceOf,
                     rows,
                 } = prepare(output, item);
 
@@ -316,7 +312,7 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
                 const pending = item.resolver.mount(entities, {
                     load: item.load,
                     rows,
-                    parentOf,
+                    referenceOf,
                 });
 
                 if (isPromiseLike(pending)) {
@@ -332,14 +328,14 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
             for (const item of items) {
                 const {
                     entities,
-                    parentOf,
+                    referenceOf,
                     rows,
                 } = prepare(output, item);
 
                 await item.resolver.mount(entities, {
                     load: item.load,
                     rows: await rows,
-                    parentOf,
+                    referenceOf,
                 });
             }
 

@@ -9,10 +9,10 @@ import type { IKeyResolver, ObjectLiteral, ScopedKey } from '@rapiq/core';
 
 /**
  * One batched load of a record read: it mounts onto the records of
- * `scope` (`''` for the root), correlated on their `parentKey`. A backend
- * extends it with what it needs to run the load (a statement, a fetch);
- * a load without one reads no rows and mounts with none (a key computed
- * from the record, say).
+ * `scope` (`''` for the root), correlated on their `reference`. A
+ * backend extends it with what it needs to run the load (a statement, a
+ * fetch); a load without one reads no rows and mounts with none (a key
+ * computed from the record, say).
  */
 export type KeyLoad = {
     /**
@@ -20,16 +20,21 @@ export type KeyLoad = {
      */
     scope: string,
     /**
-     * The property of those records holding the parent id the load
-     * correlates on. A load reading rows names it (else it is refused
-     * with `featureUnsupported('key-load:parent-key')`); one reading
-     * none leaves it out.
+     * The property of those records the rows it reads point at (`id`),
+     * or several (`['lat', 'lon']`): the load reads for the distinct
+     * values of one, or for one object per distinct combination of
+     * several (`{ lat, lon }`, compared by value, a combination holding
+     * null or undefined skipped). A load reading rows names it (else it
+     * is refused with `featureUnsupported('key-load:reference')`); one
+     * reading none leaves it out. A read whose fieldset narrows the scope
+     * selects its columns and drops them from the records again after
+     * the loads, unless the fieldset picked them itself.
      */
-    parentKey?: string,
+    reference?: string | string[],
     /**
      * Columns of the records of `scope` the resolver's mount reads
-     * (`first_name`, `last_name` for a computed `fullName`, `id` for a
-     * remote lookup), each a property of them (a dotted path is refused
+     * without reading rows (`first_name`, `last_name` for a computed
+     * `fullName`), each a property of them (a dotted path is refused
      * with `featureUnsupported('key-load:requires')`): a read whose
      * fieldset narrows the scope selects them too and drops them from
      * the records again after the loads, unless the fieldset picked them
@@ -40,14 +45,17 @@ export type KeyLoad = {
 
 /**
  * What a load set hands to `IKeyResolver.mount` for one load: the load,
- * the rows it read, how a record of its scope names its parent id
- * (also after the parent key was stripped; undefined without a parent
- * key) and the hydration round it belongs to.
+ * the rows it read, the reference of a record of its scope (also after
+ * its columns were stripped; undefined without one) and the hydration
+ * round it belongs to. For a reference of several columns,
+ * `referenceOf(record)` answers the very object the read received for
+ * the record's combination, so a `Map` keyed by those objects finds a
+ * record's value by identity.
  */
 export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
     load: LOAD,
     rows: ObjectLiteral[],
-    parentOf: (record: ObjectLiteral) => unknown,
+    referenceOf: (record: ObjectLiteral) => unknown,
     /**
      * The objects the mounts of this hydration round created (a map
      * under a prefix, say). A mount extends one it meets again, since
@@ -64,7 +72,7 @@ export type KeyLoaded<LOAD extends KeyLoad = KeyLoad> = {
 export type KeyLoadMounter<LOAD extends KeyLoad = KeyLoad> = Pick<IKeyResolver<any, any, any, KeyLoaded<LOAD>>, 'mount'>;
 
 /**
- * A parent key, or a column a load requires, the adapter added to the
+ * A reference, or a column a load requires, the adapter added to the
  * selection of a scope only for the loads.
  */
 export type KeyLoadAppendedKey = {
@@ -93,7 +101,7 @@ export type KeyLoadPlanItem<
 };
 
 /**
- * The loads one record read needs, the parent keys appended to the
+ * The loads one record read needs, the keys appended to the
  * selection only for them and the scopes selecting an appended key on
  * their own.
  */

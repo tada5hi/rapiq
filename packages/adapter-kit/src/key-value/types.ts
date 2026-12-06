@@ -108,7 +108,7 @@ export type KeyValueSelection = {
 };
 
 /**
- * A load of a key-value resolver: correlated on the parent key of its
+ * A load of a key-value resolver: correlated on the reference of its
  * scope, it reads the rows of one selection.
  */
 export type KeyValueLoad = KeyLoad & {

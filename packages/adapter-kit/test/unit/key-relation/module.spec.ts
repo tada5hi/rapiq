@@ -378,6 +378,136 @@ describe('src/key-relation', () => {
         expect(calls).toEqual(1);
     });
 
+    describe('a load reading through fetch', () => {
+        type FetchResolver = IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded>;
+
+        // a remote value per user, read in one call for the references
+        // of the records of a scope.
+        const remote = (reads: unknown[][], options: { failures?: number, reference?: string | string[] } = {}) : FetchResolver => {
+            let { failures = 0 } = options;
+
+            return {
+                has: (key) => key.name === 'score',
+                planLoads: (request) => request.keys.map((key) => ({
+                    scope: key.scope,
+                    reference: options.reference ?? 'id',
+                    fetch: (references: unknown[]) => {
+                        reads.push(references);
+
+                        if (failures-- > 0) {
+                            return Promise.reject(new Error('unavailable'));
+                        }
+
+                        return references.map((reference) => ({ reference, score: JSON.stringify(reference) }));
+                    },
+                })),
+                mount: (entities, {
+                    rows,
+                    referenceOf,
+                    recordOf,
+                }) => {
+                    const scores = new Map(rows.map((row) => [row.reference, row.score]));
+
+                    for (const entity of entities) {
+                        entity.score = scores.get(referenceOf(entity)) ?? null;
+                    }
+
+                    // a fetch load reads no relation of rows.
+                    expect(rows.every((row) => typeof recordOf(row) === 'undefined')).toBe(true);
+                },
+            };
+        };
+        const plan = (resolver: FetchResolver, fields: string[]) => planKeyRelationLoads(
+            new KeyResolverRegistry([resolver], { context: () => context, isRelationPath: (path) => path === 'realm' }),
+            new Query({ fields: new Fields(fields.map((name) => new Field(name))) }),
+            [],
+        );
+
+        it('reads the rows for the distinct references of the records, and hands referenceOf to the mount', () => {
+            const reads : unknown[][] = [];
+            const hydrate = createKeyRelationHydrator(plan(remote(reads), ['email', 'score']), [{ scope: '', key: 'id' }]);
+            const records : ObjectLiteral[] = [
+                { id: 1, email: 'a' },
+                { id: 1, email: 'b' },
+                { id: null, email: 'c' },
+            ];
+
+            expect(hydrate(records)).toBeUndefined();
+            expect(reads).toEqual([[1]]);
+            // the reference appended for the read is dropped again.
+            expect(records).toEqual([
+                { email: 'a', score: '1' },
+                { email: 'b', score: '1' },
+                { email: 'c', score: null },
+            ]);
+        });
+
+        it('reads one object per distinct combination of a reference of several columns', () => {
+            const reads : unknown[][] = [];
+            const hydrate = createKeyRelationHydrator(
+                plan(remote(reads, { reference: ['realm_id', 'email'] }), ['score']),
+                [{ scope: '', key: 'realm_id' }, { scope: '', key: 'email' }],
+            );
+            const records : ObjectLiteral[] = [
+                { realm_id: 1, email: 'a' },
+                { realm_id: 1, email: 'a' },
+                { realm_id: null, email: 'a' },
+            ];
+
+            hydrate(records);
+
+            expect(reads).toEqual([[{ realm_id: 1, email: 'a' }]]);
+            expect(records).toEqual([
+                { score: '{"realm_id":1,"email":"a"}' },
+                { score: '{"realm_id":1,"email":"a"}' },
+                { score: null },
+            ]);
+        });
+
+        it('never reads without references', () => {
+            const reads : unknown[][] = [];
+            const hydrate = createKeyRelationHydrator(plan(remote(reads), ['realm.score']), [{ scope: 'realm', key: 'id' }]);
+            const records : ObjectLiteral[] = [{ realm: null }, { realm: { name: 'x' } }];
+
+            hydrate(records);
+
+            expect(reads).toEqual([]);
+            expect(records).toEqual([{ realm: null }, { realm: { name: 'x', score: null } }]);
+        });
+
+        it('strips the reference when the read fails, and reads it again for the retry', async () => {
+            const reads : unknown[][] = [];
+            const hydrate = createKeyRelationHydrator(plan(remote(reads, { failures: 1 }), ['score']), [{ scope: '', key: 'id' }]);
+            const records : ObjectLiteral[] = [{ id: 7 }];
+
+            await expect(hydrate(records)).rejects.toThrow('unavailable');
+            // a caller answering the failed records anyway leaks no column.
+            expect(records).toEqual([{}]);
+
+            await hydrate(records);
+
+            expect(reads).toEqual([[7], [7]]);
+            expect(records).toEqual([{ score: '7' }]);
+        });
+
+        it('refuses a load reading through fetch without a reference, and one reading a relation as well', () => {
+            const resolver = (load: KeyRelationLoad) : FetchResolver => ({
+                has: (key) => key.name === 'score',
+                planLoads: () => [load],
+                mount: () => undefined,
+            });
+            const fetch = () => [];
+
+            expectFeature(() => plan(resolver({ scope: '', fetch }), ['score']), 'key-load:reference');
+            expectFeature(() => plan(resolver({
+                scope: '',
+                reference: 'id',
+                relation: 'scoreRows',
+                fetch,
+            }), ['score']), 'key-load:read');
+        });
+    });
+
     it('refuses a load requiring a column that is no field of its records', () => {
         const resolver : IKeyResolver<KeyRelationContext<Where>, Where, KeyRelationLoad[], KeyRelationLoaded> = {
             has: (key) => key.name === 'label',

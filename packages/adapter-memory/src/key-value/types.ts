@@ -41,6 +41,6 @@ export type KeyRowsResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> = 
 
 /**
  * A load of a key rows resolver: the rows of its selection for the
- * parent ids of its scope.
+ * references of its scope.
  */
 export type KeyRowsLoad = MemoryKeyLoad & KeyValueLoad;

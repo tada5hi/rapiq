@@ -10,6 +10,7 @@ import type {
     KeyLoadPlan,
     KeyLoadSelectedKey,
 } from '@rapiq/adapter-kit';
+import { collectLoadKeys } from '@rapiq/adapter-kit';
 import type { ScopedKey } from '@rapiq/core';
 import { FieldOperator } from '@rapiq/core';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
@@ -35,15 +36,16 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     protected keyLoads : KeyLoadPlan<TypeormKeyLoad, TypeormKeyResolver>['items'];
 
     /**
-     * Parent keys execute() added to the select only for the key loads,
+     * Load keys (references, required columns, primary keys) execute()
+     * added to the select only for the key loads,
      * each with the scope whose entities carry it.
      *
      * @internal
      */
-    protected keyParentKeys : KeyLoadAppendedKey[];
+    protected keyAppendedKeys : KeyLoadAppendedKey[];
 
     /**
-     * The scopes selecting an appended parent key on their own, those
+     * The scopes selecting an appended load key on their own, those
      * hydrating it as a baseline key included.
      *
      * @internal
@@ -51,7 +53,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     protected keySelectedKeys : KeyLoadSelectedKey[];
 
     /**
-     * Parent key columns this adapter added to the select with
+     * Load key columns this adapter added to the select with
      * `addSelect`, each with the entry it added, kept across executions
      * on the same builder: a later execute finds the entry selected and
      * still owns (and strips) the column. An entry the caller replaced,
@@ -63,7 +65,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
     /**
      * The columns the last execute() selected explicitly, before the
-     * parent keys of the key loads.
+     * load keys of the key loads.
      *
      * @internal
      */
@@ -74,7 +76,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
         this.queryBuilder = queryBuilder;
         this.keyLoads = [];
-        this.keyParentKeys = [];
+        this.keyAppendedKeys = [];
         this.keySelectedKeys = [];
         this.keyAddedSelects = new Map<string, SelectEntry>();
         this.selectedColumns = [];
@@ -85,12 +87,12 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
         this.selectedColumns = [];
         this.keyLoads = [];
-        this.keyParentKeys = [];
+        this.keyAppendedKeys = [];
         this.keySelectedKeys = [];
     }
 
     /**
-     * The key loads of the last execute(), the parent keys added to the
+     * The key loads of the last execute(), the load keys added to the
      * select only for them and the scopes selecting such a key on their
      * own.
      *
@@ -99,7 +101,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     getKeyLoadPlan() : KeyLoadPlan<TypeormKeyLoad, TypeormKeyResolver> {
         return {
             items: [...this.keyLoads],
-            appended: this.keyParentKeys.map((item) => ({ ...item })),
+            appended: this.keyAppendedKeys.map((item) => ({ ...item })),
             selected: this.keySelectedKeys.map((item) => ({ ...item })),
         };
     }
@@ -178,27 +180,27 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * Pick the key loads. Entities carry the parent id under the parent
-     * key, but TypeORM hydrates no column a sparse select omits (a
+     * Pick the key loads. Entities carry a reference under its column
+     * name, but TypeORM hydrates no column a sparse select omits (a
      * primary column becomes a virtual select only): when claimed keys
-     * are requested and the select lacks the parent key, or would be
-     * empty and so select every column, `<alias>.<parentKey>` is
+     * are requested and the select lacks a load column, or would be
+     * empty and so select every column, `<alias>.<column>` is
      * appended (mutating `columns`) and recorded for `hydrate`.
      *
      * A joined relation loads the keys its resolvers serve when it is
      * included (every closed name, or the named ones of a narrowed
      * fieldset), never when it is joined only for a filter or every
      * relation is hydrated key-only. A narrowed relation hydrates its
-     * primary key anyway (#847), so only a parent key beyond it is
+     * primary key anyway (#847), so only a load column beyond it is
      * stripped again; the relation counts as selecting its primary key.
      * A relation selected whole by its join leaves a `select: false`
-     * parent key out: completeKeyLoadPlan() selects it after the joins.
+     * load column out: completeKeyLoadPlan() selects it after the joins.
      *
      * @internal
      */
     protected prepareKeyLoads(columns: string[]) {
         this.keyLoads = [];
-        this.keyParentKeys = [];
+        this.keyAppendedKeys = [];
         this.keySelectedKeys = [];
 
         const plan = this.planKeyLoads<TypeormKeyLoad, TypeormKeyResolver>(columns);
@@ -209,7 +211,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         // nothing picked and nothing appended: the builder keeps the
         // caller's select below.
         if (columns.length === 0) {
-            this.keepCallerSelectParentKeys();
+            this.keepCallerSelectLoadKeys();
         } else {
             for (const item of plan.appended) {
                 if (item.scope.length > 0 && this.isBaselineKey(item.scope, item.key)) {
@@ -218,7 +220,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
                     continue;
                 }
 
-                this.keyParentKeys.push(item);
+                this.keyAppendedKeys.push(item);
             }
         }
     }
@@ -371,7 +373,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
     /**
      * Complete the key loads of the last execute() once the relations
-     * are joined: a relation selected whole by its join whose parent
+     * are joined: a relation selected whole by its join whose reference
      * column, or a column a load of it requires, is `select: false`,
      * which the join's alias-wide selection leaves out, gets it added
      * and recorded, unless the select holds it
@@ -382,11 +384,11 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      */
     completeKeyLoadPlan() {
         for (const { load } of this.keyLoads) {
-            for (const key of this.collectLoadColumns(load)) {
-                const column = this.buildHiddenRelationParentKey(load.scope, key);
+            for (const key of collectLoadKeys(load)) {
+                const column = this.buildHiddenRelationLoadKey(load.scope, key);
 
                 if (column) {
-                    this.selectParentKey(load.scope, key, column);
+                    this.selectLoadKey(load.scope, key, column);
                 }
             }
         }
@@ -395,7 +397,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * Forget a parent key column added by an earlier execute() whose
+     * Forget a load key column added by an earlier execute() whose
      * entry is gone from the select: the caller replaced the select (by
      * the same column even) or dropped the column.
      *
@@ -412,15 +414,15 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * Make sure the select holds `column`, the parent key of `scope`:
+     * Make sure the select holds `column`, a load key of `scope`:
      * a column the select holds is kept, recorded for stripping only
      * when an earlier execute added the very entry; a missing one is
      * added and recorded.
      *
      * @internal
      */
-    protected selectParentKey(scope: string, parentKey: string, column: string) {
-        const recorded = this.keyParentKeys.some((item) => item.scope === scope && item.key === parentKey);
+    protected selectLoadKey(scope: string, key: string, column: string) {
+        const recorded = this.keyAppendedKeys.some((item) => item.scope === scope && item.key === key);
 
         if (recorded) {
             return;
@@ -431,7 +433,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
         if (entry) {
             if (this.keyAddedSelects.get(column) === entry) {
-                this.keyParentKeys.push({ scope, key: parentKey });
+                this.keyAppendedKeys.push({ scope, key });
             }
 
             return;
@@ -442,7 +444,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         const { selects } = this.queryBuilder.expressionMap;
 
         this.keyAddedSelects.set(column, selects[selects.length - 1]!);
-        this.keyParentKeys.push({ scope, key: parentKey });
+        this.keyAppendedKeys.push({ scope, key });
     }
 
     /**
@@ -473,6 +475,22 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
+     * A load may reference or require a column of an embedded of the
+     * entity at `scope` (`identity.id`): the select names it by its
+     * property path and the strip removes it, with the embedded it
+     * empties. A column of a relation is no column of the scope.
+     */
+    protected override selectsLoadPath(scope: string, key: string) : boolean {
+        const { mainAlias } = this.queryBuilder.expressionMap;
+        const metadata = mainAlias && mainAlias.hasMetadata ?
+            findRelationPathMetadata(mainAlias.metadata, scope) :
+            undefined;
+        const column = metadata ? metadata.findColumnWithPropertyPathStrict(key) : undefined;
+
+        return !!column && !!column.embeddedMetadata;
+    }
+
+    /**
      * Whether the relation at `scope` selects `property` on its own: a
      * primary column of a relation hydrated by its key.
      *
@@ -497,16 +515,16 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     /**
      * No select from the query: the builder keeps the caller's select,
      * which is every column unless the caller narrowed it. A narrowed
-     * select lacking the root's parent key, or a column a root load
+     * select lacking the reference of a root load, or a column it
      * requires, gets it added and recorded; so does an alias-wide select
      * of the root when such a column is `select: false`, which
-     * alias-wide selection skips. A parent column
-     * an earlier execute added stays recorded. The parent keys of the
-     * relations wait for their joins (see completeKeyLoadPlan()).
+     * alias-wide selection skips. A load column an earlier execute added
+     * stays recorded. The load columns of the relations wait for their
+     * joins (see completeKeyLoadPlan()).
      *
      * @internal
      */
-    protected keepCallerSelectParentKeys() {
+    protected keepCallerSelectLoadKeys() {
         const { alias } = this.queryBuilder;
         const { selects } = this.queryBuilder.expressionMap;
 
@@ -522,50 +540,50 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
                 continue;
             }
 
-            for (const key of this.collectLoadColumns(load)) {
+            for (const key of collectLoadKeys(load)) {
                 if (!selectsAll || this.isHiddenColumn('', key)) {
-                    this.selectParentKey('', key, this.buildField(key));
+                    this.selectLoadKey('', key, this.buildField(key));
                 }
             }
         }
     }
 
     /**
-     * `<alias>.<parentKey>` of a relation selected whole by its join
-     * whose parent column is `select: false`, which the join's
+     * `<alias>.<key>` of a relation selected whole by its join whose
+     * load column `key` is `select: false`, which the join's
      * alias-wide selection leaves out; undefined otherwise. Built
      * without buildField(), which would register the relation as
      * projected and change how it is hydrated.
      *
      * @internal
      */
-    protected buildHiddenRelationParentKey(scope: string, parentKey: string) : string | undefined {
+    protected buildHiddenRelationLoadKey(scope: string, key: string) : string | undefined {
         if (scope.length === 0) {
             return undefined;
         }
 
         const alias = this.relations.buildAlias(scope);
 
-        if (!this.relations.fullySelectedRelationAliases().has(alias) || !this.isHiddenColumn(scope, parentKey)) {
+        if (!this.relations.fullySelectedRelationAliases().has(alias) || !this.isHiddenColumn(scope, key)) {
             return undefined;
         }
 
-        return `${alias}.${parentKey}`;
+        return `${alias}.${key}`;
     }
 
     /**
-     * Complete `selected` for the appended parent keys: a scope
+     * Complete `selected` for the appended load keys: a scope
      * appending a key does not select it on its own, and every other
      * scope reading it on its own keeps it on a record it shares.
      *
      * @internal
      */
     protected listSelectingScopes() {
-        const appends = (scope: string, key: string) => this.keyParentKeys.some((item) => item.scope === scope && item.key === key);
+        const appends = (scope: string, key: string) => this.keyAppendedKeys.some((item) => item.scope === scope && item.key === key);
 
         this.keySelectedKeys = this.keySelectedKeys.filter((item) => !appends(item.scope, item.key));
 
-        for (const key of new Set(this.keyParentKeys.map((item) => item.key))) {
+        for (const key of new Set(this.keyAppendedKeys.map((item) => item.key))) {
             for (const scope of ['', ...this.relations.getPaths()]) {
                 const listed = this.keySelectedKeys.some((item) => item.scope === scope && item.key === key);
 

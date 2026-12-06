@@ -39,16 +39,21 @@ export type PrismaKeyFragment = Where | boolean;
 /**
  * One load of a record read: a to-many relation of the records of
  * `scope` the adapter selects with `args`, nested in the records
- * `findMany` returns, for the resolver to mount from, and the fields of
- * those records the mount reads (`requires`, selected on a level the
- * fieldset narrows). A load without a relation reads no rows.
+ * `findMany` returns, for the resolver to mount from; or a `fetch`
+ * reading the rows for the references of those records (a remote
+ * source: `reference` names the fields it reads for, selected for the
+ * read and dropped again; never called without references). The fields
+ * of those records the mount reads (`requires`) are selected on a level
+ * the fieldset narrows. A load with neither reads no rows.
  */
 export type PrismaKeyLoad = KeyRelationLoad;
 
 /**
  * What `hydrate` hands to `IKeyResolver.mount` for one load: the rows of
- * its relation read off the records (none without a relation) and the
- * record each was read off.
+ * its relation read off the records with `recordOf(row)`, the record each
+ * was read off; or the rows its `fetch` read with `referenceOf(record)`,
+ * the reference of a record, as on every other adapter; none for a load
+ * reading no rows.
  */
 export type PrismaKeyLoaded<LOAD extends PrismaKeyLoad = PrismaKeyLoad> = KeyRelationLoaded<LOAD>;
 
@@ -60,7 +65,7 @@ export type PrismaKeyResolver = IKeyResolver<PrismaKeyContext, PrismaKeyFragment
 /**
  * Mount the keys a query loads onto the records `findMany(args)`
  * returned, in place, and remove the relations of rows; records it
- * hydrated before are skipped. Synchronous unless a resolver's mount
- * answers with a Promise.
+ * hydrated before are skipped. Synchronous unless a load's `fetch` or a
+ * resolver's mount answers with a Promise.
  */
 export type PrismaKeyHydrator = KeyRelationHydrator;
