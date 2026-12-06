@@ -89,9 +89,11 @@ export type PrismaAdapterExplicitOptions = {
     /**
      * The name of the schema of the model's records and the registry the
      * schemas of its relations resolve through, for a query built by
-     * hand: a parsed query carries the name of the schema it was parsed
-     * against (`querySchemaLookup()`). A read with key resolvers but
-     * neither is refused as a whole
+     * hand. A parsed query carries the schema it was parsed
+     * against, which wins (`querySchemaLookup()`): its relations map
+     * through that schema, and one without a name takes the name of its
+     * root records from here. A read with key resolvers but no schema
+     * information is refused as a whole
      * (`featureUnsupported('key-resolver:schema')`).
      */
     schema?: string,
@@ -146,9 +148,11 @@ export type PrismaAdapterClientOptions = {
     /**
      * The name of the schema of the model's records and the registry the
      * schemas of its relations resolve through, for a query built by
-     * hand: a parsed query carries the name of the schema it was parsed
-     * against (`querySchemaLookup()`). A read with key resolvers but
-     * neither is refused as a whole
+     * hand. A parsed query carries the schema it was parsed
+     * against, which wins (`querySchemaLookup()`): its relations map
+     * through that schema, and one without a name takes the name of its
+     * root records from here. A read with key resolvers but no schema
+     * information is refused as a whole
      * (`featureUnsupported('key-resolver:schema')`).
      */
     schema?: string,
