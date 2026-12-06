@@ -185,7 +185,7 @@ describe('src/schema/registry/*.ts', () => {
         });
     });
 
-    describe('createLookup', () => {
+    describe('lookup', () => {
         const local = new SchemaRegistry();
 
         local.add(defineSchema({ name: 'user' }));
@@ -193,7 +193,7 @@ describe('src/schema/registry/*.ts', () => {
         local.add(defineSchema({ name: 'item' }));
 
         it('reads the schema of each relation path from a root name', () => {
-            const lookup = local.createLookup('item');
+            const lookup = (path: string) => local.lookup('item', path);
 
             expect(lookup('')!.name).toEqual('item');
             expect(lookup('user')!.name).toEqual('user');
@@ -204,14 +204,14 @@ describe('src/schema/registry/*.ts', () => {
         });
 
         it('answers nothing for a root name the registry does not hold', () => {
-            expect(local.createLookup('order')('')).toBeUndefined();
-            expect(local.createLookup('order')('user')).toBeUndefined();
+            expect(local.lookup('order', '')).toBeUndefined();
+            expect(local.lookup('order', 'user')).toBeUndefined();
         });
 
         it('maps the relations of a schema object nobody registered through it', () => {
             // not registered, and the registered `item` maps no `author`.
             const item = defineSchema({ name: 'item', schemaMapping: { author: 'user' } });
-            const lookup = local.createLookup(item);
+            const lookup = (path: string) => local.lookup(item, path);
 
             expect(lookup('')).toBe(item);
             expect(lookup('author')!.name).toEqual('user');
@@ -221,7 +221,7 @@ describe('src/schema/registry/*.ts', () => {
         });
 
         it('maps the relations of a schema object without a name', () => {
-            const lookup = local.createLookup(defineSchema({ schemaMapping: { author: 'user' } }));
+            const lookup = (path: string) => local.lookup(defineSchema({ schemaMapping: { author: 'user' } }), path);
 
             expect(lookup('')!.name).toBeUndefined();
             expect(lookup('author')!.name).toEqual('user');

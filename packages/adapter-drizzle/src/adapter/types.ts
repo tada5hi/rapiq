@@ -114,7 +114,7 @@ export type DrizzleAdapterOptions = {
     /**
      * The schema of the table's records: a name in `registry`, or a schema
      * object (registered or not). Key resolvers read the schema of the
-     * records at each relation path from it (`SchemaRegistry.createLookup()`):
+     * records at each relation path from it (`SchemaRegistry.lookup()`):
      * the schema declares its own resolvers, and its name selects those of
      * `keyResolvers`. A read with key resolvers but no `schema` is refused
      * as a whole (`featureUnsupported('key-resolver:schema')`).

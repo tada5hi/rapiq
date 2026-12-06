@@ -11,7 +11,7 @@ import type {
     KeyMount,
     KeyResolverMap,
     ResolvedKey,
-    SchemaLookup,
+    Schema,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -155,7 +155,7 @@ export class KeyResolverRegistry<
      * `input.resolvers`, the read's own (a resolver listed twice counts
      * once), each list checked as a whole; and the schema of each
      * relation path's records, walked from the adapter's `schema` through
-     * its `registry` (`SchemaRegistry.createLookup()`). A read with
+     * its `registry` (`SchemaRegistry.lookup()`). A read with
      * resolvers of a map but no `schema` is refused as a whole, whatever
      * it names (`featureUnsupported('key-resolver:schema')`, a server
      * configuration fault); without a `schema` no declared resolver is
@@ -167,7 +167,7 @@ export class KeyResolverRegistry<
     bindRead(input: KeyResolverReadInput<RESOLVER>) : KeyResolverRegistry<CONTEXT, RESOLVER> {
         const resolvers = mergeKeyResolvers<RESOLVER>(this.resolvers, input.resolvers) ?? {};
         let schemaOf : ((path: string) => string | undefined) | undefined;
-        let schemaAt : SchemaLookup | undefined;
+        let schemaAt : ((path: string) => Schema<any> | undefined) | undefined;
         let declares = false;
 
         if (this.options.read) {
@@ -176,9 +176,13 @@ export class KeyResolverRegistry<
         } else if (typeof input.schema !== 'undefined') {
             const { schema, registry } = input;
             const root = typeof schema === 'string' ? schema : schema.name;
-            const lookup = registry ?
-                registry.createLookup(schema) :
-                (path: string) => (path.length === 0 && typeof schema !== 'string' ? schema : undefined);
+            const lookup = (path: string) : Schema<any> | undefined => {
+                if (registry) {
+                    return registry.lookup(schema, path);
+                }
+
+                return path.length === 0 && typeof schema !== 'string' ? schema : undefined;
+            };
 
             schemaAt = lookup;
             schemaOf = (path) => (path.length === 0 ? root : lookup(path)?.name);

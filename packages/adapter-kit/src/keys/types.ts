@@ -13,7 +13,6 @@ import type {
     PathKey,
     ResolvedKey,
     Schema,
-    SchemaLookup,
     SchemaRegistry,
 } from '@rapiq/core';
 
@@ -122,7 +121,7 @@ export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
      *
      * @internal
      */
-    schemaAt?: SchemaLookup,
+    schemaAt?: (path: string) => Schema<any> | undefined,
     /**
      * Whether a schema object the read reaches declares key resolvers,
      * set by {@link KeyResolverRegistry.bindRead}.

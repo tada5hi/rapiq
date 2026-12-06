@@ -86,7 +86,7 @@ packages/core/src/
 │   └── resolve/          # resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage
 ├── schema/               # Schema, defineSchema() (incl. the generic `keyResolvers` of its records), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
-│   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution, createLookup: the schema of each relation path from a root)
+│   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution, lookup(root, path): the schema of the records a relation path reaches from a root)
 │   ├── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution, wildcard keys)
 │   └── wildcard.ts       # definition-time checks of wildcard allow-list entries ('<prefix>.*')
 ├── parser/               # BaseParser + per-parameter parse-option types & error classes
