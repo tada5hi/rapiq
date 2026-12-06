@@ -206,15 +206,27 @@ export class DrizzleAdapter<
         } : undefined;
 
         const selection = buildSelection(query.fields, relationPaths, this.options.metadata, keys);
+        // the columns the plain selection selects only for the loads
+        const plainAppended : KeyLoadAppendedKey[] = [];
         // the same selection without the force-projected condition
-        // operands (rapiq#830), for a baseline or a runner; it appends
-        // nothing.
+        // operands (rapiq#830), for a baseline or a runner. A level only
+        // the operands keep from selecting no column selects its primary
+        // key here if the metadata names one, and nothing otherwise,
+        // rather than refusing a query the selection serves.
         const plain = (base || operands) && hasFieldConditions(query.fields) ?
             buildSelection(
                 stripFieldConditions(query.fields),
                 relationPaths,
                 this.options.metadata,
-                keys ? { ...keys, append: undefined } : undefined,
+                keys ? {
+                    ...keys,
+                    append: (scope, key) => {
+                        if (!isColumnSelected(base, scope, key)) {
+                            plainAppended.push({ scope, key });
+                        }
+                    },
+                    primaryKey: (scope) => this.findPrimaryKey(scope) || [],
+                } : undefined,
             ) :
             undefined;
 
@@ -265,8 +277,15 @@ export class DrizzleAdapter<
 
         if (operands && plain) {
             // what the selection holds without the operands, merged with
-            // the same baseline
-            operandKeys = collectOperandKeys(config, base ? mergeConfig(base, plain) : plain);
+            // the same baseline, and a column a load requires that an
+            // operand selects already: `hydrate` leaves it for the
+            // post-fetch pass.
+            operandKeys = [
+                ...collectOperandKeys(config, base ? mergeConfig(base, plain) : plain),
+                ...plainAppended
+                    .filter((item) => appended.every((other) => other.scope !== item.scope || other.key !== item.key))
+                    .map((item) => ({ scope: item.scope, name: item.key })),
+            ];
         }
 
         return {
@@ -395,15 +414,9 @@ export class DrizzleAdapter<
      * @internal
      */
     protected primaryKeyOf(scope: string) : string[] {
-        const { metadata } = this.options;
-        const table = metadata.getTable ?
-            metadata.getTable(scope.length > 0 ? scope : undefined) :
-            undefined;
-        const columns = table && metadata.getPrimaryKey ?
-            metadata.getPrimaryKey(table) :
-            undefined;
+        const columns = this.findPrimaryKey(scope);
 
-        if (!columns || columns.length === 0) {
+        if (!columns) {
             throw AdapterError.featureUnsupported(
                 'key-load:primary-key',
                 `The fieldset narrows the level "${scope}" to keys whose loads select nothing of it, ` +
@@ -412,6 +425,24 @@ export class DrizzleAdapter<
         }
 
         return columns;
+    }
+
+    /**
+     * The primary key columns of the table of the relation path `scope`,
+     * if the metadata names them.
+     *
+     * @internal
+     */
+    protected findPrimaryKey(scope: string) : string[] | undefined {
+        const { metadata } = this.options;
+        const table = metadata.getTable ?
+            metadata.getTable(scope.length > 0 ? scope : undefined) :
+            undefined;
+        const columns = table && metadata.getPrimaryKey ?
+            metadata.getPrimaryKey(table) :
+            undefined;
+
+        return columns && columns.length > 0 ? columns : undefined;
     }
 }
 

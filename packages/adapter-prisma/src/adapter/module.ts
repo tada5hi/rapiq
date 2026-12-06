@@ -305,7 +305,9 @@ export class PrismaAdapter<
             primaryKey: (scope) => this.primaryKeyOf(scope),
         } : undefined;
 
-        Object.assign(produced, buildSelection(query.fields, relationPaths, keys));
+        const selection = buildSelection(query.fields, relationPaths, keys);
+
+        Object.assign(produced, selection);
 
         guardSortRelationPaths(query.sorts, this.metadata);
 
@@ -344,15 +346,41 @@ export class PrismaAdapter<
         let operandKeys : ScopedKey[] = [];
 
         if (operands && hasFieldConditions(query.fields)) {
+            // the fields the plain selection selects only for the loads
+            const plainAppended : KeyLoadAppendedKey[] = [];
             // what the same selection holds without the operands, merged
-            // with the same baseline; it appends nothing.
-            const plain = buildSelection(
+            // with the same baseline. A level only the operands keep from
+            // selecting no field selects its primary key here if the
+            // metadata names one, and nothing otherwise, rather than
+            // refusing a query the selection serves.
+            let plain = buildSelection(
                 stripFieldConditions(query.fields),
                 relationPaths,
-                keys ? { ...keys, append: undefined } : undefined,
+                keys ? {
+                    ...keys,
+                    append: (scope, key) => {
+                        if (!isRelationSelected(base, scope, key)) {
+                            plainAppended.push({ scope, key });
+                        }
+                    },
+                    primaryKey: (scope) => this.findPrimaryKey(scope) || [],
+                } : undefined,
             );
 
-            operandKeys = collectOperandKeys(args, base ? mergeArgs(base, plain) : plain);
+            // a root select left empty is dropped (every field); here it
+            // is the empty select it stands for.
+            if (selection.select && !plain.select && !plain.include) {
+                plain = { select: {} };
+            }
+
+            // plus a field a load requires that an operand selects
+            // already: `hydrate` leaves it for the post-fetch pass.
+            operandKeys = [
+                ...collectOperandKeys(args, base ? mergeArgs(base, plain) : plain),
+                ...plainAppended
+                    .filter((item) => appended.every((other) => other.scope !== item.scope || other.key !== item.key))
+                    .map((item) => ({ scope: item.scope, name: item.key })),
+            ];
         }
 
         return {
@@ -462,14 +490,9 @@ export class PrismaAdapter<
      * @internal
      */
     protected primaryKeyOf(scope: string) : string[] {
-        const model = this.metadata.getModel ?
-            this.metadata.getModel(scope.length > 0 ? scope : undefined) :
-            undefined;
-        const fields = model && this.metadata.getPrimaryKey ?
-            this.metadata.getPrimaryKey(model) :
-            undefined;
+        const fields = this.findPrimaryKey(scope);
 
-        if (!fields || fields.length === 0) {
+        if (!fields) {
             throw AdapterError.featureUnsupported(
                 'key-load:primary-key',
                 `The fieldset narrows the level "${scope}" to keys whose loads select no field of it, ` +
@@ -478,6 +501,23 @@ export class PrismaAdapter<
         }
 
         return fields;
+    }
+
+    /**
+     * The primary key fields of the model of the relation path `scope`,
+     * if the metadata names them.
+     *
+     * @internal
+     */
+    protected findPrimaryKey(scope: string) : string[] | undefined {
+        const model = this.metadata.getModel ?
+            this.metadata.getModel(scope.length > 0 ? scope : undefined) :
+            undefined;
+        const fields = model && this.metadata.getPrimaryKey ?
+            this.metadata.getPrimaryKey(model) :
+            undefined;
+
+        return fields && fields.length > 0 ? fields : undefined;
     }
 
     protected delegate() : Record<string, any> {
