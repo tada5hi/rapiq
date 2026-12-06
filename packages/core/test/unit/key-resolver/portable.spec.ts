@@ -193,6 +193,19 @@ describe('src/key-resolver/portable', () => {
             expect(temperature.filter).toBeUndefined();
         });
 
+        it('keeps references apart by type and value: 1 and \'1\' are two, equal dates one', async () => {
+            const at = new Date(0);
+            const remote = remoteKey({
+                name: 'kind',
+                fetch: () => new Map<unknown, unknown>([[1, 'numeric'], ['1', 'textual'], [at, 'date']]),
+            });
+            const records : ObjectLiteral[] = [{ id: 1 }, { id: '1' }, { id: new Date(0) }];
+
+            await hydrate(remote, records, [key('kind')]);
+
+            expect(records.map((record) => record.kind)).toEqual(['numeric', 'textual', 'date']);
+        });
+
         it('defaults the reference to id on every adapter', () => {
             const options = { name: 'temperature', fetch: () => new Map() };
             const request = { keys: [key('temperature')], whole: false };

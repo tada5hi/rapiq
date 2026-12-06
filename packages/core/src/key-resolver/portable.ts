@@ -242,7 +242,10 @@ export function remoteKey(options: RemoteKeyOptions) : PortableKeyResolver {
         },
         mount: (entities, loaded: KeyLoaded) => {
             const { selection } = loaded.load as PortableKeyLoad;
-            const normalize = (value: unknown) => encodeReference(value, true) ?? value;
+            // the fetched keys are the references the read compared, by
+            // type and value (`1` and `'1'` apart, equal dates one): no
+            // widening to a string form.
+            const normalize = (value: unknown) => encodeReference(value) ?? value;
             const values = new Map<unknown, unknown>();
 
             for (const row of loaded.rows) {
