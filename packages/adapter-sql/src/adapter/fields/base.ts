@@ -6,7 +6,6 @@
  */
 
 import type {
-    KeyLoad,
     KeyLoadAppendedKey,
     KeyLoadMounter,
     KeyLoadPlan,
@@ -14,8 +13,8 @@ import type {
     KeyResolverRegistry,
 } from '@rapiq/adapter-kit';
 import { assertKeyLoad, collectLoadKeys } from '@rapiq/adapter-kit';
+import type { IKeyResolver, KeyClaim, KeyLoad } from '@rapiq/core';
 import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
-import type { IKeyResolver, KeyClaim } from '@rapiq/core';
 import { parseField } from '../../helpers';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';

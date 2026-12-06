@@ -18,6 +18,7 @@ import {
     AdapterError,
     ErrorCode,
     defineQuery,
+    defineSchema,
     eq,
     inArray,
     ne,
@@ -53,6 +54,7 @@ import {
     contactKey,
     createCustomKeyResolverSchema,
     createCustomKeyResolvers,
+    createDeclaredKeyResolvers,
     createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
@@ -109,12 +111,13 @@ async function execute(
     root: 'users' | 'items',
     query: IQuery,
     keyResolvers: KeyResolverMap<SqlKeyResolver>,
+    registration = createCustomKeyResolverSchema(root),
 ) : Promise<ObjectLiteral[]> {
     const adapter = new Adapter({
         ...sqlite,
         rootAlias: root,
         keyResolvers,
-        ...createCustomKeyResolverSchema(root),
+        ...registration,
     });
     const fragments = adapter.execute(query);
     const aliasOf = (path: string) => (path ? buildRelationAlias(path) : root);
@@ -290,8 +293,9 @@ describe('custom key resolvers (sql)', () => {
 
     it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
-        const keyResolvers = createCustomKeyResolvers(service);
-        const run = () => execute(db, item.root, buildCustomKeyResolverQuery(item.input), keyResolvers);
+        // A, B and C declared on the schema, E in the adapter's map.
+        const { keyResolvers, ...registration } = createDeclaredKeyResolvers(item.root, service);
+        const run = () => execute(db, item.root, buildCustomKeyResolverQuery(item.input), keyResolvers, registration);
 
         if (!Array.isArray(item.expected)) {
             await expectCustomKeyRefusal(run, item.expected);
@@ -318,6 +322,18 @@ describe('custom key resolvers (sql)', () => {
             }
 
             expect(run()).toEqual(item.expected);
+        });
+
+        it('declares only a portable resolver on a schema: a storage resolver is a type error', () => {
+            const table = keyTableResolver({
+                table: 'user_settings',
+                foreignKey: 'user_id',
+                keys: ['locale'],
+            });
+
+            // @ts-expect-error a storage resolver renders fragments of one backend
+            expect(defineSchema({ name: 'user', keyResolvers: [table] }).keyResolvers).toEqual([table]);
+            expect(defineSchema({ name: 'user', keyResolvers: [contactKey] }).keyResolvers).toEqual([contactKey]);
         });
 
         it('refuses a fragment that is no statement and its parameters', () => {
