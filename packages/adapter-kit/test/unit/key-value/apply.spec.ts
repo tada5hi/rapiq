@@ -166,6 +166,25 @@ describe('src/key-value/apply', () => {
             expect(records.map((record) => record.locale)).toEqual(['de', 'en', 'fr']);
         });
 
+        it('matches a row to a record of an equal date reference, never to its string form', () => {
+            const records : ObjectLiteral[] = [{ id: new Date(0) }, { id: new Date(1) }];
+
+            mountKeyValueRows(records, { scope: '', names: ['locale'] }, [
+                {
+                    user_id: new Date(0),
+                    name: 'locale',
+                    value: 'de',
+                },
+                {
+                    user_id: new Date(1).toISOString(),
+                    name: 'locale',
+                    value: 'en',
+                },
+            ], flatKeyValueMount(['locale']), reader);
+
+            expect(records.map((record) => record.locale)).toEqual(['de', null]);
+        });
+
         it('matches no row to a null or undefined reference', () => {
             const records : ObjectLiteral[] = [{ id: null }, { id: undefined }, { id: 1 }];
 

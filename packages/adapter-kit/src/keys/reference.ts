@@ -238,62 +238,70 @@ function toHex(value: Uint8Array) : string {
 }
 
 /**
- * A driver may hand the same id back as a number on one side and a
- * string on the other (a pg int4 primary key next to an int8
- * reference), so numeric keys are compared in their string form. A
- * binary key (a `binary(16)` uuid read as a Buffer) is a fresh object
- * per row and is compared by its hex form. The rows of a key-value
- * source are grouped by, and records matched on, this form of their
- * reference.
+ * The form a reference value is compared in, tagged by its type, so
+ * values of different types never meet (`1` and `'1'`, `1n` and `1`, a
+ * date and its ISO string, a binary and its hex string) while equal
+ * dates, binaries and bigints do. `widen` lets a numeric or binary value
+ * meet its string form: a key-value row's foreign key is another column
+ * than the reference it points at, and a driver may hand the same id back
+ * as a number on one side and a string on the other (a pg int4 primary
+ * key next to an int8 foreign key). Undefined for a value of any other
+ * type (an object, an array).
  */
-export function normalizeReference(value: unknown) : unknown {
-    if (typeof value === 'number' || typeof value === 'bigint') {
-        return String(value);
-    }
-
-    if (value instanceof Uint8Array) {
-        return toHex(value);
-    }
-
-    return value;
-}
-
-/**
- * The form the reference column `key` of a record is compared in by a
- * {@link ReferenceIndex}, tagged by type: values of different types are
- * different references (`1` and `'1'`, `1n` and `1`, a date and its ISO
- * string, a binary and its hex string), equal dates, binaries and
- * bigints one. A value of any other type (an object or an array: a
- * relation, a JSON value) cannot be a reference and is refused
- * (`featureUnsupported('key-load:reference')`).
- */
-function encodeReference(key: string, value: unknown) : string {
-    switch (typeof value) {
-        case 'string':
-            return `s${value}`;
-        case 'number':
-            return `n${String(value)}`;
-        case 'bigint':
-            return `i${String(value)}`;
-        case 'boolean':
-            return `b${String(value)}`;
-        default:
-            break;
-    }
-
+function encodeValue(value: unknown, widen: boolean) : string | undefined {
     if (value instanceof Date) {
         return `d${String(value.getTime())}`;
     }
 
     if (value instanceof Uint8Array) {
-        return `x${toHex(value)}`;
+        return widen ? `s${toHex(value)}` : `x${toHex(value)}`;
     }
 
-    throw AdapterError.featureUnsupported(
-        'key-load:reference',
-        `The reference column "${key}" holds a value that cannot be a reference: ` +
-        'a string, a number, a bigint, a boolean, a date or a binary value.',
-    );
+    switch (typeof value) {
+        case 'string':
+            return `s${value}`;
+        case 'number':
+            return widen ? `s${String(value)}` : `n${String(value)}`;
+        case 'bigint':
+            return widen ? `s${String(value)}` : `i${String(value)}`;
+        case 'boolean':
+            return `b${String(value)}`;
+        default:
+            return undefined;
+    }
+}
+
+/**
+ * The form the rows of a key-value source and the records they point at
+ * are matched in: the compared form of a {@link ReferenceIndex}, a
+ * numeric or binary value meeting its string form (a pg int8 foreign key
+ * next to an int4 primary key), and any other value itself (a record a
+ * relation of rows was read off, matched by identity).
+ */
+export function normalizeReference(value: unknown) : unknown {
+    const encoded = encodeValue(value, true);
+
+    return typeof encoded === 'undefined' ? value : encoded;
+}
+
+/**
+ * The form the reference column `key` of a record is compared in by a
+ * {@link ReferenceIndex} (see `encodeValue`). A value that cannot be a
+ * reference (an object or an array: a relation, a JSON value) is refused
+ * (`featureUnsupported('key-load:reference')`).
+ */
+function encodeReference(key: string, value: unknown) : string {
+    const encoded = encodeValue(value, false);
+
+    if (typeof encoded === 'undefined') {
+        throw AdapterError.featureUnsupported(
+            'key-load:reference',
+            `The reference column "${key}" holds a value that cannot be a reference: ` +
+            'a string, a number, a bigint, a boolean, a date or a binary value.',
+        );
+    }
+
+    return encoded;
 }
 
 /**

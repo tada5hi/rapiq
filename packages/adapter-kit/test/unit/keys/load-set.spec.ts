@@ -71,11 +71,17 @@ describe('src/keys', () => {
             expect(record).toEqual({ identity: { id: 'b1' }, profile: { id: 7, name: 'x' } });
         });
 
-        it('normalizes a reference', () => {
-            expect(normalizeReference(7)).toEqual('7');
-            expect(normalizeReference(7n)).toEqual('7');
-            expect(normalizeReference(new Uint8Array([1, 171]))).toEqual('01ab');
-            expect(normalizeReference('x')).toEqual('x');
+        it('normalizes a reference: a numeric or binary key meets its string form, a date its equal, an object only itself', () => {
+            expect(normalizeReference(7)).toEqual(normalizeReference('7'));
+            expect(normalizeReference(7n)).toEqual(normalizeReference('7'));
+            expect(normalizeReference(new Uint8Array([1, 171]))).toEqual(normalizeReference('01ab'));
+            expect(normalizeReference(new Date(0))).toEqual(normalizeReference(new Date(0)));
+            expect(normalizeReference(new Date(0))).not.toEqual(normalizeReference(new Date(0).toISOString()));
+            expect(normalizeReference(true)).not.toEqual(normalizeReference('true'));
+
+            const record = { id: 1 };
+
+            expect(normalizeReference(record)).toBe(record);
         });
     });
 
