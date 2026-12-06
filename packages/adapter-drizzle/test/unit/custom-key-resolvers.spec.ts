@@ -420,14 +420,22 @@ describe('custom key resolvers (drizzle)', () => {
             .toThrow(expect.objectContaining({ feature: 'key-load:primary-key' }));
     });
 
-    it.each<[string, DrizzleKeyLoad]>([
-        ['key-load:reference', {
+    // a field of a relation, and a name with an escaped dot, which no
+    // field of the records spells.
+    it.each<[string, string, DrizzleKeyLoad]>([
+        ['key-load:reference', 'realm.id', {
             scope: '',
             reference: 'realm.id',
             fetch: async () => [],
         }],
-        ['key-load:requires', { scope: '', requires: ['realm.name'] }],
-    ])('refuses a load reading a field of a relation when it is planned (%s)', (feature, load) => {
+        ['key-load:requires', 'realm.name', { scope: '', requires: ['realm.name'] }],
+        ['key-load:reference', 'a\\.b', {
+            scope: '',
+            reference: 'a\\.b',
+            fetch: async () => [],
+        }],
+        ['key-load:requires', 'a\\.b', { scope: '', requires: ['a\\.b'] }],
+    ])('refuses a load reading no plain field of its records when it is planned (%s, %s)', (feature, _key, load) => {
         const resolver : DrizzleKeyResolver = {
             has: (key) => key.scope === '' && key.name === 'label',
             planLoads: () => [load],

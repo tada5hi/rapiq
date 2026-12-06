@@ -934,13 +934,20 @@ describe('src/keys', () => {
             expectFeature(() => assertKeyLoad({ scope: '', reference: [] }, true), 'key-load:reference');
         });
 
-        it('refuses a dotted reference or required column unless the adapter selects the path', () => {
+        it('refuses a dotted or escaped reference or required column unless the adapter selects it', () => {
             expectFeature(() => assertKeyLoad({ scope: '', reference: 'realm.id' }, true), 'key-load:reference');
             expectFeature(() => assertKeyLoad({ scope: '', reference: ['realm_id', 'realm.id'] }, true), 'key-load:reference');
             expectFeature(() => assertKeyLoad({ scope: '', requires: ['email', 'profile.bio'] }, false), 'key-load:requires');
             expect(() => assertKeyLoad({ scope: 'user', requires: ['email'] }, false)).not.toThrow();
-            // an escaped dot names one property.
-            expect(() => assertKeyLoad({ scope: '', reference: 'a\\.b' }, true)).not.toThrow();
+            // an escaped dot names the one property `a.b`, which a backend
+            // selecting columns by name cannot select; memory reads it.
+            expectFeature(() => assertKeyLoad({ scope: '', reference: 'a\\.b' }, true), 'key-load:reference');
+            expectFeature(() => assertKeyLoad({ scope: '', requires: ['a\\.b'] }, false), 'key-load:requires');
+            expect(() => assertKeyLoad({
+                scope: '',
+                reference: 'a\\.b',
+                requires: ['a\\.b'],
+            }, true, () => true)).not.toThrow();
 
             // an adapter selecting and stripping the path (an embedded column).
             const embedded = (key: string) => key === 'identity.id';

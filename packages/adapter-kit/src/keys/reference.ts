@@ -163,15 +163,20 @@ export function restoreKey(
 }
 
 /**
- * Whether `key` names a property of the records of a load: one name
- * (an escaped dot included), or a dotted path the adapter selects and
- * strips (`selectsPath`: an embedded column on typeorm, any path on
- * memory).
+ * Whether `key` names a property of the records of a load: a plain name,
+ * or one the adapter selects and strips (`selectsPath`): a dotted path
+ * (an embedded column on typeorm) or a name with an escaped dot (`a\.b`,
+ * the one property `a.b`, which a backend selecting a column by its name
+ * cannot select), any of them on memory.
  */
 function isLoadKey(key: string, selectsPath: (key: string) => boolean) : boolean {
     const segments = toIssuePath(key);
 
-    return segments.length === 1 || (segments.length > 1 && selectsPath(key));
+    if (segments.length === 1 && segments[0] === key) {
+        return true;
+    }
+
+    return segments.length > 0 && selectsPath(key);
 }
 
 /**
@@ -180,10 +185,11 @@ function isLoadKey(key: string, selectsPath: (key: string) => boolean) : boolean
  * column to read them for (`featureUnsupported('key-load:reference')`: it
  * would never read), and one whose reference or required column is no
  * property of the records of its scope (`key-load:reference`,
- * `key-load:requires`): a dotted path is one only when `selectsPath`
- * says the adapter selects and strips it (an embedded column, say); by
- * default none is, since a backend selects a property of the records
- * only, never a column of a relation.
+ * `key-load:requires`): a dotted path or a name with an escaped dot is
+ * one only when `selectsPath` says the adapter selects and strips it (an
+ * embedded column, say); by default none is, since a backend selects a
+ * column of the records by its plain name only, never a column of a
+ * relation.
  */
 export function assertKeyLoad(
     load: KeyLoad,

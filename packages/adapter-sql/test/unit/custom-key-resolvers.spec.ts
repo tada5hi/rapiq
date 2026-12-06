@@ -503,41 +503,6 @@ describe('custom key resolvers (sql)', () => {
         expect(records).toEqual([{ email: '1@example.com', code: 'c1' }]);
     });
 
-    it('reads a reference naming a property with an escaped dot as that one property', async () => {
-        const resolver : SqlKeyResolver = {
-            has: (key) => key.scope === '' && key.name === 'code',
-            planLoads: (request) => (request.keys.length > 0 ? [{
-                scope: '',
-                reference: 'a\\.b',
-                fetch: (references: unknown[]) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
-            }] : []),
-            mount: (entities, { rows, referenceOf }) => {
-                for (const entity of entities) {
-                    entity.code = rows.find((row) => row.reference === referenceOf(entity))?.code ?? null;
-                }
-            },
-        };
-        const adapter = new Adapter({
-            ...sqlite,
-            rootAlias: 'users',
-            keyResolvers: [resolver],
-        });
-        const [load] = adapter.execute(defineQuery({ fields: ['id', 'code'] })).loads!;
-        const records : ObjectLiteral[] = [{
-            id: 1,
-            'a.b': 7,
-            a: { b: 8 },
-        }];
-
-        await load!.merge(records, load!.fetch!(load!.referenceIds(records)));
-
-        expect(records).toEqual([{
-            id: 1,
-            code: '#7',
-            a: { b: 8 },
-        }]);
-    });
-
     it('drops the appended keys when a fetch throws synchronously', async () => {
         const resolver : SqlKeyResolver = {
             has: (key) => key.scope === '' && key.name === 'code',
@@ -587,14 +552,22 @@ describe('custom key resolvers (sql)', () => {
         expect(records).toEqual([{ email: '1@example.com', temperature: temperatureOf(1) }]);
     });
 
-    it.each<[string, SqlKeyLoad]>([
-        ['key-load:reference', {
+    // a column of a relation, and a name with an escaped dot, which no
+    // column of the records spells.
+    it.each<[string, string, SqlKeyLoad]>([
+        ['key-load:reference', 'realm.id', {
             scope: '',
             reference: 'realm.id',
             fetch: () => [],
         }],
-        ['key-load:requires', { scope: '', requires: ['realm.name'] }],
-    ])('refuses a load reading a dotted column when it is planned (%s)', (feature, load) => {
+        ['key-load:requires', 'realm.name', { scope: '', requires: ['realm.name'] }],
+        ['key-load:reference', 'a\\.b', {
+            scope: '',
+            reference: 'a\\.b',
+            fetch: () => [],
+        }],
+        ['key-load:requires', 'a\\.b', { scope: '', requires: ['a\\.b'] }],
+    ])('refuses a load reading no plain column of its records when it is planned (%s, %s)', (feature, _key, load) => {
         const resolver : SqlKeyResolver = {
             has: (key) => key.scope === '' && key.name === 'label',
             planLoads: () => [load],

@@ -126,9 +126,9 @@ export abstract class FieldsBaseAdapter<
      * keys whose loads select no column of it selects its primary key
      * (`primaryKeyOf()`), appended likewise. A load reading rows without
      * a reference is refused (`featureUnsupported('key-load:reference')`),
-     * as is one referencing or requiring a dotted path the backend does
-     * not select and strip (`key-load:reference`, `key-load:requires`;
-     * see `selectsLoadPath()`).
+     * as is one referencing or requiring a dotted path or a name with an
+     * escaped dot the backend does not select and strip
+     * (`key-load:reference`, `key-load:requires`; see `selectsLoadPath()`).
      *
      * @experimental
      */
@@ -333,11 +333,12 @@ export abstract class FieldsBaseAdapter<
     }
 
     /**
-     * Whether a load of `scope` may reference or require the dotted path
-     * `key`: the backend selects it as a column of the records of the
-     * scope and strips it again after the loads. Plain SQL knows a
-     * dotted field as a column of a relation only, which a load must not
-     * join, so it accepts none; a backend knowing embedded columns
+     * Whether a load of `scope` may reference or require `key`, a dotted
+     * path or a name with an escaped dot: the backend selects it as a
+     * column of the records of the scope and strips it again after the
+     * loads. Plain SQL knows a dotted field as a column of a relation
+     * only, which a load must not join, and selects a column by its plain
+     * name, so it accepts none; a backend knowing embedded columns
      * accepts those.
      */
     protected selectsLoadPath(_scope: string, _key: string) : boolean {

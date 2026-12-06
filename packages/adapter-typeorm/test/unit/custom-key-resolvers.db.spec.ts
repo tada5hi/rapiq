@@ -521,14 +521,22 @@ describe('custom key resolvers (typeorm)', () => {
         expect(JSON.parse(JSON.stringify(entities[0]))).toEqual({ email: '1@example.com' });
     });
 
-    it.each<[string, TypeormKeyLoad]>([
-        ['key-load:reference', {
+    // a column of a relation, and a name with an escaped dot, which no
+    // column of the records spells.
+    it.each<[string, string, TypeormKeyLoad]>([
+        ['key-load:reference', 'realm.id', {
             scope: '',
             reference: 'realm.id',
             fetch: async () => [],
         }],
-        ['key-load:requires', { scope: '', requires: ['realm.name'] }],
-    ])('refuses a load reading a column of a relation when it is planned (%s)', (feature, load) => {
+        ['key-load:requires', 'realm.name', { scope: '', requires: ['realm.name'] }],
+        ['key-load:reference', 'a\\.b', {
+            scope: '',
+            reference: 'a\\.b',
+            fetch: async () => [],
+        }],
+        ['key-load:requires', 'a\\.b', { scope: '', requires: ['a\\.b'] }],
+    ])('refuses a load reading no plain column of its records when it is planned (%s, %s)', (feature, _key, load) => {
         const resolver : TypeormKeyResolver = {
             has: (key) => key.scope === '' && key.name === 'label',
             planLoads: () => [load],
