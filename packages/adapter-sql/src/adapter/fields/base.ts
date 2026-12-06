@@ -232,7 +232,7 @@ export abstract class FieldsBaseAdapter<
 
         for (const { load } of items) {
             if (load.scope.length > 0 && included.has(load.scope)) {
-                for (const key of this.collectLoadColumns(load)) {
+                for (const key of collectLoadKeys(load)) {
                     append(load.scope, key, this.buildField(`${load.scope}.${key}`, { projected: true }));
                 }
             }
@@ -243,7 +243,7 @@ export abstract class FieldsBaseAdapter<
         if (rootIncluded || columns.length > 0) {
             for (const { load } of items) {
                 if (load.scope.length === 0) {
-                    for (const key of this.collectLoadColumns(load)) {
+                    for (const key of collectLoadKeys(load)) {
                         append('', key, this.buildField(key));
                     }
                 }
@@ -354,15 +354,6 @@ export abstract class FieldsBaseAdapter<
         const { build, fetch } = load as { build?: unknown, fetch?: unknown };
 
         return typeof build === 'function' || typeof fetch === 'function';
-    }
-
-    /**
-     * The columns of the records of its scope a load reads: its
-     * reference columns and the columns it requires. A narrowed selection gains those
-     * it lacks, dropped again after the loads.
-     */
-    protected collectLoadColumns(load: KeyLoad) : string[] {
-        return collectLoadKeys(load);
     }
 
     // -----------------------------------------------------------

@@ -44,12 +44,13 @@ export type KeyRelationLoad = KeyLoad & {
 };
 
 /**
- * What a hydrate step hands to `IKeyResolver.mount` for one load: the
- * rows of the load's relation read off the records of its scope with
- * `recordOf(row)`, the record a row was read off; or the rows its
- * `fetch` read with `referenceOf(record)`, the reference of a record
- * (the `KeyLoaded` shape of the other adapters); none for a load
- * reading no rows.
+ * What a hydrate step hands to `IKeyResolver.mount` for one load. The
+ * load's `fetch` decides which half applies: without one, the rows of
+ * the load's relation read off the records of its scope with
+ * `recordOf(row)`, the record a row was read off (`referenceOf` answers
+ * undefined); with one, the rows it read with `referenceOf(record)`, the
+ * reference of a record (the `KeyLoaded` shape of the other adapters;
+ * `recordOf` answers undefined). A load reading no rows gets none.
  */
 export type KeyRelationLoaded<LOAD extends KeyRelationLoad = KeyRelationLoad> = KeyLoaded<LOAD> & {
     recordOf: (row: ObjectLiteral) => ObjectLiteral | undefined,

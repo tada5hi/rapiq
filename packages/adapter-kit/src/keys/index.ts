@@ -12,7 +12,6 @@ export {
     assertKeyLoad,
     collectLoadKeys,
     normalizeReference,
-    toReferenceKeys,
 } from './reference';
 export { KeyResolverRegistry } from './resolver-registry';
 export { collectScopeRecords, removeScopedKeys } from './scope';

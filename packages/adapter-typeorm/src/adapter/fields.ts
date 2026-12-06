@@ -10,6 +10,7 @@ import type {
     KeyLoadPlan,
     KeyLoadSelectedKey,
 } from '@rapiq/adapter-kit';
+import { collectLoadKeys } from '@rapiq/adapter-kit';
 import type { ScopedKey } from '@rapiq/core';
 import { FieldOperator } from '@rapiq/core';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
@@ -383,7 +384,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      */
     completeKeyLoadPlan() {
         for (const { load } of this.keyLoads) {
-            for (const key of this.collectLoadColumns(load)) {
+            for (const key of collectLoadKeys(load)) {
                 const column = this.buildHiddenRelationLoadKey(load.scope, key);
 
                 if (column) {
@@ -539,7 +540,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
                 continue;
             }
 
-            for (const key of this.collectLoadColumns(load)) {
+            for (const key of collectLoadKeys(load)) {
                 if (!selectsAll || this.isHiddenColumn('', key)) {
                     this.selectLoadKey('', key, this.buildField(key));
                 }
