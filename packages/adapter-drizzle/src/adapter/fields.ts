@@ -270,6 +270,50 @@ function isLevel(input: unknown) : input is Record<string, any> {
 }
 
 /**
+ * Add what `extra` selects to `level` (both a `with` entry or a level of
+ * the config) without narrowing it: a level holding every column
+ * (`true`, or no `columns`) stays whole, a `columns` object gains the
+ * columns of `extra`, and the `with` entries merge recursively.
+ *
+ * The force-projected condition operands extend a baseline this way
+ * (rapiq#1069): unlike a relation the fieldset selects, an operand must
+ * not replace the baseline entry of its relation.
+ */
+export function extendSelection(level: unknown, extra: unknown) : unknown {
+    if (!isLevel(extra)) {
+        // `true`: the relation is hydrated, which any entry already is
+        return typeof level === 'undefined' ? extra : level;
+    }
+
+    if (!isLevel(level)) {
+        if (typeof level === 'undefined') {
+            return extra;
+        }
+
+        // every column already; only the relations below are missing
+        return isLevel(extra.with) ? { with: extra.with } : level;
+    }
+
+    const output : Record<string, any> = { ...level };
+
+    if (isLevel(level.columns) && isLevel(extra.columns)) {
+        output.columns = { ...level.columns, ...extra.columns };
+    }
+
+    if (isLevel(extra.with)) {
+        const entries : Record<string, any> = isLevel(level.with) ? { ...level.with } : {};
+
+        for (const [key, entry] of Object.entries(extra.with)) {
+            entries[key] = extendSelection(entries[key], entry);
+        }
+
+        output.with = entries;
+    }
+
+    return output;
+}
+
+/**
  * The keys a selection (`{ columns, with }`, a level of the config)
  * holds that `plain`, the same selection without the force-projected
  * condition operands, does not: the columns and relations selected only
