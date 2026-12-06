@@ -209,6 +209,22 @@ describe('src/keys/resolver-registry', () => {
             expect(read.resolve('user.locale')).toEqual({ path: 'user', name: 'locale' });
         });
 
+        it('serves no key below a relation without a schema, nor below an unknown root', () => {
+            const local = new SchemaRegistry();
+
+            local.add(defineSchema({ name: 'item' }));
+            local.add(defineSchema({ name: 'realm' }));
+
+            const adapter = new KeyResolverRegistry({ realm: [claim('locale')] }, { ...base, isRelationPath: () => true });
+
+            // `owner` maps to no schema: `realm` below it is no realm.
+            expect(adapter.forRead({ schema: 'item', registry: local })!.resolve('owner.realm.locale'))
+                .toEqual({ path: 'owner.realm', name: 'locale' });
+            // an unregistered root: its relations resolve to no schema either.
+            expect(adapter.forRead({ schema: 'order', registry: local })!.resolve('realm.locale'))
+                .toEqual({ path: 'realm', name: 'locale' });
+        });
+
         it('continues a read with its schema when the next one carries none', () => {
             const locale = claim('locale');
             const theme = claim('theme');
