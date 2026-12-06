@@ -18,7 +18,8 @@ export const keyResolvers = defineKeyResolvers({
         }),
         remoteKey({
             name: 'temperature',
-            fetch: async (ids) => new Map((await weather.temperatures(ids)).map((row) => [row.user_id, row.temperature])),
+            // the references are the ids of the users: the reference is `id`
+            fetch: async (ids) => new Map((await weather.temperatures(ids as number[])).map((row) => [row.user_id, row.temperature])),
         }),
     ],
 });
@@ -79,13 +80,16 @@ const isAdult = computedKey<User>({
 });
 ```
 
-A filter is optional. Without one, no filter reads the key (`filters:key-resolver`, a 400 traced at the key). With one, the adapter asks it for the **condition** a filter leaf on the key stands for, written on the columns of the key's records, and renders that condition like any other filter, on every adapter:
+A filter is optional. Without one, no filter reads the key (`filters:key-resolver`, a 400 traced at the key). With one, the adapter asks it for the **condition** a filter leaf on the key stands for, written on the columns of the key's records, before it plans the filter, and renders that condition like any other filter. The same rules hold on all five adapters:
 
-- The adapter places the condition at the key's relation path: `user.isAdult eq true` of an items query becomes `user.age >= 18`.
-- The leaf arrives **positive**. `ne`, `nin` and a `not()` around a leaf reach the filter as their positive plan (`eq`, `in`), and the adapter negates the answered condition with `not()`, the null-inclusive complement: `ne('isAdult', true)` matches a user whose age is null, as it would match a column holding null.
-- `plan.field` is the key relative to its records (`isAdult`, `display.contact` for a key below a prefix); `plan.caseFold` says whether the leaf compares case-insensitively.
+- **Keep `compute` and the condition consistent.** A filter never reads the computed value: `isAdult` matches the users the condition selects, whatever `compute` would say about them.
+- **Placed at the key's relation path.** `user.isAdult eq true` of an items query becomes `user.age >= 18`. `plan.field` is the key relative to its records (`isAdult`, `display.contact` for a key below a prefix).
+- **The leaf arrives positive.** `ne`, `nin` and a `not()` around a leaf, an ordering leaf (`not(gte('score', 15))`) or a `size` leaf included, reach the filter as their positive plan (`eq`, `in`, `gte`, `size`), and the adapter negates the answered condition with `not()`, the null-inclusive complement: `ne('isAdult', true)` matches a user whose age is null, as it would match a column holding null.
+- **The case policy is the key's.** The condition compares strings as a filter on the key would: folded unless the read's `caseSensitive` names the key, whatever it says about the columns the condition reads (`plan.caseFold` carries the verdict).
+- **An empty group is a verdict.** An empty `and()` stands for every record, an empty `or()` for none, negated with the leaf like any answer.
+- **A key of an absent record is null.** On a relation path, the condition holds only for related records that exist (their `id` is not null): `realm.isFirst eq false` matches no user without a realm, `ne('realm.isFirst', true)` matches every one of them, as a column of the absent realm would.
+- **Fields stay on the records or their to-one relations.** A field crossing a to-many relation (its rows would share the binding of the filter around the key) is refused, as is a field reading a claimed key (no key resolves through another), a condition of the application's own class, and an answer that is no condition, each with `featureUnsupported('filters:key-resolver-condition')`, a server configuration fault. `@rapiq/adapter-sql` sees no relation cardinality, so it cannot refuse a to-many crossing; `@rapiq/adapter-memory`, which sees no relation metadata, refuses an answer reaching an array.
 - `undefined` refuses a leaf the key cannot express, like a key without a filter (a 400).
-- A condition must not read a claimed key: no key resolves through another (`featureUnsupported('filters:key-resolver-condition')`, a server configuration fault).
 
 A prefix map computes the keys below its prefix at once:
 
@@ -99,16 +103,19 @@ const display = computedKey<User>({
 
 ### Remote keys
 
-A remote key reads its value from another source. The adapter reads the `reference` of the records (by default the primary key the adapter knows for their schema: the entity's primary column on typeorm, `IMetadata.getPrimaryKey` on prisma and drizzle; else `id`), calls `fetch` with the distinct references, and mounts the value its `Map` holds for the reference of each record (`null` for a reference it holds none for):
+A remote key reads its value from another source. The adapter reads the `reference` of the records (`id` unless the declaration names another column, on every adapter), calls `fetch` with the distinct references, and mounts the value its `Map` holds for the reference of each record (`null` for a reference it holds none for):
 
 ```typescript
 import { remoteKey } from '@rapiq/core';
 
 const temperature = remoteKey({
     name: 'temperature',
-    fetch: async (ids) => new Map((await weather.temperatures(ids)).map((row) => [row.user_id, row.temperature])),
+    // `fetch` receives `unknown[]`: the values of the reference column
+    fetch: async (ids) => new Map((await weather.temperatures(ids as number[])).map((row) => [row.user_id, row.temperature])),
 });
 ```
+
+A record identified otherwise names its columns: `reference: 'uuid'`, or a list for a composite key.
 
 A reference of several columns hands `fetch` one object per distinct combination (`{ lat, lon }`), compared by value; key the answer by those very objects. With a prefix name, `fetch` answers a map of keys per reference:
 
@@ -117,7 +124,7 @@ const forecast = remoteKey({
     name: 'forecast.*',
     reference: ['lat', 'lon'],
     fetch: async (spots) => {
-        const forecasts = await weather.forecasts(spots);
+        const forecasts = await weather.forecasts(spots as { lat: number, lon: number }[]);
 
         // the objects the fetch received are the keys of the answer
         return new Map(spots.map((spot, index) => [spot, { high: forecasts[index].high, low: forecasts[index].low }]));
@@ -139,7 +146,7 @@ Each adapter ships a factory serving keys stored as `(name, value)` rows, either
 | [@rapiq/adapter-drizzle](/packages/adapter-drizzle#key-resolvers) | `keyRelationResolver({ relation, ... })` | a `many` relation of the table, loaded through `with` and mounted by `hydrate()` |
 | [@rapiq/adapter-memory](/packages/adapter-memory#key-resolvers) | `keyRowsResolver({ rows, foreignKey, ... })` | an array in memory, mounted onto copies of the records |
 
-A row points at its record through `foreignKey`, which holds the record's `reference` (default: the primary key; `id` on sql and memory). They agree on the semantics: a filter on a served key is the existence of a matching row (`eq`, `ne`, `in`, `nin`, `null`, `not-null`), its negation the exact complement, and a record without the row, or whose row holds `null`, reads `null`. A shared suite of parity cases (filters, fieldsets, exclusions, name suffix conditions, case variants of a key) runs `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` against a real engine and compares each with `@rapiq/adapter-memory`, which runs the same cases itself. `@rapiq/adapter-sql` runs no query itself; `@rapiq/adapter-typeorm` builds on its key table resolver, and refuses a key table whose target joins on `foreignKey` to another entity than the one of its schema (`key-value:schema`).
+On sql, typeorm and memory a row points at its record through `foreignKey`, which holds the record's `reference` (default: the primary key of the entity on typeorm, `id` on sql and memory); on prisma and drizzle the rows are a relation of the record. They agree on the semantics: a filter on a served key is the existence of a matching row (`eq`, `ne`, `in`, `nin`, `null`, `not-null`), its negation the exact complement, and a record without the row, or whose row holds `null`, reads `null`. `@rapiq/adapter-typeorm` builds on the key table resolver of `@rapiq/adapter-sql`, and refuses a key table whose target joins on `foreignKey` to another entity than the one of its schema (`key-value:schema`).
 
 ## The low-level seam
 
@@ -164,9 +171,12 @@ type KeyLoadRequest = {
 interface IKeyResolver<CONTEXT = unknown, FRAGMENT = unknown, LOAD = unknown, LOADED = unknown> {
     // is this key mine? false: the adapter treats it as a column
     has(key: SchemaKey, context: CONTEXT): boolean;
-    // a filter leaf on a claimed key: a condition on the key's records,
-    // or a backend fragment; without it the keys are not filterable
-    filter?(key: SchemaKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT | ICondition;
+    // a filter leaf on a claimed key as a condition on the key's records,
+    // asked before the filter is planned; undefined leaves the leaf to `filter`
+    condition?(key: SchemaKey, plan: ConditionPlan, context: CONTEXT): ICondition | undefined;
+    // a filter leaf on a claimed key as a backend fragment; without
+    // either, the keys are not filterable
+    filter?(key: SchemaKey, plan: ConditionPlan, context: CONTEXT): FRAGMENT;
     // the batched loads a read needs at one relation path; no rows are fetched here
     planLoads(request: KeyLoadRequest, context: CONTEXT): LOAD;
     // write what one load read onto its records
@@ -190,7 +200,7 @@ The adapter splits a query key by the relation paths it knows, longest first, ne
 
 A `reference` or `requires` column is a property of the records, named plainly. A dotted path, or a name with an escaped dot (`a\.b`, the one property `a.b`), is accepted only where the adapter selects and strips it: on typeorm a column of an embedded (`identity.id`), on memory any path or name. Elsewhere, and for a column of a relation (`realm.id`), the load is refused when the read is planned, with `key-load:reference` or `key-load:requires` (a 500: the resolver's fault); correlate on the relation's foreign key (`realm_id`) instead. A reference of several columns keys its objects by the names as written, so an embedded one answers `{ 'identity.id': 'b1', label: 'one' }`.
 
-A filter answering a **condition** is adapter independent (see [computed keys](#computed-keys)): the condition answers the positive leaf and the adapter negates it. A filter answering a **fragment** renders the leaf in the backend's own terms and reads `negated` itself: the storage factories do, and so does this computed `contact` on sql:
+A **condition** (`condition`) is adapter independent and follows the rules of [computed keys](#computed-keys): it answers the positive leaf, the adapter negates it, compares it by the key's case policy and pins it to related records that exist. A **fragment** (`filter`) renders the leaf in the backend's own terms and reads `negated` itself; an answer the adapter cannot render (no predicate on memory, no statement and parameters on sql) is refused with `filters:key-resolver-fragment`. The storage factories answer fragments, and so does this computed `contact` on sql:
 
 ```typescript
 import type { ConditionPlan, KeyLoadRequest, ObjectLiteral, SchemaKey } from '@rapiq/core';
@@ -258,8 +268,6 @@ const contact : SqlKeyResolver = {
 ```
 
 Any other operator is refused with `operatorUnsupported`, as the factories refuse one (a 500 unless a filters `validate` hook turns it away first, see [errors](/guide/errors#mapping-to-http-responses)). The complement is exact because `email` is never null; a fragment of a key of a joined relation keeps the records the left join misses in its complement, rendering `case when <leaf> then 1 else 0 end = 0` rather than `not (<leaf>)`, which drops them.
-
-The cross-adapter conformance specs (`test/unit/custom-key-resolvers*` of each adapter) run one map on all five adapters: a remote flat key, a remote prefix map, a computed flat key, a computed prefix map and a computed boolean key filtered through conditions, declared once, and a constant key written against the seam, through the runners of the typeorm, prisma and drizzle adapters, with field conditions on the served keys and a page counted before pagination.
 
 ## Rules every adapter shares
 
