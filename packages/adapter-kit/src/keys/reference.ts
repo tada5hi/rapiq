@@ -46,9 +46,12 @@ function walkKey(record: ObjectLiteral, key: string) : { holders: ObjectLiteral[
 }
 
 /**
- * The own value at the path `key` below `record`.
+ * The own value at the path `key` below `record`, read as every adapter
+ * reads a column of a load (`toIssuePath`: `identity.id` a property of the
+ * embedded `identity`, `a\.b` the one property `a.b`); undefined when
+ * the path is missing.
  */
-function readKey(record: ObjectLiteral, key: string) : unknown {
+export function readKeyPath(record: ObjectLiteral, key: string) : unknown {
     const path = walkKey(record, key);
 
     return path ? readOwnValue(path.holders[path.holders.length - 1]!, path.name) : undefined;
@@ -70,7 +73,7 @@ export function readLoadKey(
         return undefined;
     }
 
-    const value = readKey(record, key);
+    const value = readKeyPath(record, key);
 
     if (typeof value !== 'undefined') {
         return value;
@@ -141,7 +144,7 @@ export function restoreKey(
 ) : void {
     const values = dropped.get(record);
 
-    if (!values || !isPropertySet(values, key) || typeof readKey(record, key) !== 'undefined') {
+    if (!values || !isPropertySet(values, key) || typeof readKeyPath(record, key) !== 'undefined') {
         return;
     }
 
@@ -365,7 +368,7 @@ export class ReferenceIndex {
 
     constructor(
         reference: string | string[] | undefined,
-        read: (record: ObjectLiteral, key: string) => unknown = readKey,
+        read: (record: ObjectLiteral, key: string) => unknown = readKeyPath,
     ) {
         this.keys = toReferenceKeys(reference);
         this.read = read;

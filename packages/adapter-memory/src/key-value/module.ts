@@ -12,6 +12,7 @@ import {
     defineKeyValueSource,
     normalizeReference,
     planKeyValueLeaf,
+    readKeyPath,
     renderKeyValueLeaf,
 } from '@rapiq/adapter-kit';
 import type {
@@ -264,9 +265,11 @@ export class KeyRowsResolver<
         };
 
         return (entity) => {
-            const parent = resolveProperty(entity, this.parentKey);
+            // read by its path, as the load reads it: an embedded
+            // primary key is a nested property.
+            const parent = isObject(entity) ? readKeyPath(entity, this.parentKey) : undefined;
 
-            if (parent === null) {
+            if (parent === null || typeof parent === 'undefined') {
                 return false;
             }
 

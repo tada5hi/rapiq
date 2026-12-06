@@ -477,6 +477,26 @@ describe('src/key-value (keyRowsResolver)', () => {
             expect(titles(run(buildQuery([], [], eq('member.badge', 'gold')), buildTickets()))).toEqual(['one']);
         });
 
+        it('should filter and mount through a parent key of an embedded, read by its path', () => {
+            const resolver = keyRowsResolver({
+                keys: ['tier'],
+                rows: [{
+                    badgeId: 'b1',
+                    name: 'tier',
+                    value: 'gold',
+                }],
+                foreignKey: 'badgeId',
+                parentKey: 'identity.id',
+            });
+            const query = new Query({
+                fields: new Fields([new Field('tier')]),
+                filters: and(eq('tier', 'gold')),
+            });
+            const badges = [{ identity: { id: 'b1' } }, { identity: { id: 'b2' } }];
+
+            expect(applyQuery(query, badges, { keyResolvers: [resolver] }).data).toEqual([{ tier: 'gold' }]);
+        });
+
         it('should filter on a served root name', () => {
             expect(titles(run(buildQuery([], [], eq('priority', 'high')), buildTickets()))).toEqual(['one']);
             expect(titles(run(buildQuery([], [], eq('priority', null)), buildTickets())))
