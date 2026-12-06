@@ -13,7 +13,11 @@ import type {
  */
 
 import { KeyLoadSet, KeyResolverRegistry } from '@rapiq/adapter-kit';
-import type { IQuery, MaybeAsync, ObjectLiteral } from '@rapiq/core';
+import type {
+    IQuery,
+    MaybeAsync,
+    ObjectLiteral,
+} from '@rapiq/core';
 import { AdapterError, assertKeyUsage, isGroupedQuery } from '@rapiq/core';
 import { QueryVisitor } from '../visitor';
 
@@ -45,9 +49,19 @@ export class Adapter implements IRootAdapter<SqlFragments> {
     protected readonly options : AdapterOptions;
 
     /**
-     * The key resolvers, shared by every sub-adapter.
+     * The adapter's own key resolvers, checked when it was constructed;
+     * every read binds them (and its own) to the schema of its records
+     * and shares the result with the sub-adapters.
      */
-    protected readonly keyResolverRegistry : KeyResolverRegistry<SqlKeyContext, SqlKeyResolver> | undefined;
+    protected readonly keyResolverRegistry : KeyResolverRegistry<SqlKeyContext, SqlKeyResolver>;
+
+    /**
+     * The last read, bound to the schema of its records with or without
+     * key resolvers: the read a `clear: false` read continues.
+     *
+     * @internal
+     */
+    protected readKeyResolverRegistry : KeyResolverRegistry<SqlKeyContext, SqlKeyResolver> | undefined;
 
     // -----------------------------------------------------------
 
@@ -77,23 +91,49 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             rootAlias: options.rootAlias,
         });
 
-        if (!options.keyResolvers) {
-            return;
-        }
-
-        this.keyResolverRegistry = new KeyResolverRegistry<SqlKeyContext, SqlKeyResolver>(options.keyResolvers, {
-            context: () => this.filters.keyContext(),
+        this.keyResolverRegistry = new KeyResolverRegistry<SqlKeyContext, SqlKeyResolver>(options.keyResolvers ?? {}, {
+            context: (path) => this.filters.keyContext(path),
             isRelationPath: (path) => this.relations.isRelationPath(path),
         });
 
-        // a resolver checks its declaration against the others once:
-        // two key table resolvers serving one name of one path, say.
+        // a resolver checks its declaration against the others of its
+        // schema once: two key table resolvers serving one name, say.
         this.keyResolverRegistry.validate();
+    }
 
-        this.relations.setKeyResolverRegistry(this.keyResolverRegistry);
-        this.fields.setKeyResolverRegistry(this.keyResolverRegistry);
-        this.filters.setKeyResolverRegistry(this.keyResolverRegistry);
-        this.sorts.setKeyResolverRegistry(this.keyResolverRegistry);
+    /**
+     * Bind the key resolvers to the read of `query`
+     * (`KeyResolverRegistry.bindRead`): the adapter's and the read's
+     * `keyResolvers`, the schema of the query's records, else the
+     * adapter's `schema` and `registry` options. A read with `clear:
+     * false` continues the previous one, with its key resolvers and its
+     * schema, never the adapter's options, and is refused when parsed
+     * against another root schema (`key-resolver:continuation`). The
+     * sub-adapters read keys through the answer, undefined without
+     * resolvers; nothing of a read survives the next one.
+     *
+     * @internal
+     */
+    protected bindKeyResolverRegistry(
+        query: IQuery,
+        options: ExecuteOptions,
+    ) : KeyResolverRegistry<SqlKeyContext, SqlKeyResolver> | undefined {
+        const base = (options.clear === false ? this.readKeyResolverRegistry : undefined) ?? this.keyResolverRegistry;
+        const read = base.bindRead({
+            query,
+            resolvers: options.keyResolvers,
+            schema: this.options.schema,
+            registry: this.options.registry,
+        });
+        const bound = read.isEmpty() ? undefined : read;
+
+        this.readKeyResolverRegistry = read;
+        this.relations.setKeyResolverRegistry(bound);
+        this.fields.setKeyResolverRegistry(bound);
+        this.filters.setKeyResolverRegistry(bound);
+        this.sorts.setKeyResolverRegistry(bound);
+
+        return bound;
     }
 
     // -----------------------------------------------------------
@@ -136,7 +176,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keyResolverRegistry } = this;
+        const keyResolverRegistry = this.bindKeyResolverRegistry(query, options);
 
         if (keyResolverRegistry) {
             assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));
@@ -178,7 +218,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         return set.items.map((item) : SqlLoadStatement => {
             const { load } = item;
             const statement = {
-                scope: load.scope,
+                path: item.path,
                 ...(load.names ? { names: load.names } : {}),
                 referenceIds: (records: ObjectLiteral[]) => set.referenceIds(records, item),
                 merge: (records: ObjectLiteral[], rows: MaybeAsync<ObjectLiteral[]>) => set.merge(records, item, rows),
@@ -226,6 +266,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
      * it as a semi-join instead.
      */
     executeGrouped(query: IQuery, options: ExecuteOptions = {}) : GroupedSqlFragments {
+        this.bindKeyResolverRegistry(query, options);
+
         if (options.clear ?? true) {
             this.clear();
         }

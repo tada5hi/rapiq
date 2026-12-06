@@ -31,14 +31,14 @@ export type DrizzleKeyContext = KeyRelationContext<Where> & {
 
 /**
  * The fragment a filter leaf on a claimed key becomes: a `where` on the
- * record of the key's scope, or `true` / `false` for a leaf that always
+ * record the key belongs to, or `true` / `false` for a leaf that always
  * or never holds. The adapter adds the to-one hops to that record.
  */
 export type DrizzleKeyFragment = Where | boolean;
 
 /**
- * One load of a record read: a `many` relation of the records of
- * `scope` the adapter loads through `with` with `args`, nested in the records
+ * One load of a record read: a `many` relation of the records at a
+ * relation path the adapter loads through `with` with `args`, nested in the records
  * `findMany` returns, for the resolver to mount from; or a `fetch`
  * reading the rows for the references of those records (a remote
  * source: `reference` names the columns it reads for, selected for the

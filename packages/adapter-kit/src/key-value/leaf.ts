@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ConditionPlan, ScopedKey } from '@rapiq/core';
+import type { ConditionPlan, SchemaKey } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
 import type {
     KeyValueLeaf,
@@ -42,7 +42,7 @@ const MATCH_OPERATORS : Record<string, string> = {
  */
 export function planKeyValueLeaf(
     source: Pick<KeyValueSource, 'mount' | 'encode'>,
-    key: ScopedKey,
+    key: SchemaKey,
     plan: ConditionPlan,
 ) : KeyValueLeaf {
     const field = 'field' in plan ? plan.field : key.name;

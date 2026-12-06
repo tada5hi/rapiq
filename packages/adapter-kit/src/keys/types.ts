@@ -5,20 +5,24 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IKeyResolver, ObjectLiteral, ScopedKey } from '@rapiq/core';
+import type {
+    IKeyResolver,
+    IQuery,
+    KeyResolverMap,
+    ObjectLiteral,
+    PathKey,
+    SchemaRegistry,
+} from '@rapiq/core';
 
 /**
- * One batched load of a record read: it mounts onto the records of
- * `scope` (`''` for the root), correlated on their `reference`. A
- * backend extends it with what it needs to run the load (a statement, a
- * fetch); a load without one reads no rows and mounts with none (a key
- * computed from the record, say).
+ * One batched load of a record read: what a resolver reads for the
+ * records at the relation path the adapter asked it for, correlated on
+ * their `reference`; the adapter places the load there. A backend
+ * extends it with what it needs to run the load (a statement, a fetch);
+ * a load without one reads no rows and mounts with none (a key computed
+ * from the record, say).
  */
 export type KeyLoad = {
-    /**
-     * The relation path whose records the load mounts onto.
-     */
-    scope: string,
     /**
      * The property of those records the rows it reads point at (`id`),
      * or several (`['lat', 'lon']`): the load reads for the distinct
@@ -26,17 +30,17 @@ export type KeyLoad = {
      * several (`{ lat, lon }`, compared by value, a combination holding
      * null or undefined skipped). A load reading rows names it (else it
      * is refused with `featureUnsupported('key-load:reference')`); one
-     * reading none leaves it out. A read whose fieldset narrows the scope
-     * selects its columns and drops them from the records again after
+     * reading none leaves it out. A read whose fieldset narrows the
+     * records selects its columns and drops them from the records again after
      * the loads, unless the fieldset picked them itself.
      */
     reference?: string | string[],
     /**
-     * Columns of the records of `scope` the resolver's mount reads
+     * Columns of the records the resolver's mount reads
      * without reading rows (`first_name`, `last_name` for a computed
      * `fullName`), each a property of them (a dotted path is refused
      * with `featureUnsupported('key-load:requires')`): a read whose
-     * fieldset narrows the scope selects them too and drops them from
+     * fieldset narrows the records selects them too and drops them from
      * the records again after the loads, unless the fieldset picked them
      * itself.
      */
@@ -45,7 +49,7 @@ export type KeyLoad = {
 
 /**
  * What a load set hands to `IKeyResolver.mount` for one load: the load,
- * the rows it read, the reference of a record of its scope (also after
+ * the rows it read, the reference of a record it mounts onto (also after
  * its columns were stripped; undefined without one) and the hydration
  * round it belongs to. For a reference of several columns,
  * `referenceOf(record)` answers the very object the read received for
@@ -73,24 +77,25 @@ export type KeyLoadMounter<LOAD extends KeyLoad = KeyLoad> = Pick<IKeyResolver<a
 
 /**
  * A reference, or a column a load requires, the adapter added to the
- * selection of a scope only for the loads.
+ * selection of the records at a relation path only for the loads.
  */
 export type KeyLoadAppendedKey = {
-    scope: string,
+    path: string,
     key: string,
 };
 
 /**
- * A key the selection of a scope reads on its own, not appended for a
- * load.
+ * A key the selection of the records at a relation path reads on its
+ * own, not appended for a load.
  */
 export type KeyLoadSelectedKey = {
-    scope: string,
+    path: string,
     key: string,
 };
 
 /**
- * A load of a record read with the resolver it came from.
+ * A load of a record read with the resolver it came from and the
+ * relation path whose records it mounts onto (`''` for the root).
  */
 export type KeyLoadPlanItem<
     LOAD extends KeyLoad = KeyLoad,
@@ -98,11 +103,12 @@ export type KeyLoadPlanItem<
 > = {
     resolver: RESOLVER,
     load: LOAD,
+    path: string,
 };
 
 /**
  * The loads one record read needs, the keys appended to the
- * selection only for them and the scopes selecting an appended key on
+ * selection only for them and the paths selecting an appended key on
  * their own.
  */
 export type KeyLoadPlan<
@@ -112,31 +118,74 @@ export type KeyLoadPlan<
     items: KeyLoadPlanItem<LOAD, RESOLVER>[],
     appended: KeyLoadAppendedKey[],
     /**
-     * For each appended key, every scope (the root, a load's or any
+     * For each appended key, every path (the root, a load's or any
      * other read one) whose selection reads it on its own: a record one
-     * of them reaches keeps the key, though another scope appended it.
-     * Without it, the root and the scope of each load or append that
-     * did not append a key count as selecting it, and no other scope
+     * of them reaches keeps the key, though another path appended it.
+     * Without it, the root and the path of each load or append that
+     * did not append a key count as selecting it, and no other path
      * does.
      */
     selected?: KeyLoadSelectedKey[],
 };
 
-export type KeyResolverRegistryOptions<CONTEXT> = {
+/**
+ * What an adapter binds its key resolvers to for a read
+ * (`KeyResolverRegistry.bindRead`).
+ */
+export type KeyResolverReadInput<RESOLVER = unknown> = {
     /**
-     * The context `IKeyResolver.has` is asked in outside a filter.
+     * The query read: the schema it was parsed against names the schema
+     * of its records.
      */
-    context: () => CONTEXT,
+    query?: IQuery,
+    /**
+     * The read's own resolvers, by the name of the schema whose records
+     * they serve.
+     */
+    resolvers?: KeyResolverMap<RESOLVER>,
+    /**
+     * The adapter's `schema` option, for a query built by hand.
+     */
+    schema?: string,
+    /**
+     * The adapter's `registry` option, for a query built by hand.
+     */
+    registry?: SchemaRegistry,
+};
+
+export type KeyResolverRegistryOptions<CONTEXT, RESOLVER = unknown> = {
+    /**
+     * The context a resolver is asked in for the records at a relation
+     * path (`''` for the root).
+     */
+    context: (path: string) => CONTEXT,
     /**
      * Whether a dotted head of a key is a relation path of the root.
      */
     isRelationPath: (path: string) => boolean,
     /**
-     * Whether the records of `key.scope` store `key.name` themselves (a
+     * The name of the schema of the records at a relation path, set by
+     * {@link KeyResolverRegistry.bindRead} for a read.
+     *
+     * @internal
+     */
+    schemaOf?: (path: string) => string | undefined,
+    /**
+     * Whether the registry is bound to a read
+     * ({@link KeyResolverRegistry.bindRead}): a read bound through it
+     * continues that one.
+     *
+     * @internal
+     */
+    read?: boolean,
+    /**
+     * Whether the records at `key.path` store `key.name` themselves (a
      * column, a relation), from the adapter's metadata: `resolve()`
-     * refuses a resolver without its own `validate` hook claiming such a
-     * key (`featureUnsupported('key-resolver:overlap')`). Without it, a
+     * refuses a resolver claiming such a key
+     * (`featureUnsupported('key-resolver:overlap')`). `resolver` is the
+     * claiming one (a key table resolver whose prefix is named like the
+     * relation of its own rows reads those rows, say). Without it, a
      * resolver claiming a column serves it in its place.
      */
-    isStored?: (key: ScopedKey) => boolean,
+    isStored?: (key: PathKey, resolver: RESOLVER) => boolean,
 };

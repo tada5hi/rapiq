@@ -294,7 +294,7 @@ export class FiltersVisitor implements IFiltersVisitor<IFiltersAdapter>,
             return false;
         }
 
-        const [sql, params] = filterKey(claimed.resolver, claimed.key, plan, this.adapter.keyContext());
+        const [sql, params] = filterKey(claimed.resolver, claimed.key, plan, this.adapter.keyContext(claimed.path), claimed.path);
 
         this.adapter.whereRaw(sql, ...params);
 

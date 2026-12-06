@@ -17,16 +17,19 @@ import {
     gt,
     inArray,
     isBaseError,
+    mergeQueries,
     ne,
     not,
 } from '@rapiq/core';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource, SelectQueryBuilder } from 'typeorm';
 import type { TypeormKeyTableResolverOptions } from '../../src';
-import { TypeormAdapter, keyTableResolver } from '../../src';
+import { TypeormAdapter, defineSchemaRegistryWithDataSource, keyTableResolver } from '../../src';
+import { Realm } from '../data/entity/realm';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
 import { createDataSource } from '../data/factory';
+import { serveKeys } from '../data/key-resolvers';
 
 const table : TypeormKeyTableResolverOptions<UserAttribute> = {
     target: UserAttribute,
@@ -146,7 +149,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         options: Parameters<TypeormAdapter['execute']>[1] = {},
         queryBuilder: SelectQueryBuilder<User> = build(),
     ) => {
-        const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [table].map((item) => keyTableResolver(item)) });
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [table].map((item) => keyTableResolver(item))) });
 
         adapter.execute(query, options);
 
@@ -204,7 +207,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
 
             // the filter agrees with the mounted value
             const queryBuilder = build().andWhere('user.id = :id', { id: user.id });
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: [table].map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [table].map((item) => keyTableResolver(item))) });
             const { hydrate } = adapter.execute(defineQuery<ObjectLiteral>({}));
             const entities = await queryBuilder.getMany();
 
@@ -237,7 +240,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         const wide = { ...table, condition: inArray('kind', ['internal', 'custom']) };
         const queryBuilder = build();
 
-        new TypeormAdapter({ queryBuilder, keyResolvers: [wide].map((item) => keyTableResolver(item)) })
+        new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [wide].map((item) => keyTableResolver(item))) })
             .execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') }));
 
         const entities = await queryBuilder.orderBy('user.first_name', 'ASC').getMany();
@@ -252,7 +255,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         };
         const queryBuilder = build();
 
-        new TypeormAdapter({ queryBuilder, keyResolvers: [typed].map((item) => keyTableResolver(item)) })
+        new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [typed].map((item) => keyTableResolver(item))) })
             .execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') }));
 
         // every seeded row is typed `string`, so none satisfies the operand.
@@ -294,29 +297,93 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         expect(negated).toEqual(['none', 'other']);
     });
 
-    it('should refuse a table serving a column or relation of the root', () => {
+    it('should refuse a table serving a column or relation of the root when the key is read', () => {
         for (const key of ['email', 'attributes']) {
-            expect(() => new TypeormAdapter({
-                queryBuilder: build(),
-                keyResolvers: [{ ...table, keys: [key] }].map((item) => keyTableResolver(item)),
-            })).toThrow(AdapterError);
+            const queryBuilder = build();
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [keyTableResolver({ ...table, keys: [key] })]) });
+
+            expect(() => adapter.execute(defineQuery<ObjectLiteral>({ filters: eq(key, 'abc') })))
+                .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
         }
     });
 
-    it('should refuse a descriptor property the target does not have', () => {
-        // ownerId joins no relation: without a parent, no owner either.
-        expect(() => new TypeormAdapter({
-            queryBuilder: build(),
-            keyResolvers: [{ ...table, foreignKey: 'ownerId' }].map((item) => keyTableResolver(item)),
-        })).toThrow(AdapterError);
+    describe('a grouped read', () => {
+        const grouped = () => defineQuery<ObjectLiteral>({ groups: ['first_name'], filters: eq('clientId', 'abc') });
+        const groupNames = async (queryBuilder: SelectQueryBuilder<User>) => (await queryBuilder.getRawMany())
+            .map((row) => Object.values(row)[0])
+            .sort();
 
+        it('should read keys through the schema a parsed query carries', async () => {
+            const registry = defineSchemaRegistryWithDataSource(dataSource);
+            // the stamp of a parse against `user`, carried by the merge.
+            const query = mergeQueries(new SimpleParser(registry).parse({}, { schema: 'user' }), grouped());
+            const queryBuilder = build();
+
+            new TypeormAdapter({ queryBuilder, keyResolvers: { user: [keyTableResolver(table)] } }).executeGrouped(query);
+
+            expect(await groupNames(queryBuilder)).toEqual(['both', 'client']);
+        });
+
+        it('should read keys through the resolvers of the read, never those of an earlier one', async () => {
+            const queryBuilder = build();
+            const adapter = new TypeormAdapter({ queryBuilder, schema: 'user' });
+            const keyResolvers = { user: [keyTableResolver(table)] };
+
+            adapter.executeGrouped(grouped(), { keyResolvers });
+
+            expect(await groupNames(queryBuilder)).toEqual(['both', 'client']);
+
+            // an earlier read's resolvers do not serve the next one: the
+            // key is a column of no user then.
+            const next = build();
+            const reused = new TypeormAdapter({ queryBuilder: next, schema: 'user' });
+
+            reused.execute(defineQuery<ObjectLiteral>({ fields: ['id'] }), { keyResolvers });
+            reused.executeGrouped(grouped());
+
+            await expect(next.getRawMany()).rejects.toThrow(/clientId/);
+        });
+    });
+
+    it('should continue a read with clear: false, the keys it claimed staying claimed', async () => {
+        const queryBuilder = build().orderBy('user.first_name', 'ASC');
+        const adapter = new TypeormAdapter({ queryBuilder, schema: 'user' });
+
+        adapter.execute(defineQuery<ObjectLiteral>({ fields: ['first_name', 'clientId'] }), { keyResolvers: { user: [keyTableResolver(table)] } });
+
+        const { hydrate } = adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') }), { clear: false });
+        const entities = await queryBuilder.getMany();
+
+        await hydrate(entities);
+
+        expect(entities.map((entity) => [entity.first_name, (entity as ObjectLiteral).clientId])).toEqual([['both', 'abc'], ['client', 'abc']]);
+    });
+
+    it('should refuse a table serving a column of the root when the entities are read whole, before any query', async () => {
+        const queryBuilder = build();
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [keyTableResolver({ ...table, keys: ['email', 'theme'] })]) });
+
+        // the load would overwrite every email with the rows of `email`.
+        await expect(adapter.findMany(defineQuery<ObjectLiteral>({})))
+            .rejects.toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
+    });
+
+    it('should refuse a table registered under the schema of another entity than its rows hang off', () => {
+        const queryBuilder = dataSource.getRepository(Realm).createQueryBuilder('realm');
+        // registered under `realm`, while its rows hang off users.
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [keyTableResolver(table)]) });
+
+        expect(() => adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') })))
+            .toThrow(expect.objectContaining({ feature: 'key-value:schema', issues: [] }));
+        expect(() => adapter.execute(defineQuery<ObjectLiteral>({ fields: ['clientId'] })))
+            .toThrow(expect.objectContaining({ feature: 'key-value:schema' }));
+    });
+
+    it('should refuse a descriptor property the target does not have', () => {
+        const queryBuilder = build();
         const adapter = new TypeormAdapter({
-            queryBuilder: build(),
-            keyResolvers: [{
-                ...table, 
-                foreignKey: 'ownerId', 
-                parent: User, 
-            }].map((item) => keyTableResolver(item)),
+            queryBuilder,
+            ...serveKeys(queryBuilder, [keyTableResolver({ ...table, foreignKey: 'ownerId' })]),
         });
 
         expect(() => adapter.execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'abc') })))
@@ -370,7 +437,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
                 .createQueryBuilder('user')
                 .where('user.last_name = :lastName', { lastName: 'kv-numeric' });
 
-            new TypeormAdapter({ queryBuilder, keyResolvers: [table].map((item) => keyTableResolver(item)) }).execute(query);
+            new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [table].map((item) => keyTableResolver(item))) }).execute(query);
 
             const entities = await queryBuilder.getMany();
 

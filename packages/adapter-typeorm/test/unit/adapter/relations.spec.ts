@@ -154,7 +154,7 @@ describe('src/adapter/relations.ts', () => {
         expect(queryBuilder.expressionMap.joinAttributes).toHaveLength(0);
     });
 
-    it('should resolve a key scope exactly where it joins a relation path', () => {
+    it('should resolve a key path exactly where it joins a relation path', () => {
         const { queryBuilder, adapter } = setup();
         const root = queryBuilder.expressionMap.mainAlias!.metadata;
 

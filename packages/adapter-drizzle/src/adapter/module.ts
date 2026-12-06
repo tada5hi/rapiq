@@ -11,11 +11,16 @@ import {
     collectLoadKeys,
     createKeyRelationHydrator,
     planKeyRelationLoads,
-    removeScopedKeys,
+    removePathKeys,
     stripFieldConditions,
 } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
-import type { IQuery, IQueryVisitor, ScopedKey } from '@rapiq/core';
+import type {
+    IQuery,
+    IQueryVisitor,
+    KeyResolverMap,
+    PathKey,
+} from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -86,54 +91,93 @@ export class DrizzleAdapter<
     protected options : DrizzleAdapterOptions;
 
     /**
-     * The key resolvers, shared with the where renderer.
+     * The adapter's own key resolvers, checked when it was constructed.
      */
-    protected keyResolverRegistry : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>;
 
     /**
-     * With `keyResolvers`, the metadata must name the table of a relation
-     * path and the columns and relations of a table (`IMetadata.getTable`,
-     * `IMetadata.hasField`, both answered by `defineMetadata`): a resolver
-     * serves the records of its table wherever a query reaches them.
+     * With key resolvers (`keyResolvers`, or a read's own), the metadata
+     * must name the table of a relation path and the columns and
+     * relations of a table (`IMetadata.getTable`, `IMetadata.hasField`,
+     * both answered by `defineMetadata`): a resolver serves the records of
+     * the schema it is registered under wherever a query reaches them.
      * Without either the adapter is refused
-     * (`featureUnsupported('key-resolver:metadata')`). A resolver
-     * without a `validate` hook claiming a column or relation of the
-     * table of its scope is refused when the key is read
-     * (`key-resolver:overlap`).
+     * (`featureUnsupported('key-resolver:metadata')`). A resolver claiming
+     * a column or relation of the table of its records is refused when
+     * the key is read (`key-resolver:overlap`).
      */
     constructor(options: DrizzleAdapterOptions) {
         this.options = options;
 
+        this.renderer = new WhereRenderer(options.metadata, resolveProviderOptions(options.provider));
+
         const { metadata } = options;
 
-        if (options.keyResolvers && options.keyResolvers.length > 0) {
-            if (!metadata.getTable || !metadata.hasField) {
-                throw AdapterError.featureUnsupported(
-                    'key-resolver:metadata',
-                    'Key resolvers need a metadata answering getTable and hasField.',
-                );
-            }
+        this.keyResolverRegistry = new KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers ?? {}, {
+            context: (path) => this.renderer.keyContext(path),
+            isRelationPath: (path) => metadata.isRelation(path) === true,
+            isStored: (key) => {
+                const table = metadata.getTable ? metadata.getTable(key.path.length > 0 ? key.path : undefined) : undefined;
 
-            this.keyResolverRegistry = new KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver>(options.keyResolvers, {
-                context: () => this.renderer.keyContext(),
-                isRelationPath: (path) => metadata.isRelation(path) === true,
-                isStored: (key) => {
-                    const table = metadata.getTable!(key.scope.length > 0 ? key.scope : undefined);
+                return typeof table !== 'undefined' && !!metadata.hasField && metadata.hasField(table, key.name);
+            },
+        });
 
-                    return typeof table !== 'undefined' && metadata.hasField!(table, key.name);
-                },
-            });
+        const empty = Object.values(this.keyResolverRegistry.resolvers).every((items) => items.length === 0);
+
+        if (empty) {
+            return;
         }
 
-        this.renderer = new WhereRenderer(
-            metadata,
-            resolveProviderOptions(options.provider),
-            this.keyResolverRegistry,
-        );
+        this.assertKeyMetadata();
 
-        // a resolver checks its declaration against the others once: two
-        // key relation resolvers of one table sharing a relation, say.
-        this.keyResolverRegistry?.validate();
+        // a resolver checks its declaration against the others of its
+        // schema once: two key relation resolvers sharing a relation,
+        // say.
+        this.keyResolverRegistry.validate();
+    }
+
+    /**
+     * Refuse key resolvers without a metadata naming the table of a
+     * relation path and the fields of a table
+     * (`featureUnsupported('key-resolver:metadata')`).
+     *
+     * @internal
+     */
+    protected assertKeyMetadata() : void {
+        if (!this.options.metadata.getTable || !this.options.metadata.hasField) {
+            throw AdapterError.featureUnsupported(
+                'key-resolver:metadata',
+                'Key resolvers need a metadata answering getTable and hasField.',
+            );
+        }
+    }
+
+    /**
+     * The key resolvers of the read of `query`
+     * (`KeyResolverRegistry.forRead`): the adapter's and the read's
+     * `resolvers`, bound to the schema of the query's records, else to
+     * the adapter's `schema` and `registry` options; undefined without
+     * resolvers.
+     *
+     * @internal
+     */
+    protected bindKeyResolverRegistry(
+        query: IQuery,
+        resolvers?: KeyResolverMap<DrizzleKeyResolver>,
+    ) : KeyResolverRegistry<DrizzleKeyContext, DrizzleKeyResolver> | undefined {
+        const bound = this.keyResolverRegistry.forRead({
+            query,
+            resolvers,
+            schema: this.options.schema,
+            registry: this.options.registry,
+        });
+
+        if (bound) {
+            this.assertKeyMetadata();
+        }
+
+        return bound;
     }
 
     // -----------------------------------------------------------
@@ -161,7 +205,7 @@ export class DrizzleAdapter<
     ) : {
         output: DrizzleAdapterOutput<CONFIG>, 
         impossible: boolean, 
-        operands: ScopedKey[] 
+        operands: PathKey[]
     } {
         // the relational-queries findMany config has no grouping;
         // grouped queries are not supported by this adapter.
@@ -169,7 +213,7 @@ export class DrizzleAdapter<
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keyResolverRegistry } = this;
+        const keyResolverRegistry = this.bindKeyResolverRegistry(query, options.keyResolvers);
 
         if (keyResolverRegistry) {
             assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));
@@ -180,6 +224,7 @@ export class DrizzleAdapter<
         const filters = this.renderer.build(
             query.filters,
             { caseSensitive: options.caseSensitive ?? this.options.caseSensitive },
+            keyResolverRegistry,
         );
 
         const produced : FindManyConfig = {};
@@ -190,7 +235,7 @@ export class DrizzleAdapter<
 
         const relationPaths = collectRelationPaths(query.relations);
         const loads = keyResolverRegistry ?
-            planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
+            planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (path, relation) => isRelationSelected(base, path, relation)) :
             [];
         // the columns selected only for the loads; one the caller's base
         // selects stays.
@@ -200,15 +245,15 @@ export class DrizzleAdapter<
             claimed: (name: string) => {
                 const resolved = keyResolverRegistry.resolve(name);
 
-                return resolved.resolver ? resolved.key : undefined;
+                return resolved.key ? { path: resolved.path, name: resolved.name } : undefined;
             },
-            loads: loads.map(({ load }) => load),
-            append: (scope, key) => {
-                if (!isColumnSelected(base, scope, key)) {
-                    appended.push({ scope, key });
+            loads: loads.map(({ load, path }) => ({ ...load, path })),
+            append: (path, key) => {
+                if (!isColumnSelected(base, path, key)) {
+                    appended.push({ path, key });
                 }
             },
-            primaryKey: (scope) => this.primaryKeyOf(scope),
+            primaryKey: (path) => this.primaryKeyOf(path),
         } : undefined;
 
         const selection = buildSelection(query.fields, relationPaths, this.options.metadata, keys);
@@ -226,12 +271,12 @@ export class DrizzleAdapter<
                 this.options.metadata,
                 keys ? {
                     ...keys,
-                    append: (scope, key) => {
-                        if (!isColumnSelected(base, scope, key)) {
-                            plainAppended.push({ scope, key });
+                    append: (path, key) => {
+                        if (!isColumnSelected(base, path, key)) {
+                            plainAppended.push({ path, key });
                         }
                     },
-                    primaryKey: (scope) => this.findPrimaryKey(scope) || [],
+                    primaryKey: (path) => this.findPrimaryKey(path) || [],
                 } : undefined,
             ) :
             undefined;
@@ -271,11 +316,11 @@ export class DrizzleAdapter<
 
         if (base) {
             const required = loads
-                .filter(({ load }) => load.scope.length === 0)
+                .filter(({ path }) => path.length === 0)
                 .flatMap(({ load }) => collectLoadKeys(load));
 
             for (const key of requireBaselineColumns(config, required)) {
-                appended.push({ scope: '', key });
+                appended.push({ path: '', key });
             }
         }
 
@@ -289,7 +334,7 @@ export class DrizzleAdapter<
             config.limit = 0;
         }
 
-        let operandKeys : ScopedKey[] = [];
+        let operandKeys : PathKey[] = [];
 
         if (operands && plain) {
             // what the selection holds without the operands, merged with
@@ -299,8 +344,8 @@ export class DrizzleAdapter<
             operandKeys = [
                 ...collectOperandKeys(config, base ? mergeConfig(base, plain) : plain),
                 ...plainAppended
-                    .filter((item) => appended.every((other) => other.scope !== item.scope || other.key !== item.key))
-                    .map((item) => ({ scope: item.scope, name: item.key })),
+                    .filter((item) => appended.every((other) => other.path !== item.path || other.key !== item.key))
+                    .map((item) => ({ path: item.path, name: item.key })),
             ];
         }
 
@@ -389,7 +434,7 @@ export class DrizzleAdapter<
         query: IQuery,
         records: Record<string, any>[],
         output: DrizzleAdapterOutput<CONFIG>,
-        operands: ScopedKey[],
+        operands: PathKey[],
         options: ExecuteOptions<CONFIG>,
     ) : Promise<T[]> {
         await output.hydrate(records);
@@ -400,7 +445,7 @@ export class DrizzleAdapter<
 
         const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
 
-        removeScopedKeys(redacted, operands);
+        removePathKeys(redacted, operands);
 
         return redacted as T[];
     }
@@ -421,7 +466,7 @@ export class DrizzleAdapter<
     }
 
     /**
-     * The primary key columns of the table of the relation path `scope`
+     * The primary key columns of the table of the relation path `path`
      * (`IMetadata.getPrimaryKey`), selected for a level the fieldset
      * narrows to claimed keys whose loads select nothing of it; a
      * metadata naming none refuses such a level
@@ -429,13 +474,13 @@ export class DrizzleAdapter<
      *
      * @internal
      */
-    protected primaryKeyOf(scope: string) : string[] {
-        const columns = this.findPrimaryKey(scope);
+    protected primaryKeyOf(path: string) : string[] {
+        const columns = this.findPrimaryKey(path);
 
         if (!columns) {
             throw AdapterError.featureUnsupported(
                 'key-load:primary-key',
-                `The fieldset narrows the level "${scope}" to keys whose loads select nothing of it, ` +
+                `The fieldset narrows the level "${path}" to keys whose loads select nothing of it, ` +
                 'and the metadata names no primary key to select: declare it (primary) or let a load require a column.',
             );
         }
@@ -444,15 +489,15 @@ export class DrizzleAdapter<
     }
 
     /**
-     * The primary key columns of the table of the relation path `scope`,
+     * The primary key columns of the table of the relation path `path`,
      * if the metadata names them.
      *
      * @internal
      */
-    protected findPrimaryKey(scope: string) : string[] | undefined {
+    protected findPrimaryKey(path: string) : string[] | undefined {
         const { metadata } = this.options;
         const table = metadata.getTable ?
-            metadata.getTable(scope.length > 0 ? scope : undefined) :
+            metadata.getTable(path.length > 0 ? path : undefined) :
             undefined;
         const columns = table && metadata.getPrimaryKey ?
             metadata.getPrimaryKey(table) :

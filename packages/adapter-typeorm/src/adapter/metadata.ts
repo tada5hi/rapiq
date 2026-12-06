@@ -31,10 +31,10 @@ export function isMapColumn(column: ColumnMetadata) : boolean {
 /**
  * The entity a relation path (`member.team`) of `root` reaches, the
  * root itself for `''`; undefined when a segment is no relation. This
- * is the walk the relations adapter joins along, so a scope resolves
+ * is the walk the relations adapter joins along, so a path resolves
  * here exactly when the adapter can join it: a relation declared
  * inside an embedded (`profile.user`) is no relation of its entity
- * under its first segment, so neither joins nor owns a scope.
+ * under its first segment, so it neither joins nor reaches records.
  */
 export function findRelationPathMetadata(root: EntityMetadata, path: string) : EntityMetadata | undefined {
     if (path.length === 0) {

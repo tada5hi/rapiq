@@ -19,7 +19,7 @@ import type {
     ConditionPlan,
     IKeyResolver,
     ObjectLiteral,
-    ScopedKey,
+    SchemaKey,
 } from '@rapiq/core';
 import { isObject } from '@rapiq/core';
 import { isValueEqual, normalizeValue, resolveProperty } from '../helpers';
@@ -103,43 +103,32 @@ export class KeyRowsResolver<
 
     readonly foreignKey: string;
 
-    readonly parentKey: string;
-
-    readonly paths: string[];
+    readonly reference: string;
 
     constructor(options: KeyRowsResolverOptions<ROW>) {
         super(defineKeyValueSource(options));
 
         this.rows = options.rows;
         this.foreignKey = options.foreignKey;
-        this.parentKey = options.parentKey || 'id';
-        this.paths = [...(options.paths ?? [''])];
-    }
-
-    serves(scope: string) : boolean {
-        return this.paths.includes(scope);
+        this.reference = options.reference || 'id';
     }
 
     /**
-     * Refuse a resolver serving a name another key rows resolver of the
-     * list serves on one path (`featureUnsupported('key-value:overlap')`).
+     * Refuse a resolver serving a name another key rows resolver of its
+     * schema serves (`featureUnsupported('key-value:overlap')`).
      */
     validate(resolvers: readonly IKeyResolver<MemoryKeyContext, any, any, any>[]) : void {
-        for (const other of resolvers) {
-            if (other === this || !isKeyRowsResolver(other)) {
-                continue;
-            }
-
-            assertKeyValueOverlap([
-                { mount: this.source.mount, owners: this.paths },
-                { mount: other.source.mount, owners: other.paths },
-            ]);
-        }
+        assertKeyValueOverlap([
+            this.source.mount,
+            ...resolvers
+                .filter((other) => other !== this && isKeyRowsResolver(other))
+                .map((other) => (other as KeyRowsResolver).source.mount),
+        ]);
     }
 
     /**
      * A filter leaf on a served key (`planKeyValueLeaf()`): whether the
-     * record of the key's scope has a row of the stored name (the rows the
+     * record the key belongs to has a row of the stored name (the rows the
      * `condition` admits) matching an operand (`eq`, `in`), or carrying a
      * value (`null` checks), with the semantics of the SQL `exists`: a
      * negated form is the exact complement of its positive twin, and a
@@ -147,7 +136,7 @@ export class KeyRowsResolver<
      * its stored form (`30` as `'30'`). The rows are read when the query
      * runs.
      */
-    filter(key: ScopedKey, plan: ConditionPlan, context: MemoryKeyContext) : MemoryKeyFragment {
+    filter(key: SchemaKey, plan: ConditionPlan, context: MemoryKeyContext) : MemoryKeyFragment {
         const leaf = planKeyValueLeaf(this.source, key, plan);
 
         return renderKeyValueLeaf<Predicate>(leaf, {
@@ -164,19 +153,18 @@ export class KeyRowsResolver<
     }
 
     /**
-     * One load per selection, reading the rows of the references that
+     * The load of a selection, reading the rows of the references that
      * the `condition` admits when the query runs, restricted to the
      * selected names. The mount takes only those exact names and
      * subtracts the excluded ones; a name suffix condition is left to
      * the projection, which hides the keys failing it.
      */
-    protected buildLoads(selections: KeyValueSelection[], context: MemoryKeyContext) : KeyRowsLoad[] {
+    protected buildLoad(selection: KeyValueSelection, context: MemoryKeyContext) : KeyRowsLoad {
         const admits = this.admits(context);
         const { keyColumn } = this.source;
 
-        return selections.map((selection) => ({
-            scope: selection.scope,
-            reference: this.parentKey,
+        return {
+            reference: this.reference,
             selection,
             fetch: (referenceIds) => {
                 const ids = new Set(referenceIds.map((id) => normalizeReference(id)));
@@ -198,7 +186,7 @@ export class KeyRowsResolver<
                     return typeof name === 'string' && (!names || names.has(name));
                 });
             },
-        }));
+        };
     }
 
     protected referenceOfRow(row: ObjectLiteral) : unknown {
@@ -267,7 +255,7 @@ export class KeyRowsResolver<
         return (entity) => {
             // read by its path, as the load reads it: an embedded
             // primary key is a nested property.
-            const parent = isObject(entity) ? readKeyPath(entity, this.parentKey) : undefined;
+            const parent = isObject(entity) ? readKeyPath(entity, this.reference) : undefined;
 
             if (parent === null || typeof parent === 'undefined') {
                 return false;
@@ -294,8 +282,9 @@ export class KeyRowsResolver<
  * Serve keys from `(name, value)` rows held in memory: the flat names
  * `keys` (`locale`, a requested name without a row mounts `null`) or
  * every key below the wildcard `prefix` (`attributes` for
- * `'attributes.*'`, mounted as a map), on the records of the relation
- * paths `paths` (default: the root). A filter on a served key is an
+ * `'attributes.*'`, mounted as a map), on the records of the schema the
+ * resolver is registered under (`defineKeyResolvers()`), wherever a query
+ * reaches them. A filter on a served key is an
  * existence check over the rows of the record (`eq`, `ne`, `in`, `nin`
  * and null checks), with the semantics of the SQL adapters; a selected
  * one is mounted onto copies of the returned records.

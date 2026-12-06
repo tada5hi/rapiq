@@ -23,7 +23,7 @@ import {
 } from 'typeorm';
 
 /**
- * Key-value table fixture (rapiq#917) correlating on a parent key
+ * Key-value table fixture (rapiq#917) correlating on a reference
  * that is neither the primary column nor named like its column:
  * `Account.code` is stored as `account_code`. Not part of the shared
  * entity list in `../factory.ts`; specs build their own data source.
@@ -158,8 +158,8 @@ export class AccountPublicEntry extends AccountEntry {}
 export class AccountPrivateEntry extends AccountEntry {}
 
 /**
- * A parent whose key-value parent key is a `select: false` column:
- * an alias-wide selection leaves `code` out.
+ * Records whose key-value reference is a `select: false` column: an
+ * alias-wide selection leaves `code` out.
  */
 @Entity()
 export class Vault {
@@ -214,7 +214,7 @@ export class BadgeIdentity {
 
 /**
  * A root whose single primary column sits inside an embedded
- * (`identity.id`): an inferred parent key is refused like an explicit
+ * (`identity.id`): the default reference is refused like an explicit
  * embedded one.
  */
 @Entity()

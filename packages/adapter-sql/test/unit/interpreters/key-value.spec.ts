@@ -322,7 +322,8 @@ describe('key-value table filters through the root adapter', () => {
         const adapter = new Adapter({
             ...pg,
             rootAlias: 'user',
-            keyResolvers: [table].map((item) => keyTableResolver(item)),
+            keyResolvers: { user: [table].map((item) => keyTableResolver(item)) },
+            schema: 'user',
         });
 
         const output = adapter.execute(defineQuery({ filters: eq('clientId', 'a') }));

@@ -66,6 +66,12 @@ type Context = {
      * those records, never keys a resolver claims.
      */
     raw?: boolean,
+
+    /**
+     * The key resolvers of the read: a leaf on a key one of them claims
+     * is rendered by it.
+     */
+    keyResolverRegistry?: KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>,
 };
 
 type Atom = {
@@ -183,22 +189,9 @@ export class WhereRenderer {
 
     protected provider : ProviderOptions;
 
-    protected keyResolverRegistry : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver> | undefined;
-
-    /**
-     * @param metadata
-     * @param provider
-     * @param keyResolverRegistry the key resolvers of the adapter: a leaf on a key one
-     * of them claims is rendered by it.
-     */
-    constructor(
-        metadata: IMetadata,
-        provider: ProviderOptions,
-        keyResolverRegistry?: KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>,
-    ) {
+    constructor(metadata: IMetadata, provider: ProviderOptions) {
         this.metadata = metadata;
         this.provider = provider;
-        this.keyResolverRegistry = keyResolverRegistry;
     }
 
     /**
@@ -206,10 +199,9 @@ export class WhereRenderer {
      *
      * @internal
      */
-    keyContext() : PrismaKeyContext {
+    keyContext(path = '') : PrismaKeyContext {
         return {
-            ownerOf: (scope) => this.metadata.getModel?.(scope.length > 0 ? scope : undefined),
-            hasField: (owner, name) => this.metadata.hasField?.(owner, name) === true,
+            path,
             isNullable: (path) => this.metadata.isNullable(path),
             bindValue: (path, value) => this.bindValue(path, value),
             renderCondition: (condition, base) => this.buildRowCondition(condition, base),
@@ -242,7 +234,15 @@ export class WhereRenderer {
 
     // -----------------------------------------------------------
 
-    build(condition: ICondition, options: FiltersAdapterOptions = {}) : {
+    /**
+     * Render `condition` into a `where`; a leaf on a key a resolver of
+     * the read's `keyResolverRegistry` claims is rendered by it.
+     */
+    build(
+        condition: ICondition,
+        options: FiltersAdapterOptions = {},
+        keyResolverRegistry?: KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>,
+    ) : {
         where?: Where,
         impossible: boolean,
     } {
@@ -257,6 +257,7 @@ export class WhereRenderer {
             provider: this.provider,
             base: '',
             strip: '',
+            ...(keyResolverRegistry ? { keyResolverRegistry } : {}),
         });
 
         if (result === true) {
@@ -658,7 +659,7 @@ export class WhereRenderer {
     }
 
     /**
-     * The resolver claiming the absolute key `absolute` and the scoped
+     * The resolver claiming the absolute key `absolute` and the schema
      * key it reads, or undefined for a field. A claimed key inside an
      * `elemMatch` interior is refused
      * (`featureUnsupported('filters:key-resolver-elem-match')`, traced at
@@ -666,11 +667,11 @@ export class WhereRenderer {
      * fragment per leaf cannot express.
      */
     protected resolveKey(absolute: string, ctx: Context) : ResolvedKey<PrismaKeyResolver> | undefined {
-        if (!this.keyResolverRegistry || ctx.raw) {
+        if (!ctx.keyResolverRegistry || ctx.raw) {
             return undefined;
         }
 
-        const resolved = this.keyResolverRegistry.resolve(absolute, this.keyContext());
+        const resolved = ctx.keyResolverRegistry.resolve(absolute, (path) => this.keyContext(path));
 
         if (!resolved.resolver) {
             return undefined;
@@ -684,30 +685,31 @@ export class WhereRenderer {
     }
 
     /**
-     * A leaf on a claimed key: the resolver's fragment on the record of
-     * the key's scope, behind the to-one hops from the current base to
-     * it, an absent hop taking the absence arm like any leaf.
+     * A leaf on a claimed key: the resolver's fragment on the record at
+     * the key's relation path, behind the to-one hops from the current
+     * base to it, an absent hop taking the absence arm like any leaf.
      */
     protected renderKey(
         plan: ConditionPlan,
         claimed: ResolvedKey<PrismaKeyResolver>,
         ctx: Context,
     ) : Result {
-        const { key } = claimed;
+        const key = claimed.key!;
+        const { path } = claimed;
         const resolver = claimed.resolver as PrismaKeyResolver;
         let hops : string[] = [];
 
-        if (key.scope !== ctx.base) {
-            if (ctx.base && !key.scope.startsWith(`${ctx.base}.`)) {
-                throw AdapterError.featureUnsupported('filters:key-resolver-scope');
+        if (path !== ctx.base) {
+            if (ctx.base && !path.startsWith(`${ctx.base}.`)) {
+                throw AdapterError.featureUnsupported('filters:key-resolver-path');
             }
 
-            hops = toIssuePath(ctx.base ? key.scope.substring(ctx.base.length + 1) : key.scope);
+            hops = toIssuePath(ctx.base ? path.substring(ctx.base.length + 1) : path);
         }
 
         return this.wrapToOne(
             hops,
-            filterKey(resolver, key, plan, this.keyContext()),
+            filterKey(resolver, key, plan, this.keyContext(path), path),
             this.evalAtNull(plan),
             ctx,
         );

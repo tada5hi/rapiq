@@ -15,6 +15,7 @@ import {
     Relation,
     Relations,
     and,
+    defineKeyResolvers,
     defineQuery,
     elemMatch,
     eq,
@@ -23,7 +24,7 @@ import {
     not,
 } from '@rapiq/core';
 import type { KeyTableResolverOptions } from '../../../src';
-import { withKeyResolvers } from './utils';
+import { createSchemaRegistry, withKeyResolvers } from './utils';
 import {
     Adapter,
     FiltersAdapter,
@@ -36,20 +37,33 @@ import { columnGroup, countAggregate } from '../../data/grouped';
 
 const settings : KeyTableResolverOptions = {
     table: 'user_settings',
-    paths: ['user'],
     foreignKey: 'user_id',
     keys: ['locale'],
     decode: (row) => row.value,
     encode: (v) => (typeof v === 'string' ? { value: v } : undefined),
 };
 
-function createAdapter(tables: KeyTableResolverOptions[] = [settings]) {
+/**
+ * An adapter over user roles serving the tables by the schema of their
+ * records (default: `settings` of every user a query reaches).
+ */
+function createAdapter(tables: Record<string, KeyTableResolverOptions[]> = { user: [settings] }) {
     return new Adapter({
         ...pg,
         rootAlias: 'user_role',
-        keyResolvers: tables.map((table) => keyTableResolver(table)),
+        keyResolvers: defineKeyResolvers(Object.fromEntries(Object.entries(tables)
+            .map(([schema, items]) => [schema, items.map((table) => keyTableResolver(table))]))),
+        schema: 'user_role',
+        registry: createSchemaRegistry(),
     });
 }
+
+// the settings of a user role, at the root.
+const roleSettings : KeyTableResolverOptions = {
+    ...settings,
+    table: 'role_settings',
+    foreignKey: 'role_id',
+};
 
 function expectAdapterError(fn: () => unknown, code: string, feature?: string, path?: string[], parameter = 'filters') {
     let error : unknown;
@@ -115,7 +129,7 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
     });
 
     it('keeps the case policy and the table condition of the root', () => {
-        const output = createAdapter([{ ...settings, condition: eq('kind', 'ui') }])
+        const output = createAdapter({ user: [{ ...settings, condition: eq('kind', 'ui') }] })
             .execute(defineQuery({ filters: eq('user.locale', 'de') }), { caseSensitive: true });
 
         expect(output.where).toEqual(
@@ -129,7 +143,7 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
     });
 
     it('correlates on the alias of a relation two levels deep', () => {
-        const output = createAdapter([{ ...settings, paths: ['session.user'] }])
+        const output = createAdapter()
             .execute(defineQuery({ filters: eq('session.user.locale', 'de') }));
 
         expect(output.where).toEqual(
@@ -141,26 +155,24 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
         expect(output.relations).toEqual(['session', 'session.user']);
     });
 
-    it('serves every path one table lists', () => {
-        const adapter = createAdapter([{ ...settings, paths: ['', 'session.user'] }]);
-        const output = adapter.execute(defineQuery({ filters: and(eq('locale', 'en'), eq('session.user.locale', 'de')) }));
+    it('serves the records of its schema at every relation path they sit at', () => {
+        const output = createAdapter().execute(defineQuery({ filters: and(eq('user.locale', 'en'), eq('session.user.locale', 'de')) }));
 
-        expect(output.where).toContain('"user_role_kv1"."user_id" = "user_role"."id"');
+        expect(output.where).toContain('"r4_user_kv1"."user_id" = "r4_user"."id"');
         expect(output.where).toContain('"r7_session_4_user_kv2"."user_id" = "r7_session_4_user"."id"');
-        // a path the table does not list stays a column.
-        expect(createAdapter([{ ...settings, paths: ['', 'session.user'] }])
-            .execute(defineQuery({ filters: eq('user.locale', 'de') })).where).toEqual('lower("r4_user"."locale") = lower($1)');
+        // the root records are of another schema: a column there.
+        expect(createAdapter().execute(defineQuery({ filters: eq('locale', 'de') })).where).toEqual('lower("user_role"."locale") = lower($1)');
     });
 
     it('correlates on a to-many relation alias', () => {
-        const output = createAdapter([{ ...settings, paths: ['users'] }])
+        const output = createAdapter()
             .execute(defineQuery({ filters: eq('users.locale', 'de') }));
 
         expect(output.where).toContain('"r5_users_kv1"."user_id" = "r5_users"."id"');
         expect(output.relations).toEqual(['users']);
     });
 
-    it('resolves the parent key for the relation', () => {
+    it('resolves the reference for the relation', () => {
         const calls : [string, string | undefined][] = [];
 
         class Filters extends FiltersAdapter {
@@ -175,7 +187,7 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
         const filters = withKeyResolvers(new Filters(relations, {
             ...pg,
             rootAlias: 'user_role',
-        }), [keyTableResolver({ ...settings, parentKey: 'uid' })]);
+        }), { user: [keyTableResolver({ ...settings, reference: 'uid' })] });
 
         new FiltersVisitor(filters).visitFilters(eq('user.locale', 'de'));
 
@@ -185,14 +197,8 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
     });
 
     it('serves a root name and the name of a joined relation side by side', () => {
-        const root : KeyTableResolverOptions = {
-            ...settings,
-            paths: undefined,
-            table: 'role_settings',
-            foreignKey: 'role_id',
-        };
-
-        const output = createAdapter([root, settings]).execute(defineQuery({ filters: and(eq('locale', 'en'), eq('user.locale', 'de')) }));
+        const output = createAdapter({ user_role: [roleSettings], user: [settings] })
+            .execute(defineQuery({ filters: and(eq('locale', 'en'), eq('user.locale', 'de')) }));
 
         expect(output.where).toEqual(
             '(exists (select 1 from "role_settings" "user_role_kv1" ' +
@@ -221,7 +227,12 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
     });
 
     it('refuses a sort on a served name handed to the sorts adapter', () => {
-        expectAdapterError(() => createAdapter().sorts.add('user.locale', 'ASC'), ErrorCode.FEATURE_UNSUPPORTED, 'sorts:key-resolver');
+        const adapter = createAdapter();
+
+        // the sub-adapter reads keys through the resolvers of the last read.
+        adapter.execute(new Query());
+
+        expectAdapterError(() => adapter.sorts.add('user.locale', 'ASC'), ErrorCode.FEATURE_UNSUPPORTED, 'sorts:key-resolver');
     });
 
     it('refuses a group on a nested served name', () => {
@@ -257,7 +268,7 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
 
     it('refuses a served name inside an elemMatch interior, traced at the key', () => {
         expectAdapterError(
-            () => createAdapter([{ ...settings, paths: ['users'] }])
+            () => createAdapter()
                 .execute(defineQuery({ filters: elemMatch('users', eq('locale', 'de')) })),
             ErrorCode.FEATURE_UNSUPPORTED,
             'filters:key-resolver-elem-match',
@@ -266,8 +277,7 @@ describe('src/adapter/key-value (filters on joined relations)', () => {
     });
 
     it('keeps a root name inside an elemMatch interior a column of the element', () => {
-        const root : KeyTableResolverOptions = { ...settings, paths: undefined };
-        const output = createAdapter([root])
+        const output = createAdapter({ user_role: [roleSettings] })
             .execute(defineQuery({ filters: elemMatch('items', eq('locale', 'de')) }));
 
         expect(output.where).toEqual('lower("r5_items"."locale") = lower($1)');
@@ -291,7 +301,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
 
         const [load] = output.loads!;
 
-        expect(load!.scope).toEqual('user');
+        expect(load!.path).toEqual('user');
         expect(load!.names).toEqual(['locale']);
 
         const records : Record<string, any>[] = [
@@ -306,25 +316,25 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         });
 
         load!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([
             {
                 id: 1,
                 user: {
-                    id: 7, 
-                    name: 'a', 
-                    locale: 'de', 
-                }, 
+                    id: 7,
+                    name: 'a',
+                    locale: 'de',
+                },
             },
             { id: 2, user: null },
         ]);
     });
 
-    it('appends the parent key of a narrowed relation and strips it after the merge', () => {
+    it('appends the reference of a narrowed relation and strips it after the merge', () => {
         const output = createAdapter().execute(fieldsQuery(['user'], [['user.locale']]));
 
         expect(output.columns).toEqual(['"r4_user"."id"']);
@@ -332,7 +342,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
 
         const [load] = output.loads!;
 
-        expect(load!.scope).toEqual('user');
+        expect(load!.path).toEqual('user');
         expect(load!.names).toEqual(['locale']);
 
         const records : Record<string, any>[] = [{ user: { id: 7 } }, { user: { id: 8 } }];
@@ -340,23 +350,23 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(load!.referenceIds(records)).toEqual([7, 8]);
 
         load!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([{ user: { locale: 'de' } }, { user: { locale: null } }]);
     });
 
-    it('joins the relation whose parent key a load appends without an include', () => {
+    it('joins the relation whose reference a load appends without an include', () => {
         const output = createAdapter().execute(defineQuery({ fields: ['id', 'user.locale'] }));
 
         expect(output.columns).toEqual(['"user_role"."id"', '"r4_user"."id"']);
         expect(output.relations).toEqual(['user']);
-        expect(output.loads!.map((load) => [load.scope, load.names])).toEqual([['user', ['locale']]]);
+        expect(output.loads!.map((load) => [load.path, load.names])).toEqual([['user', ['locale']]]);
     });
 
-    it('keeps a selected parent key of a narrowed relation', () => {
+    it('keeps a selected reference of a narrowed relation', () => {
         const output = createAdapter().execute(fieldsQuery(['user'], [['user.name'], ['user.locale']]));
 
         expect(output.columns).toEqual(['"r4_user"."name"', '"r4_user"."id"']);
@@ -368,15 +378,15 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         const records : Record<string, any>[] = [{ user: { id: 7 } }];
 
         kept.loads![0]!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([{ user: { id: 7, locale: 'de' } }]);
     });
 
-    it('keeps an appended parent key on a record another scope selecting it reaches', () => {
+    it('keeps an appended reference on a record another path selecting it reaches', () => {
         // `shared` is the user (whose selection appended `id` for the
         // load) and the actor (whose selection picked `id`) of a record.
         const output = createAdapter().execute(fieldsQuery(['user', 'actor'], [['user.locale'], ['actor.id']]));
@@ -392,7 +402,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(shared).toEqual({ id: 7, locale: 'de' });
     });
 
-    it('strips an appended parent key from a record no scope selecting it reaches', () => {
+    it('strips an appended reference from a record no path selecting it reaches', () => {
         const output = createAdapter().execute(fieldsQuery(['user', 'actor'], [['user.locale'], ['actor.name']]));
         const shared : Record<string, any> = { id: 7, name: 'a' };
         const records : Record<string, any>[] = [{ user: shared, actor: shared }];
@@ -414,7 +424,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
     });
 
     it('loads only the requested served name next to a column of an included relation', () => {
-        const output = createAdapter([{ ...settings, keys: ['locale', 'theme'] }])
+        const output = createAdapter({ user: [{ ...settings, keys: ['locale', 'theme'] }] })
             .execute(fieldsQuery(['user'], [['user.name'], ['user.locale']]));
 
         expect(output.loads).toHaveLength(1);
@@ -422,7 +432,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
     });
 
     it('subtracts an excluded name of an included relation', () => {
-        const output = createAdapter([{ ...settings, keys: ['locale', 'theme'] }])
+        const output = createAdapter({ user: [{ ...settings, keys: ['locale', 'theme'] }] })
             .execute(fieldsQuery(['user'], [['user.theme', '-']]));
 
         expect(output.columns).toEqual([]);
@@ -430,7 +440,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
     });
 
     it('mounts on every element of a to-many relation', () => {
-        const output = createAdapter([{ ...settings, paths: ['users'] }]).execute(fieldsQuery(['users']));
+        const output = createAdapter().execute(fieldsQuery(['users']));
         const [load] = output.loads!;
         const records : Record<string, any>[] = [
             { id: 1, users: [{ id: 7 }, { id: 8 }] },
@@ -438,19 +448,19 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
             { id: 3, users: [] },
         ];
 
-        expect(load!.scope).toEqual('users');
+        expect(load!.path).toEqual('users');
         expect(load!.referenceIds(records)).toEqual([7, 8]);
 
         load!.merge(records, [
             {
-                user_id: 7, 
-                name: 'locale', 
-                value: 'de', 
+                user_id: 7,
+                name: 'locale',
+                value: 'de',
             },
             {
-                user_id: 8, 
-                name: 'locale', 
-                value: 'en', 
+                user_id: 8,
+                name: 'locale',
+                value: 'en',
             },
         ]);
 
@@ -462,7 +472,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
     });
 
     it('mounts on a relation two levels deep', () => {
-        const output = createAdapter([{ ...settings, paths: ['session.user'] }])
+        const output = createAdapter()
             .execute(fieldsQuery(['session.user'], [['session.user.locale']]));
 
         expect(output.columns).toEqual(['"r7_session_4_user"."id"']);
@@ -473,9 +483,9 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(load!.referenceIds(records)).toEqual([7]);
 
         load!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([{ session: { user: { locale: 'de' } } }, { session: null }]);
@@ -511,7 +521,7 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         };
 
         expectAdapterError(
-            () => createAdapter([attributes]).execute(fieldsQuery(['user.attributes'])),
+            () => createAdapter({ user: [attributes] }).execute(fieldsQuery(['user.attributes'])),
             ErrorCode.FEATURE_UNSUPPORTED,
             'relations:key-resolver',
             ['user', 'attributes'],
@@ -520,17 +530,11 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
     });
 
     it('serves a root name and the name of a joined relation side by side', () => {
-        const root : KeyTableResolverOptions = {
-            ...settings,
-            paths: undefined,
-            table: 'role_settings',
-            foreignKey: 'role_id',
-        };
-
-        const output = createAdapter([root, settings]).execute(fieldsQuery(['user'], [['locale'], ['user.locale']]));
+        const output = createAdapter({ user_role: [roleSettings], user: [settings] })
+            .execute(fieldsQuery(['user'], [['locale'], ['user.locale']]));
 
         expect(output.columns).toEqual(['"r4_user"."id"', '"user_role"."id"']);
-        expect(output.loads!.map((load) => [load.scope, load.names])).toEqual([
+        expect(output.loads!.map((load) => [load.path, load.names])).toEqual([
             ['', ['locale']],
             ['user', ['locale']],
         ]);
@@ -542,19 +546,19 @@ describe('src/adapter/key-value (loads of joined relations)', () => {
         expect(userLoad!.referenceIds(records)).toEqual([7]);
 
         rootLoad!.merge(records, [{
-            role_id: 1, 
-            name: 'locale', 
-            value: 'en', 
+            role_id: 1,
+            name: 'locale',
+            value: 'en',
         }]);
 
-        // every merge drops the parent keys; the next load still reads them.
+        // every merge drops the references; the next load still reads them.
         expect(records).toEqual([{ locale: 'en', user: {} }]);
         expect(userLoad!.referenceIds(records)).toEqual([7]);
 
         userLoad!.merge(records, [{
-            user_id: 7, 
-            name: 'locale', 
-            value: 'de', 
+            user_id: 7,
+            name: 'locale',
+            value: 'de',
         }]);
 
         expect(records).toEqual([{ locale: 'en', user: { locale: 'de' } }]);

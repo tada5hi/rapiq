@@ -94,7 +94,8 @@ function createAdapter(tables: KeyTableResolverOptions[] = [build()]) {
     return new Adapter({
         ...pg,
         rootAlias: 'user',
-        keyResolvers: tables.map((item) => keyTableResolver(item)),
+        keyResolvers: { user: tables.map((item) => keyTableResolver(item)) },
+        schema: 'user',
     });
 }
 
@@ -174,7 +175,7 @@ describe('src/adapter/key-value (prefix)', () => {
             const output = createAdapter().execute(query({ fields: [['attributes.department']] }));
 
             // a claimed key is a field of the root: it narrows the root
-            // columns, which then carry the parent key for the load.
+            // columns, which then carry the reference for the load.
             expect(output.columns).toEqual(['"user"."id"']);
             expect(output.loads![0]!.names).toEqual(['department']);
             expect(output.loads![0]!.build!([1]).sql).toEqual(
@@ -185,11 +186,11 @@ describe('src/adapter/key-value (prefix)', () => {
 
             output.loads![0]!.merge(records, rows);
 
-            // the appended parent key is gone after the load.
+            // the appended reference is gone after the load.
             expect(records).toEqual([{ attributes: { department: 'sales' } }]);
         });
 
-        it('loads a whole-prefix read next to sparse root columns and drops the appended parent key', () => {
+        it('loads a whole-prefix read next to sparse root columns and drops the appended reference', () => {
             const output = createAdapter().execute(query({ fields: [['name'], ['attributes']] }));
 
             expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
@@ -211,6 +212,9 @@ describe('src/adapter/key-value (prefix)', () => {
         it('refuses to traverse a claimed name as a relation', () => {
             const adapter = createAdapter();
 
+            // the sub-adapter reads keys through the resolvers of the last read.
+            adapter.execute(query({ fields: [['name']] }));
+
             expectUnsupported(() => adapter.relations.add('attributes'), 'relations:key-resolver-join');
         });
 
@@ -221,7 +225,7 @@ describe('src/adapter/key-value (prefix)', () => {
             expect(output.loads).toEqual([]);
         });
 
-        it('appends one parent key for a flat key next to a whole-prefix read', () => {
+        it('appends one reference for a flat key next to a whole-prefix read', () => {
             const output = createAdapter([build(), build({ keys: ['clientId'] }, 'user_settings')]).execute(query({ fields: [['name'], ['clientId'], ['attributes']] }));
 
             expect(output.columns).toEqual(['"user"."name"', '"user"."id"']);
@@ -232,7 +236,7 @@ describe('src/adapter/key-value (prefix)', () => {
             const records : Record<string, unknown>[] = [{ id: 1, name: 'x' }];
 
             output.loads![0]!.merge(records, rows);
-            // every merge drops the parent key; the next load still reads it.
+            // every merge drops the reference; the next load still reads it.
             expect(records[0]).not.toHaveProperty('id');
             expect(output.loads![1]!.referenceIds(records)).toEqual([1]);
             output.loads![1]!.merge(records, [{

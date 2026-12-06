@@ -10,10 +10,16 @@
 import type {
     ConditionPlan,
     KeyLoadRequest,
+    KeyResolverMap,
     ObjectLiteral,
-    ScopedKey,
+    SchemaKey,
 } from '@rapiq/core';
-import { eq } from '@rapiq/core';
+import {
+    SchemaRegistry,
+    defineKeyResolvers,
+    defineSchema,
+    eq,
+} from '@rapiq/core';
 import type {
     DrizzleKeyContext,
     DrizzleKeyFragment,
@@ -33,13 +39,13 @@ import {
     computeContactValues,
     contactKeys,
     contactOf,
+    createCustomKeyResolverSchema,
     createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
     customKeyResolverData,
     customKeyResolverPage,
-    customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
     pageCustomKeyCalls,
@@ -49,7 +55,7 @@ import {
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
-    selectCustomKeyReads,
+    selectCustomKeyRead,
     temperatureKeys,
     temperatureOf,
     weatherKeys,
@@ -65,31 +71,28 @@ type NamedLoad = DrizzleKeyLoad & { names: string[] };
 class ComputedKeys implements DrizzleKeyResolver {
     constructor(readonly serving: CustomKeyServing) {}
 
-    has(key: ScopedKey, context: DrizzleKeyContext) : boolean {
-        return !!readCustomKeyName(this.serving, key.name) && context.ownerOf(key.scope) === 'users';
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
-    filter(key: ScopedKey, plan: ConditionPlan, context: DrizzleKeyContext) : DrizzleKeyFragment {
+    filter(key: SchemaKey, plan: ConditionPlan, context: DrizzleKeyContext) : DrizzleKeyFragment {
         const leaf = planContactLeaf(key, plan);
 
         if (typeof leaf.email === 'undefined') {
             return leaf.negated;
         }
 
-        const path = key.scope.length > 0 ? `${key.scope}.email` : 'email';
+        const path = context.path.length > 0 ? `${context.path}.email` : 'email';
         const where = { email: context.buildEquality(path, leaf.email, leaf.caseFold) };
 
         // `email` holds no null: NOT is the exact complement.
         return leaf.negated ? { NOT: where } : where;
     }
 
-    planLoads(request: KeyLoadRequest, context: DrizzleKeyContext) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'users')
-            .map((read) => ({
-                scope: read.scope,
-                names: read.names,
-                requires: requireContactColumns(read.names),
-            }));
+    planLoads(request: KeyLoadRequest) : NamedLoad[] {
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ names, requires: requireContactColumns(names) }] : [];
     }
 
     mount(entities: ObjectLiteral[], { load }: DrizzleKeyLoaded<NamedLoad>) : void {
@@ -106,13 +109,14 @@ class ComputedKeys implements DrizzleKeyResolver {
 class ConstantKeys implements DrizzleKeyResolver {
     constructor(readonly serving: CustomKeyServing) {}
 
-    has(key: ScopedKey, context: DrizzleKeyContext) : boolean {
-        return !!readCustomKeyName(this.serving, key.name) && context.ownerOf(key.scope) === 'users';
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
-    planLoads(request: KeyLoadRequest, context: DrizzleKeyContext) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'users')
-            .map((read) => ({ scope: read.scope, names: read.names }));
+    planLoads(request: KeyLoadRequest) : NamedLoad[] {
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ names }] : [];
     }
 
     mount(entities: ObjectLiteral[], { load }: DrizzleKeyLoaded<NamedLoad>) : void {
@@ -122,29 +126,35 @@ class ConstantKeys implements DrizzleKeyResolver {
     }
 }
 
-function createKeyResolvers(root: CustomKeyResolverCase['root'], service: WeatherService) : DrizzleKeyResolver[] {
-    return [
-        createRemoteKeys(temperatureKeys, customKeyResolverPaths[root], service),
-        createRemoteKeys(weatherKeys, customKeyResolverPaths[root], service),
-        new ComputedKeys(contactKeys),
-        new ComputedKeys(displayKeys),
-        new ConstantKeys(revisionKeys),
-    ];
+/**
+ * The resolvers of the user records, wherever a query reaches them.
+ */
+function createKeyResolvers(service: WeatherService) : KeyResolverMap<DrizzleKeyResolver> {
+    return defineKeyResolvers({
+        user: [
+            createRemoteKeys(temperatureKeys, service),
+            createRemoteKeys(weatherKeys, service),
+            new ComputedKeys(contactKeys),
+            new ComputedKeys(displayKeys),
+            new ConstantKeys(revisionKeys),
+        ],
+    });
 }
 
 describe('custom key resolvers (drizzle)', () => {
     const engine = createKeyValueEngine(keyResolverParityData);
 
-    const createAdapter = (root: CustomKeyResolverCase['root'], keyResolvers: DrizzleKeyResolver[]) => new DrizzleAdapter({
+    const createAdapter = (root: CustomKeyResolverCase['root'], keyResolvers: KeyResolverMap<DrizzleKeyResolver>) => new DrizzleAdapter({
         provider: 'sqlite',
         metadata: defineMetadata(keyValueDatamodel, root),
         keyResolvers,
+        ...createCustomKeyResolverSchema(root),
     });
 
     it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
         const run = async () => {
-            const { config, hydrate } = createAdapter(item.root, createKeyResolvers(item.root, service))
+            const { config, hydrate } = createAdapter(item.root, createKeyResolvers(service))
                 .execute(buildCustomKeyResolverQuery(item.input));
             const records = await (engine.query[item.root].findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
 
@@ -169,7 +179,8 @@ describe('custom key resolvers (drizzle)', () => {
             provider: 'sqlite',
             metadata: defineMetadata(keyValueDatamodel, root),
             model: engine.query[root],
-            keyResolvers: createKeyResolvers(root, service),
+            keyResolvers: createKeyResolvers(service),
+            ...createCustomKeyResolverSchema(root),
         });
 
         it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s (findMany)', async (_id, _label, item) => {
@@ -212,7 +223,8 @@ describe('custom key resolvers (drizzle)', () => {
                 provider: 'sqlite',
                 metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
                 model: engine.query.users,
-                keyResolvers: createKeyResolvers('users', createWeatherService()),
+                keyResolvers: createKeyResolvers(createWeatherService()),
+                schema: 'user',
             });
             const item = customKeyResolverConditionCases.find((entry) => entry.id === 'F4')!;
 
@@ -251,11 +263,8 @@ describe('custom key resolvers (drizzle)', () => {
             provider: 'sqlite',
             metadata: defineMetadata(keyValueDatamodel, shape.root),
             model: engine.query[shape.root],
-            keyResolvers: [resolver || keyRelationResolver({
-                ...matrixSettings,
-                owner: 'users',
-                relation: 'settings',
-            })],
+            keyResolvers: { user: [resolver || keyRelationResolver({ ...matrixSettings, relation: 'settings' })] },
+            ...createCustomKeyResolverSchema(shape.root),
         });
         const base = { columns: Object.fromEntries(MATRIX_BASE_COLUMNS.map((column) => [column, true])) };
         const records = await adapter.findMany<ObjectLiteral>(
@@ -267,7 +276,7 @@ describe('custom key resolvers (drizzle)', () => {
     });
 
     it('selects the columns a load requires on a level narrowed by claimed keys alone', () => {
-        const adapter = createAdapter('items', createKeyResolvers('items', createWeatherService()));
+        const adapter = createAdapter('items', createKeyResolvers(createWeatherService()));
 
         expect(adapter.execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.temperature', 'user.display'] })).config)
             .toMatchObject({ columns: { id: true }, with: { user: { columns: { id: true, email: true } } } });
@@ -275,7 +284,7 @@ describe('custom key resolvers (drizzle)', () => {
 
     it('adds the columns a load requires to a root the caller\'s base narrows, without a fieldset', async () => {
         const read = async (base: FindManyConfig) => {
-            const { config, hydrate } = createAdapter('users', createKeyResolvers('users', createWeatherService()))
+            const { config, hydrate } = createAdapter('users', createKeyResolvers(createWeatherService()))
                 .execute(buildCustomKeyResolverQuery({}), { base });
             const records = await (engine.query.users.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
 
@@ -322,10 +331,11 @@ describe('custom key resolvers (drizzle)', () => {
         const keyless = new DrizzleAdapter({
             provider: 'sqlite',
             metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
-            keyResolvers: createKeyResolvers('items', createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            ...createCustomKeyResolverSchema('items'),
         });
 
-        expect(await read(createAdapter('items', createKeyResolvers('items', createWeatherService())), ['id', 'user', 'user.contact']))
+        expect(await read(createAdapter('items', createKeyResolvers(createWeatherService())), ['id', 'user', 'user.contact']))
             .toEqual(customKeyResolverData.items.map((item) => ({
                 id: item.id,
                 user: { ...userOf(item.user_id), contact: contactOf(userOf(item.user_id).email) },
@@ -338,15 +348,15 @@ describe('custom key resolvers (drizzle)', () => {
 
     it('selects a required column named like an inherited member, and drops it after the loads', () => {
         const resolver : DrizzleKeyResolver = {
-            has: (key) => key.scope === '' && key.name === 'code',
-            planLoads: (request) => (request.keys.length > 0 ? [{ scope: '', requires: ['toString'] }] : []),
+            has: (key) => key.name === 'code',
+            planLoads: (request) => (request.keys.length > 0 ? [{ requires: ['toString'] }] : []),
             mount: (entities) => {
                 for (const entity of entities) {
                     entity.code = entity.toString;
                 }
             },
         };
-        const { config, hydrate } = createAdapter('users', [resolver])
+        const { config, hydrate } = createAdapter('users', { user: [resolver] })
             .execute(buildCustomKeyResolverQuery({ fields: ['id', 'code'] }));
         const records : ObjectLiteral[] = [{ id: 1, toString: 'stored' }];
 
@@ -359,7 +369,7 @@ describe('custom key resolvers (drizzle)', () => {
     });
 
     it('keeps a column the caller\'s base selects, though a load requires it', async () => {
-        const { config, hydrate } = createAdapter('users', createKeyResolvers('users', createWeatherService()))
+        const { config, hydrate } = createAdapter('users', createKeyResolvers(createWeatherService()))
             .execute(buildCustomKeyResolverQuery({ fields: ['id', 'contact'] }), { base: { columns: { email: true } } });
         const records = await (engine.query.users.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
 
@@ -385,7 +395,7 @@ describe('custom key resolvers (drizzle)', () => {
                 return service.read(ids);
             },
         };
-        const { config, hydrate } = createAdapter('users', createKeyResolvers('users', flaky))
+        const { config, hydrate } = createAdapter('users', createKeyResolvers(flaky))
             .execute(buildCustomKeyResolverQuery({ fields: ['email', 'temperature'] }));
         const records = await (engine.query.users.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
 
@@ -400,11 +410,11 @@ describe('custom key resolvers (drizzle)', () => {
     });
 
     it('selects the primary key of a level narrowed to a key reading and requiring nothing', () => {
-        const keyResolvers = (root: CustomKeyResolverCase['root']) => createKeyResolvers(root, createWeatherService());
+        const keyResolvers = () => createKeyResolvers(createWeatherService());
 
-        expect(createAdapter('users', keyResolvers('users')).execute(buildCustomKeyResolverQuery({ fields: ['revision'] })).config)
+        expect(createAdapter('users', keyResolvers()).execute(buildCustomKeyResolverQuery({ fields: ['revision'] })).config)
             .toMatchObject({ columns: { id: true } });
-        expect(createAdapter('items', keyResolvers('items')).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.revision'] })).config)
+        expect(createAdapter('items', keyResolvers()).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.revision'] })).config)
             .toMatchObject({ columns: { id: true }, with: { user: { columns: { id: true } } } });
     });
 
@@ -413,7 +423,8 @@ describe('custom key resolvers (drizzle)', () => {
         const adapter = new DrizzleAdapter({
             provider: 'sqlite',
             metadata: Object.assign(Object.create(metadata), { getPrimaryKey: () => undefined }),
-            keyResolvers: createKeyResolvers('users', createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            schema: 'user',
         });
 
         expect(() => adapter.execute(buildCustomKeyResolverQuery({ fields: ['revision'] })))
@@ -424,31 +435,29 @@ describe('custom key resolvers (drizzle)', () => {
     // field of the records spells.
     it.each<[string, string, DrizzleKeyLoad]>([
         ['key-load:reference', 'realm.id', {
-            scope: '',
             reference: 'realm.id',
             fetch: async () => [],
         }],
-        ['key-load:requires', 'realm.name', { scope: '', requires: ['realm.name'] }],
+        ['key-load:requires', 'realm.name', { requires: ['realm.name'] }],
         ['key-load:reference', 'a\\.b', {
-            scope: '',
             reference: 'a\\.b',
             fetch: async () => [],
         }],
-        ['key-load:requires', 'a\\.b', { scope: '', requires: ['a\\.b'] }],
+        ['key-load:requires', 'a\\.b', { requires: ['a\\.b'] }],
     ])('refuses a load reading no plain field of its records when it is planned (%s, %s)', (feature, _key, load) => {
         const resolver : DrizzleKeyResolver = {
-            has: (key) => key.scope === '' && key.name === 'label',
+            has: (key) => key.name === 'label',
             planLoads: () => [load],
             mount: () => undefined,
         };
 
-        expect(() => createAdapter('users', [resolver]).execute(buildCustomKeyResolverQuery({ fields: ['id', 'label'] })))
+        expect(() => createAdapter('users', { user: [resolver] }).execute(buildCustomKeyResolverQuery({ fields: ['id', 'label'] })))
             .toThrow(expect.objectContaining({ feature, issues: [] }));
     });
 
     it('refuses a resolver claiming a column or a relation of a table when the key is read', () => {
         // `email` is a column, `realm` a relation of every user.
-        const shadow = () => [new ComputedKeys({ names: ['email', 'realm'] })];
+        const shadow = () => ({ user: [new ComputedKeys({ names: ['email', 'realm'] })] });
         const overlap = expect.objectContaining({ feature: 'key-resolver:overlap' });
 
         // constructing the adapter reads no key.
@@ -460,15 +469,71 @@ describe('custom key resolvers (drizzle)', () => {
             .toThrow(overlap);
     });
 
-    it('refuses a resolver claiming a column on every relation path reaching its table', () => {
-        // the items of an item's user: a table the root reaches again.
+    it('refuses a resolver claiming a column on every relation path reaching its schema', () => {
+        // the items of an item's user: a schema the root reaches again.
         const title : DrizzleKeyResolver = {
-            has: (key) => key.scope === 'user.items' && key.name === 'title',
+            has: (key) => key.name === 'title',
             planLoads: () => [],
             mount: () => undefined,
         };
+        const registry = new SchemaRegistry();
 
-        expect(() => createAdapter('items', [title]).execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.items.title'] })))
+        registry.add(defineSchema({ name: 'item' }));
+        registry.add(defineSchema({ name: 'user', schemaMapping: { items: 'item' } }));
+
+        const adapter = new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: defineMetadata(keyValueDatamodel, 'items'),
+            keyResolvers: { item: [title] },
+            schema: 'item',
+            registry,
+        });
+
+        expect(() => adapter.execute(buildCustomKeyResolverQuery({ fields: ['id', 'user.items.title'] })))
             .toThrow(expect.objectContaining({ feature: 'key-resolver:overlap' }));
+    });
+
+    it('binds every read to the schema of its query and its own resolvers', async () => {
+        const service = createWeatherService();
+        const temperature = createRemoteKeys(temperatureKeys, service);
+        const adapter = new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: defineMetadata(keyValueDatamodel, 'users'),
+            model: engine.query.users,
+            keyResolvers: { user: [temperature] },
+            schema: 'user',
+        });
+        const query = buildCustomKeyResolverQuery({ fields: ['id', 'temperature', 'contact'], filters: eq('id', 1) });
+
+        // the resolvers of a read serve that read only.
+        expect(await adapter.findMany(query, { keyResolvers: { user: [new ComputedKeys(contactKeys)] } })).toEqual([{
+            id: 1,
+            temperature: temperatureOf(1),
+            contact: contactOf('1@example.com'),
+        }]);
+        // the next read knows no `contact`: a column of no user.
+        expect(adapter.execute(query).config.columns).toEqual({ id: true, contact: true });
+
+        // a read with resolvers but no schema information is refused as a
+        // whole, whatever it names: a server configuration fault.
+        const without = new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: defineMetadata(keyValueDatamodel, 'users'),
+            keyResolvers: { user: [temperature] },
+        });
+
+        expect(() => without.execute(buildCustomKeyResolverQuery({ fields: ['id'] })))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
+        // an empty map registers no resolver.
+        expect(new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: defineMetadata(keyValueDatamodel, 'users'),
+            keyResolvers: {},
+        })
+            .execute(query).config.columns).toEqual({
+            id: true,
+            temperature: true,
+            contact: true,
+        });
     });
 });

@@ -23,15 +23,15 @@ function readEntry(level: Record<string, any>, relation: string) : unknown {
 
 /**
  * Whether the caller's `base` selects the relation `relation` of the
- * records of `scope` itself (`select` or `include`, at any depth): a key
+ * records at `path` itself (`select` or `include`, at any depth): a key
  * load of it would replace that selection and `hydrate` remove it.
  *
  * @internal
  */
-export function isRelationSelected(base: Args | undefined, scope: string, relation: string) : boolean {
+export function isRelationSelected(base: Args | undefined, path: string, relation: string) : boolean {
     let level : unknown = base;
 
-    for (const segment of toIssuePath(scope)) {
+    for (const segment of toIssuePath(path)) {
         if (!isObject(level)) {
             return false;
         }

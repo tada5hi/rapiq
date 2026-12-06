@@ -11,7 +11,7 @@ import {
     collectLoadKeys,
     createKeyRelationHydrator,
     planKeyRelationLoads,
-    removeScopedKeys,
+    removePathKeys,
     stripFieldConditions,
 } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
@@ -19,7 +19,8 @@ import type {
     IQuery,
     IQueryVisitor,
     ISorts,
-    ScopedKey,
+    KeyResolverMap,
+    PathKey,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -174,19 +175,19 @@ export class PrismaAdapter<
     protected model : Record<string, any> | undefined;
 
     /**
-     * The key resolvers, shared with the where renderer.
+     * The adapter's own key resolvers, checked when it was constructed.
      */
-    protected keyResolverRegistry : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver> | undefined;
+    protected keyResolverRegistry : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>;
 
     /**
-     * With `keyResolvers`, the metadata must name the model of a relation
-     * path and the fields of a model (`IMetadata.getModel`,
-     * `IMetadata.hasField`, both answered by `defineMetadata`): a resolver
-     * serves the records of its model wherever a query reaches them.
-     * Without either the adapter is refused
-     * (`featureUnsupported('key-resolver:metadata')`). A resolver
-     * without a `validate` hook claiming a field of the model of its
-     * scope is refused when the key is read (`key-resolver:overlap`).
+     * With key resolvers (`keyResolvers`, or a read's own), the metadata
+     * must name the model of a relation path and the fields of a model
+     * (`IMetadata.getModel`, `IMetadata.hasField`, both answered by
+     * `defineMetadata`): a resolver serves the records of the schema it
+     * is registered under wherever a query reaches them. Without either
+     * the adapter is refused (`featureUnsupported('key-resolver:metadata')`).
+     * A resolver claiming a field of the model of its records is refused
+     * when the key is read (`key-resolver:overlap`).
      */
     constructor(options: PrismaAdapterOptions) {
         this.options = options;
@@ -208,32 +209,75 @@ export class PrismaAdapter<
             provider = resolveProviderOptions(options.provider);
         }
 
+        this.renderer = new WhereRenderer(this.metadata, provider);
+
         const { metadata } = this;
 
-        if (options.keyResolvers && options.keyResolvers.length > 0) {
-            if (!metadata.getModel || !metadata.hasField) {
-                throw AdapterError.featureUnsupported(
-                    'key-resolver:metadata',
-                    'Key resolvers need a metadata answering getModel and hasField.',
-                );
-            }
+        this.keyResolverRegistry = new KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>(options.keyResolvers ?? {}, {
+            context: (path) => this.renderer.keyContext(path),
+            isRelationPath: (path) => metadata.isRelation(path) === true,
+            isStored: (key) => {
+                const model = metadata.getModel ? metadata.getModel(key.path.length > 0 ? key.path : undefined) : undefined;
 
-            this.keyResolverRegistry = new KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver>(options.keyResolvers, {
-                context: () => this.renderer.keyContext(),
-                isRelationPath: (path) => metadata.isRelation(path) === true,
-                isStored: (key) => {
-                    const model = metadata.getModel!(key.scope.length > 0 ? key.scope : undefined);
+                return typeof model !== 'undefined' && !!metadata.hasField && metadata.hasField(model, key.name);
+            },
+        });
 
-                    return typeof model !== 'undefined' && metadata.hasField!(model, key.name);
-                },
-            });
+        const empty = Object.values(this.keyResolverRegistry.resolvers).every((items) => items.length === 0);
+
+        if (empty) {
+            return;
         }
 
-        this.renderer = new WhereRenderer(metadata, provider, this.keyResolverRegistry);
+        this.assertKeyMetadata();
 
-        // a resolver checks its declaration against the others once: two
-        // key relation resolvers of one model sharing a relation, say.
-        this.keyResolverRegistry?.validate();
+        // a resolver checks its declaration against the others of its
+        // schema once: two key relation resolvers sharing a relation,
+        // say.
+        this.keyResolverRegistry.validate();
+    }
+
+    /**
+     * Refuse key resolvers without a metadata naming the model of a
+     * relation path and the fields of a model
+     * (`featureUnsupported('key-resolver:metadata')`).
+     *
+     * @internal
+     */
+    protected assertKeyMetadata() : void {
+        if (!this.metadata.getModel || !this.metadata.hasField) {
+            throw AdapterError.featureUnsupported(
+                'key-resolver:metadata',
+                'Key resolvers need a metadata answering getModel and hasField.',
+            );
+        }
+    }
+
+    /**
+     * The key resolvers of the read of `query`
+     * (`KeyResolverRegistry.forRead`): the adapter's and the read's
+     * `resolvers`, bound to the schema of the query's records, else to
+     * the adapter's `schema` and `registry` options; undefined without
+     * resolvers.
+     *
+     * @internal
+     */
+    protected bindKeyResolverRegistry(
+        query: IQuery,
+        resolvers?: KeyResolverMap<PrismaKeyResolver>,
+    ) : KeyResolverRegistry<PrismaKeyContext, PrismaKeyResolver> | undefined {
+        const bound = this.keyResolverRegistry.forRead({
+            query,
+            resolvers,
+            schema: this.options.schema,
+            registry: this.options.registry,
+        });
+
+        if (bound) {
+            this.assertKeyMetadata();
+        }
+
+        return bound;
     }
 
     // -----------------------------------------------------------
@@ -256,7 +300,7 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS>,
         operands = false,
-    ) : { output: PrismaAdapterOutput<ARGS>, operands: ScopedKey[] } {
+    ) : { output: PrismaAdapterOutput<ARGS>, operands: PathKey[] } {
         // prisma's groupBy is a different call with a different result
         // shape; grouped queries are not supported by this adapter.
         // findMany() and count() serialize through here.
@@ -264,7 +308,7 @@ export class PrismaAdapter<
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keyResolverRegistry } = this;
+        const keyResolverRegistry = this.bindKeyResolverRegistry(query, options.keyResolvers);
 
         if (keyResolverRegistry) {
             assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));
@@ -275,6 +319,7 @@ export class PrismaAdapter<
         const filters = this.renderer.build(
             query.filters,
             { caseSensitive: options.caseSensitive ?? this.options.caseSensitive },
+            keyResolverRegistry,
         );
 
         const produced : Args = {};
@@ -285,7 +330,7 @@ export class PrismaAdapter<
 
         const relationPaths = collectRelationPaths(query.relations);
         const loads = keyResolverRegistry ?
-            planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (scope, relation) => isRelationSelected(base, scope, relation)) :
+            planKeyRelationLoads(keyResolverRegistry, query, relationPaths, (path, relation) => isRelationSelected(base, path, relation)) :
             [];
         // the fields selected only for the loads; one the caller's base
         // selects stays.
@@ -295,15 +340,15 @@ export class PrismaAdapter<
             claimed: (name: string) => {
                 const resolved = keyResolverRegistry.resolve(name);
 
-                return resolved.resolver ? resolved.key : undefined;
+                return resolved.key ? { path: resolved.path, name: resolved.name } : undefined;
             },
-            loads: loads.map(({ load }) => load),
-            append: (scope, key) => {
-                if (!isRelationSelected(base, scope, key)) {
-                    appended.push({ scope, key });
+            loads: loads.map(({ load, path }) => ({ ...load, path })),
+            append: (path, key) => {
+                if (!isRelationSelected(base, path, key)) {
+                    appended.push({ path, key });
                 }
             },
-            primaryKey: (scope) => this.primaryKeyOf(scope),
+            primaryKey: (path) => this.primaryKeyOf(path),
         } : undefined;
 
         const selection = buildSelection(query.fields, relationPaths, keys);
@@ -335,11 +380,11 @@ export class PrismaAdapter<
 
         if (base) {
             const required = loads
-                .filter(({ load }) => load.scope.length === 0)
+                .filter(({ path }) => path.length === 0)
                 .flatMap(({ load }) => collectLoadKeys(load));
 
             for (const key of requireBaselineFields(args, required)) {
-                appended.push({ scope: '', key });
+                appended.push({ path: '', key });
             }
         }
 
@@ -354,7 +399,7 @@ export class PrismaAdapter<
                 { OR: [] };
         }
 
-        let operandKeys : ScopedKey[] = [];
+        let operandKeys : PathKey[] = [];
 
         if (operands && hasFieldConditions(query.fields)) {
             // the fields the plain selection selects only for the loads
@@ -369,12 +414,12 @@ export class PrismaAdapter<
                 relationPaths,
                 keys ? {
                     ...keys,
-                    append: (scope, key) => {
-                        if (!isRelationSelected(base, scope, key)) {
-                            plainAppended.push({ scope, key });
+                    append: (path, key) => {
+                        if (!isRelationSelected(base, path, key)) {
+                            plainAppended.push({ path, key });
                         }
                     },
-                    primaryKey: (scope) => this.findPrimaryKey(scope) || [],
+                    primaryKey: (path) => this.findPrimaryKey(path) || [],
                 } : undefined,
             );
 
@@ -389,8 +434,8 @@ export class PrismaAdapter<
             operandKeys = [
                 ...collectOperandKeys(args, base ? mergeArgs(base, plain) : plain),
                 ...plainAppended
-                    .filter((item) => appended.every((other) => other.scope !== item.scope || other.key !== item.key))
-                    .map((item) => ({ scope: item.scope, name: item.key })),
+                    .filter((item) => appended.every((other) => other.path !== item.path || other.key !== item.key))
+                    .map((item) => ({ path: item.path, name: item.key })),
             ];
         }
 
@@ -475,7 +520,7 @@ export class PrismaAdapter<
         query: IQuery,
         records: T[],
         output: PrismaAdapterOutput<ARGS>,
-        operands: ScopedKey[],
+        operands: PathKey[],
         options: ExecuteOptions<ARGS>,
     ) : Promise<T[]> {
         await output.hydrate(records as Record<string, any>[]);
@@ -486,13 +531,13 @@ export class PrismaAdapter<
 
         const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
 
-        removeScopedKeys(redacted as Record<string, any>[], operands);
+        removePathKeys(redacted as Record<string, any>[], operands);
 
         return redacted;
     }
 
     /**
-     * The primary key fields of the model of the relation path `scope`
+     * The primary key fields of the model of the relation path `path`
      * (`IMetadata.getPrimaryKey`), selected for a level the fieldset
      * narrows to claimed keys whose loads select no field of it; a
      * metadata naming none refuses such a level
@@ -500,13 +545,13 @@ export class PrismaAdapter<
      *
      * @internal
      */
-    protected primaryKeyOf(scope: string) : string[] {
-        const fields = this.findPrimaryKey(scope);
+    protected primaryKeyOf(path: string) : string[] {
+        const fields = this.findPrimaryKey(path);
 
         if (!fields) {
             throw AdapterError.featureUnsupported(
                 'key-load:primary-key',
-                `The fieldset narrows the level "${scope}" to keys whose loads select no field of it, ` +
+                `The fieldset narrows the level "${path}" to keys whose loads select no field of it, ` +
                 'and the metadata names no primary key to select: declare it (isId) or let a load require a field.',
             );
         }
@@ -515,14 +560,14 @@ export class PrismaAdapter<
     }
 
     /**
-     * The primary key fields of the model of the relation path `scope`,
+     * The primary key fields of the model of the relation path `path`,
      * if the metadata names them.
      *
      * @internal
      */
-    protected findPrimaryKey(scope: string) : string[] | undefined {
+    protected findPrimaryKey(path: string) : string[] | undefined {
         const model = this.metadata.getModel ?
-            this.metadata.getModel(scope.length > 0 ? scope : undefined) :
+            this.metadata.getModel(path.length > 0 ? path : undefined) :
             undefined;
         const fields = model && this.metadata.getPrimaryKey ?
             this.metadata.getPrimaryKey(model) :

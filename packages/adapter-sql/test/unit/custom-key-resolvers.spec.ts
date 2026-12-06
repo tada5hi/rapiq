@@ -12,12 +12,14 @@ import type {
     ICondition,
     IQuery,
     KeyLoadRequest,
+    KeyResolverMap,
     ObjectLiteral,
-    ScopedKey,
+    SchemaKey,
 } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    defineKeyResolvers,
     defineQuery,
     eq,
     inArray,
@@ -26,6 +28,7 @@ import {
     not,
     startsWith,
 } from '@rapiq/core';
+import { SimpleParser } from '@rapiq/parser-simple';
 import Database from 'better-sqlite3';
 import type {
     SqlKeyContext,
@@ -48,11 +51,11 @@ import {
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
+    createCustomKeyResolverSchema,
     createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverData,
-    customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
     planContactLeaf,
@@ -60,7 +63,7 @@ import {
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
-    selectCustomKeyReads,
+    selectCustomKeyRead,
     temperatureKeys,
     temperatureOf,
     weatherKeys,
@@ -74,16 +77,13 @@ type NamedLoad = SqlKeyLoad & { names: string[] };
  * and never reads; a filter compares the column the key derives from.
  */
 class ComputedKeys implements SqlKeyResolver {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly paths: string[],
-    ) {}
+    constructor(readonly serving: CustomKeyServing) {}
 
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
-    filter(key: ScopedKey, plan: ConditionPlan, context: SqlKeyContext) : SqlKeyFragment {
+    filter(key: SchemaKey, plan: ConditionPlan, context: SqlKeyContext) : SqlKeyFragment {
         const leaf = planContactLeaf(key, plan);
 
         if (typeof leaf.email === 'undefined') {
@@ -91,7 +91,7 @@ class ComputedKeys implements SqlKeyResolver {
         }
 
         const { filters } = context;
-        const field = filters.buildField(key.scope.length > 0 ? `${key.scope}.email` : 'email');
+        const field = filters.buildField(context.path.length > 0 ? `${context.path}.email` : 'email');
         const placeholder = filters.buildParamPlaceholder();
         const sql = leaf.caseFold ?
             `${filters.caseFold(field)} = ${filters.caseFold(placeholder)}` :
@@ -102,12 +102,9 @@ class ComputedKeys implements SqlKeyResolver {
     }
 
     planLoads(request: KeyLoadRequest) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({
-                scope: read.scope,
-                names: read.names,
-                requires: requireContactColumns(read.names),
-            }));
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ names, requires: requireContactColumns(names) }] : [];
     }
 
     mount(entities: ObjectLiteral[], { load }: SqlKeyLoaded<NamedLoad>) : void {
@@ -122,18 +119,16 @@ class ComputedKeys implements SqlKeyResolver {
  * reads no rows and requires no column.
  */
 class ConstantKeys implements SqlKeyResolver {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly paths: string[],
-    ) {}
+    constructor(readonly serving: CustomKeyServing) {}
 
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
     planLoads(request: KeyLoadRequest) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({ scope: read.scope, names: read.names }));
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ names }] : [];
     }
 
     mount(entities: ObjectLiteral[], { load }: SqlKeyLoaded<NamedLoad>) : void {
@@ -143,14 +138,19 @@ class ConstantKeys implements SqlKeyResolver {
     }
 }
 
-function createKeyResolvers(paths: string[], service: WeatherService) : SqlKeyResolver[] {
-    return [
-        createRemoteKeys(temperatureKeys, paths, service),
-        createRemoteKeys(weatherKeys, paths, service),
-        new ComputedKeys(contactKeys, paths),
-        new ComputedKeys(displayKeys, paths),
-        new ConstantKeys(revisionKeys, paths),
-    ];
+/**
+ * The resolvers of the user records, wherever a query reaches them.
+ */
+function createKeyResolvers(service: WeatherService) : KeyResolverMap<SqlKeyResolver> {
+    return defineKeyResolvers({
+        user: [
+            createRemoteKeys(temperatureKeys, service),
+            createRemoteKeys(weatherKeys, service),
+            new ComputedKeys(contactKeys),
+            new ComputedKeys(displayKeys),
+            new ConstantKeys(revisionKeys),
+        ],
+    });
 }
 
 // -----------------------------------------------------------
@@ -188,7 +188,7 @@ function createDatabase() : Database.Database {
 
 /**
  * The caller's side of plain SQL: assemble the statement from the
- * fragments (a scope picking no column of its own reads every column,
+ * fragments (a path picking no column of its own reads every column,
  * an included relation too), nest the joined relation, then run the
  * loads the way the docs show it.
  */
@@ -196,12 +196,13 @@ async function execute(
     db: Database.Database,
     root: 'users' | 'items',
     query: IQuery,
-    keyResolvers: SqlKeyResolver[],
+    keyResolvers: KeyResolverMap<SqlKeyResolver>,
 ) : Promise<ObjectLiteral[]> {
     const adapter = new Adapter({
         ...sqlite,
         rootAlias: root,
         keyResolvers,
+        ...createCustomKeyResolverSchema(root),
     });
     const fragments = adapter.execute(query);
     const aliasOf = (path: string) => (path ? buildRelationAlias(path) : root);
@@ -275,8 +276,8 @@ function readEmail(value: unknown, caseFold: boolean) : string | undefined {
 }
 
 const docsContact : SqlKeyResolver = {
-    has: (key: ScopedKey) => key.scope === '' && key.name === 'contact',
-    filter: (key: ScopedKey, plan: ConditionPlan, { filters }: SqlKeyContext) : SqlKeyFragment => {
+    has: (key: SchemaKey) => key.name === 'contact',
+    filter: (key: SchemaKey, plan: ConditionPlan, { filters }: SqlKeyContext) : SqlKeyFragment => {
         // eq and ne with null arrive as a `null-check` plan: a computed
         // contact is never null
         if (plan.kind === 'null-check') {
@@ -308,13 +309,13 @@ const docsContact : SqlKeyResolver = {
         // `email` is never null, so not() is the exact complement
         return [plan.negated ? `not (${sql})` : sql, emails];
     },
-    // read when the fieldset names it, or reads the root without a
+    // read when the fieldset names it, or reads the records without a
     // fieldset, unless it excludes it
     planLoads: (request: KeyLoadRequest) : SqlKeyLoad[] => {
         const excluded = request.keys.some((key) => key.excluded);
-        const read = request.keys.length > 0 || request.scopes.includes('');
+        const read = request.keys.length > 0 || request.whole;
 
-        return read && !excluded ? [{ scope: '', requires: ['email'] }] : [];
+        return read && !excluded ? [{ requires: ['email'] }] : [];
     },
     mount: (entities: ObjectLiteral[]) => {
         for (const entity of entities) {
@@ -332,7 +333,7 @@ describe('custom key resolvers (sql)', () => {
 
     it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
-        const keyResolvers = createKeyResolvers(customKeyResolverPaths[item.root], service);
+        const keyResolvers = createKeyResolvers(service);
         const run = () => execute(db, item.root, buildCustomKeyResolverQuery(item.input), keyResolvers);
 
         if (!Array.isArray(item.expected)) {
@@ -350,14 +351,12 @@ describe('custom key resolvers (sql)', () => {
         'is refused with key-load:primary-key (asserted below)';
 
     describeMatrix(async (shape, kind, resolver) => {
-        const paths = customKeyResolverPaths[shape.root];
         const keyResolver = resolver || keyTableResolver({
             ...matrixSettings,
             table: 'user_settings',
             foreignKey: 'user_id',
-            paths,
         });
-        const records = await execute(db, shape.root, buildCustomKeyResolverQuery(shape.input(kind)), [keyResolver]);
+        const records = await execute(db, shape.root, buildCustomKeyResolverQuery(shape.input(kind)), { user: [keyResolver] });
 
         return projectCustomKeyRecords(records, shape.root);
     }, [
@@ -391,12 +390,14 @@ describe('custom key resolvers (sql)', () => {
         const users = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: createKeyResolvers([''], createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            ...createCustomKeyResolverSchema('users'),
         });
         const items = new Adapter({
             ...sqlite,
             rootAlias: 'items',
-            keyResolvers: createKeyResolvers(['user'], createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            ...createCustomKeyResolverSchema('items'),
         });
 
         expect(() => users.execute(defineQuery({ fields: ['revision'] }))).toThrow(primaryKey);
@@ -408,7 +409,7 @@ describe('custom key resolvers (sql)', () => {
     });
 
     it('renders every operator the computed key of the docs accepts, refusing the others', async () => {
-        const ids = async (filters: ICondition) => (await execute(db, 'users', defineQuery({ fields: ['id'], filters }), [docsContact]))
+        const ids = async (filters: ICondition) => (await execute(db, 'users', defineQuery({ fields: ['id'], filters }), { user: [docsContact] }))
             .map((record) => record.id);
 
         expect(await ids(eq('contact', 'mailto:2@example.com'))).toEqual([2]);
@@ -426,7 +427,7 @@ describe('custom key resolvers (sql)', () => {
         await expect(ids(startsWith('contact', 'mailto:')))
             .rejects.toMatchObject({ code: ErrorCode.OPERATOR_UNSUPPORTED });
 
-        const output = await execute(db, 'users', defineQuery({ fields: ['id', 'contact'], filters: eq('id', 1) }), [docsContact]);
+        const output = await execute(db, 'users', defineQuery({ fields: ['id', 'contact'], filters: eq('id', 1) }), { user: [docsContact] });
 
         expect(output).toEqual([{ id: 1, contact: 'mailto:1@example.com' }]);
     });
@@ -435,7 +436,8 @@ describe('custom key resolvers (sql)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: createKeyResolvers([''], createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            ...createCustomKeyResolverSchema('users'),
         });
 
         expect(adapter.execute(defineQuery({ fields: ['realm_id', 'temperature', 'display'] })).columns)
@@ -446,7 +448,8 @@ describe('custom key resolvers (sql)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: createKeyResolvers([''], createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            ...createCustomKeyResolverSchema('users'),
         });
         const [load] = adapter.execute(defineQuery({ fields: ['id', 'contact'] })).loads!;
         const records : ObjectLiteral[] = [{ id: 1, email: 'a@x' }];
@@ -464,7 +467,8 @@ describe('custom key resolvers (sql)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: createKeyResolvers([''], service),
+            keyResolvers: createKeyResolvers(service),
+            ...createCustomKeyResolverSchema('users'),
         });
         const [load] = adapter.execute(defineQuery({ fields: ['email', 'temperature'] })).loads!;
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: null }];
@@ -479,9 +483,8 @@ describe('custom key resolvers (sql)', () => {
 
     it('merges the rows a synchronous fetch answers synchronously', () => {
         const resolver : SqlKeyResolver = {
-            has: (key) => key.scope === '' && key.name === 'code',
+            has: (key) => key.name === 'code',
             planLoads: (request) => (request.keys.length > 0 ? [{
-                scope: '',
                 reference: 'id',
                 fetch: (ids: unknown[]) => ids.map((id) => ({ user_id: id, code: `c${String(id)}` })),
             }] : []),
@@ -494,7 +497,8 @@ describe('custom key resolvers (sql)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: [resolver],
+            keyResolvers: { user: [resolver] },
+            schema: 'user',
         });
         const [load] = adapter.execute(defineQuery({ fields: ['email', 'code'] })).loads!;
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
@@ -505,9 +509,8 @@ describe('custom key resolvers (sql)', () => {
 
     it('drops the appended keys when a fetch throws synchronously', async () => {
         const resolver : SqlKeyResolver = {
-            has: (key) => key.scope === '' && key.name === 'code',
+            has: (key) => key.name === 'code',
             planLoads: (request) => (request.keys.length > 0 ? [{
-                scope: '',
                 reference: 'id',
                 fetch: () : ObjectLiteral[] => {
                     throw new Error('remote down');
@@ -518,7 +521,8 @@ describe('custom key resolvers (sql)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: [resolver],
+            keyResolvers: { user: [resolver] },
+            schema: 'user',
         });
         const [load] = adapter.execute(defineQuery({ fields: ['email', 'code'] })).loads!;
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
@@ -533,7 +537,8 @@ describe('custom key resolvers (sql)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: createKeyResolvers([''], createWeatherService()),
+            keyResolvers: createKeyResolvers(createWeatherService()),
+            ...createCustomKeyResolverSchema('users'),
         });
         const { loads } = adapter.execute(defineQuery({ fields: ['email', 'temperature', 'weather.humidity'] }));
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
@@ -556,27 +561,26 @@ describe('custom key resolvers (sql)', () => {
     // column of the records spells.
     it.each<[string, string, SqlKeyLoad]>([
         ['key-load:reference', 'realm.id', {
-            scope: '',
             reference: 'realm.id',
             fetch: () => [],
         }],
-        ['key-load:requires', 'realm.name', { scope: '', requires: ['realm.name'] }],
+        ['key-load:requires', 'realm.name', { requires: ['realm.name'] }],
         ['key-load:reference', 'a\\.b', {
-            scope: '',
             reference: 'a\\.b',
             fetch: () => [],
         }],
-        ['key-load:requires', 'a\\.b', { scope: '', requires: ['a\\.b'] }],
+        ['key-load:requires', 'a\\.b', { requires: ['a\\.b'] }],
     ])('refuses a load reading no plain column of its records when it is planned (%s, %s)', (feature, _key, load) => {
         const resolver : SqlKeyResolver = {
-            has: (key) => key.scope === '' && key.name === 'label',
+            has: (key) => key.name === 'label',
             planLoads: () => [load],
             mount: () => undefined,
         };
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: [resolver],
+            keyResolvers: { user: [resolver] },
+            schema: 'user',
         });
 
         expect(() => adapter.execute(defineQuery({ fields: ['id', 'label'] })))
@@ -588,7 +592,8 @@ describe('custom key resolvers (sql)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'items',
-            keyResolvers: createKeyResolvers(['user'], service),
+            keyResolvers: createKeyResolvers(service),
+            ...createCustomKeyResolverSchema('items'),
         });
         const { loads } = adapter.execute(defineQuery({ fields: ['id', 'user.temperature', 'user.contact'] }));
         // one user nested under two items, as an identity map hydrates it.
@@ -624,7 +629,8 @@ describe('custom key resolvers (sql)', () => {
         const adapter = new Adapter({
             ...sqlite,
             rootAlias: 'users',
-            keyResolvers: createKeyResolvers([''], failing),
+            keyResolvers: createKeyResolvers(failing),
+            ...createCustomKeyResolverSchema('users'),
         });
         const [load] = adapter.execute(defineQuery({ fields: ['email', 'temperature'] })).loads!;
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
@@ -632,5 +638,77 @@ describe('custom key resolvers (sql)', () => {
         await expect(load!.merge(records, load!.fetch!(load!.referenceIds(records)))).rejects.toThrow('remote down');
 
         expect(records).toEqual([{ email: '1@example.com' }]);
+    });
+    it('binds every read to the schema of its query and its own resolvers', () => {
+        const service = createWeatherService();
+        const temperature = createRemoteKeys(temperatureKeys, service);
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'items',
+            keyResolvers: { user: [temperature] },
+            ...createCustomKeyResolverSchema('items'),
+        });
+        const query = defineQuery({ fields: ['id', 'user.temperature', 'user.contact'] });
+
+        // the resolvers of a read serve that read only.
+        expect(adapter.execute(query, { keyResolvers: { user: [new ComputedKeys(contactKeys)] } }).loads!.map((load) => load.names))
+            .toEqual([['temperature'], ['contact']]);
+        expect(adapter.execute(query).loads!.map((load) => load.names)).toEqual([['temperature']]);
+
+        // a read with resolvers but no schema information is refused as a
+        // whole, whatever it names: a server configuration fault.
+        expect(() => new Adapter({
+            ...sqlite,
+            rootAlias: 'items',
+            keyResolvers: { user: [temperature] },
+        }).execute(defineQuery({ fields: ['id'] })))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
+        // an empty map registers no resolver.
+        expect(new Adapter({
+            ...sqlite,
+            rootAlias: 'items',
+            keyResolvers: {},
+        }).execute(query).loads).toBeUndefined();
+    });
+
+    it('continues a read with clear: false, the keys the earlier read claimed staying claimed', () => {
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            ...createCustomKeyResolverSchema('users'),
+        });
+
+        adapter.execute(defineQuery({ fields: ['id', 'contact'] }), { keyResolvers: { user: [new ComputedKeys(contactKeys)] } });
+
+        const output = adapter.execute(defineQuery({ fields: ['email'] }), { clear: false });
+
+        expect(output.loads!.map((load) => load.names)).toEqual([['contact']]);
+    });
+
+    it('continues a parsed read with its schema, never the adapter\'s, and refuses one across roots', () => {
+        const { registry } = createCustomKeyResolverSchema('items');
+        const parser = new SimpleParser(registry);
+        const adapter = new Adapter({
+            ...sqlite,
+            rootAlias: 'users',
+            schema: 'item',
+            registry,
+        });
+        const keyResolvers = { user: [new ComputedKeys(contactKeys)] };
+
+        adapter.execute(parser.parse({ fields: ['id', 'contact'] }, { schema: 'user' }), { keyResolvers });
+
+        expect(adapter.execute(defineQuery({ fields: ['email'] }), { clear: false }).loads!.map((load) => load.names))
+            .toEqual([['contact']]);
+
+        // a read without resolvers is continued alike.
+        adapter.execute(parser.parse({ fields: ['id'] }, { schema: 'user' }));
+
+        expect(adapter.execute(defineQuery({ fields: ['contact'] }), { clear: false, keyResolvers }).loads!.map((load) => load.names))
+            .toEqual([['contact']]);
+
+        // a server fault, not the request's: no issue trace.
+        expect(() => adapter.execute(parser.parse({ fields: ['id'] }, { schema: 'item' }), { clear: false }))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:continuation', issues: [] }));
     });
 });

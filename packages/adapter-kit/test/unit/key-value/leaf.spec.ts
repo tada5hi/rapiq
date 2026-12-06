@@ -43,21 +43,21 @@ const show = (leaf: KeyValueLeaf) => renderKeyValueLeaf<string>(leaf, {
 
 describe('src/key-value/leaf', () => {
     it('plans equality, its negation and the null checks as existence checks', () => {
-        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(eq('locale', 'de'))))).toEqual('E(de~)');
-        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(not(eq('locale', 'de')))))).toEqual('!E(de~)');
-        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(eq('locale', null))))).toEqual('!E(*)');
-        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(not(eq('locale', null)))))).toEqual('E(*)');
+        expect(show(planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(eq('locale', 'de'))))).toEqual('E(de~)');
+        expect(show(planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(not(eq('locale', 'de')))))).toEqual('!E(de~)');
+        expect(show(planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(eq('locale', null))))).toEqual('!E(*)');
+        expect(show(planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(not(eq('locale', null)))))).toEqual('E(*)');
     });
 
     it('joins the presence check of a set naming null', () => {
-        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(inArray('locale', ['de', null])))))
+        expect(show(planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(inArray('locale', ['de', null])))))
             .toEqual('(E(de~) | !E(*))');
-        expect(show(planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(not(inArray('locale', ['de', null]))))))
+        expect(show(planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(not(inArray('locale', ['de', null]))))))
             .toEqual('(!E(de~) & E(*))');
     });
 
     it('folds only an operand that was a string, in its stored form', () => {
-        const leaf = planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(inArray('locale', ['de', 30, true])));
+        const leaf = planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(inArray('locale', ['de', 30, true])));
 
         expect(leaf.operands).toEqual([
             { value: 'de', fold: true },
@@ -67,7 +67,7 @@ describe('src/key-value/leaf', () => {
     });
 
     it('reads the stored name of a key below a prefix, dots kept', () => {
-        expect(planKeyValueLeaf(attributes, { scope: '', name: 'attributes.app.theme' }, plan(eq('attributes.app.theme', 'x'))).stored)
+        expect(planKeyValueLeaf(attributes, { schema: 'user', name: 'attributes.app.theme' }, plan(eq('attributes.app.theme', 'x'))).stored)
             .toEqual('app.theme');
     });
 
@@ -85,10 +85,10 @@ describe('src/key-value/leaf', () => {
             expect((error as { code?: string }).code).toEqual(code);
         };
 
-        refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(gt('locale', 'a'))), ErrorCode.OPERATOR_UNSUPPORTED);
-        refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(startsWith('locale', 'a'))), ErrorCode.OPERATOR_UNSUPPORTED);
-        expectFeature(() => planKeyValueLeaf(attributes, { scope: '', name: 'attributes' }, plan(eq('attributes', 'a'))), 'filters:key-resolver-prefix');
-        refuse(() => planKeyValueLeaf(settings, { scope: '', name: 'locale' }, plan(eq('locale', new Date()))), ErrorCode.KEY_VALUE_INVALID);
+        refuse(() => planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(gt('locale', 'a'))), ErrorCode.OPERATOR_UNSUPPORTED);
+        refuse(() => planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(startsWith('locale', 'a'))), ErrorCode.OPERATOR_UNSUPPORTED);
+        expectFeature(() => planKeyValueLeaf(attributes, { schema: 'user', name: 'attributes' }, plan(eq('attributes', 'a'))), 'filters:key-resolver-prefix');
+        refuse(() => planKeyValueLeaf(settings, { schema: 'user', name: 'locale' }, plan(eq('locale', new Date()))), ErrorCode.KEY_VALUE_INVALID);
     });
 });
 

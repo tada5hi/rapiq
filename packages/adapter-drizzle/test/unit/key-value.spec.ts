@@ -37,12 +37,11 @@ import {
     defineMetadata,
     keyRelationResolver,
 } from '../../src';
-import { keyValueDatamodel } from '../data/key-value';
+import { defineDatamodelSchemas, keyValueDatamodel } from '../data/key-value';
 
 const encode = (operand: unknown) => (typeof operand === 'string' ? { value: operand } : undefined);
 
 const settings : KeyRelationResolverOptions = {
-    owner: 'users',
     relation: 'settings',
     condition: eq('kind', 'setting'),
     keys: ['locale', 'theme'],
@@ -50,7 +49,6 @@ const settings : KeyRelationResolverOptions = {
 };
 
 const attributes : KeyRelationResolverOptions = {
-    owner: 'users',
     relation: 'attributeRows',
     prefix: 'attributes',
     encode,
@@ -62,11 +60,23 @@ const resolvers = (...items: KeyRelationResolverOptions[]) => (items.length > 0 
 // the side table's row filter for `settings`.
 const kind = { kind: { eq: 'setting' } };
 
+/**
+ * The schemas of the tables, the relations mapped to the schemas of
+ * their targets.
+ */
+const registry = defineDatamodelSchemas(keyValueDatamodel);
+
+/**
+ * An adapter of `table` serving `keyResolvers` on every user a query
+ * reaches.
+ */
 function createAdapter(table: string, keyResolvers = resolvers()) {
     return new DrizzleAdapter({
         provider: 'pg',
         metadata: defineMetadata(keyValueDatamodel, table),
-        keyResolvers,
+        keyResolvers: { users: keyResolvers },
+        schema: table,
+        registry,
     });
 }
 
@@ -150,7 +160,8 @@ describe('src/key-value (keyRelationResolver)', () => {
             const adapter = new DrizzleAdapter({
                 provider: 'pg',
                 metadata: defineMetadata(keyValueDatamodel, 'users'),
-                keyResolvers: resolvers(),
+                keyResolvers: { users: resolvers() },
+                schema: 'users',
                 caseSensitive: ['locale'],
             });
 
@@ -164,7 +175,8 @@ describe('src/key-value (keyRelationResolver)', () => {
             const adapter = new DrizzleAdapter({
                 provider: 'sqlite',
                 metadata: defineMetadata(keyValueDatamodel, 'users'),
-                keyResolvers: resolvers(),
+                keyResolvers: { users: resolvers() },
+                schema: 'users',
             });
 
             expect(adapter.execute(buildQuery({ fields: ['id'], filters: eq('locale', 'de') })).config.where)
@@ -204,7 +216,8 @@ describe('src/key-value (keyRelationResolver)', () => {
                         columns: { ...settingRows.columns, value: { dataType: 'date', nullable: true } },
                     },
                 }, 'users'),
-                keyResolvers: resolvers(),
+                keyResolvers: { users: resolvers() },
+                schema: 'users',
             });
 
             expectCode(() => adapter.execute(buildQuery({ fields: ['id'], filters: eq('locale', 'not a date') })), ErrorCode.KEY_VALUE_INVALID);
@@ -323,7 +336,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(createAdapter('users').execute(buildQuery({ fields: ['id'] })).config).toEqual({ columns: { id: true } });
         });
 
-        it('should load the same owner at two paths', () => {
+        it('should load the keys of one schema at two paths', () => {
             const { config } = createAdapter('users').execute(buildQuery({
                 relations: ['realm', 'realm.users'],
                 fields: ['id', 'locale', 'realm.users.theme'],
@@ -360,7 +373,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(records).toEqual([{ id: 1, attributes: { DEPARTMENT: 'ops' } }]);
         });
 
-        it('should project the operands of a field condition on a key from the record of its scope', () => {
+        it('should project the operands of a field condition on a key from the record it belongs to', () => {
             const root = createAdapter('users').execute(buildQuery({ fields: ['id', new Field('attributes.app.theme', undefined, eq('email', 'x'))] }));
 
             expect(root.config).toEqual({
@@ -431,7 +444,7 @@ describe('src/key-value (keyRelationResolver)', () => {
     });
 
     describe('hydrate', () => {
-        it('should mount onto each scope entity and drop the relation of rows', () => {
+        it('should mount onto each entity of its path and drop the relation of rows', () => {
             const { hydrate } = createAdapter('realms').execute(buildQuery({ relations: ['users'] }));
 
             const records : ObjectLiteral[] = [
@@ -588,8 +601,22 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(records[0]!.settings).toHaveLength(2);
         });
 
-        it('should refuse a served name the owner table stores itself', () => {
-            expectFeature(() => createAdapter('items', resolvers({ ...settings, keys: ['email'] })), 'key-value:overlap');
+        it('should refuse a served name the table of its records stores itself when it is read', () => {
+            const adapter = createAdapter('items', resolvers({ ...settings, keys: ['email'] }));
+
+            expectFeature(() => adapter.execute(buildQuery({ fields: ['id', 'user.email'] })), 'key-resolver:overlap');
+        });
+
+        it('should refuse a served name the table stores itself when its records are read whole', () => {
+            const adapter = createAdapter('users', resolvers({ ...settings, keys: ['email', 'theme'] }));
+
+            // the load would overwrite every email with the rows of `email`.
+            expectFeature(() => adapter.execute(buildQuery({})), 'key-resolver:overlap');
+            expectFeature(() => createAdapter('items', resolvers({ ...settings, keys: ['email'] }))
+                .execute(buildQuery({ relations: ['user'] })), 'key-resolver:overlap');
+        });
+
+        it('should refuse two resolvers of one schema serving one name', () => {
             expectFeature(() => createAdapter('items', resolvers(
                 settings,
                 {
@@ -600,11 +627,11 @@ describe('src/key-value (keyRelationResolver)', () => {
             )), 'key-value:overlap');
         });
 
-        it('should refuse two resolvers of one table reading one relation', () => {
+        it('should refuse two resolvers of one schema reading one relation', () => {
             expectFeature(() => createAdapter('items', resolvers(settings, { ...settings, keys: ['other'] })), 'key-value:relation-shared');
         });
 
-        it('should require a metadata naming the table of a scope and its fields', () => {
+        it('should require a metadata naming the table of a relation path and its fields', () => {
             const base = defineMetadata(keyValueDatamodel, 'users');
             const metadata : IMetadata = {
                 isRelation: (path) => base.isRelation(path),
@@ -616,12 +643,12 @@ describe('src/key-value (keyRelationResolver)', () => {
             expectFeature(() => new DrizzleAdapter({
                 provider: 'pg',
                 metadata,
-                keyResolvers: resolvers(settings),
+                keyResolvers: { users: resolvers(settings) },
             }), 'key-resolver:metadata');
             expectFeature(() => new DrizzleAdapter({
                 provider: 'pg',
                 metadata: { ...metadata, getTable: (path) => base.getTable(path) },
-                keyResolvers: resolvers(settings),
+                keyResolvers: { users: resolvers(settings) },
             }), 'key-resolver:metadata');
 
             // without key resolvers, neither is needed.
@@ -637,10 +664,10 @@ describe('src/key-value (keyRelationResolver)', () => {
                 filters: { allowed: ['locale', 'attributes.*'] },
             });
 
-            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: resolvers() })).not.toThrow();
+            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: { user: resolvers() } })).not.toThrow();
 
             // a resolver of another table serves nothing here.
-            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: resolvers({ ...attributes, owner: 'items' }) })).toThrow();
+            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: { items: resolvers(attributes) } })).toThrow();
         });
 
         it('should accept a served prefix as a whole-prefix read of the fields, never as a filter or a sort key', () => {
@@ -653,8 +680,8 @@ describe('src/key-value (keyRelationResolver)', () => {
                 fields: { allowed: ['id', 'attributes', 'attributes.*'] },
             });
 
-            expect(() => assertSchemaMatchesTable(defaults, keyValueDatamodel, 'users', { keyResolvers: resolvers() })).not.toThrow();
-            expect(() => assertSchemaMatchesTable(allowed, keyValueDatamodel, 'users', { keyResolvers: resolvers() })).not.toThrow();
+            expect(() => assertSchemaMatchesTable(defaults, keyValueDatamodel, 'users', { keyResolvers: { user: resolvers() } })).not.toThrow();
+            expect(() => assertSchemaMatchesTable(allowed, keyValueDatamodel, 'users', { keyResolvers: { user: resolvers() } })).not.toThrow();
 
             const keyed = defineSchema<any>({
                 name: 'user',
@@ -664,7 +691,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             });
 
             try {
-                assertSchemaMatchesTable(keyed, keyValueDatamodel, 'users', { keyResolvers: resolvers() });
+                assertSchemaMatchesTable(keyed, keyValueDatamodel, 'users', { keyResolvers: { user: resolvers() } });
                 expect.unreachable();
             } catch (error: any) {
                 expect(error.keys).toEqual(['attributes']);
@@ -679,7 +706,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             });
 
             try {
-                assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: resolvers() });
+                assertSchemaMatchesTable(schema, keyValueDatamodel, 'users', { keyResolvers: { user: resolvers() } });
                 expect.unreachable();
             } catch (error: any) {
                 expect(error.keys).toEqual(['secrets.*', 'locale']);

@@ -82,14 +82,10 @@ export type KeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = {
 };
 
 /**
- * Which stored names a source loads for the records of one scope.
+ * Which stored names a source loads for the records at one relation
+ * path.
  */
 export type KeyValueSelection = {
-    /**
-     * The relation path whose records the values mount onto (`''` for
-     * the root).
-     */
-    scope: string,
     /**
      * The stored names to load, the only names a load may narrow by
      * (`in (<names>)`, a superset of the exact names under any
@@ -109,18 +105,10 @@ export type KeyValueSelection = {
 
 /**
  * A load of a key-value resolver: correlated on the reference of its
- * scope, it reads the rows of one selection.
+ * records, it reads the rows of one selection.
  */
 export type KeyValueLoad = KeyLoad & {
     selection: KeyValueSelection,
-};
-
-/**
- * A key-value source with the owners whose records its rows hang off.
- */
-export type KeyValueOwnedMount = {
-    mount: KeyValueMount,
-    owners: unknown[],
 };
 
 /**

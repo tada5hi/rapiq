@@ -10,16 +10,19 @@ import {
     KeyResolverRegistry,
     ReferenceIndex,
     assertKeyLoad,
-    collectScopeRecords,
+    collectPathRecords,
 } from '@rapiq/adapter-kit';
 import type {
     ICondition,
     IField,
+    IQuery,
     IRelation,
     KeyClaim,
+    KeyResolverMap,
     MaybeAsync,
     ObjectLiteral,
-    ScopedKey,
+    PathKey,
+    SchemaRegistry,
 } from '@rapiq/core';
 import {
     AdapterError,
@@ -41,10 +44,12 @@ import type {
 type MemoryKeyLoadItem = KeyLoadPlanItem<MemoryKeyLoad, MemoryKeyResolver>;
 
 /**
- * The key resolvers of a compiled query or filter. Memory knows no
- * relations ahead: every dotted head of a key may be a relation path, so
- * a key reads in the scopes its resolvers serve. Undefined without
- * resolvers.
+ * The key resolvers of a compiled query or filter (`resolvers`, by the
+ * schema whose records they serve), bound to the schema of `query`'s
+ * records, else to the `schema` and `registry` options
+ * (`KeyResolverRegistry.forRead`). Memory knows no relations ahead: every
+ * dotted head of a key may be a relation path, so a key reads at the
+ * path whose schema's resolvers claim it. Undefined without resolvers.
  *
  * `evaluate(fn)` runs one evaluation (an `apply()` of a page of
  * records): what a resolver memoizes through its context (`memo`, an
@@ -55,34 +60,40 @@ type MemoryKeyLoadItem = KeyLoadPlanItem<MemoryKeyLoad, MemoryKeyResolver>;
  * @internal
  */
 export function createKeyResolverRegistry(
-    resolvers: readonly MemoryKeyResolver[] | undefined,
+    input: {
+        query?: IQuery,
+        resolvers?: KeyResolverMap<MemoryKeyResolver>,
+        schema?: string,
+        registry?: SchemaRegistry,
+    },
     compile: (condition: ICondition) => Predicate,
 ) : MemoryKeyRegistry | undefined {
-    if (!resolvers || resolvers.length === 0) {
-        return undefined;
-    }
-
     let session : Map<object, unknown> | undefined;
 
-    const context : MemoryKeyContext = {
-        compile,
-        memo: <T>(token: object, build: () => T) : T => {
-            if (!session) {
-                return build();
-            }
+    const memo = <T>(token: object, build: () => T) : T => {
+        if (!session) {
+            return build();
+        }
 
-            if (!session.has(token)) {
-                session.set(token, build());
-            }
+        if (!session.has(token)) {
+            session.set(token, build());
+        }
 
-            return session.get(token) as T;
-        },
+        return session.get(token) as T;
     };
 
-    const keyResolverRegistry = new KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>(resolvers, {
-        context: () => context,
+    const keyResolverRegistry = new KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>({}, {
+        context: (path) => ({
+            compile,
+            memo,
+            path,
+        }),
         isRelationPath: () => true,
-    });
+    }).forRead(input);
+
+    if (!keyResolverRegistry) {
+        return undefined;
+    }
 
     return Object.assign(keyResolverRegistry, {
         evaluate: <R>(fn: () => R) : R => {
@@ -102,18 +113,18 @@ export function createKeyResolverRegistry(
 }
 
 /**
- * The scoped key a resolver claims `name` as, undefined for a property
- * path.
+ * The relation path and the name relative to its records `name` reads
+ * as when a resolver claims it, undefined for a property path.
  *
  * @internal
  */
 export function claimKey(
     keyResolverRegistry: MemoryKeyRegistry,
     name: string,
-) : ScopedKey | undefined {
+) : PathKey | undefined {
     const resolved = keyResolverRegistry.resolve(name);
 
-    return resolved.resolver ? resolved.key : undefined;
+    return resolved.resolver ? { path: resolved.path, name: resolved.name } : undefined;
 }
 
 /**
@@ -121,18 +132,19 @@ export function claimKey(
  * picked property is read from (split at the dots only, as the
  * projection splits a pick).
  */
-function pickScope(name: string) : string {
+function pickPath(name: string) : string {
     return name.split('.').slice(0, -1).join('.');
 }
 
 /**
- * Ask each key resolver for the loads of a record read, by the rules
- * every adapter shares:
+ * Ask the key resolvers for the loads of a record read, at every
+ * relation path the schema they serve appears at, by the rules every
+ * adapter shares:
  *
  * - The root is read without a fieldset unless the fieldset includes a
  *   field; an included relation unless the fieldset includes a field
  *   read from its records (a property of it or a claimed key of it). A
- *   resolver loads every name it serves as a closed set in a scope read
+ *   resolver loads every name it serves as a closed set at a path read
  *   without a fieldset.
  * - A claimed key of a relation (`user.locale`) loads for that relation
  *   even without an include; a relation only filtered by loads nothing.
@@ -152,29 +164,30 @@ export function planKeyLoads(
 
     for (const field of fields) {
         const exclude = field.operator === FieldOperator.EXCLUDE;
-        const { key, resolver } = keyResolverRegistry.resolve(field.name);
+        const resolved = keyResolverRegistry.resolve(field.name);
 
-        if (resolver) {
+        if (resolved.key) {
             keyClaims.push({
-                resolver,
+                resolver: resolved.resolver,
                 key: {
-                    ...key,
+                    ...resolved.key,
                     ...(exclude ? { excluded: true } : {}),
                     ...(field.nameSuffixCondition ? { nameSuffixCondition: field.nameSuffixCondition } : {}),
                 },
+                path: resolved.path,
             });
         }
 
         if (!exclude) {
             narrowed.add('');
-            narrowed.add(resolver ? key.scope : pickScope(field.name));
+            narrowed.add(resolved.key ? resolved.path : pickPath(field.name));
         }
     }
 
-    const scopes : string[] = narrowed.has('') ? [] : [''];
-    const addScope = (path: string) => {
-        if (!narrowed.has(path) && !scopes.includes(path)) {
-            scopes.push(path);
+    const whole : string[] = narrowed.has('') ? [] : [''];
+    const addPath = (path: string) => {
+        if (!narrowed.has(path) && !whole.includes(path)) {
+            whole.push(path);
         }
     };
 
@@ -184,26 +197,14 @@ export function planKeyLoads(
         // the projection keeps every relation on the way to an included
         // one whole, unless the fieldset narrows it.
         for (let i = 1; i <= segments.length; i++) {
-            addScope(segments.slice(0, i).join('.'));
+            addPath(segments.slice(0, i).join('.'));
         }
     }
 
-    const items : MemoryKeyLoadItem[] = [];
-
-    for (const resolver of keyResolverRegistry.resolvers) {
-        const keys = keyClaims
-            .filter((keyClaim) => keyClaim.resolver === resolver)
-            .map((keyClaim) => keyClaim.key);
-
-        for (const load of resolver.planLoads({ keys, scopes }, keyResolverRegistry.context())) {
-            // the records keep every property: any path is one of them.
-            assertKeyLoad(load, typeof load.fetch === 'function', () => true);
-
-            items.push({ resolver, load });
-        }
-    }
-
-    return items;
+    return keyResolverRegistry.planLoads<MemoryKeyLoad>(keyClaims, whole, (load, path) => {
+        // the records keep every property: any path is one of them.
+        assertKeyLoad(load, typeof load.fetch === 'function', path, () => true);
+    });
 }
 
 type CloneNode = Map<string, CloneNode>;
@@ -243,11 +244,11 @@ function refuseAsync(pending: PromiseLike<unknown>) : never {
 
 /**
  * Compile the loads of a record read into a step mounting them onto a
- * page of records: copies of the records (along every scope a load
- * mounts onto, so the input is never mutated, and a record two scopes
+ * page of records: copies of the records (along every path a load
+ * mounts onto, so the input is never mutated, and a record two paths
  * reach is copied for each) with the loaded keys mounted, one load after
  * the other in plan order, each fetching the rows of the references its
- * scope carries once the earlier loads mounted (a load without `fetch`,
+ * records carry once the earlier loads mounted (a load without `fetch`,
  * or without references, mounts with no rows). Undefined when the read
  * loads nothing.
  *
@@ -260,10 +261,10 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
 
     const root : CloneNode = new Map();
 
-    for (const { load } of items) {
+    for (const { path } of items) {
         let node = root;
 
-        for (const segment of load.scope.length > 0 ? toIssuePath(load.scope) : []) {
+        for (const segment of path.length > 0 ? toIssuePath(path) : []) {
             let child = node.get(segment);
 
             if (!child) {
@@ -275,9 +276,9 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
         }
     }
 
-    // the records of the load's scope, and the rows of their references.
-    const prepare = (output: ObjectLiteral[], { load }: MemoryKeyLoadItem) => {
-        const entities = collectScopeRecords(output, load.scope);
+    // the records at the load's path, and the rows of their references.
+    const prepare = (output: ObjectLiteral[], { load, path }: MemoryKeyLoadItem) => {
+        const entities = collectPathRecords(output, path);
         // a reference column is read by its path, as every other adapter
         // reads it: an embedded primary key is a nested property, an
         // escaped dot part of one name.

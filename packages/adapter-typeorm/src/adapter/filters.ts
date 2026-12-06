@@ -502,9 +502,9 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * The key resolvers of this adapter render with its query builder:
      * the bound one, or the builder of a correlated `EXISTS`.
      */
-    override keyContext() : TypeormKeyContext {
+    override keyContext(path = '') : TypeormKeyContext {
         return {
-            ...super.keyContext(),
+            ...super.keyContext(path),
             queryBuilder: this.queryBuilder,
         };
     }

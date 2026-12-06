@@ -36,6 +36,7 @@ import {
     TicketNote,
 } from '../data/entity/member';
 import { createDataSource, createDataSourceOptions } from '../data/factory';
+import { serveKeysOf } from '../data/key-resolvers';
 
 /**
  * Records every statement, so a spec can count the side queries
@@ -59,7 +60,7 @@ class RecordingLogger implements Logger {
     log() {}
 }
 
-// owner inferred from MemberSetting.member (join column = foreignKey).
+// the settings of a member.
 const settings : TypeormKeyTableResolverOptions<MemberSetting> = {
     target: MemberSetting,
     foreignKey: 'memberId',
@@ -68,31 +69,33 @@ const settings : TypeormKeyTableResolverOptions<MemberSetting> = {
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
-// no relation: the owner is named, the parent key is not the primary one.
+// the flags of a member, by a reference that is not its primary key.
 const flags : TypeormKeyTableResolverOptions<MemberFlag> = {
     target: MemberFlag,
-    parent: Member,
-    parentKey: 'code',
+    reference: 'code',
     foreignKey: 'memberCode',
     keys: ['badge'],
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
-// no relation joined on the foreign key: the parent is declared.
+// the notes of a ticket, joined by no relation.
 const notes : TypeormKeyTableResolverOptions<TicketNote> = {
     target: TicketNote,
     foreignKey: 'ticketId',
-    parent: Ticket,
     keys: ['priority'],
     decode: (row) => row.value,
     encode: (operand) => (typeof operand === 'string' ? { value: operand } : undefined),
 };
 
 /**
- * One list for every root.
+ * The resolvers of the members and of the tickets, for every root.
  */
-const tables = [settings, flags, notes] as TypeormKeyTableResolverOptions[];
+const serveTables = (queryBuilder: SelectQueryBuilder<any>) => serveKeysOf(
+    queryBuilder,
+    [Member, [keyTableResolver(settings), keyTableResolver(flags)]],
+    [Ticket, [keyTableResolver(notes)]],
+);
 
 function buildQuery(
     relations: string[],
@@ -238,7 +241,7 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
     ) : Promise<ObjectLiteral[]> {
         const adapter = new TypeormAdapter({
             queryBuilder,
-            keyResolvers: tables.map((item) => keyTableResolver(item)),
+            ...serveTables(queryBuilder),
             ...options,
         });
         const output = adapter.execute(query);
@@ -331,7 +334,7 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         expect(one.member.locale).toEqual('de');
     });
 
-    it('should strip an appended parent key of a narrowed relation', async () => {
+    it('should strip an appended reference of a narrowed relation', async () => {
         const entities = await run(tickets(), buildQuery(['member'], ['title', 'member.badge']));
 
         expect(sideQueries()).toHaveLength(1);
@@ -353,7 +356,7 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         expect(definedKeys(byTitle(entities, 'one').member)).toEqual(['id']);
     });
 
-    it('should load the named keys of a relation hydrated key-only, stripping a parent key beyond its primary key', async () => {
+    it('should load the named keys of a relation hydrated key-only, stripping a reference beyond its primary key', async () => {
         const entities = await run(
             tickets(),
             buildQuery(['member'], ['title', 'member.badge']),
@@ -361,7 +364,7 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         );
 
         expect(sideQueries()).toHaveLength(1);
-        // `code`, the parent key of the flags, is no baseline key.
+        // `code`, the reference of the flags, is no baseline key.
         expect(definedKeys(byTitle(entities, 'one').member)).toEqual(['badge', 'id']);
         expect(byTitle(entities, 'one').member.badge).toEqual('gold');
     });
@@ -394,13 +397,13 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         expect(entities.map((entity) => entity.title)).toEqual(['two', 'three', 'four']);
     });
 
-    it('should filter on a served name with a non-primary parent key', async () => {
+    it('should filter on a served name with a non-primary reference', async () => {
         const entities = await run(tickets(), buildQuery([], [], eq('member.badge', 'gold')));
 
         expect(entities.map((entity) => entity.title)).toEqual(['one']);
     });
 
-    it('should mount the same owner at two paths, at depth three, on every element', async () => {
+    it('should mount the keys of one schema at two paths, at depth three, on every element', async () => {
         const entities = await run(tickets(), buildQuery(['member', 'member.team', 'member.team.members']));
 
         const alice = byTitle(entities, 'one').member;
@@ -419,7 +422,7 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         expect(byTitle(entities, 'three').member.team).toBeNull();
     });
 
-    it('should strip the appended parent keys at both paths', async () => {
+    it('should strip the appended references at both paths', async () => {
         const entities = await run(tickets(), buildQuery(
             ['member', 'member.team', 'member.team.members'],
             ['title', 'member.badge', 'member.team.members.badge'],
@@ -438,17 +441,17 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
             .toEqual(['gold', null].sort());
     });
 
-    it('should keep an appended root key on an entity a scope selecting it shares', async () => {
+    it('should keep an appended root key on an entity a path selecting it shares', async () => {
         // TypeORM builds one object per alias and row; a caller sharing
         // the root alice with her team's members (an identity map, say)
-        // hands hydrate() one object at two scopes. The members scope
+        // hands hydrate() one object at two paths. The members path
         // reads `id` by a pick, then as the primary key of a narrowed
         // relation.
         for (const pick of ['team.members.id', 'team.members.locale']) {
             const queryBuilder = dataSource.getRepository(Member)
                 .createQueryBuilder('member')
                 .orderBy('member.id', 'ASC');
-            const adapter = new TypeormAdapter({ queryBuilder, keyResolvers: tables.map((item) => keyTableResolver(item)) });
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveTables(queryBuilder) });
             const output = adapter.execute(buildQuery(['team', 'team.members'], ['name', 'locale', pick]));
             const entities = await queryBuilder.getMany() as ObjectLiteral[];
             const alice = entities.find((entity) => entity.name === 'alice')!;
@@ -487,7 +490,8 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
     });
 
     it('should refuse a served name inside an elemMatch interior', async () => {
-        const adapter = new TypeormAdapter({ queryBuilder: teams(), keyResolvers: tables.map((item) => keyTableResolver(item)) });
+        const queryBuilder = teams();
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveTables(queryBuilder) });
 
         expectAdapterError(
             () => adapter.execute(buildQuery([], [], elemMatch('members', eq('locale', 'de')))),
@@ -497,7 +501,8 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
 
     it('should refuse an include of a served name of a relation with an issue trace', () => {
         // a key is no relation: refused as the client error it is (400).
-        const adapter = new TypeormAdapter({ queryBuilder: tickets(), keyResolvers: tables.map((item) => keyTableResolver(item)) });
+        const queryBuilder = tickets();
+        const adapter = new TypeormAdapter({ queryBuilder, ...serveTables(queryBuilder) });
 
         // with the relation included or not: either way one refusal.
         for (const relations of [['member', 'member.locale'], ['member.locale']]) {
@@ -517,21 +522,20 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         }
     });
 
-    it('should refuse a served name the owner stores itself at construction', () => {
-        const shadow : TypeormKeyTableResolverOptions<MemberSetting> = {
-            ...settings,
-            keys: ['code'],
-        };
+    it('should refuse a served name the records store themselves when it is read', () => {
+        const shadow = keyTableResolver<MemberSetting>({ ...settings, keys: ['code'] });
 
-        for (const queryBuilder of [tickets(), teams()]) {
+        for (const [queryBuilder, key] of [[tickets(), 'member.code'], [teams(), 'members.code']] as const) {
+            const adapter = new TypeormAdapter({ queryBuilder, ...serveKeysOf(queryBuilder, [Member, [shadow]]) });
+
             expectAdapterError(
-                () => new TypeormAdapter({ queryBuilder, keyResolvers: [shadow].map((item) => keyTableResolver(item)) }),
-                'key-value:overlap',
+                () => adapter.execute(buildQuery([], [], eq(key, 'x'))),
+                'key-resolver:overlap',
             );
         }
     });
 
-    it('should ignore the tables of an owner the query never reaches', async () => {
+    it('should ignore the tables of a schema the query never reaches', async () => {
         const entities = await run(tickets(), buildQuery([]));
 
         expect(sideQueries()).toHaveLength(0);

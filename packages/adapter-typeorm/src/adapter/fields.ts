@@ -5,13 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type {
-    KeyLoadAppendedKey,
-    KeyLoadPlan,
-    KeyLoadSelectedKey,
-} from '@rapiq/adapter-kit';
+import type { KeyLoadAppendedKey, KeyLoadPlan, KeyLoadSelectedKey } from '@rapiq/adapter-kit';
 import { collectLoadKeys } from '@rapiq/adapter-kit';
-import type { ScopedKey } from '@rapiq/core';
+import type { PathKey } from '@rapiq/core';
 import { FieldOperator } from '@rapiq/core';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
@@ -38,14 +34,14 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     /**
      * Load keys (references, required columns, primary keys) execute()
      * added to the select only for the key loads,
-     * each with the scope whose entities carry it.
+     * each with the path whose entities carry it.
      *
      * @internal
      */
     protected keyAppendedKeys : KeyLoadAppendedKey[];
 
     /**
-     * The scopes selecting an appended load key on their own, those
+     * The paths selecting an appended load key on their own, those
      * hydrating it as a baseline key included.
      *
      * @internal
@@ -93,7 +89,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
     /**
      * The key loads of the last execute(), the load keys added to the
-     * select only for them and the scopes selecting such a key on their
+     * select only for them and the paths selecting such a key on their
      * own.
      *
      * @internal
@@ -214,7 +210,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             this.keepCallerSelectLoadKeys();
         } else {
             for (const item of plan.appended) {
-                if (item.scope.length > 0 && this.isBaselineKey(item.scope, item.key)) {
+                if (item.path.length > 0 && this.isBaselineKey(item.path, item.key)) {
                     this.keySelectedKeys.push(item);
 
                     continue;
@@ -236,7 +232,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      *
      * @internal
      */
-    getOperandKeys() : ScopedKey[] {
+    getOperandKeys() : PathKey[] {
         const { relations } = this;
         const operandPaths = new Set(relations.getOperandPaths());
         const paths = relations.getPaths();
@@ -277,10 +273,10 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         const within = (path: string, parent: string) => path === parent ||
             path.startsWith(`${parent}.`);
 
-        // the scopes a key resolver mounts a requested key onto
+        // the paths a key resolver mounts a requested key onto
         const claimed = this.keyClaims
             .filter(({ key }) => !key.excluded)
-            .map(({ key }) => key.scope);
+            .map((claim) => claim.path);
 
         // a relation stays when something besides an operand hydrates it
         // or a relation below it, or a key resolver mounts a key there.
@@ -289,19 +285,19 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
                 relations.hydratesByJoin(item) &&
                 !operandPaths.has(item),
         ) || columns.some((column) => !column.operand && within(column.path, path)) ||
-            claimed.some((scope) => within(scope, path));
+            claimed.some((item) => within(item, path));
 
         const stripped = paths.filter((path) => !kept(path) && (
             operandPaths.has(path) ||
             columns.some((column) => column.operand && within(column.path, path))
         ));
 
-        const output : ScopedKey[] = [];
+        const output : PathKey[] = [];
         const push = (path: string) => {
             const index = path.lastIndexOf('.');
 
             output.push({
-                scope: index === -1 ? '' : path.substring(0, index),
+                path: index === -1 ? '' : path.substring(0, index),
                 name: path.substring(index + 1),
             });
         };
@@ -378,22 +374,22 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * which the join's alias-wide selection leaves out, gets it added
      * and recorded, unless the select holds it
      * already (an `onJoin` hook selecting it, say), which keeps it. Then
-     * every scope selecting an appended key on its own is listed.
+     * every path selecting an appended key on its own is listed.
      *
      * @internal
      */
     completeKeyLoadPlan() {
-        for (const { load } of this.keyLoads) {
+        for (const { load, path } of this.keyLoads) {
             for (const key of collectLoadKeys(load)) {
-                const column = this.buildHiddenRelationLoadKey(load.scope, key);
+                const column = this.buildHiddenRelationLoadKey(path, key);
 
                 if (column) {
-                    this.selectLoadKey(load.scope, key, column);
+                    this.selectLoadKey(path, key, column);
                 }
             }
         }
 
-        this.listSelectingScopes();
+        this.listSelectingPaths();
     }
 
     /**
@@ -414,15 +410,15 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * Make sure the select holds `column`, a load key of `scope`:
+     * Make sure the select holds `column`, a load key of `path`:
      * a column the select holds is kept, recorded for stripping only
      * when an earlier execute added the very entry; a missing one is
      * added and recorded.
      *
      * @internal
      */
-    protected selectLoadKey(scope: string, key: string, column: string) {
-        const recorded = this.keyAppendedKeys.some((item) => item.scope === scope && item.key === key);
+    protected selectLoadKey(path: string, key: string, column: string) {
+        const recorded = this.keyAppendedKeys.some((item) => item.path === path && item.key === key);
 
         if (recorded) {
             return;
@@ -433,7 +429,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
         if (entry) {
             if (this.keyAddedSelects.get(column) === entry) {
-                this.keyAppendedKeys.push({ scope, key });
+                this.keyAppendedKeys.push({ path, key });
             }
 
             return;
@@ -444,7 +440,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         const { selects } = this.queryBuilder.expressionMap;
 
         this.keyAddedSelects.set(column, selects[selects.length - 1]!);
-        this.keyAppendedKeys.push({ scope, key });
+        this.keyAppendedKeys.push({ path, key });
     }
 
     /**
@@ -457,18 +453,18 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * The primary columns of the entity the relation path `scope`
-     * reaches, the root's for `''`: a scope the fieldset narrows to
+     * The primary columns of the entity the relation path `path`
+     * reaches, the root's for `''`: a path the fieldset narrows to
      * claimed keys whose loads select no column of it selects them.
      */
-    protected override primaryKeyOf(scope: string) : string[] {
+    protected override primaryKeyOf(path: string) : string[] {
         const { mainAlias } = this.queryBuilder.expressionMap;
         const metadata = mainAlias && mainAlias.hasMetadata ?
-            findRelationPathMetadata(mainAlias.metadata, scope) :
+            findRelationPathMetadata(mainAlias.metadata, path) :
             undefined;
 
         if (!metadata || metadata.primaryColumns.length === 0) {
-            return super.primaryKeyOf(scope);
+            return super.primaryKeyOf(path);
         }
 
         return metadata.primaryColumns.map((column) => column.propertyPath);
@@ -476,14 +472,14 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
     /**
      * A load may reference or require a column of an embedded of the
-     * entity at `scope` (`identity.id`): the select names it by its
+     * entity at `path` (`identity.id`): the select names it by its
      * property path and the strip removes it, with the embedded it
-     * empties. A column of a relation is no column of the scope.
+     * empties. A column of a relation is no column of the entity there.
      */
-    protected override selectsLoadPath(scope: string, key: string) : boolean {
+    protected override selectsLoadPath(path: string, key: string) : boolean {
         const { mainAlias } = this.queryBuilder.expressionMap;
         const metadata = mainAlias && mainAlias.hasMetadata ?
-            findRelationPathMetadata(mainAlias.metadata, scope) :
+            findRelationPathMetadata(mainAlias.metadata, path) :
             undefined;
         const column = metadata ? metadata.findColumnWithPropertyPathStrict(key) : undefined;
 
@@ -491,13 +487,13 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * Whether the relation at `scope` selects `property` on its own: a
+     * Whether the relation at `path` selects `property` on its own: a
      * primary column of a relation hydrated by its key.
      *
      * @internal
      */
-    protected isBaselineKey(scope: string, property: string) : boolean {
-        if (!this.relations.selectsPrimaryKey(scope)) {
+    protected isBaselineKey(path: string, property: string) : boolean {
+        if (!this.relations.selectsPrimaryKey(path)) {
             return false;
         }
 
@@ -507,7 +503,7 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             return false;
         }
 
-        const metadata = findRelationPathMetadata(mainAlias.metadata, scope);
+        const metadata = findRelationPathMetadata(mainAlias.metadata, path);
 
         return !!metadata && metadata.primaryColumns.some((column) => column.propertyPath === property);
     }
@@ -535,8 +531,8 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
 
         const selectsAll = selects.some((select) => select.selection === alias);
 
-        for (const { load } of this.keyLoads) {
-            if (load.scope.length > 0) {
+        for (const { load, path } of this.keyLoads) {
+            if (path.length > 0) {
                 continue;
             }
 
@@ -557,14 +553,14 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      *
      * @internal
      */
-    protected buildHiddenRelationLoadKey(scope: string, key: string) : string | undefined {
-        if (scope.length === 0) {
+    protected buildHiddenRelationLoadKey(path: string, key: string) : string | undefined {
+        if (path.length === 0) {
             return undefined;
         }
 
-        const alias = this.relations.buildAlias(scope);
+        const alias = this.relations.buildAlias(path);
 
-        if (!this.relations.fullySelectedRelationAliases().has(alias) || !this.isHiddenColumn(scope, key)) {
+        if (!this.relations.fullySelectedRelationAliases().has(alias) || !this.isHiddenColumn(path, key)) {
             return undefined;
         }
 
@@ -572,93 +568,93 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     }
 
     /**
-     * Complete `selected` for the appended load keys: a scope
+     * Complete `selected` for the appended load keys: a path
      * appending a key does not select it on its own, and every other
-     * scope reading it on its own keeps it on a record it shares.
+     * path reading it on its own keeps it on a record it shares.
      *
      * @internal
      */
-    protected listSelectingScopes() {
-        const appends = (scope: string, key: string) => this.keyAppendedKeys.some((item) => item.scope === scope && item.key === key);
+    protected listSelectingPaths() {
+        const appends = (path: string, key: string) => this.keyAppendedKeys.some((item) => item.path === path && item.key === key);
 
-        this.keySelectedKeys = this.keySelectedKeys.filter((item) => !appends(item.scope, item.key));
+        this.keySelectedKeys = this.keySelectedKeys.filter((item) => !appends(item.path, item.key));
 
         for (const key of new Set(this.keyAppendedKeys.map((item) => item.key))) {
-            for (const scope of ['', ...this.relations.getPaths()]) {
-                const listed = this.keySelectedKeys.some((item) => item.scope === scope && item.key === key);
+            for (const path of ['', ...this.relations.getPaths()]) {
+                const listed = this.keySelectedKeys.some((item) => item.path === path && item.key === key);
 
-                if (!listed && !appends(scope, key) && this.selectsOwnKey(scope, key)) {
-                    this.keySelectedKeys.push({ scope, key });
+                if (!listed && !appends(path, key) && this.selectsOwnKey(path, key)) {
+                    this.keySelectedKeys.push({ path, key });
                 }
             }
         }
     }
 
     /**
-     * Whether the selection of `scope` reads `property` on its own: a
+     * Whether the selection of `path` reads `property` on its own: a
      * column the select holds (the query's, else the caller's, with what
      * the joins and their hooks added), a primary key a relation
-     * hydrates by, or a visible column of a scope selected whole.
+     * hydrates by, or a visible column of a path selected whole.
      *
      * @internal
      */
-    protected selectsOwnKey(scope: string, property: string) : boolean {
-        const alias = scope.length > 0 ? this.relations.buildAlias(scope) : this.queryBuilder.alias;
+    protected selectsOwnKey(path: string, property: string) : boolean {
+        const alias = path.length > 0 ? this.relations.buildAlias(path) : this.queryBuilder.alias;
         const selection = this.queryBuilder.expressionMap.selects.map((select) => select.selection);
 
         if (selection.includes(`${alias}.${property}`)) {
             return true;
         }
 
-        if (scope.length > 0 && this.isBaselineKey(scope, property)) {
+        if (path.length > 0 && this.isBaselineKey(path, property)) {
             return true;
         }
 
-        const selectsAll = scope.length > 0 ?
+        const selectsAll = path.length > 0 ?
             this.relations.fullySelectedRelationAliases().has(alias) :
             selection.includes(alias);
 
-        return selectsAll && this.hasVisibleColumn(scope, property);
+        return selectsAll && this.hasVisibleColumn(path, property);
     }
 
     /**
-     * Whether a property of the entity at `scope` is a `select: false`
+     * Whether a property of the entity at `path` is a `select: false`
      * column, which an alias-wide selection leaves out.
      *
      * @internal
      */
-    protected isHiddenColumn(scope: string, property: string) : boolean {
-        const column = this.findColumn(scope, property);
+    protected isHiddenColumn(path: string, property: string) : boolean {
+        const column = this.findColumn(path, property);
 
         return !!column && !column.isSelect;
     }
 
     /**
-     * Whether a property of the entity at `scope` is a column an
+     * Whether a property of the entity at `path` is a column an
      * alias-wide selection reads.
      *
      * @internal
      */
-    protected hasVisibleColumn(scope: string, property: string) : boolean {
-        const column = this.findColumn(scope, property);
+    protected hasVisibleColumn(path: string, property: string) : boolean {
+        const column = this.findColumn(path, property);
 
         return !!column && column.isSelect;
     }
 
     /**
-     * The column of a property of the entity at `scope` (`''` for the
+     * The column of a property of the entity at `path` (`''` for the
      * root).
      *
      * @internal
      */
-    protected findColumn(scope: string, property: string) : ColumnMetadata | undefined {
+    protected findColumn(path: string, property: string) : ColumnMetadata | undefined {
         const { mainAlias } = this.queryBuilder.expressionMap;
 
         if (!mainAlias || !mainAlias.hasMetadata) {
             return undefined;
         }
 
-        const metadata = findRelationPathMetadata(mainAlias.metadata, scope);
+        const metadata = findRelationPathMetadata(mainAlias.metadata, path);
 
         return metadata ? metadata.findColumnWithPropertyPath(property) : undefined;
     }

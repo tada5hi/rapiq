@@ -20,9 +20,9 @@ const plan : ConditionPlan = {
 
 describe('src/keys/filter', () => {
     it('hands a leaf to the resolver claiming its key', () => {
-        const resolver : Pick<IKeyResolver<string, string>, 'filter'> = { filter: (key, condition, context) => `${context}:${key.scope}.${key.name}:${condition.kind}` };
+        const resolver : Pick<IKeyResolver<string, string>, 'filter'> = { filter: (key, condition, context) => `${context}:${key.schema}.${key.name}:${condition.kind}` };
 
-        expect(filterKey(resolver, { scope: 'user', name: 'temperature' }, plan, 'ctx'))
+        expect(filterKey(resolver, { schema: 'user', name: 'temperature' }, plan, 'ctx', 'owner'))
             .toEqual('ctx:user.temperature:compare');
     });
 
@@ -30,7 +30,7 @@ describe('src/keys/filter', () => {
         let error : unknown;
 
         try {
-            filterKey({}, { scope: 'user', name: 'weather.humidity' }, plan, undefined);
+            filterKey({}, { schema: 'user', name: 'weather.humidity' }, plan, undefined, 'user');
         } catch (e) {
             error = e;
         }

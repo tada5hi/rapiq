@@ -19,10 +19,13 @@ import {
     Query,
     Relation,
     Relations,
+    SchemaRegistry,
     Sort,
     Sorts,
     and,
     contains,
+    defineKeyResolvers,
+    defineSchema,
     elemMatch,
     eq,
     gt,
@@ -92,25 +95,23 @@ const noteRows : Row[] = [
 
 const encode = (operand: unknown) => (typeof operand === 'string' ? { value: operand } : undefined);
 
-function settings(...paths: string[]) : KeyRowsResolverOptions {
+function settings() : KeyRowsResolverOptions {
     return {
         rows: settingRows,
         foreignKey: 'memberId',
         keys: ['locale', 'theme'],
         encode,
-        ...(paths.length > 0 ? { paths } : {}),
     };
 }
 
-// the parent key is not the primary one.
-function flags(...paths: string[]) : KeyRowsResolverOptions {
+// the reference is not the primary key.
+function flags() : KeyRowsResolverOptions {
     return {
         rows: flagRows,
-        parentKey: 'code',
+        reference: 'code',
         foreignKey: 'memberCode',
         keys: ['badge'],
         encode,
-        ...(paths.length > 0 ? { paths } : {}),
     };
 }
 
@@ -170,14 +171,28 @@ function buildTickets() {
     ];
 }
 
-const ticketResolvers = () => [
-    keyRowsResolver(notes),
-    // one resolver serves every path it lists.
-    keyRowsResolver(settings('member', 'member.team.members')),
-    keyRowsResolver(flags('member', 'member.team.members')),
-];
+/**
+ * The schema of the root records and the registry of every schema a
+ * query reaches: a ticket's member, the member's team, its members.
+ */
+function schemaOptions(schema: 'ticket' | 'team') : { schema: string, registry: SchemaRegistry } {
+    const registry = new SchemaRegistry();
 
-const teamResolvers = () => [keyRowsResolver(settings('members')), keyRowsResolver(flags('members'))];
+    registry.add(defineSchema({ name: 'ticket' }));
+    registry.add(defineSchema({ name: 'member' }));
+    registry.add(defineSchema({ name: 'team', schemaMapping: { members: 'member' } }));
+
+    return { schema, registry };
+}
+
+// a resolver of the member records serves every member a query reaches.
+const memberResolvers = () => [keyRowsResolver(settings()), keyRowsResolver(flags())];
+
+const ticketResolvers = () => defineKeyResolvers({ ticket: [keyRowsResolver(notes)], member: memberResolvers() });
+
+const ticketOptions = () => ({ keyResolvers: ticketResolvers(), ...schemaOptions('ticket') });
+
+const teamOptions = () => ({ keyResolvers: defineKeyResolvers({ member: memberResolvers() }), ...schemaOptions('team') });
 
 function buildQuery(relations: string[], fields: (string | Field)[] = [], filters?: ICondition) : Query {
     return new Query({
@@ -188,7 +203,7 @@ function buildQuery(relations: string[], fields: (string | Field)[] = [], filter
 }
 
 function run(query: Query, data: ObjectLiteral[], options: QueryVisitorOptions = {}) : ObjectLiteral[] {
-    return applyQuery(query, data, { keyResolvers: ticketResolvers(), ...options }).data;
+    return applyQuery(query, data, { ...ticketOptions(), ...options }).data;
 }
 
 const titles = (data: ObjectLiteral[]) => data.map((item) => item.title);
@@ -363,7 +378,7 @@ describe('src/key-value (keyRowsResolver)', () => {
         });
 
         it('should mount a served name on every element of a to-many relation', () => {
-            const { data } = applyQuery(buildQuery(['members']), buildTeams(), { keyResolvers: teamResolvers() });
+            const { data } = applyQuery(buildQuery(['members']), buildTeams(), teamOptions());
 
             expect(data[0]!.members.map((item: ObjectLiteral) => item.locale)).toEqual(['de', 'en']);
             expect(data[1]!.members.map((item: ObjectLiteral) => item.badge)).toEqual(['silver']);
@@ -378,7 +393,7 @@ describe('src/key-value (keyRowsResolver)', () => {
             expect(tickets).toEqual(snapshot);
         });
 
-        it('should mount a record reached through two scopes by the read of each', () => {
+        it('should mount a record reached through two paths by the read of each', () => {
             const alice = member(1, 'alice', 'a');
             const tickets = [{
                 id: 1,
@@ -414,15 +429,17 @@ describe('src/key-value (keyRowsResolver)', () => {
                 ),
                 tickets,
                 {
-                    keyResolvers: [
-                        ...ticketResolvers(),
-                        keyRowsResolver({
-                            rows: attributeRows,
-                            foreignKey: 'memberId',
-                            prefix: 'attributes',
-                            paths: ['member', 'member.team.members'],
-                        }),
-                    ],
+                    ...ticketOptions(),
+                    keyResolvers: defineKeyResolvers({
+                        member: [
+                            ...memberResolvers(),
+                            keyRowsResolver({
+                                rows: attributeRows,
+                                foreignKey: 'memberId',
+                                prefix: 'attributes',
+                            }),
+                        ],
+                    }),
                 },
             );
 
@@ -448,13 +465,13 @@ describe('src/key-value (keyRowsResolver)', () => {
         });
 
         it('should mount through the projector of a single record', () => {
-            const compiled = compileQuery(buildQuery(['member'], ['title', 'member.locale']), { keyResolvers: ticketResolvers() });
+            const compiled = compileQuery(buildQuery(['member'], ['title', 'member.locale']), ticketOptions());
 
             expect(compiled.projector!(buildTickets()[0]!)).toEqual({ title: 'one', member: { locale: 'de' } });
         });
 
         it('should decode a row', () => {
-            const { data } = applyQuery(buildQuery([], ['title', 'priority']), buildTickets(), { keyResolvers: [keyRowsResolver({ ...notes, decode: (row) => `${row.value}!` })] });
+            const { data } = applyQuery(buildQuery([], ['title', 'priority']), buildTickets(), { keyResolvers: { ticket: [keyRowsResolver({ ...notes, decode: (row) => `${row.value}!` })] }, ...schemaOptions('ticket') });
 
             expect(data[0]).toEqual({ title: 'one', priority: 'high!' });
         });
@@ -473,11 +490,11 @@ describe('src/key-value (keyRowsResolver)', () => {
                 .toEqual(['two', 'three', 'four']);
         });
 
-        it('should filter on a served name with a non-primary parent key', () => {
+        it('should filter on a served name with a non-primary reference', () => {
             expect(titles(run(buildQuery([], [], eq('member.badge', 'gold')), buildTickets()))).toEqual(['one']);
         });
 
-        it('should filter and mount through a parent key of an embedded, read by its path', () => {
+        it('should filter and mount through a reference of an embedded, read by its path', () => {
             const resolver = keyRowsResolver({
                 keys: ['tier'],
                 rows: [{
@@ -486,7 +503,7 @@ describe('src/key-value (keyRowsResolver)', () => {
                     value: 'gold',
                 }],
                 foreignKey: 'badgeId',
-                parentKey: 'identity.id',
+                reference: 'identity.id',
             });
             const query = new Query({
                 fields: new Fields([new Field('tier')]),
@@ -494,7 +511,7 @@ describe('src/key-value (keyRowsResolver)', () => {
             });
             const badges = [{ identity: { id: 'b1' } }, { identity: { id: 'b2' } }];
 
-            expect(applyQuery(query, badges, { keyResolvers: [resolver] }).data).toEqual([{ tier: 'gold' }]);
+            expect(applyQuery(query, badges, { keyResolvers: { badge: [resolver] }, schema: 'badge' }).data).toEqual([{ tier: 'gold' }]);
         });
 
         it('should filter on a served root name', () => {
@@ -525,7 +542,7 @@ describe('src/key-value (keyRowsResolver)', () => {
         });
 
         it('should filter any element of a to-many relation', () => {
-            const options = { keyResolvers: teamResolvers() };
+            const options = teamOptions();
             const { data } = applyQuery(buildQuery(['members'], [], eq('members.locale', 'de')), buildTeams(), options);
 
             expect(data.map((item) => item.name)).toEqual(['red']);
@@ -570,12 +587,13 @@ describe('src/key-value (keyRowsResolver)', () => {
                 encode: (operand) => (typeof operand === 'string' ? { value: operand, condition: eq('type', 'text') } : undefined),
             });
 
-            const filtered = applyQuery(buildQuery([], [], eq('priority', 'high')), buildTickets(), { keyResolvers: [resolver()] });
+            const options = () => ({ keyResolvers: { ticket: [resolver()] }, ...schemaOptions('ticket') });
+            const filtered = applyQuery(buildQuery([], [], eq('priority', 'high')), buildTickets(), options());
 
             expect(titles(filtered.data)).toEqual(['one']);
 
             // the source condition restricts the mounted rows as well.
-            const loaded = applyQuery<ObjectLiteral>(buildQuery([]), buildTickets(), { keyResolvers: [resolver()] });
+            const loaded = applyQuery<ObjectLiteral>(buildQuery([]), buildTickets(), options());
 
             expect(loaded.data.map((item) => item.priority)).toEqual(['high', null, 'high', null]);
         });
@@ -594,7 +612,7 @@ describe('src/key-value (keyRowsResolver)', () => {
             expectFeature(() => applyQuery(
                 buildQuery([], [], elemMatch('members', eq('locale', 'de'))),
                 buildTeams(),
-                { keyResolvers: teamResolvers() },
+                teamOptions(),
             ), 'filters:key-resolver-elem-match', ['members', 'locale']);
         });
 
@@ -609,9 +627,9 @@ describe('src/key-value (keyRowsResolver)', () => {
                 foreignKey: 'memberId',
                 keys: ['locale'],
                 encode,
-                paths: ['member'],
             });
-            const compiled = compileQuery(buildQuery(['member'], ['title', 'member.locale'], eq('member.locale', 'en')), { keyResolvers: [resolver] });
+            const options = () => ({ keyResolvers: { member: [resolver] }, ...schemaOptions('ticket') });
+            const compiled = compileQuery(buildQuery(['member'], ['title', 'member.locale'], eq('member.locale', 'en')), options());
 
             expect(compiled.apply(buildTickets()).data).toEqual([]);
 
@@ -624,7 +642,7 @@ describe('src/key-value (keyRowsResolver)', () => {
             expect(compiled.apply(buildTickets()).data).toEqual([{ title: 'two', member: { locale: 'en' } }]);
             expect(compiled.matches(buildTickets()[1])).toBe(true);
 
-            const matches = compileFilters(eq('member.locale', 'fr'), { keyResolvers: [resolver] });
+            const matches = compileFilters(eq('member.locale', 'fr'), options());
 
             rows.push({
                 memberId: 4,
@@ -651,10 +669,9 @@ describe('src/key-value (keyRowsResolver)', () => {
                 ],
                 foreignKey: 'memberId',
                 keys: ['age'],
-                paths: ['member'],
             });
             const select = (condition: ICondition) => titles(
-                applyQuery(buildQuery([], [], condition), buildTickets(), { keyResolvers: [resolver] }).data,
+                applyQuery(buildQuery([], [], condition), buildTickets(), { keyResolvers: { member: [resolver] }, ...schemaOptions('ticket') }).data,
             );
 
             expect(select(eq('member.age', 30))).toEqual(['one']);
@@ -664,7 +681,7 @@ describe('src/key-value (keyRowsResolver)', () => {
         });
 
         it('should evaluate standalone filters with key resolvers', () => {
-            const matches = compileFilters(and(eq('member.locale', 'de'), eq('priority', 'high')), { keyResolvers: ticketResolvers() });
+            const matches = compileFilters(and(eq('member.locale', 'de'), eq('priority', 'high')), ticketOptions());
 
             expect(buildTickets().filter((item) => matches(item)).map((item) => item.title)).toEqual(['one']);
         });
@@ -672,13 +689,13 @@ describe('src/key-value (keyRowsResolver)', () => {
 
     describe('refusals', () => {
         it('should refuse a sort on a served name', () => {
-            expectFeature(() => compileQuery(new Query({ sorts: new Sorts([new Sort('member.locale')]) }), { keyResolvers: ticketResolvers() }), 'sorts:key-resolver');
+            expectFeature(() => compileQuery(new Query({ sorts: new Sorts([new Sort('member.locale')]) }), ticketOptions()), 'sorts:key-resolver');
         });
 
         it('should refuse a field condition reading a served name', () => {
             expectFeature(() => compileQuery(
                 buildQuery(['member'], [new Field('member.name', undefined, eq('locale', 'de'))]),
-                { keyResolvers: ticketResolvers() },
+                ticketOptions(),
             ), 'fields:condition-key-resolver');
         });
 
@@ -689,9 +706,9 @@ describe('src/key-value (keyRowsResolver)', () => {
                 args: [],
             });
 
-            expectFeature(() => applyGroupedQuery(new Query({ groups: new Groups([new Group({ name: 'priority', lowering: lowering(undefined, 'priority') })]) }), buildTickets(), { keyResolvers: ticketResolvers() }), 'groups:key-resolver');
+            expectFeature(() => applyGroupedQuery(new Query({ groups: new Groups([new Group({ name: 'priority', lowering: lowering(undefined, 'priority') })]) }), buildTickets(), ticketOptions()), 'groups:key-resolver');
 
-            expectFeature(() => applyGroupedQuery(new Query({ aggregates: new Aggregates([new Aggregate({ name: 'count', lowering: lowering('count', 'member.locale') })]) }), buildTickets(), { keyResolvers: ticketResolvers() }), 'aggregates:key-resolver');
+            expectFeature(() => applyGroupedQuery(new Query({ aggregates: new Aggregates([new Aggregate({ name: 'count', lowering: lowering('count', 'member.locale') })]) }), buildTickets(), ticketOptions()), 'aggregates:key-resolver');
         });
 
         it('should filter a grouped read on a served name', () => {
@@ -705,22 +722,24 @@ describe('src/key-value (keyRowsResolver)', () => {
                     },
                 })]),
                 filters: and(eq('member.locale', 'de')),
-            }), buildTickets(), { keyResolvers: ticketResolvers() });
+            }), buildTickets(), ticketOptions());
 
             expect(data).toEqual([{ count: 1 }]);
         });
 
-        it('should refuse two resolvers of one path serving one name', () => {
-            const overlap = () => keyRowsResolver({ ...flags('member'), keys: ['locale'] });
+        it('should refuse two resolvers of one schema serving one name', () => {
+            const overlap = () => keyRowsResolver({ ...flags(), keys: ['locale'] });
 
-            expectFeature(() => compileQuery(new Query(), { keyResolvers: [keyRowsResolver(settings('member')), overlap()] }), 'key-value:overlap');
+            expectFeature(() => compileQuery(new Query(), {
+                keyResolvers: { member: [keyRowsResolver(settings()), overlap()] },
+                schema: 'ticket',
+            }), 'key-value:overlap');
 
-            // one name at two paths is no overlap.
-            expect(() => compileQuery(new Query(), { keyResolvers: [keyRowsResolver(settings()), keyRowsResolver(settings('member'))] })).not.toThrow();
-            expect(() => compileQuery(new Query(), { keyResolvers: [keyRowsResolver(settings('', 'member'))] })).not.toThrow();
-
-            // an overlap at one of several paths.
-            expectFeature(() => compileQuery(new Query(), { keyResolvers: [keyRowsResolver(settings('', 'member')), overlap()] }), 'key-value:overlap');
+            // one name of two schemas is no overlap.
+            expect(() => compileQuery(new Query(), {
+                keyResolvers: { ticket: [keyRowsResolver(settings())], member: [overlap()] },
+                schema: 'ticket',
+            })).not.toThrow();
         });
 
         it('should refuse a declaration with both or neither of keys and prefix', () => {
@@ -759,12 +778,15 @@ describe('src/key-value (keyRowsResolver)', () => {
         ];
 
         const options = () : QueryVisitorOptions => ({
-            keyResolvers: [keyRowsResolver({
-                rows: attributeRows,
-                foreignKey: 'ticketId',
-                prefix: 'attributes',
-                encode,
-            })],
+            keyResolvers: {
+                ticket: [keyRowsResolver({
+                    rows: attributeRows,
+                    foreignKey: 'ticketId',
+                    prefix: 'attributes',
+                    encode,
+                })],
+            },
+            ...schemaOptions('ticket'),
         });
         const tickets = () : ObjectLiteral[] => buildTickets().slice(0, 3).map(({ id, title }) => ({ id, title }));
         const fields = (...items: (string | Field)[]) => new Query({ fields: new Fields(items.map((item) => (typeof item === 'string' ? new Field(item) : item))) });

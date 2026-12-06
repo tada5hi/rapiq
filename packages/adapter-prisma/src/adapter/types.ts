@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ScopedKey } from '@rapiq/core';
+import type { KeyResolverMap, PathKey, SchemaRegistry  } from '@rapiq/core';
 import type { PrismaKeyHydrator, PrismaKeyResolver } from '../keys';
 import type { IMetadata, ModelInput } from '../metadata';
 import type { Provider, ProviderOptions } from '../provider';
@@ -77,13 +77,28 @@ export type PrismaAdapterExplicitOptions = {
     caseSensitive?: string[] | boolean,
     /**
      * Key resolvers serving keys that are no fields of the model
-     * (`keyRelationResolver()`): a filter on a claimed key renders as its
+     * (`keyRelationResolver()`), by the name of the schema whose records
+     * they serve (`defineKeyResolvers()`), on every record of that schema
+     * a query reaches: a filter on a claimed key renders as its
      * resolver's fragment, a requested one is loaded with the records and
      * mounted by `hydrate()`. A claimed key is refused as a sort and as an
-     * operand of a field's condition. One list serves every adapter: a
-     * resolver whose model a query never reaches is ignored.
+     * operand of a field's condition.
      */
-    keyResolvers?: PrismaKeyResolver[],
+    keyResolvers?: KeyResolverMap<PrismaKeyResolver>,
+
+    /**
+     * The name of the schema of the model's records and the registry the
+     * schemas of its relations resolve through, for a query built by
+     * hand. A parsed query carries the schema it was parsed
+     * against, which wins (`querySchemaLookup()`): its relations map
+     * through that schema, and one without a name takes the name of its
+     * root records from here. A read with key resolvers but no schema
+     * information is refused as a whole
+     * (`featureUnsupported('key-resolver:schema')`).
+     */
+    schema?: string,
+
+    registry?: SchemaRegistry,
 };
 
 /**
@@ -121,13 +136,28 @@ export type PrismaAdapterClientOptions = {
     caseSensitive?: string[] | boolean,
     /**
      * Key resolvers serving keys that are no fields of the model
-     * (`keyRelationResolver()`): a filter on a claimed key renders as its
+     * (`keyRelationResolver()`), by the name of the schema whose records
+     * they serve (`defineKeyResolvers()`), on every record of that schema
+     * a query reaches: a filter on a claimed key renders as its
      * resolver's fragment, a requested one is loaded with the records and
      * mounted by `hydrate()`. A claimed key is refused as a sort and as an
-     * operand of a field's condition. One list serves every adapter: a
-     * resolver whose model a query never reaches is ignored.
+     * operand of a field's condition.
      */
-    keyResolvers?: PrismaKeyResolver[],
+    keyResolvers?: KeyResolverMap<PrismaKeyResolver>,
+
+    /**
+     * The name of the schema of the model's records and the registry the
+     * schemas of its relations resolve through, for a query built by
+     * hand. A parsed query carries the schema it was parsed
+     * against, which wins (`querySchemaLookup()`): its relations map
+     * through that schema, and one without a name takes the name of its
+     * root records from here. A read with key resolvers but no schema
+     * information is refused as a whole
+     * (`featureUnsupported('key-resolver:schema')`).
+     */
+    schema?: string,
+
+    registry?: SchemaRegistry,
 };
 
 export type PrismaAdapterOptions =    PrismaAdapterExplicitOptions |
@@ -148,6 +178,12 @@ export type ExecuteOptions<ARGS extends Args = Args> = {
      * Per-call override of the adapter-level `caseSensitive` option.
      */
     caseSensitive?: string[] | boolean,
+
+    /**
+     * Key resolvers of this read by the name of the schema whose records
+     * they serve, added after the adapter's own (`keyResolvers`).
+     */
+    keyResolvers?: KeyResolverMap<PrismaKeyResolver>,
 };
 
 export type PrismaAdapterOutput<ARGS extends Args = Args> = {
@@ -237,13 +273,13 @@ export type SelectionNode = {
 };
 
 /**
- * A key load of a level: `scope` the level (`''` = the root), the
+ * A key load of a level: `path` the level (`''` = the root), the
  * relation of rows it selects with `args` (`{ where }`, `true` for every
  * row), and the fields of the level it reads: its `reference` and the
  * fields it `requires`. Not part of the package's exports.
  */
 export type SelectionKeyLoad = {
-    scope: string,
+    path: string,
     relation?: string,
     args?: Record<string, any> | true,
     reference?: string | string[],
@@ -256,21 +292,21 @@ export type SelectionKeyLoad = {
  */
 export type SelectionKeys = {
     /**
-     * The scoped key a resolver claims a field name as, undefined for a
-     * field.
+     * The level and the key relative to it a resolver claims a field
+     * name as, undefined for a field.
      */
-    claimed: (name: string) => ScopedKey | undefined,
+    claimed: (name: string) => PathKey | undefined,
     loads: SelectionKeyLoad[],
     /**
-     * A field of the level `scope` selected only because a load
+     * A field of the level `path` selected only because a load
      * reads it (its reference, a field it requires), or as the primary key of a level the loads leave
      * without a field: `hydrate` drops it after mounting.
      */
-    append?: (scope: string, key: string) => void,
+    append?: (path: string, key: string) => void,
     /**
-     * The primary key fields of the records of the level `scope`.
+     * The primary key fields of the records of the level `path`.
      */
-    primaryKey: (scope: string) => string[],
+    primaryKey: (path: string) => string[],
 };
 
 export type Selection = {

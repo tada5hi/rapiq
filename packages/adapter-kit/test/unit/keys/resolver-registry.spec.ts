@@ -5,35 +5,58 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IKeyResolver } from '@rapiq/core';
-import { KeyResolverRegistry } from '../../../src';
+import type { IKeyResolver, KeyLoadRequest } from '@rapiq/core';
+import { Query, SchemaRegistry, defineSchema } from '@rapiq/core';
+import type { KeyValueMount } from '../../../src';
+import { KeyResolverRegistry, flatKeyValueMount, prefixKeyValueMount } from '../../../src';
+import { mergeKeyResolvers } from '../../../src/keys/resolver-registry';
 import { expectFeature } from '../key-value/utils';
 
-type Context = { paths: string[] };
+type Context = { path: string };
 
-function claim(name: string) : IKeyResolver<Context> {
+function claim(name: string, requests: [string, KeyLoadRequest][] = []) : IKeyResolver<Context> {
     return {
-        has: (key, context) => key.name === name && context.paths.includes(key.scope),
+        has: (key) => key.name === name,
         filter: () => undefined,
-        planLoads: () => undefined,
+        planLoads: (request, context) => {
+            requests.push([context.path, request]);
+
+            return [{ name, path: context.path }];
+        },
         mount: () => undefined,
     };
 }
 
+// an item's user, and the user's friend: two paths of one schema.
+const schemas : Record<string, string> = {
+    '': 'item',
+    user: 'user',
+    'user.friend': 'user',
+};
+const options = {
+    context: (path: string) => ({ path }),
+    isRelationPath: (path: string) => path in schemas && path !== '',
+    schemaOf: (path: string) => schemas[path],
+};
+
 describe('src/keys/resolver-registry', () => {
-    const locale = claim('locale');
-    const keyResolverRegistry = new KeyResolverRegistry([locale], {
-        context: () => ({ paths: ['', 'user'] }),
-        isRelationPath: (path) => path === 'user',
+    it('reads a key at the schema of its records, in the context of their path', () => {
+        const locale = claim('locale');
+        const registry = new KeyResolverRegistry({ user: [locale] }, options);
+
+        expect(registry.resolve('user.locale')).toEqual({
+            path: 'user',
+            name: 'locale',
+            key: { schema: 'user', name: 'locale' },
+            resolver: locale,
+        });
+        expect(registry.resolve('user.friend.locale')).toMatchObject({ path: 'user.friend', resolver: locale });
+        // the item records have no resolver of `locale`.
+        expect(registry.resolve('locale')).toEqual({ path: '', name: 'locale' });
+        expect(registry.context('user')).toEqual({ path: 'user' });
     });
 
-    it('reads a key by the relation paths of the root, in its context', () => {
-        expect(keyResolverRegistry.resolve('user.locale')).toEqual({ key: { scope: 'user', name: 'locale' }, resolver: locale });
-        expect(keyResolverRegistry.resolve('user.locale', { paths: [''] })).toEqual({ key: { scope: 'user', name: 'locale' }, resolver: undefined });
-        expect(keyResolverRegistry.resolve('name')).toEqual({ key: { scope: '', name: 'name' }, resolver: undefined });
-    });
-
-    it('asks every resolver to check itself against the list, in the adapter context', () => {
+    it('asks every resolver to check itself against the resolvers of its schema', () => {
         const calls : unknown[][] = [];
         const checked : IKeyResolver<Context> = {
             ...claim('theme'),
@@ -41,28 +64,23 @@ describe('src/keys/resolver-registry', () => {
                 calls.push([resolvers, context]);
             },
         };
-        const resolvers = [locale, checked];
+        const user = [claim('locale'), checked];
 
-        new KeyResolverRegistry(resolvers, { context: () => ({ paths: [''] }), isRelationPath: () => false }).validate();
+        new KeyResolverRegistry({ user, item: [claim('title')] }, options).validate();
 
-        expect(calls).toEqual([[resolvers, { paths: [''] }]]);
+        expect(calls).toEqual([[user, { path: '' }]]);
     });
 
-    it('refuses a resolver without its own check claiming a key the records store themselves, when the key is read', () => {
+    it('refuses a resolver claiming a key its records store themselves, when the key is read', () => {
         const stored : unknown[] = [];
-        const checked : IKeyResolver<Context> = {
-            ...claim('id'),
-            validate: () => undefined,
-        };
         const email = claim('email');
-        const registry = new KeyResolverRegistry([locale, checked, email], {
-            context: () => ({ paths: ['', 'user'] }),
-            isRelationPath: (path) => path === 'user',
-            isStored: (key) => {
-                stored.push(key);
+        const checked : IKeyResolver<Context> = { ...claim('id'), validate: () => undefined };
+        const registry = new KeyResolverRegistry({ user: [email, checked], item: [claim('email')] }, {
+            ...options,
+            isStored: (key, resolver) => {
+                stored.push([key, resolver]);
 
-                return (key.scope === '' && key.name === 'id') ||
-                    (key.scope === 'user' && key.name === 'email');
+                return key.path === 'user' && key.name !== 'email';
             },
         });
 
@@ -70,14 +88,220 @@ describe('src/keys/resolver-registry', () => {
         registry.validate();
         expect(stored).toEqual([]);
 
-        expectFeature(() => registry.resolve('user.email'), 'key-resolver:overlap');
-        // a key no resolver claims, or one claimed but not stored, is no overlap.
-        expect(registry.resolve('email')).toEqual({ key: { scope: '', name: 'email' }, resolver: email });
-        expect(registry.resolve('user.locale')).toEqual({ key: { scope: 'user', name: 'locale' }, resolver: locale });
-        expect(registry.resolve('name')).toEqual({ key: { scope: '', name: 'name' }, resolver: undefined });
-        // a resolver with its own check (claiming `id`) is left to it.
-        expect(registry.resolve('id')).toEqual({ key: { scope: '', name: 'id' }, resolver: checked });
-        // only a claimed key without its resolver's check is looked up.
-        expect(stored).toEqual([{ scope: 'user', name: 'email' }, { scope: '', name: 'email' }, { scope: 'user', name: 'locale' }]);
+        // a resolver with its own check is looked up as well.
+        expectFeature(() => registry.resolve('user.id'), 'key-resolver:overlap');
+        expect(registry.resolve('user.email')).toMatchObject({ resolver: email });
+        expect(stored).toEqual([[{ path: 'user', name: 'id' }, checked], [{ path: 'user', name: 'email' }, email]]);
+    });
+
+    it('refuses a prefix named like a column or a relation its records store', () => {
+        // the prefix would take over the keys of that relation (`realm.name`
+        // read as the key `name` below a prefix `realm`).
+        const realm : IKeyResolver<Context> = { ...claim('realm'), has: (key) => key.name.startsWith('realm.') };
+        const registry = new KeyResolverRegistry({ item: [realm] }, {
+            ...options,
+            isStored: (key) => key.path === '' && key.name === 'realm',
+        });
+
+        expectFeature(() => registry.resolve('realm.name'), 'key-resolver:overlap');
+    });
+
+    describe('forRead', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({ name: 'item' }));
+        registry.add(defineSchema({ name: 'user', schemaMapping: { friend: 'user' } }));
+
+        const { schemaOf: _schemaOf, ...base } = options;
+
+        // a query as a parse against the registered schema `name` leaves it.
+        const parsed = (name: string) => {
+            const query = new Query();
+
+            Object.defineProperty(query, Symbol.for('@rapiq/core/query-schema'), { value: { schema: registry.get(name), registry } });
+
+            return query;
+        };
+
+        it('adds the resolvers of a read after its own and checks them together', () => {
+            const calls : unknown[] = [];
+            const own : IKeyResolver<Context> = {
+                ...claim('locale'),
+                validate: (resolvers) => {
+                    calls.push(resolvers);
+                },
+            };
+            const added = claim('theme');
+            const adapter = new KeyResolverRegistry({ user: [own] }, base);
+            const read = adapter.forRead({
+                resolvers: { user: [added] },
+                schema: 'item',
+                registry,
+            })!;
+
+            expect(read.resolvers).toEqual({ user: [own, added] });
+            expect(calls).toEqual([[own, added]]);
+            expect(read.resolve('user.theme')).toMatchObject({ resolver: added });
+            expect(read.resolve('user.friend.locale')).toMatchObject({ path: 'user.friend', resolver: own });
+            // the adapter's registry stays as it was.
+            expect(adapter.resolvers).toEqual({ user: [own] });
+            // a read adding nothing checks nothing again.
+            adapter.forRead({ schema: 'item', registry });
+            expect(calls).toHaveLength(1);
+        });
+
+        it('adds a list the adapter registered already once', () => {
+            const locale = claim('locale');
+            const map = { user: [locale] };
+            const read = new KeyResolverRegistry(map, base).forRead({ resolvers: map, schema: 'user' })!;
+
+            expect(read.resolvers).toEqual({ user: [locale] });
+            expect(read.resolve('locale')).toMatchObject({ resolver: locale });
+        });
+
+        it('reads the schema a query was parsed against before the adapter\'s', () => {
+            const read = new KeyResolverRegistry({ user: [claim('locale')] }, base).forRead({ query: parsed('user'), schema: 'item' })!;
+
+            expect(read.resolve('locale')).toMatchObject({ key: { schema: 'user', name: 'locale' } });
+        });
+
+        it('serves no key on a read without resolvers, an empty list being none', () => {
+            expect(new KeyResolverRegistry({}, base).forRead({})).toBeUndefined();
+            expect(new KeyResolverRegistry({ user: [] }, base).forRead({ resolvers: { item: [] } })).toBeUndefined();
+        });
+
+        it('refuses a read with resolvers but no schema information as a whole, whatever it names', () => {
+            const adapter = new KeyResolverRegistry({ user: [claim('locale')] }, base);
+            // a server configuration fault: no issue trace.
+            const refusal = expect.objectContaining({ feature: 'key-resolver:schema', issues: [] });
+
+            expect(() => adapter.forRead({ query: new Query() })).toThrow(refusal);
+            expect(() => adapter.forRead({ registry })).toThrow(refusal);
+            expect(() => new KeyResolverRegistry({}, base).forRead({ resolvers: { user: [claim('locale')] } })).toThrow(refusal);
+        });
+
+        it('reads a key of records without a schema as a column', () => {
+            const read = new KeyResolverRegistry({ user: [claim('locale')] }, base).forRead({ schema: 'item' })!;
+
+            // no registry: the relation `user` has no schema.
+            expect(read.resolve('user.locale')).toEqual({ path: 'user', name: 'locale' });
+        });
+
+        it('continues a read with its schema when the next one carries none', () => {
+            const locale = claim('locale');
+            const theme = claim('theme');
+            const first = new KeyResolverRegistry({}, base).forRead({ resolvers: { user: [locale] }, schema: 'user' })!;
+            const next = first.forRead({ query: new Query(), resolvers: { user: [theme] } })!;
+
+            expect(next.resolvers).toEqual({ user: [locale, theme] });
+            expect(next.resolve('locale')).toMatchObject({ resolver: locale });
+        });
+
+        it('continues a read with the schema of the read it continues, never the adapter\'s', () => {
+            const locale = claim('locale');
+            const adapter = new KeyResolverRegistry({}, base);
+            const fallback = { schema: 'item', registry };
+            const first = adapter.forRead({
+                query: parsed('user'),
+                resolvers: { user: [locale] },
+                ...fallback,
+            })!;
+
+            expect(first.forRead({ query: new Query(), ...fallback })!.resolve('locale'))
+                .toMatchObject({ key: { schema: 'user', name: 'locale' }, resolver: locale });
+
+            // a read without resolvers is continued alike.
+            const plain = adapter.bindRead({ query: parsed('user'), ...fallback });
+
+            expect(plain.isEmpty()).toBe(true);
+            expect(plain.forRead({
+                query: new Query(),
+                resolvers: { user: [locale] },
+                ...fallback,
+            })!.resolve('locale'))
+                .toMatchObject({ key: { schema: 'user', name: 'locale' }, resolver: locale });
+        });
+
+        it('refuses a read with resolvers continuing a read of another root schema', () => {
+            const first = new KeyResolverRegistry({ user: [claim('locale')] }, base).forRead({
+                query: parsed('user'),
+                schema: 'item',
+                registry,
+            })!;
+
+            // a server configuration fault: no issue trace.
+            expect(() => first.forRead({ query: parsed('item') }))
+                .toThrow(expect.objectContaining({ feature: 'key-resolver:continuation', issues: [] }));
+            expect(first.forRead({ query: parsed('user') })!.resolve('locale')).toMatchObject({ key: { schema: 'user' } });
+            // without resolvers, the schema plays no part.
+            expect(new KeyResolverRegistry({}, base).bindRead({ query: parsed('user') }).forRead({ query: parsed('item') })).toBeUndefined();
+        });
+    });
+
+    it('plans the loads at every path the schema of a resolver appears at, the root first', () => {
+        const requests : [string, KeyLoadRequest][] = [];
+        const locale = claim('locale', requests);
+        const title = claim('title', requests);
+        const registry = new KeyResolverRegistry({ user: [locale], item: [title] }, options);
+        const claimed = { schema: 'user', name: 'locale' };
+        const accepted : unknown[] = [];
+
+        const items = registry.planLoads(
+            [{
+                resolver: locale,
+                key: claimed,
+                path: 'user.friend',
+            }],
+            ['user', ''],
+            (load, path) => {
+                accepted.push([load, path]);
+            },
+        );
+
+        expect(items).toEqual([
+            {
+                resolver: locale,
+                load: { name: 'locale', path: 'user' },
+                path: 'user',
+            },
+            {
+                resolver: locale,
+                load: { name: 'locale', path: 'user.friend' },
+                path: 'user.friend',
+            },
+            {
+                resolver: title,
+                load: { name: 'title', path: '' },
+                path: '',
+            },
+        ]);
+        expect(requests).toEqual([
+            ['user', { keys: [], whole: true }],
+            ['user.friend', { keys: [claimed], whole: false }],
+            ['', { keys: [], whole: true }],
+        ]);
+        expect(accepted).toHaveLength(3);
+    });
+
+    it('merges maps per schema, the later lists last, each resolver once', () => {
+        const a = claim('a');
+        const b = claim('b');
+
+        expect(mergeKeyResolvers({ user: [a] }, undefined, { user: [b, a], realm: [] })).toEqual({ user: [a, b] });
+        expect(mergeKeyResolvers(undefined, { user: [] })).toBeUndefined();
+    });
+
+    it('refuses a whole read mounting a name its records store, before any load is planned', () => {
+        const mountOf = (mount: KeyValueMount) : IKeyResolver<Context> => ({ ...claim('locale'), source: { mount } } as IKeyResolver<Context>);
+        const flat = mountOf(flatKeyValueMount(['email', 'theme']));
+        const prefix = mountOf(prefixKeyValueMount('profile'));
+        const isStored = (key: { path: string, name: string }) => key.path === 'user' && ['email', 'profile'].includes(key.name);
+        const plan = (resolver: IKeyResolver<Context>) => new KeyResolverRegistry({ user: [resolver] }, { ...options, isStored })
+            .planLoads([], ['user']);
+
+        expectFeature(() => plan(flat), 'key-resolver:overlap');
+        expectFeature(() => plan(prefix), 'key-resolver:overlap');
+        // a resolver serving no name its records store loads.
+        expect(plan(mountOf(flatKeyValueMount(['theme'])))).toHaveLength(1);
     });
 });

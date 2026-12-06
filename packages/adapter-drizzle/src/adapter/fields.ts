@@ -6,7 +6,7 @@
  */
 
 import { collectLoadKeys } from '@rapiq/adapter-kit';
-import type { IFields, ScopedKey } from '@rapiq/core';
+import type { IFields, PathKey  } from '@rapiq/core';
 import {
     FieldOperator,
     ITSELF,
@@ -185,7 +185,7 @@ function materialize(node: SelectionNode, keys: Keys) : true | Record<string, an
  * the resolution every other rapiq backend applies.
  *
  * A key a resolver claims (`keys`) is no column: it narrows the level of
- * its scope like a pick, and its resolver's loads add the relations of
+ * its records like a pick, and its resolver's loads add the relations of
  * rows it is mounted from to `with` and, on a level projected sparsely,
  * the columns they require to `columns`; a level they leave without a
  * column and a relation selects its primary key (`keys.primaryKey`).
@@ -205,9 +205,9 @@ export function buildSelection(
         }
 
         const key = keys ? keys.claimed(field.name) : undefined;
-        // an empty scope (the root) has no segment; a field name is split
+        // an empty path (the root) has no segment; a field name is split
         // at the dots only (`metric[0]` is a field of its own).
-        const segments = key ? toIssuePath(key.scope) : field.name.split('.');
+        const segments = key ? toIssuePath(key.path) : field.name.split('.');
         const last = key ? field.name : segments.pop() as string;
 
         root.refined = true;
@@ -241,9 +241,9 @@ export function buildSelection(
         // A condition is evaluated against the record its field is read
         // from: a condition on `items.secret` has operands relative to
         // the item record, one on a claimed key (`attributes.app.theme`)
-        // relative to the record of the key's scope.
+        // relative to the record the key belongs to.
         const key = keys ? keys.claimed(field.name) : undefined;
-        const prefix = key ? toIssuePath(key.scope) : field.name.split('.').slice(0, -1);
+        const prefix = key ? toIssuePath(key.path) : field.name.split('.').slice(0, -1);
 
         for (const operand of collectConditionFields(field.condition)) {
             // ITSELF addresses the record (or bound element) itself,
@@ -283,7 +283,7 @@ export function buildSelection(
     // selecting one itself. The columns a load requires are selected on
     // a level projected sparsely; a level read whole has them anyway.
     for (const load of keys ? keys.loads : []) {
-        const node = descend(root, toIssuePath(load.scope));
+        const node = descend(root, toIssuePath(load.path));
 
         if (typeof load.relation !== 'undefined') {
             const child = childOf(node, load.relation);
@@ -417,17 +417,17 @@ export function requireBaselineColumns(config: FindManyConfig, keys: string[]) :
  * condition operands, does not: the columns and relations selected only
  * for the post-fetch pass of the field conditions (rapiq#830).
  */
-export function collectOperandKeys(selection: unknown, plain: unknown, scope = '') : ScopedKey[] {
+export function collectOperandKeys(selection: unknown, plain: unknown, path = '') : PathKey[] {
     if (!isLevel(selection) || !isLevel(plain)) {
         return [];
     }
 
-    const output : ScopedKey[] = [];
+    const output : PathKey[] = [];
 
     if (isLevel(selection.columns) && isLevel(plain.columns)) {
         for (const key of Object.keys(selection.columns)) {
             if (!(key in plain.columns)) {
-                output.push({ scope, name: key });
+                output.push({ path, name: key });
             }
         }
     }
@@ -437,7 +437,7 @@ export function collectOperandKeys(selection: unknown, plain: unknown, scope = '
 
         for (const [key, entry] of Object.entries(selection.with)) {
             if (!(key in plainWith)) {
-                output.push({ scope, name: key });
+                output.push({ path, name: key });
 
                 continue;
             }
@@ -445,7 +445,7 @@ export function collectOperandKeys(selection: unknown, plain: unknown, scope = '
             output.push(...collectOperandKeys(
                 entry,
                 plainWith[key],
-                scope.length > 0 ? `${scope}.${key}` : key,
+                path.length > 0 ? `${path}.${key}` : key,
             ));
         }
     }

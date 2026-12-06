@@ -15,9 +15,11 @@ import {
     Query,
     Relation,
     Relations,
+    SchemaRegistry,
     Sort,
     Sorts,
     and,
+    defineSchema,
     eq,
     inArray,
     isObject,
@@ -47,9 +49,9 @@ import {
  *   absent, a record without rows reads `{}`). The cases read it on the
  *   root `users` record only.
  *
- * `@rapiq/adapter-memory` names the relation paths a resolver serves
- * ({@link keyResolverParityPaths}); a backend with metadata derives
- * them from the owner.
+ * Every consumer registers its resolvers under the schema `user` and
+ * reads the schemas of a query's records through
+ * {@link createKeyResolverParitySchema}.
  */
 export type KeyResolverParityCase = {
     id: string,
@@ -78,13 +80,21 @@ export type KeyResolverParityCase = {
 };
 
 /**
- * The relation paths a `@rapiq/adapter-memory` resolver of a source
- * serves, by query root.
+ * The schema of the root records of a query and the registry of every
+ * schema it reaches: a user, its realm (whose `users` are users), an
+ * item (whose `user` is a user). The key-value resolvers are registered
+ * under `user` and serve every user record a query reaches. A fresh
+ * registry per call.
  */
-export const keyResolverParityPaths = {
-    users: { settings: ['', 'realm.users'], attributes: [''] },
-    items: { settings: ['user', 'user.realm.users'], attributes: ['user'] },
-};
+export function createKeyResolverParitySchema(root: 'users' | 'items') : { schema: string, registry: SchemaRegistry } {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({ name: 'user' }));
+    registry.add(defineSchema({ name: 'realm', schemaMapping: { users: 'user' } }));
+    registry.add(defineSchema({ name: 'item' }));
+
+    return { schema: root === 'users' ? 'user' : 'item', registry };
+}
 
 /**
  * The condition every `user_settings` row the `settings` resolver

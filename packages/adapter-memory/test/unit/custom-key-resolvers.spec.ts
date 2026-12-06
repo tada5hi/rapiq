@@ -10,10 +10,17 @@
 import type {
     ConditionPlan,
     KeyLoadRequest,
+    KeyResolverMap,
     ObjectLiteral,
-    ScopedKey,
+    SchemaKey,
 } from '@rapiq/core';
-import { defineQuery } from '@rapiq/core';
+import {
+    SchemaRegistry,
+    defineKeyResolvers,
+    defineQuery,
+    defineSchema,
+} from '@rapiq/core';
+import { SimpleParser } from '@rapiq/parser-simple';
 import type {
     MemoryKeyFragment,
     MemoryKeyLoad,
@@ -29,13 +36,14 @@ import {
     buildCustomKeyResolverRecords,
     computeContactValues,
     contactKeys,
+    contactOf,
+    createCustomKeyResolverSchema,
     createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
     customKeyResolverData,
     customKeyResolverPage,
-    customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
     handleOf,
@@ -46,7 +54,7 @@ import {
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
-    selectCustomKeyReads,
+    selectCustomKeyRead,
     temperatureKeys,
     temperatureOf,
     weatherKeys,
@@ -60,16 +68,13 @@ type NamedLoad = MemoryKeyLoad & { names: string[] };
  * and never reads, filterable by an equality.
  */
 class ComputedKeys implements MemoryKeyResolver {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly paths: string[],
-    ) {}
+    constructor(readonly serving: CustomKeyServing) {}
 
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
-    filter(key: ScopedKey, plan: ConditionPlan) : MemoryKeyFragment {
+    filter(key: SchemaKey, plan: ConditionPlan) : MemoryKeyFragment {
         const leaf = planContactLeaf(key, plan);
         const fold = (value: unknown) => (leaf.caseFold ? String(value).toLowerCase() : String(value));
 
@@ -83,12 +88,9 @@ class ComputedKeys implements MemoryKeyResolver {
     }
 
     planLoads(request: KeyLoadRequest) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({
-                scope: read.scope,
-                names: read.names,
-                requires: requireContactColumns(read.names),
-            }));
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ names, requires: requireContactColumns(names) }] : [];
     }
 
     mount(entities: ObjectLiteral[], { load }: MemoryKeyLoaded<NamedLoad>) : void {
@@ -103,18 +105,16 @@ class ComputedKeys implements MemoryKeyResolver {
  * reads no rows and requires no column.
  */
 class ConstantKeys implements MemoryKeyResolver {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly paths: string[],
-    ) {}
+    constructor(readonly serving: CustomKeyServing) {}
 
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
+    has(key: SchemaKey) : boolean {
+        return !!readCustomKeyName(this.serving, key.name);
     }
 
     planLoads(request: KeyLoadRequest) : NamedLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({ scope: read.scope, names: read.names }));
+        const names = selectCustomKeyRead(request, this.serving);
+
+        return names.length > 0 ? [{ names }] : [];
     }
 
     mount(entities: ObjectLiteral[], { load }: MemoryKeyLoaded<NamedLoad>) : void {
@@ -124,14 +124,19 @@ class ConstantKeys implements MemoryKeyResolver {
     }
 }
 
-function createKeyResolvers(paths: string[], service: WeatherService) : MemoryKeyResolver[] {
-    return [
-        createRemoteKeys(temperatureKeys, paths, service),
-        createRemoteKeys(weatherKeys, paths, service),
-        new ComputedKeys(contactKeys, paths),
-        new ComputedKeys(displayKeys, paths),
-        new ConstantKeys(revisionKeys, paths),
-    ];
+/**
+ * The resolvers of the user records, wherever a query reaches them.
+ */
+function createKeyResolvers(service: WeatherService) : KeyResolverMap<MemoryKeyResolver> {
+    return defineKeyResolvers({
+        user: [
+            createRemoteKeys(temperatureKeys, service),
+            createRemoteKeys(weatherKeys, service),
+            new ComputedKeys(contactKeys),
+            new ComputedKeys(displayKeys),
+            new ConstantKeys(revisionKeys),
+        ],
+    });
 }
 
 describe('custom key resolvers (memory)', () => {
@@ -142,7 +147,7 @@ describe('custom key resolvers (memory)', () => {
         const run = () => applyQueryAsync(
             buildCustomKeyResolverQuery(item.input),
             buildCustomKeyResolverRecords(item.root),
-            { keyResolvers: createKeyResolvers(customKeyResolverPaths[item.root], service) },
+            { keyResolvers: createKeyResolvers(service), ...createCustomKeyResolverSchema(item.root) },
         );
 
         if (!Array.isArray(item.expected)) {
@@ -162,7 +167,7 @@ describe('custom key resolvers (memory)', () => {
         const output = await applyQueryAsync(
             buildCustomKeyResolverQuery(item.input, customKeyResolverPage),
             buildCustomKeyResolverRecords(item.root),
-            { keyResolvers: createKeyResolvers(customKeyResolverPaths[item.root], service) },
+            { keyResolvers: createKeyResolvers(service), ...createCustomKeyResolverSchema(item.root) },
         );
         const expected = item.expected as ObjectLiteral[];
 
@@ -176,11 +181,11 @@ describe('custom key resolvers (memory)', () => {
         ['users', ['id', 'handle']],
         ['items', ['id', 'user.handle']],
     ] as const)('reads a remote key referenced by two columns (%s)', async (root, fields) => {
-        const { calls, resolver } = createMatrixResolver('remote-two', customKeyResolverPaths[root])!;
+        const { calls, resolver } = createMatrixResolver('remote-two')!;
         const output = await applyQueryAsync(
             buildCustomKeyResolverQuery({ fields: [...fields] }),
             buildCustomKeyResolverRecords(root),
-            { keyResolvers: [resolver] },
+            { keyResolvers: { user: [resolver] }, ...createCustomKeyResolverSchema(root) },
         );
         const handle = (user: ObjectLiteral) => (user.realm_id === null ? null : handleOf(user.realm_id, user.email));
 
@@ -196,13 +201,13 @@ describe('custom key resolvers (memory)', () => {
 
     it('applies a synchronous resolver synchronously, and refuses an asynchronous read there', () => {
         const service = createWeatherService();
-        const keyResolvers = createKeyResolvers([''], service);
+        const options = { keyResolvers: createKeyResolvers(service), schema: 'user' };
         const records = buildCustomKeyResolverRecords('users');
 
-        expect(applyQuery(defineQuery({ fields: ['id', 'contact'] }), records, { keyResolvers }).data)
+        expect(applyQuery(defineQuery({ fields: ['id', 'contact'] }), records, options).data)
             .toEqual(records.map((record) => ({ id: record.id, contact: computeContactValues(record).contact })));
 
-        expect(() => applyQuery(defineQuery({ fields: ['id', 'temperature'] }), records, { keyResolvers }))
+        expect(() => applyQuery(defineQuery({ fields: ['id', 'temperature'] }), records, options))
             .toThrow(expect.objectContaining({ feature: 'key-resolver:async-mount', issues: [] }));
     });
 
@@ -211,7 +216,7 @@ describe('custom key resolvers (memory)', () => {
         // the first resolver mounts the property the second correlates on.
         const external : MemoryKeyResolver = {
             has: (key) => key.name === 'externalId',
-            planLoads: (request) => (request.keys.length > 0 ? [{ scope: '' }] : []),
+            planLoads: (request) => (request.keys.length > 0 ? [{}] : []),
             mount: (entities) => {
                 events.push('mount:external');
 
@@ -223,7 +228,6 @@ describe('custom key resolvers (memory)', () => {
         const remote = (async: boolean) : MemoryKeyResolver => ({
             has: (key) => key.name === 'remote',
             planLoads: (request) => (request.keys.length > 0 ? [{
-                scope: '',
                 reference: 'externalId',
                 fetch: (ids) => {
                     events.push(`fetch:${ids.join(',')}`);
@@ -256,12 +260,13 @@ describe('custom key resolvers (memory)', () => {
             },
         ];
 
-        expect(applyQuery(query, records, { keyResolvers: [external, remote(false)] }).data).toEqual(expected);
+        expect(applyQuery(query, records, { keyResolvers: { record: [external, remote(false)] }, schema: 'record' }).data).toEqual(expected);
         expect(events).toEqual(['mount:external', 'fetch:x1,x2', 'mount:remote']);
 
         events.length = 0;
 
-        expect((await applyQueryAsync(query, records, { keyResolvers: [external, remote(true)] })).data).toEqual(expected);
+        expect((await applyQueryAsync(query, records, { keyResolvers: { record: [external, remote(true)] }, schema: 'record' })).data)
+            .toEqual(expected);
         expect(events).toEqual(['mount:external', 'fetch:x1,x2', 'mount:remote']);
     });
 
@@ -272,7 +277,7 @@ describe('custom key resolvers (memory)', () => {
         const output = await applyQueryAsync(
             defineQuery({ fields: ['id', 'user.temperature', 'user.contact'] }),
             records,
-            { keyResolvers: createKeyResolvers(['user'], service) },
+            { keyResolvers: createKeyResolvers(service), ...createCustomKeyResolverSchema('items') },
         );
 
         expect(output.data).toEqual([
@@ -287,7 +292,6 @@ describe('custom key resolvers (memory)', () => {
         const resolver : MemoryKeyResolver = {
             has: (key) => key.name === 'code',
             planLoads: (request) => (request.keys.length > 0 ? [{
-                scope: '',
                 reference: 'identity.id',
                 // the records keep every property: any path is one of them.
                 requires: ['identity.id'],
@@ -301,7 +305,7 @@ describe('custom key resolvers (memory)', () => {
         };
         const records = [{ identity: { id: 'b1' } }, { identity: { id: 'b2' } }];
 
-        expect((await applyQueryAsync(defineQuery({ fields: ['code'] }), records, { keyResolvers: [resolver] })).data)
+        expect((await applyQueryAsync(defineQuery({ fields: ['code'] }), records, { keyResolvers: { record: [resolver] }, schema: 'record' })).data)
             .toEqual([{ code: '#b1' }, { code: '#b2' }]);
     });
 
@@ -309,7 +313,6 @@ describe('custom key resolvers (memory)', () => {
         const resolver : MemoryKeyResolver = {
             has: (key) => key.name === 'code',
             planLoads: (request) => (request.keys.length > 0 ? [{
-                scope: '',
                 reference: 'a\\.b',
                 fetch: (references) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
             }] : []),
@@ -321,18 +324,56 @@ describe('custom key resolvers (memory)', () => {
         };
         const records = [{ 'a.b': 7, a: { b: 8 } }];
 
-        expect((await applyQueryAsync(defineQuery({ fields: ['code'] }), records, { keyResolvers: [resolver] })).data)
+        expect((await applyQueryAsync(defineQuery({ fields: ['code'] }), records, { keyResolvers: { record: [resolver] }, schema: 'record' })).data)
             .toEqual([{ code: '#7' }]);
     });
 
     it('refuses a load reading rows without a reference', () => {
         const resolver : MemoryKeyResolver = {
             has: (key) => key.name === 'temperature',
-            planLoads: () => [{ scope: '', fetch: () => [] }],
+            planLoads: () => [{ fetch: () => [] }],
             mount: () => undefined,
         };
 
-        expect(() => applyQuery(defineQuery({ fields: ['temperature'] }), [{ id: 1 }], { keyResolvers: [resolver] }))
+        expect(() => applyQuery(defineQuery({ fields: ['temperature'] }), [{ id: 1 }], { keyResolvers: { user: [resolver] }, schema: 'user' }))
             .toThrow(expect.objectContaining({ feature: 'key-load:reference' }));
+    });
+
+    it('binds a read to the schema of its query, refusing one with resolvers but no schema', () => {
+        const keyResolvers = createKeyResolvers(createWeatherService());
+        const records = buildCustomKeyResolverRecords('items');
+        const query = defineQuery({ fields: ['id', 'user.contact'] });
+
+        // a server configuration fault, whatever the read names: no
+        // issue trace.
+        expect(() => applyQuery(defineQuery({ fields: ['id'] }), records, { keyResolvers }))
+            .toThrow(expect.objectContaining({ feature: 'key-resolver:schema', issues: [] }));
+        expect(applyQuery(query, records, { keyResolvers, ...createCustomKeyResolverSchema('items') }).data[0])
+            .toEqual({ id: 1, user: { contact: contactOf('1@example.com') } });
+        // an empty map registers no resolver: a property of the user.
+        expect(applyQuery(query, records, { keyResolvers: {} }).data[0]).toEqual({ id: 1, user: {} });
+    });
+
+    it('maps the relations of a parsed query through the schema object it was parsed against', () => {
+        const registry = new SchemaRegistry();
+
+        // the registered `item` maps no `author`.
+        registry.add(defineSchema({ name: 'item' }));
+        registry.add(defineSchema({ name: 'user' }));
+
+        const parser = new SimpleParser(registry);
+        const keyResolvers = { user: [new ComputedKeys(contactKeys)] };
+        const records = [{ id: 1, author: { email: '1@example.com' } }];
+        const input = { fields: ['id', 'author.contact'] };
+
+        // a named schema object, registered under its name or not.
+        expect(applyQuery(parser.parse(input, { schema: defineSchema({ name: 'item', schemaMapping: { author: 'user' } }) }), records, {
+            keyResolvers,
+            schema: 'item',
+            registry,
+        }).data).toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
+        // one without a name maps the relations alike.
+        expect(applyQuery(parser.parse(input, { schema: defineSchema({ schemaMapping: { author: 'user' } }) }), records, { keyResolvers }).data)
+            .toEqual([{ id: 1, author: { contact: contactOf('1@example.com') } }]);
     });
 });

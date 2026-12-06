@@ -21,7 +21,7 @@ describe('src/key-value/apply', () => {
         it('mounts decoded rows and null for a requested name without a row', () => {
             const records : ObjectLiteral[] = [{ id: 1 }, { id: 2 }];
 
-            mountKeyValueRows(records, { scope: '', names: ['locale', 'theme'] }, [
+            mountKeyValueRows(records, { names: ['locale', 'theme'] }, [
                 {
                     user_id: 1, 
                     name: 'locale', 
@@ -52,7 +52,6 @@ describe('src/key-value/apply', () => {
             const records : ObjectLiteral[] = [{ id: 1 }];
 
             mountKeyValueRows(records, {
-                scope: '', 
                 names: undefined, 
                 excluded: ['salary'], 
             }, [
@@ -99,8 +98,8 @@ describe('src/key-value/apply', () => {
             const attributes : ObjectLiteral[] = [{ id: 1 }];
             const settings : ObjectLiteral[] = [{ id: 2 }];
 
-            mountKeyValueRows(attributes, { scope: '', names: ['department'] }, rows, prefixKeyValueMount('attributes'), reader);
-            mountKeyValueRows(settings, { scope: '', names: ['locale'] }, rows, flatKeyValueMount(['locale']), reader);
+            mountKeyValueRows(attributes, { names: ['department'] }, rows, prefixKeyValueMount('attributes'), reader);
+            mountKeyValueRows(settings, { names: ['locale'] }, rows, flatKeyValueMount(['locale']), reader);
 
             expect(attributes).toEqual([{ id: 1, attributes: { department: 'sales' } }]);
             expect(settings).toEqual([{ id: 2, locale: null }]);
@@ -110,7 +109,6 @@ describe('src/key-value/apply', () => {
             const records : ObjectLiteral[] = [{ id: 1 }];
 
             mountKeyValueRows(records, {
-                scope: '',
                 names: undefined,
                 excluded: ['salary'],
             }, [
@@ -137,7 +135,7 @@ describe('src/key-value/apply', () => {
         it('mounts an empty map for a record without rows', () => {
             const records : ObjectLiteral[] = [{ id: 1 }];
 
-            mountKeyValueRows(records, { scope: '', names: ['a'] }, [], prefixKeyValueMount('attributes'), reader);
+            mountKeyValueRows(records, { names: ['a'] }, [], prefixKeyValueMount('attributes'), reader);
 
             expect(records).toEqual([{ id: 1, attributes: {} }]);
         });
@@ -145,7 +143,7 @@ describe('src/key-value/apply', () => {
         it('matches references across number, bigint, string and binary keys', () => {
             const records : ObjectLiteral[] = [{ id: 1 }, { id: '2' }, { id: new Uint8Array([1, 171]) }];
 
-            mountKeyValueRows(records, { scope: '', names: ['locale'] }, [
+            mountKeyValueRows(records, { names: ['locale'] }, [
                 {
                     user_id: '1', 
                     name: 'locale', 
@@ -169,7 +167,7 @@ describe('src/key-value/apply', () => {
         it('matches a row to a record of an equal date reference, never to its string form', () => {
             const records : ObjectLiteral[] = [{ id: new Date(0) }, { id: new Date(1) }];
 
-            mountKeyValueRows(records, { scope: '', names: ['locale'] }, [
+            mountKeyValueRows(records, { names: ['locale'] }, [
                 {
                     user_id: new Date(0),
                     name: 'locale',
@@ -188,7 +186,7 @@ describe('src/key-value/apply', () => {
         it('matches no row to a null or undefined reference', () => {
             const records : ObjectLiteral[] = [{ id: null }, { id: undefined }, { id: 1 }];
 
-            mountKeyValueRows(records, { scope: '', names: ['locale'] }, [
+            mountKeyValueRows(records, { names: ['locale'] }, [
                 {
                     user_id: null,
                     name: 'locale',

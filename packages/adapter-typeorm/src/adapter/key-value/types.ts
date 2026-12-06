@@ -11,11 +11,11 @@ import type { EntityTarget } from 'typeorm';
 
 /**
  * A table of `(name, value)` rows of an entity serving keys of the
- * entity they hang off (see `keyTableResolver()`). `foreignKey`,
- * `keyColumn`, `valueColumn` and the fields of `condition` (also of the
- * condition an `encode` returns) are property names of `target`;
- * `parentKey` is a property of the owner and defaults to its single
- * primary column.
+ * records they hang off (see `keyTableResolver()`), registered under the
+ * schema of those records. `foreignKey`, `keyColumn`, `valueColumn` and
+ * the fields of `condition` (also of the condition an `encode` returns)
+ * are property names of `target`; `reference` is a property of the
+ * records and defaults to the single primary column of their entity.
  */
 export type TypeormKeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueSourceOptions<ROW> & {
     /**
@@ -23,19 +23,13 @@ export type TypeormKeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLit
      */
     target: EntityTarget<ROW>,
     /**
-     * The property of `target` naming the parent record of a row.
+     * The property of `target` naming the record a row hangs off.
      */
     foreignKey: string,
     /**
-     * The entity owning the rows. Required when `target` has no
-     * many-to-one relation whose join column is `foreignKey`: the adapter
-     * refuses such a resolver without it when it is constructed
-     * (`featureUnsupported('key-value:owner')`).
+     * The property of the records the foreign key references: the
+     * reference of the loads. Default: the single primary column of
+     * their entity.
      */
-    parent?: EntityTarget<any>,
-    /**
-     * The property of the owner the foreign key references. Default: the
-     * owner's single primary column.
-     */
-    parentKey?: string,
+    reference?: string,
 };

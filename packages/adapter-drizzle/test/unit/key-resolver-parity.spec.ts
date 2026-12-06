@@ -6,7 +6,7 @@
  */
 
 import type { ICondition, IQuery, ObjectLiteral } from '@rapiq/core';
-import { eq } from '@rapiq/core';
+import { defineKeyResolvers, eq } from '@rapiq/core';
 import { applyQuery, keyRowsResolver } from '@rapiq/adapter-memory';
 import { DrizzleAdapter, defineMetadata, keyRelationResolver } from '../../src';
 import { createKeyValueEngine, keyValueDatamodel } from '../data/key-value';
@@ -14,9 +14,9 @@ import type { KeyResolverParityCase } from '../../../adapter-memory/test/data/ke
 import {
     buildKeyResolverParityQuery,
     buildKeyResolverParityRecords,
+    createKeyResolverParitySchema,
     keyResolverParityCases,
     keyResolverParityData,
-    keyResolverParityPaths,
     keyResolverParitySettingsCondition,
     projectKeyResolverParityRecords,
 } from '../../../adapter-memory/test/data/key-resolver-parity';
@@ -35,48 +35,46 @@ describe('engine: key resolver parity (drizzle vs memory)', () => {
             model: engine.query[root],
             provider: 'sqlite',
             metadata: defineMetadata(keyValueDatamodel, root),
-            // one list for every table: a resolver serves the records of
-            // its table wherever a query reaches them.
-            keyResolvers: [
-                keyRelationResolver({
-                    owner: 'users',
-                    relation: 'settings',
-                    keys: ['locale', 'theme'],
-                    condition: keyResolverParitySettingsCondition,
-                }),
-                keyRelationResolver({
-                    owner: 'users',
-                    relation: 'attributeRows',
-                    prefix: 'attributes',
-                }),
-            ],
+            // one map for every table: a resolver serves the user records
+            // wherever a query reaches them.
+            keyResolvers: defineKeyResolvers({
+                user: [
+                    keyRelationResolver({
+                        relation: 'settings',
+                        keys: ['locale', 'theme'],
+                        condition: keyResolverParitySettingsCondition,
+                    }),
+                    keyRelationResolver({
+                        relation: 'attributeRows',
+                        prefix: 'attributes',
+                    }),
+                ],
+            }),
+            ...createKeyResolverParitySchema(root),
         });
 
         // the runner: findMany, hydrate and the field condition pass
         return adapter.findMany(query);
     };
 
-    const runMemory = (root: KeyResolverParityCase['root'], query: IQuery) => {
-        const paths = keyResolverParityPaths[root];
-
-        return applyQuery(query, buildKeyResolverParityRecords(root), {
-            keyResolvers: [
+    const runMemory = (root: KeyResolverParityCase['root'], query: IQuery) => applyQuery(query, buildKeyResolverParityRecords(root), {
+        ...createKeyResolverParitySchema(root),
+        keyResolvers: defineKeyResolvers({
+            user: [
                 keyRowsResolver({
                     rows: keyResolverParityData.user_settings,
                     foreignKey: 'user_id',
                     keys: ['locale', 'theme'],
                     condition: keyResolverParitySettingsCondition,
-                    paths: paths.settings,
                 }),
                 keyRowsResolver({
                     rows: keyResolverParityData.user_attributes,
                     foreignKey: 'user_id',
                     prefix: 'attributes',
-                    paths: paths.attributes,
                 }),
             ],
-        }).data;
-    };
+        }),
+    }).data;
 
     it.each(keyResolverParityCases.map((item) => [`${item.id} ${item.label}`, item] as const))('%s', async (_name, parityCase) => {
         const query = buildKeyResolverParityQuery(parityCase.input);

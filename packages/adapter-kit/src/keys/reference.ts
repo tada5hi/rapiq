@@ -187,16 +187,17 @@ function isLoadKey(key: string, selectsPath: (key: string) => boolean) : boolean
  * rows (`reads`: it has a fetch or a statement) without a reference
  * column to read them for (`featureUnsupported('key-load:reference')`: it
  * would never read), and one whose reference or required column is no
- * property of the records of its scope (`key-load:reference`,
- * `key-load:requires`): a dotted path or a name with an escaped dot is
- * one only when `selectsPath` says the adapter selects and strips it (an
- * embedded column, say); by default none is, since a backend selects a
- * column of the records by its plain name only, never a column of a
- * relation.
+ * property of the records it is planned for, at the relation path
+ * `path` (`key-load:reference`, `key-load:requires`): a dotted path or a
+ * name with an escaped dot is one only when `selectsPath` says the
+ * adapter selects and strips it (an embedded column, say); by default
+ * none is, since a backend selects a column of the records by its plain
+ * name only, never a column of a relation.
  */
 export function assertKeyLoad(
     load: KeyLoad,
     reads: boolean,
+    path: string,
     selectsPath: (key: string) => boolean = () => false,
 ) : void {
     const reference = toReferenceKeys(load.reference);
@@ -204,7 +205,7 @@ export function assertKeyLoad(
     if (reads && reference.length === 0) {
         throw AdapterError.featureUnsupported(
             'key-load:reference',
-            `A load of the scope "${load.scope}" reads rows but names no reference to read them for.`,
+            `A load of the records at "${path}" reads rows but names no reference to read them for.`,
         );
     }
 
@@ -212,7 +213,7 @@ export function assertKeyLoad(
         if (!isLoadKey(key, selectsPath)) {
             throw AdapterError.featureUnsupported(
                 'key-load:reference',
-                `A load of the scope "${load.scope}" references "${key}", which is no property of its records.`,
+                `A load of the records at "${path}" references "${key}", which is no property of them.`,
             );
         }
     }
@@ -221,7 +222,7 @@ export function assertKeyLoad(
         if (!isLoadKey(key, selectsPath)) {
             throw AdapterError.featureUnsupported(
                 'key-load:requires',
-                `A load of the scope "${load.scope}" requires "${key}", which is no property of its records.`,
+                `A load of the records at "${path}" requires "${key}", which is no property of them.`,
             );
         }
     }
@@ -320,9 +321,9 @@ export function toReferenceKeys(reference: string | string[] | undefined) : stri
 }
 
 /**
- * The columns of the records of its scope a load reads: its reference
- * columns, then the columns it requires, each once. A read whose
- * fieldset narrows the scope selects those it lacks and drops them again
+ * The columns of its records a load reads: its reference columns, then
+ * the columns it requires, each once. A read whose fieldset narrows the
+ * records selects those it lacks and drops them again
  * after the loads.
  */
 export function collectLoadKeys(load: KeyLoad) : string[] {

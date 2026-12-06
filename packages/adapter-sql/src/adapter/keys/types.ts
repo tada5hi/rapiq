@@ -18,6 +18,12 @@ import type { FiltersBaseAdapter } from '../filters';
  */
 export type SqlKeyContext = {
     /**
+     * The relation path of the records a key or a load is resolved for
+     * (`''` for the root): a filter leaf renders against their alias
+     * (`filters.buildField('<path>.<column>')`).
+     */
+    path: string,
+    /**
      * The filters adapter the key is read in: a filter leaf renders into
      * it, continuing its placeholders, against its root alias and its
      * relation joins.
@@ -44,7 +50,7 @@ export type SqlKeyFragment = [string, unknown[]];
 
 /**
  * One batched load a record read needs from a resolver: the generic
- * load shape (`scope`, `reference`, `requires`) and how its rows are
+ * load shape (`reference`, `requires`) and how its rows are
  * read: a statement the caller runs (`build`), or a `fetch` reading them
  * itself (a remote source, say), which wins over `build`. A load with
  * neither reads no rows and mounts with none (a key computed from the
@@ -98,7 +104,7 @@ export type SqlKeyResolver = IKeyResolver<SqlKeyContext, SqlKeyFragment, SqlKeyL
  * mount throwing or rejecting): read the references through
  * `referenceIds`, never off the records.
  *
- * For a load of a joined relation (`scope` not `''`), the caller
+ * For a load of a joined relation (`path` not `''`), the caller
  * assembles the root records with each related record nested under its
  * relation property name (`{ id, user: { id, ... } }`, an array for a
  * to-many relation, `null` or absent for a missing one), as an ORM
@@ -110,13 +116,13 @@ export type SqlLoadStatement = {
      * The relation path whose records the values mount onto (`''` for
      * the root).
      */
-    scope: string,
+    path: string,
     /**
      * The stored names to load; undefined loads every one.
      */
     names?: string[],
     /**
-     * The distinct references of the scope's records reached from the
+     * The distinct references of the records at `path` reached from the
      * root `records` (null and undefined skipped); none for a load
      * without a reference. For a reference of several columns, one
      * object per distinct combination, the very objects the mount of
@@ -124,8 +130,8 @@ export type SqlLoadStatement = {
      */
     referenceIds(records: ObjectLiteral[]): unknown[],
     /**
-     * Mount the rows (or the rows a Promise answers) onto the scope's
-     * records reached from the root `records`: the keys the adapter
+     * Mount the rows (or the rows a Promise answers) onto the records at
+     * `path` reached from the root `records`: the keys the adapter
      * appended to the selection only for the loads are put back for the
      * mount and dropped again after it, also when the merge fails. The
      * merge answers with a Promise when the rows or a resolver's mount

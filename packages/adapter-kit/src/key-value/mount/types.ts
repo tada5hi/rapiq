@@ -9,7 +9,7 @@ import type { ObjectLiteral } from '@rapiq/core';
 
 type KeyValueMountBase = {
     /**
-     * The stored name a requested name (relative to its scope) reads,
+     * The stored name a requested name (relative to its records) reads,
      * undefined when the mount does not serve it. A prefix mount does not
      * resolve its prefix itself: that is a whole-prefix read.
      */
@@ -24,8 +24,8 @@ type KeyValueMountBase = {
 };
 
 /**
- * How the names a key-value source stores mount onto an entity of the
- * scope they are read in: a closed set of flat `names`
+ * How the names a key-value source stores mount onto an entity they are
+ * read for: a closed set of flat `names`
  * (`flatKeyValueMount()`), or every key below a wildcard `prefix`
  * (`prefixKeyValueMount()`): its keys resolve as `<prefix>.<key>`, they
  * mount as a map under `<prefix>`, and a read of `<prefix>` loads every

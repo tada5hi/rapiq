@@ -89,7 +89,7 @@ IFieldVisitor<IFieldsAdapter> {
             // read from: a condition on `items.secret` has operands
             // relative to the item record, so operand `kind` becomes column
             // `items.kind`.
-            const scope = this.scopeOf(item.name);
+            const path = this.pathOf(item.name);
 
             for (const operand of collectConditionFields(item.condition)) {
                 // ITSELF addresses the record (or bound element) itself,
@@ -98,7 +98,7 @@ IFieldVisitor<IFieldsAdapter> {
                     continue;
                 }
 
-                const column = scope.length > 0 ? `${scope}.${operand}` : operand;
+                const column = path.length > 0 ? `${path}.${operand}` : operand;
 
                 if (selected.has(column)) {
                     continue;
@@ -114,9 +114,9 @@ IFieldVisitor<IFieldsAdapter> {
      * The relation path of the records a field is read from: the
      * adapter's reading of the key, else everything before its last dot.
      */
-    protected scopeOf(name: string) : string {
-        if (this.adapter.scopeOf) {
-            return this.adapter.scopeOf(name);
+    protected pathOf(name: string) : string {
+        if (this.adapter.pathOf) {
+            return this.adapter.pathOf(name);
         }
 
         const index = name.lastIndexOf('.');

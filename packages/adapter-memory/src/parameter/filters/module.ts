@@ -41,14 +41,11 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
         } else {
             // a resolver compiles its server-authored row restrictions
             // case-sensitively.
-            this.keyResolverRegistry = createKeyResolverRegistry(
-                options.keyResolvers,
-                (condition) => new FiltersVisitor({ caseSensitive: true }).compile(condition),
-            );
-
-            if (this.keyResolverRegistry) {
-                this.keyResolverRegistry.validate();
-            }
+            this.keyResolverRegistry = createKeyResolverRegistry({
+                resolvers: options.keyResolvers,
+                schema: options.schema,
+                registry: options.registry,
+            }, (condition) => new FiltersVisitor({ caseSensitive: true }).compile(condition));
         }
     }
 

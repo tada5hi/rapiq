@@ -19,32 +19,50 @@ import {
     Query,
     Relation,
     Relations,
+    SchemaRegistry,
     Sort,
     Sorts,
     assertKeyUsage,
+    defineKeyResolvers,
+    defineSchema,
     eq,
+    mergeQueries,
+    querySchemaLookup,
     resolveKey,
 } from '../../../src';
-import { toScopedKeys } from '../../../src/key-resolver/module';
-import type { IKeyResolver, ScopedKey } from '../../../src';
-
-type Context = { calls: ScopedKey[] };
+import { stampQuerySchema } from '../../../src/key-resolver/schema';
+import { toKeyReadings } from '../../../src/key-resolver/module';
+import type { IKeyResolver, KeyResolverMap, SchemaKey } from '../../../src';
 
 /**
- * A resolver claiming `names` on the relation paths `paths`.
+ * The context a resolver is asked in: the relation path of the key's
+ * records, and every key it was asked about.
  */
-function claim(names: string[], paths: string[] = ['']) : IKeyResolver<Context> {
+type Context = { path: string, calls: { path: string, key: SchemaKey }[] };
+
+/**
+ * A resolver claiming `names` of the schema it is registered under.
+ */
+function claim(names: string[]) : IKeyResolver<Context> {
     return {
         has: (key, context) => {
-            context.calls.push(key);
+            context.calls.push({ path: context.path, key });
 
-            return paths.includes(key.scope) && names.includes(key.name);
+            return names.includes(key.name);
         },
         filter: () => undefined,
         planLoads: () => undefined,
         mount: () => undefined,
     };
 }
+
+// an item's user and the user's realm: three schemas.
+const schemas : Record<string, string> = {
+    '': 'item',
+    user: 'user',
+    'user.realm': 'realm',
+};
+const schemaOf = (path: string) => schemas[path];
 
 function expectFeature(fn: () => unknown, feature: string) : AdapterError {
     let error : unknown;
@@ -80,94 +98,147 @@ function expectTraced(fn: () => unknown, feature: string, path: string[]) {
 const relations = ['user', 'user.realm'];
 const isRelationPath = (path: string) => relations.includes(path);
 
+/**
+ * Resolve through `resolvers` with the schemas above.
+ */
+function resolveWith(resolvers: KeyResolverMap<IKeyResolver<Context>>, calls: Context['calls'] = []) {
+    return (name: string) => resolveKey(name, {
+        resolvers,
+        context: (path) => ({ path, calls }),
+        schemaOf,
+        isRelationPath,
+    });
+}
+
 describe('src/key-resolver', () => {
-    describe('toScopedKeys', () => {
+    describe('toKeyReadings', () => {
         it('reads an undotted key at the root', () => {
-            expect(toScopedKeys('locale', { isRelationPath })).toEqual([{ scope: '', name: 'locale' }]);
+            expect(toKeyReadings('locale', { isRelationPath })).toEqual([{ path: '', name: 'locale' }]);
         });
 
         it('reads a dotted key at the root without a relation path', () => {
-            expect(toScopedKeys('attributes.app.theme')).toEqual([
-                { scope: '', name: 'attributes.app.theme' },
+            expect(toKeyReadings('attributes.app.theme')).toEqual([
+                { path: '', name: 'attributes.app.theme' },
             ]);
-            expect(toScopedKeys('attributes.app.theme', { isRelationPath })).toEqual([
-                { scope: '', name: 'attributes.app.theme' },
+            expect(toKeyReadings('attributes.app.theme', { isRelationPath })).toEqual([
+                { path: '', name: 'attributes.app.theme' },
             ]);
         });
 
         it('reads the longest relation path first', () => {
-            expect(toScopedKeys('user.realm.attributes.app', { isRelationPath })).toEqual([
-                { scope: 'user.realm', name: 'attributes.app' },
-                { scope: 'user', name: 'realm.attributes.app' },
-                { scope: '', name: 'user.realm.attributes.app' },
+            expect(toKeyReadings('user.realm.attributes.app', { isRelationPath })).toEqual([
+                { path: 'user.realm', name: 'attributes.app' },
+                { path: 'user', name: 'realm.attributes.app' },
+                { path: '', name: 'user.realm.attributes.app' },
             ]);
         });
 
         it('stops at the first head that is no relation path', () => {
             // `realm` alone is no relation path of the root.
-            expect(toScopedKeys('realm.user.name', { isRelationPath })).toEqual([
-                { scope: '', name: 'realm.user.name' },
+            expect(toKeyReadings('realm.user.name', { isRelationPath })).toEqual([
+                { path: '', name: 'realm.user.name' },
             ]);
         });
 
         it('never splits at an empty segment', () => {
-            expect(toScopedKeys('user.', { isRelationPath: () => true })).toEqual([{ scope: '', name: 'user.' }]);
-            expect(toScopedKeys('.user', { isRelationPath: () => true })).toEqual([{ scope: '', name: '.user' }]);
+            expect(toKeyReadings('user.', { isRelationPath: () => true })).toEqual([{ path: '', name: 'user.' }]);
+            expect(toKeyReadings('.user', { isRelationPath: () => true })).toEqual([{ path: '', name: '.user' }]);
         });
     });
 
     describe('resolveKey', () => {
-        it('answers the reading a resolver claims, with its context', () => {
-            const resolver = claim(['locale'], ['user']);
-            const context : Context = { calls: [] };
+        it('asks the resolvers of the schema of the key\'s records, in the context of their path', () => {
+            const resolver = claim(['locale']);
+            const calls : Context['calls'] = [];
 
-            expect(resolveKey([resolver], 'user.locale', { context, isRelationPath })).toEqual({
-                key: { scope: 'user', name: 'locale' },
+            expect(resolveWith({ user: [resolver] }, calls)('user.locale')).toEqual({
+                path: 'user',
+                name: 'locale',
+                key: { schema: 'user', name: 'locale' },
                 resolver,
             });
-            expect(context.calls).toEqual([{ scope: 'user', name: 'locale' }]);
+            expect(calls).toEqual([{ path: 'user', key: { schema: 'user', name: 'locale' } }]);
+        });
+
+        it('serves one key of a schema at every relation path its records sit at', () => {
+            const resolver = claim(['locale']);
+            const resolve = (name: string) => resolveKey(name, {
+                resolvers: { user: [resolver] },
+                context: (path) => ({ path, calls: [] }),
+                // a user and the user's friend.
+                schemaOf: (path) => (path === '' || path === 'friend' ? 'user' : undefined),
+                isRelationPath: (path) => path === 'friend',
+            });
+
+            expect(resolve('locale')).toMatchObject({
+                path: '',
+                key: { schema: 'user', name: 'locale' },
+                resolver,
+            });
+            expect(resolve('friend.locale')).toMatchObject({
+                path: 'friend',
+                key: { schema: 'user', name: 'locale' },
+                resolver,
+            });
         });
 
         it('reads a dotted wildcard key at the root, never at its last dot', () => {
             const resolver = claim(['attributes.app.theme']);
 
-            expect(resolveKey([resolver], 'attributes.app.theme', { context: { calls: [] }, isRelationPath })).toEqual({
-                key: { scope: '', name: 'attributes.app.theme' },
+            expect(resolveWith({ item: [resolver] })('attributes.app.theme')).toMatchObject({
+                path: '',
+                key: { schema: 'item', name: 'attributes.app.theme' },
                 resolver,
             });
         });
 
         it('places an unclaimed key at its longest relation path', () => {
-            const resolver = claim(['locale']);
+            expect(resolveWith({ item: [claim(['locale'])] })('user.attributes.app.theme')).toEqual({
+                path: 'user',
+                name: 'attributes.app.theme',
+            });
+            expect(resolveWith({})('name')).toEqual({ path: '', name: 'name' });
+        });
 
-            expect(resolveKey([resolver], 'user.attributes.app.theme', { context: { calls: [] }, isRelationPath })).toEqual({
-                key: { scope: 'user', name: 'attributes.app.theme' },
-                resolver: undefined,
+        it('leaves a key of records without a schema a column', () => {
+            const resolve = (name: string) => resolveKey(name, {
+                resolvers: { user: [claim(['locale'])] },
+                context: (path) => ({ path, calls: [] }),
+                schemaOf: (path) => (path === '' ? 'item' : undefined),
+                isRelationPath,
             });
-            expect(resolveKey([], 'name', { context: { calls: [] } })).toEqual({
-                key: { scope: '', name: 'name' },
-                resolver: undefined,
-            });
+
+            expect(resolve('user.locale')).toEqual({ path: 'user', name: 'locale' });
         });
 
         it('prefers the claim of the longer relation path', () => {
-            const root = claim(['user.locale']);
-            const user = claim(['locale'], ['user']);
+            const item = claim(['user.locale']);
+            const user = claim(['locale']);
 
-            expect(resolveKey([root, user], 'user.locale', { context: { calls: [] }, isRelationPath }).resolver).toBe(user);
+            expect(resolveWith({ item: [item], user: [user] })('user.locale').resolver).toBe(user);
         });
 
-        it('refuses one reading two resolvers claim', () => {
-            expectFeature(
-                () => resolveKey([claim(['locale']), claim(['locale'])], 'locale', { context: { calls: [] } }),
-                'key-resolver:overlap',
-            );
+        it('refuses one key two resolvers of its schema claim', () => {
+            expectFeature(() => resolveWith({ item: [claim(['locale']), claim(['locale'])] })('locale'), 'key-resolver:overlap');
+        });
+    });
+
+    describe('defineKeyResolvers', () => {
+        it('freezes a copy of the lists by schema name', () => {
+            const resolver = claim(['locale']);
+            const list = [resolver];
+            const map = defineKeyResolvers({ user: list });
+
+            list.push(claim(['theme']));
+
+            expect(map).toEqual({ user: [resolver] });
+            expect(Object.isFrozen(map)).toBe(true);
+            expect(Object.isFrozen(map.user)).toBe(true);
         });
     });
 
     describe('assertKeyUsage', () => {
-        const resolvers = [claim(['locale', 'attributes.app.theme']), claim(['locale'], ['user'])];
-        const resolve = (name: string) => resolveKey(resolvers, name, { context: { calls: [] }, isRelationPath });
+        const resolve = resolveWith({ item: [claim(['locale', 'attributes.app.theme'])], user: [claim(['locale'])] });
 
         it('accepts a query reading claimed keys as fields and filters', () => {
             expect(() => assertKeyUsage(new Query({ fields: new Fields([new Field('locale'), new Field('user.locale')]) }), resolve)).not.toThrow();
@@ -180,8 +251,7 @@ describe('src/key-resolver', () => {
         });
 
         it('accepts a grouped sort by an output key that happens to name a claimed key', () => {
-            const counting = [claim(['count'])];
-            const resolveCount = (name: string) => resolveKey(counting, name, { context: { calls: [] }, isRelationPath });
+            const resolveCount = resolveWith({ item: [claim(['count'])] });
 
             expect(() => assertKeyUsage(new Query({
                 groups: new Groups([new Group({
@@ -252,20 +322,16 @@ describe('src/key-resolver', () => {
             expect(() => assertKeyUsage(new Query({ fields: new Fields([new Field('user.email', undefined, eq('name', 'de'))]) }), resolve)).not.toThrow();
         });
 
-        it('reads a field condition\'s operand only in the field\'s scope and below', () => {
+        it('reads a field condition\'s operand only at the field\'s path and below', () => {
             const query = (name: string, operand: string) => new Query({ fields: new Fields([new Field(name, undefined, eq(operand, 'de'))]) });
-            const resolveWith = (claims: IKeyResolver<Context>[]) => (name: string) => resolveKey(claims, name, {
-                context: { calls: [] },
-                isRelationPath,
-            });
 
             // the root key `user.locale` is no key of the `user` records,
             // which the operand `locale` of `user.email` reads.
-            expect(() => assertKeyUsage(query('user.email', 'locale'), resolveWith([claim(['user.locale'])]))).not.toThrow();
+            expect(() => assertKeyUsage(query('user.email', 'locale'), resolveWith({ item: [claim(['user.locale'])] }))).not.toThrow();
 
             // a relation of the field's records is reached from them.
             expectFeature(
-                () => assertKeyUsage(query('user.email', 'realm.name'), resolveWith([claim(['name'], ['user.realm'])])),
+                () => assertKeyUsage(query('user.email', 'realm.name'), resolveWith({ realm: [claim(['name'])] })),
                 'fields:condition-key-resolver',
             );
         });
@@ -282,6 +348,87 @@ describe('src/key-resolver', () => {
             const fields = new Fields([new Field('locale', undefined, eq(ITSELF, 'de'))]);
 
             expect(() => assertKeyUsage(new Query({ fields }), resolve)).not.toThrow();
+        });
+    });
+
+    describe('the schema of a path', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({ name: 'user' }));
+        registry.add(defineSchema({ name: 'realm', schemaMapping: { members: 'user' } }));
+        registry.add(defineSchema({ name: 'item' }));
+
+        it('reads the schema of each relation path through the registry', () => {
+            const schemaOf = querySchemaLookup(undefined, { schema: 'item', registry })!;
+
+            expect(schemaOf('')).toEqual('item');
+            expect(schemaOf('user')).toEqual('user');
+            expect(schemaOf('user.realm.members')).toEqual('user');
+            // a relation the registry maps to no schema has none.
+            expect(schemaOf('owner')).toBeUndefined();
+            expect(schemaOf('owner.realm')).toBeUndefined();
+        });
+
+        it('reads the root alone without a registry, and none without a schema', () => {
+            expect(querySchemaLookup(undefined, { schema: 'item' })!('')).toEqual('item');
+            expect(querySchemaLookup(undefined, { schema: 'item' })!('user')).toBeUndefined();
+            expect(querySchemaLookup(undefined, { registry })).toBeUndefined();
+            expect(querySchemaLookup(undefined)).toBeUndefined();
+            expect(querySchemaLookup(new Query(), { schema: '' })).toBeUndefined();
+        });
+
+        it('reads the schema a query was parsed against before the fallback', () => {
+            const query = new Query();
+
+            stampQuerySchema(query, { schema: registry.get('user')!, registry });
+
+            expect(querySchemaLookup(query, { schema: 'item', registry })!('')).toEqual('user');
+            expect(querySchemaLookup(query)!('')).toEqual('user');
+        });
+
+        it('maps the relations of a parsed query through the schema object it was parsed against', () => {
+            const query = new Query();
+
+            // not registered, and the registered `item` maps no `author`.
+            stampQuerySchema(query, { schema: defineSchema({ name: 'item', schemaMapping: { author: 'user' } }), registry });
+
+            const schemaOf = querySchemaLookup(query, { schema: 'item', registry })!;
+
+            expect(schemaOf('')).toEqual('item');
+            expect(schemaOf('author')).toEqual('user');
+            // past the root, the related schemas resolve by name.
+            expect(schemaOf('author.realm.members')).toEqual('user');
+            expect(schemaOf('owner')).toBeUndefined();
+        });
+
+        it('names the root of a query parsed against a schema without a name by the fallback alone', () => {
+            const query = new Query();
+
+            stampQuerySchema(query, { schema: defineSchema({ schemaMapping: { author: 'user' } }), registry });
+
+            const schemaOf = querySchemaLookup(query)!;
+
+            // the root has no schema, its relations still map.
+            expect(schemaOf('')).toBeUndefined();
+            expect(schemaOf('author')).toEqual('user');
+            // the fallback names the root, the parse's schema its relations.
+            expect(querySchemaLookup(query, { schema: 'item', registry })!('')).toEqual('item');
+            expect(querySchemaLookup(query, { schema: 'item', registry })!('author')).toEqual('user');
+        });
+
+        it('carries the schema of the left query through a merge, else of the right one', () => {
+            const left = new Query();
+            const right = new Query();
+            const item = defineSchema({ name: 'item', schemaMapping: { author: 'user' } });
+
+            stampQuerySchema(right, { schema: item, registry });
+
+            expect(querySchemaLookup(mergeQueries(left, right))!('author')).toEqual('user');
+
+            stampQuerySchema(left, { schema: registry.get('user')!, registry });
+
+            expect(querySchemaLookup(mergeQueries(left, right))!('')).toEqual('user');
+            expect(querySchemaLookup(mergeQueries(new Query(), new Query()))).toBeUndefined();
         });
     });
 });

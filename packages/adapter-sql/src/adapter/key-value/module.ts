@@ -22,54 +22,36 @@ export class KeyTableResolver<
 > extends BaseKeyTableResolver<SqlKeyContext, KeyTableLoad, ROW> {
     readonly table: string;
 
-    readonly parentKey: string;
-
-    readonly paths: string[];
+    readonly reference: string;
 
     constructor(options: KeyTableResolverOptions<ROW>) {
         super(defineKeyValueSource(options), options.foreignKey);
 
         this.table = options.table;
-        this.parentKey = options.parentKey || 'id';
-        this.paths = [...(options.paths ?? [''])];
-    }
-
-    serves(scope: string) : boolean {
-        return this.paths.includes(scope);
-    }
-
-    /**
-     * The relation paths serving the rows: two resolvers serving one
-     * name on one path overlap.
-     */
-    protected ownersOf() : unknown[] {
-        return this.paths;
+        this.reference = options.reference || 'id';
     }
 
     protected tableName(context: SqlKeyContext) : string {
         return escapeTableName(this.table, context.escapeField);
     }
 
-    protected parentKeyOf() : string {
-        return this.parentKey;
+    protected referenceOf() : string {
+        return this.reference;
     }
 
     /**
-     * One statement per selection:
+     * The statement of a selection:
      * `select * from <table> where <fk> in (...) [and <row restriction>]`,
      * placeholders numbered from 1. The row restriction is rendered once
      * right away, so a resolver `condition` the dialect cannot express
      * (`regex` on sqlite, say) is refused by `execute()` rather than by a
      * later `build`.
      */
-    protected buildLoads(selections: KeyValueSelection[], context: SqlKeyContext) : KeyTableLoad[] {
-        for (const selection of selections) {
-            this.whereRows(this.createScope(context.createFilters(), undefined, context), selection);
-        }
+    protected buildLoad(selection: KeyValueSelection, context: SqlKeyContext) : KeyTableLoad {
+        this.whereRows(this.createRowFilters(context.createFilters(), undefined, context), selection);
 
-        return selections.map((selection) => ({
-            scope: selection.scope,
-            reference: this.parentKey,
+        return {
+            reference: this.reference,
             names: selection.names,
             selection,
             build: (referenceIds) => {
@@ -79,20 +61,20 @@ export class KeyTableResolver<
                     return { sql: `select * from ${name} where 1 = 0`, params: [] };
                 }
 
-                const scope = this.createScope(context.createFilters(), undefined, context);
+                const rows = this.createRowFilters(context.createFilters(), undefined, context);
 
-                scope.whereRaw(
-                    `${scope.buildField(this.foreignKey)} in (${scope.buildParamsPlaceholders(referenceIds).join(', ')})`,
+                rows.whereRaw(
+                    `${rows.buildField(this.foreignKey)} in (${rows.buildParamsPlaceholders(referenceIds).join(', ')})`,
                     ...referenceIds,
                 );
 
-                this.whereRows(scope, selection);
+                this.whereRows(rows, selection);
 
-                const [where, params] = scope.getQueryAndParameters();
+                const [where, params] = rows.getQueryAndParameters();
 
                 return { sql: `select * from ${name} where ${where}`, params };
             },
-        }));
+        };
     }
 }
 
@@ -100,8 +82,9 @@ export class KeyTableResolver<
  * Serve keys from a table of `(name, value)` rows: the flat names `keys`
  * (`locale`, a requested name without a row mounts `null`) or every key
  * below the wildcard `prefix` (`attributes` for `'attributes.*'`, mounted
- * as a map), on the records of the relation paths `paths` (default: the
- * root). A filter on a served key renders as a correlated `exists`
+ * as a map), on the records of the schema the resolver is registered
+ * under (`defineKeyResolvers()`), wherever a query reaches them. A filter
+ * on a served key renders as a correlated `exists`
  * (`eq`, `ne`, `in`, `nin` and null checks), a selected one is read
  * through `SqlFragments.loads`.
  */

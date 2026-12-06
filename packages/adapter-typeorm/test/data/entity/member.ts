@@ -57,8 +57,7 @@ export class Member {
 }
 
 /**
- * Rows of a member: the owner is inferred from the many-to-one relation
- * whose join column is the foreign key.
+ * Rows of a member, joined by a many-to-one relation on the foreign key.
  */
 @Entity()
 export class MemberSetting {
@@ -80,8 +79,7 @@ export class MemberSetting {
 }
 
 /**
- * Rows of a member keyed by its `code`, without a relation: the owner
- * must be named explicitly (`parent`).
+ * Rows of a member keyed by its `code`, without a relation.
  */
 @Entity()
 export class MemberFlag {
@@ -119,8 +117,7 @@ export class Ticket {
 }
 
 /**
- * Rows of a ticket without a relation and without `parent`: the table
- * stays owned by whatever root it is used on.
+ * Rows of a ticket, without a relation.
  */
 @Entity()
 export class TicketNote {

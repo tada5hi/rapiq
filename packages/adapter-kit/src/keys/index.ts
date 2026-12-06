@@ -15,5 +15,5 @@ export {
     readKeyPath,
 } from './reference';
 export { KeyResolverRegistry } from './resolver-registry';
-export { collectScopeRecords, removeScopedKeys } from './scope';
+export { collectPathRecords, removePathKeys } from './path';
 export * from './types';

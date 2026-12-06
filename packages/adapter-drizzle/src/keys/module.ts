@@ -17,15 +17,15 @@ function readEntry(level: Record<string, any>, relation: string) : unknown {
 
 /**
  * Whether the caller's `base` loads the relation `relation` of the
- * records of `scope` itself (`with`, at any depth): a key load of it
+ * records at `path` itself (`with`, at any depth): a key load of it
  * would replace that entry and `hydrate` remove it.
  *
  * @internal
  */
-export function isRelationSelected(base: FindManyConfig | undefined, scope: string, relation: string) : boolean {
+export function isRelationSelected(base: FindManyConfig | undefined, path: string, relation: string) : boolean {
     let level : unknown = base;
 
-    for (const segment of toIssuePath(scope)) {
+    for (const segment of toIssuePath(path)) {
         if (!isObject(level)) {
             return false;
         }
@@ -44,15 +44,15 @@ export function isRelationSelected(base: FindManyConfig | undefined, scope: stri
 
 /**
  * Whether the caller's `base` selects the column `column` of the records
- * of `scope` itself (`columns`, at any depth): a column a key load
+ * at `path` itself (`columns`, at any depth): a column a key load
  * requires stays on the records then.
  *
  * @internal
  */
-export function isColumnSelected(base: FindManyConfig | undefined, scope: string, column: string) : boolean {
+export function isColumnSelected(base: FindManyConfig | undefined, path: string, column: string) : boolean {
     let level : unknown = base;
 
-    for (const segment of toIssuePath(scope)) {
+    for (const segment of toIssuePath(path)) {
         if (!isObject(level)) {
             return false;
         }

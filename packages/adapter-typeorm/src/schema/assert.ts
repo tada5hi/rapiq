@@ -18,7 +18,6 @@ import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
 import { isTypeormKeyTableResolver } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
-import { isKeyValueOwnerOf } from '../adapter/key-value/owner';
 import { isMapColumn } from '../adapter/metadata';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
 import type { AssertSchemaMatchesEntityOptions } from './types';
@@ -37,8 +36,9 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * an index of the entity, so an index policy cannot outlive the
  * index it promises.
  *
- * Pass `keyResolvers` to accept the names the key table resolvers among
- * them serve and to verify those resolvers (see
+ * Pass `keyResolvers` to accept the names the key table resolvers
+ * registered under the schema's name serve and to verify those
+ * resolvers (see
  * {@link AssertSchemaMatchesEntityOptions}). A wildcard entry
  * (`'attributes.*'`) must name a map column of the entity (`json`,
  * `jsonb`, `simple-json` or `hstore`) or the prefix of one of them. A
@@ -106,14 +106,12 @@ export function assertSchemaMatchesEntity<
 
     const invalid = new Set<string>();
 
-    // a resolver owned by another entity serves that entity (and the
-    // entities inheriting from it), not this one. One without a
-    // resolvable owner is a configuration fault, thrown here as by the
-    // adapter (`key-value:owner`).
+    // the resolvers registered under the schema serve its records.
     const connection = dataSource || metadata.connection;
-    const tables = (options?.keyResolvers || [])
-        .filter(isTypeormKeyTableResolver)
-        .filter((table) => isKeyValueOwnerOf(metadata, table.ownerOf(connection)));
+    const tables = (schema.name && options?.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
+        options.keyResolvers[schema.name]! :
+        [])
+        .filter(isTypeormKeyTableResolver);
     // a prefix resolver serves its prefix as a whole (`<prefix>.<key>`
     // keys); every other one serves undotted root names only.
     const isServedRelation = (name: string) => tables.some(
@@ -319,17 +317,17 @@ export function assertSchemaMatchesEntity<
                 }
             }
 
-            if (table.parentKey) {
-                // the adapter refuses a parent key inside an embedded.
-                if (table.parentKey.includes('.')) {
-                    invalid.add(`${metadata.name}.parentKey`);
-                } else if (!columns.has(table.parentKey)) {
-                    invalid.add(`${metadata.name}.${table.parentKey}`);
+            if (table.reference) {
+                // the adapter refuses a reference inside an embedded.
+                if (table.reference.includes('.')) {
+                    invalid.add(`${metadata.name}.reference`);
+                } else if (!columns.has(table.reference)) {
+                    invalid.add(`${metadata.name}.${table.reference}`);
                 }
             } else if (primary.length !== 1 || primary[0]!.includes('.')) {
                 // the adapter infers the single primary column, and
                 // refuses it inside an embedded like an explicit key.
-                invalid.add(`${metadata.name}.parentKey`);
+                invalid.add(`${metadata.name}.reference`);
             }
         }
     }

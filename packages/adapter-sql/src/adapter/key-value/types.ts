@@ -24,18 +24,10 @@ export type KeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> =
      */
     foreignKey: string,
     /**
-     * The property of the parent records the foreign key references.
-     * Default: `id`.
+     * The property of the parent records the foreign key references:
+     * the reference of the loads. Default: `id`.
      */
-    parentKey?: string,
-    /**
-     * The relation paths whose records own the rows (dotted for a deeper
-     * one, e.g. `session.user`; `''` for the query root): a key is served
-     * as `<path>.<key>` (`<key>` at the root), correlated on that
-     * relation's alias and parent key. Default: `['']`, the query root
-     * only.
-     */
-    paths?: string[],
+    reference?: string,
 };
 
 /**

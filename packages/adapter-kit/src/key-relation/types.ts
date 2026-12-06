@@ -17,7 +17,7 @@ import type { KeyValueSelection, KeyValueSourceOptions } from '../key-value';
 /**
  * One load of a record read of a backend nesting relations in the
  * records it returns (prisma `include`, drizzle `with`): a to-many
- * relation of the records of `scope`, selected with `args`, for the
+ * relation of the records it is planned for, selected with `args`, for the
  * resolver to mount from, or a `fetch` reading the rows for the
  * references of those records (a remote source). A load with neither
  * reads no rows: its mount works on the records themselves (a key
@@ -35,8 +35,8 @@ export type KeyRelationLoad = KeyLoad & {
      */
     args?: ObjectLiteral | true,
     /**
-     * Read the rows for the distinct references of the records of
-     * `scope` (`reference`, selected for the read and removed after
+     * Read the rows for the distinct references of its records
+     * (`reference`, selected for the read and removed after
      * mounting), at once or asynchronously; never called without
      * references. A load reads either a relation or through `fetch`.
      */
@@ -46,7 +46,7 @@ export type KeyRelationLoad = KeyLoad & {
 /**
  * What a hydrate step hands to `IKeyResolver.mount` for one load. The
  * load's `fetch` decides which half applies: without one, the rows of
- * the load's relation read off the records of its scope with
+ * the load's relation read off its records with
  * `recordOf(row)`, the record a row was read off (`referenceOf` answers
  * undefined); with one, the rows it read with `referenceOf(record)`, the
  * reference of a record (the `KeyLoaded` shape of the other adapters;
@@ -62,11 +62,13 @@ export type KeyRelationLoaded<LOAD extends KeyRelationLoad = KeyRelationLoad> = 
 export type KeyRelationResolver<CONTEXT = any> = IKeyResolver<CONTEXT, any, KeyRelationLoad[], KeyRelationLoaded<any>>;
 
 /**
- * A load of a record read with the resolver it came from.
+ * A load of a record read with the resolver it came from and the
+ * relation path whose records it mounts onto (`''` for the root).
  */
 export type KeyRelationLoadItem<RESOLVER extends KeyRelationResolver = KeyRelationResolver> = {
     resolver: RESOLVER,
     load: KeyRelationLoad,
+    path: string,
 };
 
 /**
@@ -82,14 +84,10 @@ export type KeyRelationHydrator = (records: ObjectLiteral[]) => MaybeAsync<void>
  */
 export type KeyRelationContext<WHERE extends ObjectLiteral = ObjectLiteral> = {
     /**
-     * The owner (model, table) of the records of a relation path (`''`
-     * for the root), undefined for no relation.
+     * The relation path of the records a key or a load is resolved for
+     * (`''` for the root).
      */
-    ownerOf(scope: string): string | undefined,
-    /**
-     * Whether `owner` has a field (scalar, column or relation) `name`.
-     */
-    hasField(owner: string, name: string): boolean,
+    path: string,
     /**
      * Whether the field at `path` may hold null; undefined when unknown.
      */
@@ -111,20 +109,16 @@ export type KeyRelationContext<WHERE extends ObjectLiteral = ObjectLiteral> = {
 };
 
 /**
- * `(name, value)` rows held by a to-many relation of an owner serving
- * keys of that owner: either the flat names `keys` (`locale`) or every
- * key below the wildcard `prefix` (`attributes` for `'attributes.*'`).
- * `keyField`, `valueField` and the fields of `condition` (also of the
- * condition an `encode` returns) are fields of the rows.
+ * `(name, value)` rows held by a to-many relation of the records of the
+ * schema the resolver is registered under, serving keys of those
+ * records: either the flat names `keys` (`locale`) or every key below
+ * the wildcard `prefix` (`attributes` for `'attributes.*'`). `keyField`,
+ * `valueField` and the fields of `condition` (also of the condition an
+ * `encode` returns) are fields of the rows.
  */
 export type KeyRelationSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> = Omit<KeyValueSourceOptions<ROW>, 'keyColumn' | 'valueColumn'> & {
     /**
-     * The owner of the rows (a model, a table): the keys are served on
-     * every record of it a query reaches.
-     */
-    owner: string,
-    /**
-     * The to-many relation of the owner holding the rows (`settings`).
+     * The to-many relation of the records holding the rows (`settings`).
      */
     relation: string,
     /**

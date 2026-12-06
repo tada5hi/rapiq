@@ -26,21 +26,14 @@ export type KeyRowsResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> = 
      */
     foreignKey: string,
     /**
-     * The property of the parent records the foreign key references.
-     * Default: `id`.
+     * The property of the parent records the foreign key references:
+     * the reference of the loads. Default: `id`.
      */
-    parentKey?: string,
-    /**
-     * The relation paths whose records own the rows (dotted for a deeper
-     * one, e.g. `session.user`; `''` for the query root): a key is served
-     * as `<path>.<key>` (`<key>` at the root). Default: `['']`, the root
-     * only.
-     */
-    paths?: string[],
+    reference?: string,
 };
 
 /**
  * A load of a key rows resolver: the rows of its selection for the
- * references of its scope.
+ * references of its records.
  */
 export type KeyRowsLoad = MemoryKeyLoad & KeyValueLoad;

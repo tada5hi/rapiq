@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery, ObjectLiteral, ScopedKey } from '@rapiq/core';
+import type { IQuery, ObjectLiteral, PathKey } from '@rapiq/core';
 import {
     AdapterError,
     assertGroupedQuery,
@@ -13,7 +13,11 @@ import {
     hasFieldConditions,
     isGroupedQuery,
 } from '@rapiq/core';
-import { KeyLoadSet, KeyResolverRegistry, removeScopedKeys } from '@rapiq/adapter-kit';
+import {
+    KeyLoadSet,
+    KeyResolverRegistry,
+    removePathKeys,
+} from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
@@ -32,29 +36,46 @@ import { findRelationPathMetadata } from './metadata';
 import { RelationsAdapter } from './relations';
 import { FieldsAdapter } from './fields';
 import { FiltersAdapter } from './filters';
+import { isTypeormKeyTableResolver } from './key-value';
 import type { TypeormKeyContext, TypeormKeyResolver } from './keys';
 import { SortsAdapter } from './sort';
 import type { TypeormAdapterOptions, TypeormAdapterOutput, TypeormGroupedOutput } from './types';
 import { PaginationAdapter } from './pagination';
 
 /**
- * Whether the entities of the relation path `key.scope` of the builder's
+ * Whether the entities at the relation path `key.path` of the builder's
  * root store `key.name` themselves: a column (an embedded one by its
- * property path) or a relation.
+ * property path) or a relation. A relation to the rows of the claiming
+ * key table resolver is left to its prefix: a prefix named like it reads
+ * those very rows as a map.
  */
-function isStoredKey(queryBuilder: SelectQueryBuilder<any>, key: ScopedKey) : boolean {
+function isStoredKey(queryBuilder: SelectQueryBuilder<any>, key: PathKey, resolver: TypeormKeyResolver) : boolean {
     const { mainAlias } = queryBuilder.expressionMap;
 
     if (!mainAlias || !mainAlias.hasMetadata) {
         return false;
     }
 
-    const metadata = findRelationPathMetadata(mainAlias.metadata, key.scope);
+    const metadata = findRelationPathMetadata(mainAlias.metadata, key.path);
 
-    return !!metadata && (
-        !!metadata.findColumnWithPropertyPath(key.name) ||
-        !!metadata.findRelationWithPropertyPath(key.name)
-    );
+    if (!metadata) {
+        return false;
+    }
+
+    if (metadata.findColumnWithPropertyPath(key.name)) {
+        return true;
+    }
+
+    const relation = metadata.findRelationWithPropertyPath(key.name);
+
+    if (!relation) {
+        return false;
+    }
+
+    return !isTypeormKeyTableResolver(resolver) ||
+        resolver.source.mount.prefix !== key.name ||
+        !queryBuilder.connection.hasMetadata(resolver.target) ||
+        relation.inverseEntityMetadata !== queryBuilder.connection.getMetadata(resolver.target);
 }
 
 export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
@@ -73,10 +94,19 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     protected readonly options : TypeormAdapterOptions;
 
     /**
-     * The key resolvers, shared by every sub-adapter and by the filters
-     * of the to-many `EXISTS` subquery.
+     * The adapter's own key resolvers, checked when it was constructed.
      */
-    protected readonly keyResolverRegistry : KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver> | undefined;
+    protected readonly keyResolverRegistry : KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver>;
+
+    /**
+     * The last read, bound to the schema of its entities with or without
+     * key resolvers: the read a `clear: false` read continues. Its key
+     * resolvers are shared by every sub-adapter and by the filters of
+     * the to-many `EXISTS` subquery.
+     *
+     * @internal
+     */
+    protected readKeyResolverRegistry : KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver> | undefined;
 
     constructor(options: TypeormAdapterOptions) {
         this.options = options;
@@ -88,28 +118,56 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         this.pagination = new PaginationAdapter(options.queryBuilder);
         this.sorts = new SortsAdapter(options.queryBuilder, this.relations);
 
-        if (!options.keyResolvers) {
-            return;
-        }
-
-        this.keyResolverRegistry = new KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver>(options.keyResolvers, {
-            context: () => this.filters.keyContext(),
+        this.keyResolverRegistry = new KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver>(options.keyResolvers ?? {}, {
+            context: (path) => this.filters.keyContext(path),
             isRelationPath: (path) => this.relations.isRelationPath(path),
-            // a resolver without its own check claiming a column or a
-            // relation of an entity is refused when the key is read.
-            isStored: (key) => isStoredKey(options.queryBuilder, key),
+            // a resolver claiming a column or a relation of an entity is
+            // refused when the key is read, or when the entity is read
+            // whole.
+            isStored: (key, resolver) => isStoredKey(this.queryBuilder, key, resolver),
         });
 
         // a resolver checks its declaration against the builder's
-        // metadata and the others once: an owner it cannot resolve, or
-        // two key table resolvers serving one name of one owner, say.
+        // metadata and the others of its schema once: two key table
+        // resolvers serving one name, say.
         this.keyResolverRegistry.validate();
+    }
 
-        // a relation path a resolver claims is loaded, never joined.
-        this.relations.setKeyResolverRegistry(this.keyResolverRegistry);
-        this.fields.setKeyResolverRegistry(this.keyResolverRegistry);
-        this.filters.setKeyResolverRegistry(this.keyResolverRegistry);
-        this.sorts.setKeyResolverRegistry(this.keyResolverRegistry);
+    /**
+     * Bind the key resolvers to the read of `query`
+     * (`KeyResolverRegistry.bindRead`), in every entry point: the
+     * adapter's and the read's `keyResolvers`, the schema of the query's
+     * entities, else the adapter's `schema` and `registry` options. A
+     * read with `clear: false` continues the previous one, with its key
+     * resolvers and its schema, never the adapter's options, and is
+     * refused when parsed against another root schema
+     * (`key-resolver:continuation`). The sub-adapters read keys through
+     * the answer (a relation path a resolver claims is loaded, never
+     * joined), undefined without resolvers; nothing of a read survives
+     * the next one.
+     *
+     * @internal
+     */
+    protected bindKeyResolverRegistry(
+        query: IQuery,
+        options: ExecuteOptions<TypeormKeyResolver>,
+    ) : KeyResolverRegistry<TypeormKeyContext, TypeormKeyResolver> | undefined {
+        const base = (options.clear === false ? this.readKeyResolverRegistry : undefined) ?? this.keyResolverRegistry;
+        const read = base.bindRead({
+            query,
+            resolvers: options.keyResolvers,
+            schema: this.options.schema,
+            registry: this.options.registry,
+        });
+        const bound = read.isEmpty() ? undefined : read;
+
+        this.readKeyResolverRegistry = read;
+        this.relations.setKeyResolverRegistry(bound);
+        this.fields.setKeyResolverRegistry(bound);
+        this.filters.setKeyResolverRegistry(bound);
+        this.sorts.setKeyResolverRegistry(bound);
+
+        return bound;
     }
 
     /**
@@ -140,7 +198,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      */
     execute(
         query: IQuery,
-        options: ExecuteOptions = {},
+        options: ExecuteOptions<TypeormKeyResolver> = {},
     ) : TypeormAdapterOutput {
         // checked before clear(): a refused query leaves the bound
         // builder exactly as the caller handed it over.
@@ -148,7 +206,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
             throw AdapterError.featureUnsupported('groups');
         }
 
-        const { keyResolverRegistry } = this;
+        const keyResolverRegistry = this.bindKeyResolverRegistry(query, options);
 
         if (keyResolverRegistry) {
             assertKeyUsage(query, (name) => keyResolverRegistry.resolve(name));
@@ -221,7 +279,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      */
     async findMany<T extends ObjectLiteral = ObjectLiteral>(
         query: IQuery,
-        options: ExecuteOptions = {},
+        options: ExecuteOptions<TypeormKeyResolver> = {},
     ) : Promise<T[]> {
         const output = this.execute(query, options);
         const entities = await this.queryBuilder.getMany();
@@ -236,7 +294,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      */
     async findManyAndCount<T extends ObjectLiteral = ObjectLiteral>(
         query: IQuery,
-        options: ExecuteOptions = {},
+        options: ExecuteOptions<TypeormKeyResolver> = {},
     ) : Promise<[T[], number]> {
         const output = this.execute(query, options);
         const [entities, total] = await this.queryBuilder.getManyAndCount();
@@ -254,7 +312,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         query: IQuery,
         entities: T[],
         output: TypeormAdapterOutput,
-        options: ExecuteOptions,
+        options: ExecuteOptions<TypeormKeyResolver>,
     ) : Promise<T[]> {
         await output.hydrate(entities);
 
@@ -265,7 +323,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         const records = applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
 
         // the builder still holds the joins and the select of this read
-        removeScopedKeys(records, this.fields.getOperandKeys());
+        removePathKeys(records, this.fields.getOperandKeys());
 
         return records;
     }
@@ -274,13 +332,13 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * Build `hydrate()`: the key loads of the last execute(), one after
      * the other, each read (`fetch`, on the bound builder's connection and
      * query runner for a key table) with the references of the entities
-     * its scope reaches from the root entities once the earlier loads
+     * its path reaches from the root entities once the earlier loads
      * mounted, then mounted by its resolver. A failing read or mount
      * drops the keys appended to the select for the loads from the
      * entities.
      */
     protected buildHydrate() : TypeormAdapterOutput['hydrate'] {
-        if (!this.keyResolverRegistry) {
+        if (!this.readKeyResolverRegistry || this.readKeyResolverRegistry.isEmpty()) {
             return async () => {};
         }
 
@@ -306,7 +364,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      */
     executeGrouped(
         query: IQuery,
-        options: ExecuteOptions = {},
+        options: ExecuteOptions<TypeormKeyResolver> = {},
     ) : TypeormGroupedOutput {
         assertGroupedQuery(query);
 
@@ -316,6 +374,8 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         if (this.queryBuilder.expressionMap.groupBys.length > 0) {
             throw AdapterError.featureUnsupported('groups:builder');
         }
+
+        this.bindKeyResolverRegistry(query, options);
 
         if (options.clear ?? true) {
             this.clear();
@@ -507,7 +567,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
      * options. Undefined for a tree without to-many traversal: a to-one
      * join repeats no row, so it stays a plain join on the bound builder.
      */
-    protected buildExistsFilter(query: IQuery, options: ExecuteOptions) : SelectQueryBuilder<any> | undefined {
+    protected buildExistsFilter(query: IQuery, options: ExecuteOptions<TypeormKeyResolver>) : SelectQueryBuilder<any> | undefined {
         const { expressionMap } = this.queryBuilder;
 
         if (!expressionMap.mainAlias || !expressionMap.mainAlias.hasMetadata) {
@@ -532,13 +592,16 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         }
 
         const relations = new RelationsAdapter(queryBuilder, this.options.relations);
+        const keyResolverRegistry = this.readKeyResolverRegistry && !this.readKeyResolverRegistry.isEmpty() ?
+            this.readKeyResolverRegistry :
+            undefined;
 
-        relations.setKeyResolverRegistry(this.keyResolverRegistry);
+        relations.setKeyResolverRegistry(keyResolverRegistry);
 
         const filters = new FiltersAdapter(queryBuilder, relations);
 
         // claimed keys correlate with this builder's own alias.
-        filters.setKeyResolverRegistry(this.keyResolverRegistry);
+        filters.setKeyResolverRegistry(keyResolverRegistry);
 
         query.filters.accept(new FiltersVisitor(filters, { caseSensitive: options.caseSensitive }));
 

@@ -13,10 +13,11 @@ import { FieldOperator } from '../schema';
 import { toIssuePath } from '../utils';
 import type {
     IKeyResolver,
+    KeyResolverMap,
+    PathKey,
     ResolveKeyOptions,
     ResolvedKey,
-    ScopedKey,
-    ToScopedKeysOptions,
+    SchemaKey,
 } from './types';
 
 /**
@@ -24,58 +25,74 @@ import type {
  * relation path: one per dotted head that `isRelationPath` confirms,
  * walking the segments from the left and stopping at the first head it
  * does not confirm, longest relation path first; the root reading
- * (`{ scope: '', name }`) comes last. A key never splits at the last dot
+ * (`{ path: '', name }`) comes last. A key never splits at the last dot
  * alone: `attributes.app.theme` of the root reads as
- * `{ scope: '', name: 'attributes.app.theme' }` unless `attributes` is a
+ * `{ path: '', name: 'attributes.app.theme' }` unless `attributes` is a
  * relation path.
  *
  * @internal
  */
-export function toScopedKeys(
+export function toKeyReadings(
     name: string,
-    options: ToScopedKeysOptions = {},
-) : ScopedKey[] {
+    options: Pick<ResolveKeyOptions, 'isRelationPath'> = {},
+) : PathKey[] {
     const { isRelationPath } = options;
-    const output : ScopedKey[] = [];
+    const output : PathKey[] = [];
 
     let index = name.indexOf('.');
 
     while (index > 0 && index < name.length - 1) {
-        const scope = name.substring(0, index);
+        const path = name.substring(0, index);
 
-        if (!isRelationPath || !isRelationPath(scope)) {
+        if (!isRelationPath || !isRelationPath(path)) {
             break;
         }
 
-        output.unshift({ scope, name: name.substring(index + 1) });
+        output.unshift({ path, name: name.substring(index + 1) });
 
         index = name.indexOf('.', index + 1);
     }
 
-    output.push({ scope: '', name });
+    output.push({ path: '', name });
 
     return output;
 }
 
 /**
- * Read the query key `name` through `resolvers`: the first reading of
- * {@link toScopedKeys} (longest relation path first) a resolver claims,
- * else the longest reading with no resolver. Two resolvers claiming one
- * reading are a server configuration fault
- * (`featureUnsupported('key-resolver:overlap')`).
+ * The resolvers registered under `schema`.
  */
-export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, any>>(
-    resolvers: readonly RESOLVER[],
-    name: string,
-    options: ResolveKeyOptions<CONTEXT>,
-) : ResolvedKey<RESOLVER> {
-    const readings = toScopedKeys(name, options);
+function resolversOf<RESOLVER>(resolvers: KeyResolverMap<RESOLVER>, schema: string) : readonly RESOLVER[] {
+    return Object.hasOwn(resolvers, schema) ? resolvers[schema] as readonly RESOLVER[] : [];
+}
 
-    for (const key of readings) {
+/**
+ * Read the query key `name` through the resolvers of the schema of each
+ * reading's records: the first reading of {@link toKeyReadings} (longest
+ * relation path first) a resolver of its schema claims, else the longest
+ * reading with no resolver. A reading whose records have no schema is
+ * served by no resolver. Two resolvers claiming one key are a server
+ * configuration fault (`featureUnsupported('key-resolver:overlap')`).
+ */
+export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, any, any>>(
+    name: string,
+    options: ResolveKeyOptions<CONTEXT, RESOLVER>,
+) : ResolvedKey<RESOLVER> {
+    const readings = toKeyReadings(name, options);
+    const { resolvers, schemaOf } = options;
+
+    for (const reading of readings) {
+        const schema = schemaOf(reading.path);
+
+        if (typeof schema === 'undefined') {
+            continue;
+        }
+
+        const key : SchemaKey = { schema, name: reading.name };
+        const context = options.context(reading.path);
         let found : RESOLVER | undefined;
 
-        for (const resolver of resolvers) {
-            if (!resolver.has(key, options.context)) {
+        for (const resolver of resolversOf(resolvers, schema)) {
+            if (!resolver.has(key, context)) {
                 continue;
             }
 
@@ -87,20 +104,43 @@ export function resolveKey<CONTEXT, RESOLVER extends IKeyResolver<CONTEXT, any, 
         }
 
         if (found) {
-            return { key, resolver: found };
+            return {
+                path: reading.path,
+                name: reading.name,
+                key,
+                resolver: found,
+            };
         }
     }
 
-    return { key: readings[0] as ScopedKey, resolver: undefined };
+    return { path: readings[0]!.path, name: readings[0]!.name };
 }
 
 /**
- * Whether the relation path `path` is `scope` or a relation below it.
+ * Register key resolvers by the name of the schema whose records they
+ * serve: `defineKeyResolvers({ user: [...], realm: [...] })`. A resolver
+ * of `user` serves the keys of every user record a query reaches: the
+ * root of a users query, `user.<key>` of an items query, two relation
+ * paths of one query alike. The map is frozen and holds no state, so
+ * one module-level map serves every read of an adapter; an adapter
+ * takes it as its `keyResolvers` option, and a read may add a map of its
+ * own.
  */
-function isScopeWithin(path: string, scope: string) : boolean {
-    return scope.length === 0 ||
-        path === scope ||
-        path.startsWith(`${scope}.`);
+export function defineKeyResolvers<RESOLVER>(
+    input: Readonly<Record<string, readonly RESOLVER[]>>,
+) : KeyResolverMap<RESOLVER> {
+    return Object.freeze(Object.fromEntries(
+        Object.entries(input).map(([schema, items]) => [schema, Object.freeze([...items])]),
+    ));
+}
+
+/**
+ * Whether the relation path `path` is `base` or a relation below it.
+ */
+function isPathWithin(path: string, base: string) : boolean {
+    return base.length === 0 ||
+        path === base ||
+        path.startsWith(`${base}.`);
 }
 
 /**
@@ -114,9 +154,9 @@ function isScopeWithin(path: string, scope: string) : boolean {
  * field's value on some rows) reading one as an operand
  * (`fields:condition-key-resolver`). The operands of a condition are
  * keys of the records its field is read from: `resolve` places the field
- * in its scope, and an operand counts as claimed only in that scope or a
- * relation below it, never by a reading of an outer scope (the root key
- * `user.locale` is no operand `locale` of a field of `user`). `ITSELF`
+ * at its relation path, and an operand counts as claimed only at that
+ * path or a relation below it, never by a reading of an outer path (the
+ * root key `user.locale` is no operand `locale` of a field of `user`). `ITSELF`
  * addresses the record (or the field) itself, no key, and an excluded
  * field is never projected, so its condition never runs. Each refusal of
  * a key the request named carries an issue trace at that key, so it is
@@ -183,18 +223,18 @@ export function assertKeyUsage(
             continue;
         }
 
-        const { scope } = resolve(field.name).key;
+        const { path } = resolve(field.name);
 
         for (const operand of collectConditionFields(condition)) {
             if (operand === ITSELF) {
                 continue;
             }
 
-            const resolved = resolve(scope.length > 0 ? `${scope}.${operand}` : operand);
+            const resolved = resolve(path.length > 0 ? `${path}.${operand}` : operand);
 
             if (
                 typeof resolved.resolver !== 'undefined' &&
-                isScopeWithin(resolved.key.scope, scope)
+                isPathWithin(resolved.path, path)
             ) {
                 throw AdapterError.featureUnsupported('fields:condition-key-resolver');
             }

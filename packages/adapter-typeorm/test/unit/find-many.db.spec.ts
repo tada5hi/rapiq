@@ -63,13 +63,16 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
 
     const createAdapter = () => new TypeormAdapter({
         queryBuilder: dataSource.getRepository(User).createQueryBuilder('user'),
-        keyResolvers: [keyTableResolver<UserAttribute>({
-            target: UserAttribute,
-            foreignKey: 'userId',
-            condition: eq('kind', 'internal'),
-            keys: ['clientId'],
-            decode: (row) => row.value,
-        })],
+        keyResolvers: {
+            user: [keyTableResolver<UserAttribute>({
+                target: UserAttribute,
+                foreignKey: 'userId',
+                condition: eq('kind', 'internal'),
+                keys: ['clientId'],
+                decode: (row) => row.value,
+            })],
+        },
+        schema: 'user',
     });
 
     // `email` is visible on the rows where `age` is 60 only (Aston, not Caleb)

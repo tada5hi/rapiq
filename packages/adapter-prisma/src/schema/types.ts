@@ -9,6 +9,7 @@ import type {
     BaseSchemaOptions,
     FieldsOptions,
     FiltersOptions,
+    KeyResolverMap,
     ObjectLiteral,
     PaginationOptions,
     RelationsOptions,
@@ -19,11 +20,11 @@ import type { PrismaKeyResolver } from '../keys';
 
 export type AssertSchemaMatchesModelOptions = {
     /**
-     * The key resolvers of the adapter: the keys the key relation
-     * resolvers of the model serve are accepted. One global list serves
-     * every schema; resolvers of other models are ignored.
+     * The key resolvers of the adapter by schema name
+     * (`defineKeyResolvers()`): the keys the key relation resolvers
+     * registered under the schema's name serve are accepted.
      */
-    keyResolvers?: PrismaKeyResolver[],
+    keyResolvers?: KeyResolverMap<PrismaKeyResolver>,
 };
 
 /**

@@ -178,7 +178,7 @@ export class FieldsVisitor<T = Record<string, any>> implements IFieldsVisitor<Pr
      * The relation path of a pick and the property it picks there, split
      * at the dots only: a name carrying brackets (`metric[0]`) is a
      * property of its own. A key a resolver claims is mounted onto the
-     * records of its scope under the first segment of its name: a flat
+     * records at its path under the first segment of its name: a flat
      * name, or the map of a prefix (`attributes.app.theme` picks the map
      * `attributes`, which holds the loaded keys only).
      */
@@ -187,7 +187,7 @@ export class FieldsVisitor<T = Record<string, any>> implements IFieldsVisitor<Pr
 
         if (key) {
             return [
-                key.scope.length > 0 ? key.scope.split('.') : [],
+                key.path.length > 0 ? key.path.split('.') : [],
                 key.name.split('.')[0] as string,
             ];
         }

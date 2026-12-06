@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { ObjectLiteral } from '@rapiq/core';
+import { SchemaRegistry, defineSchema } from '@rapiq/core';
 import type { Datamodel } from '../../src';
 
 /**
@@ -87,6 +88,23 @@ export const keyValueDatamodel : Datamodel = {
         relations: { user: { target: 'users', many: false } },
     },
 };
+
+/**
+ * A schema per table of `datamodel`, named like it, each relation mapped
+ * to the schema of its target: the schemas a query of the fixture reaches.
+ */
+export function defineDatamodelSchemas(datamodel: Datamodel) : SchemaRegistry {
+    const registry = new SchemaRegistry();
+
+    for (const [name, table] of Object.entries(datamodel)) {
+        registry.add(defineSchema({
+            name,
+            schemaMapping: Object.fromEntries(Object.entries(table.relations || {}).map(([key, relation]) => [key, relation.target])),
+        }));
+    }
+
+    return registry;
+}
 
 // -----------------------------------------------------------
 

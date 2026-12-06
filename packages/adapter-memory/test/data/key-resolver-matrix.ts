@@ -14,7 +14,7 @@ import {
     buildCustomKeyResolverQuery,
     buildCustomKeyResolverRecords,
     contactOf,
-    customKeyResolverPaths,
+    createCustomKeyResolverSchema,
     handleOf,
     humidityOf,
     projectCustomKeyRecords,
@@ -256,12 +256,12 @@ function readFetched(entity: ObjectLiteral, { rows, referenceOf }: CustomKeyLoad
 }
 
 /**
- * The resolver of a kind for the relation `paths` of a query root, and
+ * The resolver of a kind, registered under the schema `user`, and
  * the references of every read (one sorted list of strings per call);
  * undefined for the `key-value` kind, whose resolver each suite builds
  * with its adapter's factory.
  */
-export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
+export function createMatrixResolver(kind: MatrixKindId) : {
     resolver: SeamKeys,
     calls: string[][],
 } | undefined {
@@ -286,7 +286,6 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
                 calls,
                 resolver: new SeamKeys(
                     { names: ['contact'] },
-                    paths,
                     { requires: ['email'] },
                     (entity) => ({ contact: contactOf(entity.email) }),
                 ),
@@ -294,14 +293,13 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
         case 'read-less':
             return {
                 calls,
-                resolver: new SeamKeys({ names: ['revision'] }, paths, {}, () => ({ revision: REVISION })),
+                resolver: new SeamKeys({ names: ['revision'] }, {}, () => ({ revision: REVISION })),
             };
         case 'remote':
             return {
                 calls,
                 resolver: new SeamKeys(
                     { names: ['temperature'] },
-                    paths,
                     { reference: 'id', fetch: fetchFor(byId) },
                     readFetched,
                 ),
@@ -311,7 +309,6 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
                 calls,
                 resolver: new SeamKeys(
                     { names: ['temperature', 'humidity'], prefix: 'weather' },
-                    paths,
                     { reference: 'id', fetch: fetchFor(byId) },
                     readFetched,
                 ),
@@ -321,7 +318,6 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
                 calls,
                 resolver: new SeamKeys(
                     { names: ['handle'] },
-                    paths,
                     {
                         reference: ['realm_id', 'email'],
                         fetch: fetchFor((reference) => {
@@ -357,19 +353,17 @@ export const matrixSettings = {
  * of every read of a remote kind.
  */
 async function runMatrixOracle(shape: MatrixShape, kind: MatrixKind) : Promise<MatrixResult> {
-    const paths = customKeyResolverPaths[shape.root];
-    const created = createMatrixResolver(kind.id, paths);
+    const created = createMatrixResolver(kind.id);
     const resolver = created ? created.resolver : keyRowsResolver({
         ...matrixSettings,
         rows: keyResolverParityData.user_settings,
         foreignKey: 'user_id',
-        paths,
     });
     const input = shape.oracle ? shape.oracle(kind) : shape.input(kind);
     const output = await applyQueryAsync(
         buildCustomKeyResolverQuery(input),
         buildCustomKeyResolverRecords(shape.root),
-        { keyResolvers: [resolver] },
+        { keyResolvers: { user: [resolver] }, ...createCustomKeyResolverSchema(shape.root) },
     );
 
     return {
@@ -403,7 +397,7 @@ export function describeMatrix(
         const cells = buildMatrixCells(skips);
 
         it.each(cells.filter((cell) => !cell.skip).map((cell) => [cell.name, cell] as const))('%s', async (_name, { shape, kind }) => {
-            const created = createMatrixResolver(kind.id, customKeyResolverPaths[shape.root]);
+            const created = createMatrixResolver(kind.id);
             const records = await run(shape, kind, created ? created.resolver : undefined);
 
             expect({ records, calls: created ? created.calls : [] }).toEqual(await runMatrixOracle(shape, kind));
