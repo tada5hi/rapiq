@@ -104,6 +104,22 @@ describe('src/schema/assert.ts (key-value tables)', () => {
         expect(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User))).not.toThrow();
     });
 
+    it('should accept a served prefix as a whole-prefix read of the fields, never as a filter key', () => {
+        const keyResolvers = { user: [remoteKey({ name: 'weather.*', fetch: () => new Map() })] };
+        const fields = defineSchema({
+            name: 'user',
+            fields: { default: ['id', 'weather'], allowed: ['id', 'weather', 'weather.*'] },
+        });
+        const filters = defineSchema({
+            name: 'user',
+            fields: { allowed: ['id', 'weather.*'] },
+            filters: { allowed: ['weather'], default: eq('weather', 'x') },
+        });
+
+        expect(() => assertSchemaMatchesEntity(fields, dataSource.getMetadata(User), { keyResolvers })).not.toThrow();
+        expect(grabKeys(() => assertSchemaMatchesEntity(filters, dataSource.getMetadata(User), { keyResolvers }))).toEqual(['weather']);
+    });
+
     it('should accept the data source overload with options', () => {
         const schema = defineSchema({
             name: 'user',

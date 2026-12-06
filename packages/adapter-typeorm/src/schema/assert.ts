@@ -188,8 +188,18 @@ export function assertSchemaMatchesEntity<
         }
     };
 
-    checkColumnKeys(schema.fields.default);
-    checkColumnKeys(schema.fields.allowed);
+    // a served prefix is read whole through the fields (`fields=weather`),
+    // never filtered as one: the filter lists below keep refusing it.
+    const checkFieldKeys = (keys: string[]) => {
+        for (const key of keys) {
+            if (!isServedRelation(key)) {
+                checkColumnKey(key);
+            }
+        }
+    };
+
+    checkFieldKeys(schema.fields.default);
+    checkFieldKeys(schema.fields.allowed);
 
     checkColumnKeys(schema.filters.allowed);
 
