@@ -21,6 +21,12 @@ import { keyValueDatamodel } from '../data/datamodel';
 import type { User } from '../data/type';
 import type { CustomKeyResolverCase, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
+import {
+    buildKeyConditionQuery,
+    createKeyConditionResolvers,
+    expectKeyConditionRefusal,
+    keyConditionCases,
+} from '../../../adapter-memory/test/data/key-conditions';
 import { MATRIX_BASE_COLUMNS, describeMatrix, matrixSettings } from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     REVISION,
@@ -109,6 +115,30 @@ describe('custom key resolvers (prisma)', () => {
 
         expect(projectCustomKeyRecords(await run(), item.root, IGNORE)).toEqual(item.expected);
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
+    });
+
+    describe('the condition a key filter answers', () => {
+        it.each(keyConditionCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+            const run = async () => {
+                const { args } = createAdapter(item.root, createKeyConditionResolvers())
+                    .execute(buildKeyConditionQuery(item), item.caseSensitive ? { caseSensitive: item.caseSensitive } : {});
+                const delegate = item.root === 'users' ? database.client.user : database.client.item;
+                const records = await (delegate.findMany as (input: unknown) => Promise<ObjectLiteral[]>)(args);
+
+                return records.map((record) => Number(record.id));
+            };
+
+            if (!Array.isArray(item.expected)) {
+                await expectKeyConditionRefusal(run, item.expected);
+
+                return;
+            }
+
+            // sqlite's equality never folds case.
+            const exact = database.provider === 'sqlite' && item.expectedCaseSensitive;
+
+            expect(await run()).toEqual(exact || item.expected);
+        });
     });
 
     describe('runners', () => {
