@@ -11,6 +11,7 @@ import {
     createKeyRelationHydrator,
     planKeyRelationLoads,
     removeRecordKeys,
+    stripFieldConditions,
 } from '@rapiq/adapter-kit';
 import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { IQuery, IQueryVisitor } from '@rapiq/core';
@@ -24,7 +25,7 @@ import {
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
 import { isRelationSelected } from '../keys';
 import { resolveProviderOptions } from '../provider';
-import { buildSelection, collectOperandKeys, stripFieldConditions } from './fields';
+import { buildSelection, collectOperandKeys } from './fields';
 import { mergeConfig } from './merge';
 import { collectRelationPaths } from './relations';
 import { buildOrderBy } from './sort';
@@ -131,15 +132,22 @@ export class DrizzleAdapter<
 
     /**
      * `execute()` plus whether the filters can match no record, which
-     * the count needs: the config expresses that as `limit: 0`, which a
-     * query's own `limit: 0` reads alike.
+     * the count needs (the config expresses that as `limit: 0`, which a
+     * query's own `limit: 0` reads alike), and for a runner
+     * (`operands: true`) the keys the selection holds only as field
+     * condition operands, removed after the post-fetch pass.
      *
      * @internal
      */
     protected serialize(
         query: IQuery,
         options: ExecuteOptions<CONFIG>,
-    ) : { output: DrizzleAdapterOutput<CONFIG>, impossible: boolean } {
+        operands = false,
+    ) : {
+        output: DrizzleAdapterOutput<CONFIG>, 
+        impossible: boolean, 
+        operands: RecordKey[] 
+    } {
         // the relational-queries findMany config has no grouping;
         // grouped queries are not supported by this adapter.
         if (isGroupedQuery(query)) {
@@ -212,14 +220,14 @@ export class DrizzleAdapter<
             config.limit = 0;
         }
 
-        let operands : RecordKey[] = [];
+        let operandKeys : RecordKey[] = [];
 
-        if (hasFieldConditions(query.fields)) {
+        if (operands && hasFieldConditions(query.fields)) {
             // what the same selection holds without the operands, merged
             // with the same baseline
             const plain = buildSelection(stripFieldConditions(query.fields), relationPaths, this.options.metadata, keys);
 
-            operands = collectOperandKeys(config, base ? mergeConfig(base, plain) : plain);
+            operandKeys = collectOperandKeys(config, base ? mergeConfig(base, plain) : plain);
         }
 
         return {
@@ -227,9 +235,9 @@ export class DrizzleAdapter<
                 config: config as CONFIG,
                 pagination: { limit, offset },
                 hydrate: createKeyRelationHydrator(loads),
-                operands,
             },
             impossible: filters.impossible,
+            operands: operandKeys,
         };
     }
 
@@ -251,10 +259,10 @@ export class DrizzleAdapter<
         query: IQuery,
         options: ExecuteOptions<CONFIG> = {},
     ) : Promise<T[]> {
-        const output = this.execute(query, options);
+        const { output, operands } = this.serialize(query, options, true);
         const records = await this.tableQuery().findMany(output.config);
 
-        return this.complete<T>(query, records, output, options);
+        return this.complete<T>(query, records, output, operands, options);
     }
 
     /**
@@ -272,7 +280,11 @@ export class DrizzleAdapter<
         query: IQuery,
         options: ExecuteOptions<CONFIG> = {},
     ) : Promise<[T[], number]> {
-        const { output, impossible } = this.serialize(query, options);
+        const {
+            output, 
+            impossible, 
+            operands, 
+        } = this.serialize(query, options, true);
         const table = this.tableQuery();
 
         const records = await table.findMany(output.config);
@@ -290,7 +302,7 @@ export class DrizzleAdapter<
             total = Number(row?.[COUNT_KEY] ?? 0);
         }
 
-        return [await this.complete<T>(query, records, output, options), total];
+        return [await this.complete<T>(query, records, output, operands, options), total];
     }
 
     /**
@@ -303,6 +315,7 @@ export class DrizzleAdapter<
         query: IQuery,
         records: Record<string, any>[],
         output: DrizzleAdapterOutput<CONFIG>,
+        operands: RecordKey[],
         options: ExecuteOptions<CONFIG>,
     ) : Promise<T[]> {
         await output.hydrate(records);
@@ -313,7 +326,7 @@ export class DrizzleAdapter<
 
         const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
 
-        removeRecordKeys(redacted, output.operands);
+        removeRecordKeys(redacted, operands);
 
         return redacted as T[];
     }

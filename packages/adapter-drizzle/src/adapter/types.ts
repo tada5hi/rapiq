@@ -5,7 +5,6 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { RecordKey } from '@rapiq/adapter-kit';
 import type { ScopedKey } from '@rapiq/core';
 import type { DrizzleKeyHydrator, DrizzleKeyResolver } from '../keys';
 import type { IMetadata } from '../metadata';
@@ -152,15 +151,6 @@ export type DrizzleAdapterOutput<CONFIG extends FindManyConfig = FindManyConfig>
      * only for a fetch of your own.
      */
     hydrate: DrizzleKeyHydrator,
-
-    /**
-     * The keys selected only as field condition operands, which the
-     * runners remove after the post-fetch pass; empty without field
-     * conditions.
-     *
-     * @internal
-     */
-    operands: RecordKey[],
 };
 
 
