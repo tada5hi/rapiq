@@ -57,7 +57,7 @@ const config = { relations: { joinAndSelect: true } };
 new TypeormAdapter({ ...config, queryBuilder }).execute(query);
 ```
 
-By default each call clears the adapter's own accumulated state. The bound `queryBuilder`, however, is mutated in place (joins and the selected projection are not rolled back), so build a fresh adapter (with a fresh builder) per query rather than re-running one onto an already-applied builder. `execute` takes two per-call options as its second argument: `{ clear: false }` accumulates several queries' conditions onto the same builder, and `{ caseSensitive }` opts fields out of [case folding](#case-folding-column-types):
+By default each call clears the adapter's own accumulated state. The bound `queryBuilder`, however, is mutated in place (joins and the selected projection are not rolled back), so build a fresh adapter (with a fresh builder) per query rather than re-running one onto an already-applied builder. `execute` takes two per-call options as its second argument: `{ clear: false }` accumulates several queries' conditions onto the same builder, and `{ caseSensitive }` opts fields out of [case folding](#case-folding-column-types). A `{ clear: false }` read continues the previous one with its [key resolvers](/guide/key-resolvers#where-the-schema-of-a-path-comes-from) and its schema, which neither the schema its query carries nor the adapter's `schema` option replaces; with key resolvers present, one whose query was parsed against another root schema is refused (`featureUnsupported('key-resolver:continuation')`):
 
 ```typescript
 adapter.execute(query, { clear: false });
