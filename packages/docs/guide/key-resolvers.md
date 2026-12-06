@@ -1,16 +1,20 @@
 # Key Resolvers
 
-A schema declares which keys a client may request; where a key is stored is the adapter's business. Most keys are columns of the record. Some are not: a `fullName` computed from two columns, a `temperature` another service knows, a user's `locale` stored as a row of a `user_settings` table, or every key below a [wildcard](/guide/schemas#wildcards) such as `attributes.*` stored as `(name, value)` rows. A **key resolver** serves such keys, and you register it under the name of the schema whose records it serves.
+A schema declares which keys a client may request; where a key is stored is the adapter's business. Most keys are columns of the record. Some are not: a `fullName` computed from two columns, a `temperature` another service knows, a user's `locale` stored as a row of a `user_settings` table, or every key below a [wildcard](/guide/schemas#wildcards) such as `attributes.*` stored as `(name, value)` rows. A **key resolver** serves such keys for the records of one schema.
 
-## Registering keys
+A resolver is **portable** when every adapter runs it as it is: it renders no backend fragment (a filter on its key answers a condition) and its loads only read columns of the records or fetch by their reference. `computedKey()` and `remoteKey()` of `@rapiq/core` answer portable resolvers. A resolver over storage of one backend (the key-value factories of each adapter, a resolver rendering SQL) is not.
 
-`defineKeyResolvers()` maps a schema name to the keys of its records:
+## Resolvers declared on the schema
+
+A portable resolver is declared where its keys are, on the schema of its records:
 
 ```typescript
-import { computedKey, defineKeyResolvers, remoteKey } from '@rapiq/core';
+import { computedKey, defineSchema, remoteKey } from '@rapiq/core';
 
-export const keyResolvers = defineKeyResolvers({
-    user: [
+export const userSchema = defineSchema<User>({
+    name: 'user',
+    fields: { allowed: ['id', 'first_name', 'last_name', 'fullName', 'temperature'] },
+    keyResolvers: [
         computedKey({
             name: 'fullName',
             requires: ['first_name', 'last_name'],
@@ -25,35 +29,48 @@ export const keyResolvers = defineKeyResolvers({
 });
 ```
 
-A key is relative to its schema, never to the query's root: the keys of `user` serve `fullName` on a users query, `user.fullName` on an items query, and every other relation path reaching a user, two paths of one query included. The map is frozen and holds no state, so one module-level map serves every read. Hand it to the adapter as its `keyResolvers` option; a read may add a map of its own, which serves that read only:
+Every adapter reading the schema serves them, with no option of its own. A key is relative to its schema, never to the query's root: the resolvers of `user` serve `fullName` on a users query, `user.fullName` on an items query, and every other relation path reaching a user, two paths of one query included. Declaring a key does not allow it: the allow-lists stay explicit (`fields.allowed` above names `fullName`). Parsing and the URL codec ignore the option. A storage resolver on a schema is a type error (`keyResolvers` takes a `PortableKeyResolver[]`).
+
+A schema travels: one shared between the server and a client bundle carries the `compute` and `fetch` functions of its resolvers, and with them every client they import (the weather service above). Keep such keys on schemas the server alone imports, or register them in the adapter's map instead.
+
+## The adapter's map
+
+A storage resolver, and a portable one kept off the schema, is registered with the adapter, by the name of the schema whose records it serves. `defineKeyResolvers()` builds the map:
 
 ```typescript
-import { TypeormAdapter } from '@rapiq/adapter-typeorm';
+import { defineKeyResolvers, eq } from '@rapiq/core';
+import { TypeormAdapter, keyTableResolver } from '@rapiq/adapter-typeorm';
+
+const keyResolvers = defineKeyResolvers({
+    user: [
+        keyTableResolver({ target: UserSetting, foreignKey: 'userId', keys: ['locale'], condition: eq('kind', 'ui') }),
+    ],
+});
 
 const adapter = new TypeormAdapter({ queryBuilder, keyResolvers });
 
 const users = await adapter.findMany(query, { keyResolvers: { user: [auditKey] } });
 ```
 
-The per-read map (`findMany`, `findManyAndCount`, `execute` and `executeGrouped`, and the options of memory's `applyQuery()`) is added after the adapter's, a list registered by both counting once. The declared keys below and the low-level resolvers of the storage factories and your own storage register side by side in one map. An empty map registers nothing.
+The map is frozen and holds no state, so one module-level map serves every read. A read may add a map of its own (`findMany`, `findManyAndCount`, `execute` and `executeGrouped`, and the options of memory's `applyQuery()`), which serves that read only. The resolvers of a path are those its schema declares, then the adapter's, then the read's, a resolver listed twice counting once; the overlap checks (two resolvers serving one name, `key-value:overlap`) run on that merged list. An empty map registers nothing.
 
 ### Where the schema of a path comes from
 
-An adapter reads the schema of the records each relation path reaches:
+An adapter reads the schema of the records each relation path reaches, the schema object for its declared resolvers and its name for the map:
 
 - A **parsed query** carries the schema it was parsed against (the schema object, registered or not) and the parser's registry, in memory only: no comparison and no encoding reads it, and `mergeQueries()` carries it along (the left query's, else the right one's). It wins over the adapter's options: its relations map through that schema's `schemaMapping` and the registry. Its name names the schema of the root records; a schema **without a name** takes the name from the adapter's `schema` option, else the root records have no schema (their keys are columns) while its relations still map.
-- A **query built by hand** (`defineQuery()`, no parser) needs the adapter's `schema` option (the name of the root schema) and its `registry` option (the registry its relations resolve through); without the registry only the root has a schema.
-- A **read with key resolvers but no schema information** is refused as a whole, whatever it names (`featureUnsupported('key-resolver:schema')`, a server configuration fault): the adapter never guesses which records a key belongs to. A read without key resolvers is unaffected.
+- A **query built by hand** (`defineQuery()`, no parser) needs the adapter's `schema` option (the name of the root schema) and its `registry` option (the registry its relations and the declared resolvers come from); without the registry only the root has a schema name, and no schema object.
+- A **read with resolvers of a map but no schema information** is refused as a whole, whatever it names (`featureUnsupported('key-resolver:schema')`, a server configuration fault): the adapter never guesses which records a key belongs to. Without schema information no declared resolver is found either: every key is a column. A read without key resolvers is unaffected.
 - A relation the registry maps to **no schema** serves no resolved key: its keys are columns.
 - A read **continuing** another (`{ clear: false }` on sql and typeorm) keeps that read's key resolvers and its schema: neither the schema its own query carries nor the adapter's options replace it, and its own `keyResolvers` add to the earlier ones. A continuing read with key resolvers whose query was parsed against another root schema is refused (`featureUnsupported('key-resolver:continuation')`, a server configuration fault): a read cannot continue across roots.
 
-`querySchemaLookup(query, { schema, registry })` of `@rapiq/core` answers the schema of a path the way the adapters read it.
+`querySchemaLookup(query, { schema, registry })` and `querySchemaObjectLookup(query, { schema, registry })` of `@rapiq/core` answer the schema name and the schema object of a path the way the adapters read them.
 
-Each entity, model or table has a schema of its own. An entity of single-table inheritance (`Lead extends Person`) is no exception: register the keys under each schema whose records they serve (`{ person: [settings], lead: [settings, scores] }`).
+Each entity, model or table has a schema of its own. An entity of single-table inheritance (`Lead extends Person`) is no exception: declare or register the keys on each schema whose records they serve (`{ person: [settings], lead: [settings, scores] }`).
 
-## Declared keys
+## Portable resolvers
 
-`computedKey()` and `remoteKey()` of `@rapiq/core` declare a key independently of any adapter: one declaration serves all five. A `'<prefix>.*'` name declares a map of keys below the prefix.
+`computedKey()` and `remoteKey()` answer a portable resolver, a plain object (a copy, `{ ...key }`, is the same resolver), declared on a schema or registered in a map alike. A `'<prefix>.*'` name serves a map of keys below the prefix; a name that is neither an undotted key nor a wildcard prefix is refused when the resolver is created (`key-resolver:name`).
 
 ### Computed keys
 
@@ -104,7 +121,7 @@ const display = computedKey<User>({
 
 ### Remote keys
 
-A remote key reads its value from another source. The adapter reads the `reference` of the records (`id` unless the declaration names another column, on every adapter), calls `fetch` with the distinct references, and mounts the value its `Map` holds for the reference of each record (`null` for a reference it holds none for):
+A remote key reads its value from another source. The adapter reads the `reference` of the records (`id` unless the resolver names another column, on every adapter), calls `fetch` with the distinct references, and mounts the value its `Map` holds for the reference of each record (`null` for a reference it holds none for):
 
 ```typescript
 import { remoteKey } from '@rapiq/core';
@@ -133,7 +150,7 @@ const forecast = remoteKey({
 });
 ```
 
-A reference listing one column (`['id']`, or `['id', 'id']`) is that column: plain values, no objects. `fetch` runs once per relation path the key's schema appears at, after the records were read: two paths of one schema read separately, never in one batch. A remote value is only known after the read, so no filter reads it (`filters:key-resolver`, a 400). On memory, a `fetch` answering a Promise needs `applyQueryAsync()` or `CompiledQuery.applyAsync()`; the synchronous `apply()` refuses it with `key-resolver:async-mount`.
+A reference listing one column (`['id']`, or `['id', 'id']`) is that column: plain values, no objects. `fetch` runs once per relation path the key's schema appears at, after the records were read: two paths of one schema read separately, never in one batch. A remote value is only known after the read, so no filter reads it (`filters:key-resolver`, a 400). A `fetch` answering no `Map` is refused (`key-resolver:fetch`). On memory, a `fetch` answering a Promise needs `applyQueryAsync()` or `CompiledQuery.applyAsync()`; the synchronous `apply()` refuses it with `key-resolver:async-mount`.
 
 ## Storage factories
 
@@ -151,10 +168,16 @@ On sql, typeorm and memory a row points at its record through `foreignKey`, whic
 
 ## The low-level seam
 
-A declaration covers a computed or remote key; any other storage is a resolver you write against the seam of `@rapiq/core`, which knows nothing about rows or tables:
+`computedKey()` and `remoteKey()` cover a computed or remote key; any other storage is a resolver you write against the seam of `@rapiq/core`, which knows nothing about rows or tables:
 
 ```typescript
-import type { ConditionPlan, ICondition, MaybeAsync, ObjectLiteral } from '@rapiq/core';
+import type {
+    ConditionPlan,
+    ICondition,
+    KeyValueMount,
+    MaybeAsync,
+    ObjectLiteral,
+} from '@rapiq/core';
 
 type SchemaKey = {
     schema: string, // the name of the schema of the key's records
@@ -182,7 +205,9 @@ interface IKeyResolver<CONTEXT = unknown, FRAGMENT = unknown, LOAD = unknown, LO
     planLoads(request: KeyLoadRequest, context: CONTEXT): LOAD;
     // write what one load read onto its records
     mount(entities: ObjectLiteral[], loaded: LOADED): MaybeAsync<void>;
-    // optional: check the declaration against the resolvers of its schema, once
+    // optional: the names it serves, for the overlap checks
+    readonly keyMount?: KeyValueMount;
+    // optional: check itself against the resolvers of its schema, once
     validate?(resolvers: readonly IKeyResolver<CONTEXT>[], context: CONTEXT): void;
 }
 ```
@@ -313,4 +338,4 @@ const data = hasFieldConditions(query) ?
 
 The same pass applies a [field condition](/guide/fields#row-scoped-fields) of a named key below a prefix (`fields=attributes.department` with a condition verdict). A resolver mounts that key as an entry of the map (`attributes['app.theme']` for `attributes.app.theme`), so the condition is judged on the record carrying the map, never on the map: a failing one removes that entry alone, the other entries stay.
 
-The shared key resolver registry (`KeyResolverRegistry`), the interpretation of the declared keys and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their factories on.
+The portable resolvers and the mounts every resolver shares (`flatKeyValueMount()`, `prefixKeyValueMount()`, `selectKeyValueRead()`, `assertKeyValueOverlap()`) live in `@rapiq/core`; the shared key resolver registry (`KeyResolverRegistry`), the filter pre-pass and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their factories on.
