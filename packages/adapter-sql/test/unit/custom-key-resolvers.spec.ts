@@ -34,22 +34,33 @@ import type {
     SqlKeyLoaded,
     SqlKeyResolver,
 } from '../../src';
-import { Adapter, buildRelationAlias, sqlite } from '../../src';
+import {
+    Adapter,
+    buildRelationAlias,
+    keyTableResolver,
+    sqlite,
+} from '../../src';
 import type { CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
+import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
+import type { MatrixKind, MatrixShape } from '../../../adapter-memory/test/data/key-resolver-matrix';
+import {
+    buildMatrixCells,
+    createMatrixResolver,
+    matrixSettings,
+    runMatrixOracle,
+} from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     REVISION,
     RemoteKeys,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
-    createHandleResolver,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverData,
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
-    handleCases,
     planContactLeaf,
     projectCustomKeyRecords,
     readCustomKeyName,
@@ -167,13 +178,16 @@ function createDatabase() : Database.Database {
     db.exec(`
         create table users (id integer primary key, email text not null, realm_id integer);
         create table items (id integer primary key, title text not null, user_id integer not null);
+        create table user_settings (id integer primary key, user_id integer, kind text, name text, value text);
     `);
 
     const insertUser = db.prepare('insert into users values (?, ?, ?)');
     const insertItem = db.prepare('insert into items values (?, ?, ?)');
+    const insertSetting = db.prepare('insert into user_settings values (?, ?, ?, ?, ?)');
 
     customKeyResolverData.users.forEach((user) => insertUser.run(user.id, user.email, user.realm_id));
     customKeyResolverData.items.forEach((item) => insertItem.run(item.id, item.title, item.user_id));
+    keyResolverParityData.user_settings.forEach((row) => insertSetting.run(row.id, row.user_id, row.kind, row.name, row.value));
 
     return db;
 }
@@ -341,13 +355,59 @@ describe('custom key resolvers (sql)', () => {
         expect(service.sortedCalls()).toEqual(item.calls ?? []);
     });
 
-    it.each(handleCases.map((item) => [item.root, item] as const))('reads a remote key referenced by two columns (%s)', async (_root, item) => {
-        const { calls, resolver } = createHandleResolver(customKeyResolverPaths[item.root]);
-        const records = await execute(db, item.root, buildCustomKeyResolverQuery({ fields: item.fields }), [resolver]);
 
-        // the reference columns are selected for the read and dropped again.
-        expect(projectCustomKeyRecords(records, item.root)).toEqual(item.expected);
-        expect(calls).toEqual(item.calls);
+    describe('projection matrix', () => {
+        const primaryKey = 'plain SQL knows no primary key: a level narrowed to a load reading and requiring nothing ' +
+            'is refused with key-load:primary-key (asserted below)';
+        const cells = buildMatrixCells([
+            {
+                shape: 'base',
+                reason: 'the caller assembles the select from the fragments: there is no selection of its own to narrow',
+            },
+            {
+                shape: 'whole-relation',
+                reason: 'plain SQL knows a relation by a dotted field or an include only: a bare `user` is a column of the root',
+            },
+            {
+                shape: 'key', 
+                kind: 'read-less', 
+                reason: primaryKey, 
+            },
+            {
+                shape: 'narrowed-include', 
+                kind: 'read-less', 
+                reason: primaryKey, 
+            },
+            {
+                shape: 'relation-key', 
+                kind: 'read-less', 
+                reason: primaryKey, 
+            },
+        ]);
+
+        const run = async (shape: MatrixShape, kind: MatrixKind) => {
+            const paths = customKeyResolverPaths[shape.root];
+            const created = createMatrixResolver(kind.id, paths);
+            const resolver = created ?
+                created.resolver :
+                keyTableResolver({
+                    ...matrixSettings,
+                    table: 'user_settings',
+                    foreignKey: 'user_id',
+                    paths,
+                });
+            const records = await execute(db, shape.root, buildCustomKeyResolverQuery(shape.input(kind)), [resolver]);
+
+            return { records: projectCustomKeyRecords(records, shape.root), calls: created ? created.calls : [] };
+        };
+
+        it.each(cells.filter((cell) => !cell.skip).map((cell) => [cell.name, cell] as const))('%s', async (_name, { shape, kind }) => {
+            const oracle = await runMatrixOracle(shape, kind);
+
+            expect(await run(shape, kind)).toEqual(oracle);
+        });
+
+        it.skip.each(cells.filter((cell) => cell.skip).map((cell) => [cell.name, cell.skip] as const))('%s (skipped: %s)', () => undefined);
     });
 
     it('refuses a level narrowed to a key reading and requiring nothing: plain SQL knows no primary key', () => {

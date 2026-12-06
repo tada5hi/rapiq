@@ -21,12 +21,21 @@ import type {
     PrismaKeyLoaded,
     PrismaKeyResolver,
 } from '../../src';
-import { PrismaAdapter, defineMetadata } from '../../src';
+import { PrismaAdapter, defineMetadata, keyRelationResolver } from '../../src';
 import type { TestDatabase } from '../data/client';
 import { createDatabase } from '../data/client';
 import { keyValueDatamodel } from '../data/datamodel';
 import type { User } from '../data/type';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
+import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
+import type { MatrixKind, MatrixShape } from '../../../adapter-memory/test/data/key-resolver-matrix';
+import {
+    MATRIX_BASE_COLUMNS,
+    buildMatrixCells,
+    createMatrixResolver,
+    matrixSettings,
+    runMatrixOracle,
+} from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     REVISION,
     RemoteKeys,
@@ -34,7 +43,6 @@ import {
     computeContactValues,
     contactKeys,
     contactOf,
-    createHandleResolver,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
@@ -43,7 +51,6 @@ import {
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
-    handleCases,
     pageCustomKeyCalls,
     pageCustomKeyRecords,
     planContactLeaf,
@@ -163,6 +170,8 @@ describe('custom key resolvers (prisma)', () => {
         for (const item of customKeyResolverData.items) {
             await database.client.item.create({ data: item });
         }
+
+        await database.client.userSetting.createMany({ data: keyResolverParityData.user_settings });
     }, 120_000);
 
     afterAll(async () => {
@@ -240,21 +249,6 @@ describe('custom key resolvers (prisma)', () => {
             expect(service.sortedCalls()).toEqual(pageCustomKeyCalls(item));
         });
 
-        it.each(handleCases.map((item) => [item.root, item] as const))('reads a remote key referenced by two columns (%s)', async (_root, item) => {
-            const { calls, resolver } = createHandleResolver(customKeyResolverPaths[item.root]);
-            const adapter = new PrismaAdapter({
-                model: item.root === 'users' ? database.client.user : database.client.item,
-                provider: database.provider,
-                metadata: defineMetadata(keyValueDatamodel, item.root === 'users' ? 'User' : 'Item'),
-                keyResolvers: [resolver],
-            });
-
-            const records = await adapter.findMany<ObjectLiteral>(buildCustomKeyResolverQuery({ fields: item.fields }));
-
-            // the reference columns are selected for the read and dropped again.
-            expect(projectCustomKeyRecords(records, item.root, IGNORE)).toEqual(item.expected);
-            expect(calls).toEqual(item.calls);
-        });
 
         it('removes the operands of a level narrowed to a key reading nothing, the metadata naming no primary key', async () => {
             const metadata = defineMetadata(keyValueDatamodel, 'User');
@@ -294,6 +288,39 @@ describe('custom key resolvers (prisma)', () => {
                 contact: contactOf(user.email),
             })));
         });
+    });
+
+    describe('projection matrix', () => {
+        const cells = buildMatrixCells([]);
+
+        const run = async (shape: MatrixShape, kind: MatrixKind) => {
+            const created = createMatrixResolver(kind.id, customKeyResolverPaths[shape.root]);
+            const adapter = new PrismaAdapter({
+                model: shape.root === 'users' ? database.client.user : database.client.item,
+                provider: database.provider,
+                metadata: defineMetadata(keyValueDatamodel, shape.root === 'users' ? 'User' : 'Item'),
+                keyResolvers: [created ? created.resolver : keyRelationResolver({
+                    ...matrixSettings, 
+                    owner: 'User', 
+                    relation: 'settings', 
+                })],
+            });
+            const base = { select: Object.fromEntries(MATRIX_BASE_COLUMNS.map((column) => [column, true])) };
+            const records = await adapter.findMany<ObjectLiteral>(
+                buildCustomKeyResolverQuery(shape.input(kind)),
+                shape.id === 'base' ? { base } : {},
+            );
+
+            return { records: projectCustomKeyRecords(records, shape.root, IGNORE), calls: created ? created.calls : [] };
+        };
+
+        it.each(cells.filter((cell) => !cell.skip).map((cell) => [cell.name, cell] as const))('%s', async (_name, { shape, kind }) => {
+            const oracle = await runMatrixOracle(shape, kind);
+
+            expect(await run(shape, kind)).toEqual(oracle);
+        });
+
+        it.skip.each(cells.filter((cell) => cell.skip).map((cell) => [cell.name, cell.skip] as const))('%s (skipped: %s)', () => undefined);
     });
 
     it('selects the fields a load requires on a narrowed level, none on a level read whole', () => {

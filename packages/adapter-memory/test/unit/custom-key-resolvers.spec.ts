@@ -22,6 +22,7 @@ import type {
 } from '../../src';
 import { applyQuery, applyQueryAsync } from '../../src';
 import type { CustomKeyServing, WeatherService } from '../data/custom-key-resolvers';
+import { createMatrixResolver } from '../data/key-resolver-matrix';
 import {
     REVISION,
     RemoteKeys,
@@ -29,15 +30,15 @@ import {
     buildCustomKeyResolverRecords,
     computeContactValues,
     contactKeys,
-    createHandleResolver,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
+    customKeyResolverData,
     customKeyResolverPage,
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
-    handleCases,
+    handleOf,
     pageCustomKeyCalls,
     pageCustomKeyRecords,
     planContactLeaf,
@@ -170,16 +171,27 @@ describe('custom key resolvers (memory)', () => {
         expect(service.sortedCalls()).toEqual(pageCustomKeyCalls(item));
     });
 
-    it.each(handleCases.map((item) => [item.root, item] as const))('reads a remote key referenced by two columns (%s)', async (_root, item) => {
-        const { calls, resolver } = createHandleResolver(customKeyResolverPaths[item.root]);
+    it.each([
+        // the items of one user reference one combination, read once.
+        ['users', ['id', 'handle']],
+        ['items', ['id', 'user.handle']],
+    ] as const)('reads a remote key referenced by two columns (%s)', async (root, fields) => {
+        const { calls, resolver } = createMatrixResolver('remote-two', customKeyResolverPaths[root])!;
         const output = await applyQueryAsync(
-            buildCustomKeyResolverQuery({ fields: item.fields }),
-            buildCustomKeyResolverRecords(item.root),
+            buildCustomKeyResolverQuery({ fields: [...fields] }),
+            buildCustomKeyResolverRecords(root),
             { keyResolvers: [resolver] },
         );
+        const handle = (user: ObjectLiteral) => (user.realm_id === null ? null : handleOf(user.realm_id, user.email));
 
-        expect(projectCustomKeyRecords(output.data, item.root)).toEqual(item.expected);
-        expect(calls).toEqual(item.calls);
+        expect(projectCustomKeyRecords(output.data, root)).toEqual(root === 'users' ?
+            customKeyResolverData.users.map((user) => ({ id: user.id, handle: handle(user) })) :
+            customKeyResolverData.items.map((item) => ({
+                id: item.id,
+                user: { handle: handle(customKeyResolverData.users.find((user) => user.id === item.user_id)!) },
+            })));
+        // a user without a realm references nothing.
+        expect(calls).toEqual([['[1,"1@example.com"]', '[1,"4@example.com"]', '[2,"3@example.com"]']]);
     });
 
     it('applies a synchronous resolver synchronously, and refuses an asynchronous read there', () => {

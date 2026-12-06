@@ -15,6 +15,7 @@ import type {
     ScopedKey,
 } from '@rapiq/core';
 import { defineQuery, eq } from '@rapiq/core';
+import { applyQueryAsync } from '@rapiq/adapter-memory';
 import type { SqlKeyFragment } from '@rapiq/adapter-sql';
 import type { DataSource, DataSourceOptions, SelectQueryBuilder } from 'typeorm';
 import type {
@@ -23,7 +24,7 @@ import type {
     TypeormKeyLoaded,
     TypeormKeyResolver,
 } from '../../src';
-import { TypeormAdapter } from '../../src';
+import { TypeormAdapter, keyTableResolver } from '../../src';
 import {
     ParityItem,
     ParityRealm,
@@ -34,6 +35,16 @@ import {
 import { Badge } from '../data/entity/account';
 import { createDataSource, createDataSourceOptions } from '../data/factory';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
+import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
+import type { MatrixKind, MatrixShape } from '../../../adapter-memory/test/data/key-resolver-matrix';
+import {
+    MATRIX_BASE_COLUMNS,
+    MatrixKeys,
+    buildMatrixCells,
+    createMatrixResolver,
+    matrixSettings,
+    runMatrixOracle,
+} from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     REVISION,
     RemoteKeys,
@@ -41,7 +52,6 @@ import {
     computeContactValues,
     contactKeys,
     contactOf,
-    createHandleResolver,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
@@ -50,7 +60,6 @@ import {
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
-    handleCases,
     pageCustomKeyCalls,
     pageCustomKeyRecords,
     planContactLeaf,
@@ -215,6 +224,7 @@ describe('custom key resolvers (typeorm)', () => {
         );
         await dataSource.getRepository(ParityUser).save(customKeyResolverData.users);
         await dataSource.getRepository(ParityItem).save(customKeyResolverData.items);
+        await dataSource.getRepository(ParityUserSetting).save(keyResolverParityData.user_settings);
         await dataSource.getRepository(Badge).save([
             { identity: { id: 'b1' }, label: 'one' },
             { identity: { id: 'b2' }, label: 'two' },
@@ -332,15 +342,92 @@ describe('custom key resolvers (typeorm)', () => {
         });
     });
 
-    it.each(handleCases.map((item) => [item.root, item] as const))('reads a remote key referenced by two columns (%s)', async (_root, item) => {
-        const { calls, resolver } = createHandleResolver(item.root === 'users' ? [''] : ['user']);
-        const adapter = new TypeormAdapter({ queryBuilder: createQueryBuilder(item.root), keyResolvers: [resolver] });
 
-        const records = await adapter.findMany(buildCustomKeyResolverQuery({ fields: item.fields }));
+    describe('projection matrix', () => {
+        const cells = buildMatrixCells([
+            {
+                shape: 'whole-relation',
+                reason: 'typeorm hydrates a relation through an include only: a bare relation pick (`user`) selects ' +
+                    'its join column, without any key resolver as well',
+            },
+        ]);
 
-        // the reference columns are selected for the read and dropped again.
-        expect(projectCustomKeyRecords(JSON.parse(JSON.stringify(records)), item.root)).toEqual(item.expected);
-        expect(calls).toEqual(item.calls);
+        const run = async (shape: MatrixShape, kind: MatrixKind) => {
+            const created = createMatrixResolver(kind.id, customKeyResolverPaths[shape.root]);
+            const queryBuilder = createQueryBuilder(shape.root);
+
+            // the caller's own select, which the query leaves to it.
+            if (shape.id === 'base') {
+                queryBuilder.select(MATRIX_BASE_COLUMNS.map((column) => `${shape.root}.${column}`));
+            }
+
+            const adapter = new TypeormAdapter({
+                queryBuilder,
+                keyResolvers: [created ? created.resolver : keyTableResolver({
+                    ...matrixSettings, 
+                    target: ParityUserSetting, 
+                    foreignKey: 'user_id', 
+                })],
+            });
+            const input = shape.input(kind);
+            const records = JSON.parse(JSON.stringify(await adapter.findMany(buildCustomKeyResolverQuery(input)))) as ObjectLiteral[];
+
+            // a narrowed include keeps its primary key in typeorm (the
+            // documented include projection).
+            return { records: dropIncludeKeys(projectCustomKeyRecords(records, shape.root), input), calls: created ? created.calls : [] };
+        };
+
+        it.each(cells.filter((cell) => !cell.skip).map((cell) => [cell.name, cell] as const))('%s', async (_name, { shape, kind }) => {
+            const oracle = await runMatrixOracle(shape, kind);
+
+            expect(await run(shape, kind)).toEqual(oracle);
+        });
+
+        it.skip.each(cells.filter((cell) => cell.skip).map((cell) => [cell.name, cell.skip] as const))('%s (skipped: %s)', () => undefined);
+
+        describe('an embedded primary key', () => {
+            // a badge's primary key `identity.id` lives inside an embedded.
+            const badges = [{ identity: { id: 'b1' }, label: 'one' }, { identity: { id: 'b2' }, label: 'two' }];
+            const kinds = () => ({
+                'read-less': new MatrixKeys({ names: ['revision'] }, [''], {}, () => ({ revision: REVISION })),
+                computed: new MatrixKeys(
+                    { names: ['shout'] },
+                    [''],
+                    { requires: ['label'] },
+                    (entity) => ({ shout: String(entity.label).toUpperCase() }),
+                ),
+                remote: new MatrixKeys(
+                    { names: ['code'] },
+                    [''],
+                    {
+                        reference: 'identity.id',
+                        fetch: async (references) => references.map((reference) => ({ reference, code: `#${String(reference)}` })),
+                    },
+                    (entity, { rows, referenceOf }) => rows.find((row) => row.reference === referenceOf(entity)),
+                ),
+            });
+            const rows = [
+                ['read-less', ['revision']],
+                // the embedded stays when the fieldset picks it.
+                ['read-less', ['identity.id', 'revision']],
+                ['computed', ['shout']],
+                ['remote', ['code']],
+            ] as const;
+
+            it.each(rows.map(([kind, fields]) => [`embedded x ${kind} (${fields.join(', ')})`, kind, [...fields]] as const))('%s', async (_name, kind, fields) => {
+                // ordered by a column no fieldset picks: engines order unsorted rows differently.
+                const query = defineQuery({ fields: [...fields], sorts: ['label'] });
+                const adapter = new TypeormAdapter({
+                    queryBuilder: dataSource.getRepository(Badge).createQueryBuilder('badge'),
+                    keyResolvers: [kinds()[kind]],
+                });
+                const records = JSON.parse(JSON.stringify(await adapter.findMany(query))) as ObjectLiteral[];
+                const copies = badges.map((badge) => ({ ...badge, identity: { ...badge.identity } }));
+                const oracle = await applyQueryAsync(query, copies, { keyResolvers: [kinds()[kind]] });
+
+                expect(records).toEqual(oracle.data);
+            });
+        });
     });
 
     it('loads the keys a fieldset names on a relation hydrated by its key, never its closed set', async () => {
@@ -400,37 +487,6 @@ describe('custom key resolvers (typeorm)', () => {
         });
 
         expect(unordered(await adapter.findMany(query))).toEqual(unordered(expected));
-    });
-
-    it('drops a primary key inside an embedded the root selects only for a key, the embedded with it', async () => {
-        const revision : TypeormKeyResolver = {
-            has: (key) => key.scope === '' && key.name === 'revision',
-            planLoads: (request) => {
-                const read = request.keys.some((key) => !key.excluded);
-
-                return read ? [{ scope: '' }] : [];
-            },
-            mount: (entities) => {
-                for (const entity of entities) {
-                    entity.revision = REVISION;
-                }
-            },
-        };
-        const read = async (fields: string[]) => {
-            const adapter = new TypeormAdapter({
-                queryBuilder: dataSource.getRepository(Badge).createQueryBuilder('badge'),
-                keyResolvers: [revision],
-            });
-
-            return JSON.parse(JSON.stringify(await adapter.findMany(defineQuery({ fields }))));
-        };
-
-        expect(await read(['revision'])).toEqual([{ revision: REVISION }, { revision: REVISION }]);
-        // the embedded stays when the fieldset picks it.
-        expect(await read(['identity.id', 'revision'])).toEqual([
-            { identity: { id: 'b1' }, revision: REVISION },
-            { identity: { id: 'b2' }, revision: REVISION },
-        ]);
     });
 
     it('hydrates the same entities again, leaving no appended key', async () => {

@@ -128,86 +128,6 @@ export type WeatherService = ReturnType<typeof createWeatherService>;
 export const handleOf = (realmId: unknown, email: unknown) => `${String(email).split('@')[0]}@realm-${Number(realmId)}`;
 
 /**
- * A remote key referenced by two columns: `handle`, a user's name in the
- * directory of its realm, read in one call for the distinct
- * `(realm_id, email)` of the records of a scope (a user without a realm
- * references nothing and reads `null`). The mount finds the value of a
- * record by the very reference object the read received, so a value is
- * only mounted when `referenceOf` answers that object. The resolver
- * uses no context and fits every adapter; it serves the relation
- * `paths` of a query root. `calls` records the references of every read
- * as sorted `<realm_id>:<email>` strings (a driver may hand an id back
- * as a string).
- */
-export function createHandleResolver(paths: string[]) {
-    const calls : string[][] = [];
-
-    type HandleLoad = {
-        scope: string,
-        reference: string[],
-        fetch(references: unknown[]): Promise<ObjectLiteral[]>,
-    };
-
-    const resolver = {
-        has: (key: ScopedKey) => paths.includes(key.scope) && key.name === 'handle',
-        planLoads: (request: KeyLoadRequest) : HandleLoad[] => [...new Set(request.keys
-            .filter((key) => !key.excluded)
-            .map((key) => key.scope))]
-            .map((scope) => ({
-                scope,
-                reference: ['realm_id', 'email'],
-                fetch: async (references: unknown[]) => {
-                    calls.push(references
-                        .map((reference) => `${Number((reference as ObjectLiteral).realm_id)}:${(reference as ObjectLiteral).email}`)
-                        .sort());
-
-                    return references.map((reference) => ({
-                        reference,
-                        handle: handleOf((reference as ObjectLiteral).realm_id, (reference as ObjectLiteral).email),
-                    }));
-                },
-            })),
-        mount: (entities: ObjectLiteral[], { rows, referenceOf }: CustomKeyLoaded) => {
-            const handles = new Map(rows.map((row) => [row.reference, row.handle]));
-
-            for (const entity of entities) {
-                entity.handle = handles.get(referenceOf(entity)) ?? null;
-            }
-        },
-    };
-
-    return { calls, resolver };
-}
-
-/**
- * The cases of {@link createHandleResolver}: the root of a users query
- * and a relation of an items query, each narrowed so the reference
- * columns are selected for the read and dropped again. The items of one
- * user reference one combination: it is read once.
- */
-export const handleCases = [
-    {
-        root: 'users' as const,
-        fields: ['id', 'handle'],
-        expected: keyResolverParityData.users.map((user) => ({
-            id: user.id,
-            handle: user.realm_id === null ? null : handleOf(user.realm_id, user.email),
-        })),
-        calls: [['1:1@example.com', '1:4@example.com', '2:3@example.com']],
-    },
-    {
-        root: 'items' as const,
-        fields: ['id', 'user.handle'],
-        expected: keyResolverParityData.items.map((item) => {
-            const user = keyResolverParityData.users.find((entry) => entry.id === item.user_id)!;
-
-            return { id: item.id, user: { handle: user.realm_id === null ? null : handleOf(user.realm_id, user.email) } };
-        }),
-        calls: [['1:1@example.com', '1:4@example.com', '2:3@example.com']],
-    },
-];
-
-/**
  * The keys a resolver serves: the flat `names`, or every name below the
  * wildcard `prefix`.
  */
@@ -829,7 +749,7 @@ const COLUMNS : Record<CustomKeyResolverCase['root'], string[]> = {
     items: ['id', 'title', 'user_id'],
 };
 
-const SERVED = ['temperature', 'weather', 'contact', 'display', 'revision', 'handle'];
+const SERVED = ['temperature', 'weather', 'contact', 'display', 'revision', 'handle', 'locale', 'theme'];
 
 const RELATIONS = ['realm', 'items', 'users'];
 

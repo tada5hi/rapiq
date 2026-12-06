@@ -22,10 +22,17 @@ import type {
     DrizzleKeyResolver,
     FindManyConfig,
 } from '../../src';
-import { DrizzleAdapter, defineMetadata } from '../../src';
+import { DrizzleAdapter, defineMetadata, keyRelationResolver } from '../../src';
 import { createKeyValueEngine, keyValueDatamodel } from '../data/key-value';
 import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
+import type { MatrixKind, MatrixShape } from '../../../adapter-memory/test/data/key-resolver-matrix';
+import {
+    buildMatrixCells,
+    createMatrixResolver,
+    matrixSettings,
+    runMatrixOracle,
+} from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     REVISION,
     RemoteKeys,
@@ -33,7 +40,6 @@ import {
     computeContactValues,
     contactKeys,
     contactOf,
-    createHandleResolver,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
@@ -42,7 +48,6 @@ import {
     customKeyResolverPaths,
     displayKeys,
     expectCustomKeyRefusal,
-    handleCases,
     pageCustomKeyCalls,
     pageCustomKeyRecords,
     planContactLeaf,
@@ -206,21 +211,6 @@ describe('custom key resolvers (drizzle)', () => {
             expect(service.sortedCalls()).toEqual(pageCustomKeyCalls(item));
         });
 
-        it.each(handleCases.map((item) => [item.root, item] as const))('reads a remote key referenced by two columns (%s)', async (_root, item) => {
-            const { calls, resolver } = createHandleResolver(customKeyResolverPaths[item.root]);
-            const adapter = new DrizzleAdapter({
-                provider: 'sqlite',
-                metadata: defineMetadata(keyValueDatamodel, item.root),
-                model: engine.query[item.root],
-                keyResolvers: [resolver],
-            });
-
-            const records = await adapter.findMany<ObjectLiteral>(buildCustomKeyResolverQuery({ fields: item.fields }));
-
-            // the reference columns are selected for the read and dropped again.
-            expect(projectCustomKeyRecords(records, item.root)).toEqual(item.expected);
-            expect(calls).toEqual(item.calls);
-        });
 
         it('removes the operands of a level narrowed to a key reading nothing, the metadata naming no primary key', async () => {
             const metadata = defineMetadata(keyValueDatamodel, 'users');
@@ -260,6 +250,38 @@ describe('custom key resolvers (drizzle)', () => {
                 contact: contactOf(user.email),
             })));
         });
+    });
+
+    describe('projection matrix', () => {
+        const cells = buildMatrixCells([]);
+
+        const run = async (shape: MatrixShape, kind: MatrixKind) => {
+            const created = createMatrixResolver(kind.id, customKeyResolverPaths[shape.root]);
+            const adapter = new DrizzleAdapter({
+                provider: 'sqlite',
+                metadata: defineMetadata(keyValueDatamodel, shape.root),
+                model: engine.query[shape.root],
+                keyResolvers: [created ? created.resolver : keyRelationResolver({
+                    ...matrixSettings, 
+                    owner: 'users', 
+                    relation: 'settings', 
+                })],
+            });
+            const records = await adapter.findMany<ObjectLiteral>(
+                buildCustomKeyResolverQuery(shape.input(kind)),
+                shape.id === 'base' ? { base: { columns: { id: true } } } : {},
+            );
+
+            return { records: projectCustomKeyRecords(records, shape.root), calls: created ? created.calls : [] };
+        };
+
+        it.each(cells.filter((cell) => !cell.skip).map((cell) => [cell.name, cell] as const))('%s', async (_name, { shape, kind }) => {
+            const oracle = await runMatrixOracle(shape, kind);
+
+            expect(await run(shape, kind)).toEqual(oracle);
+        });
+
+        it.skip.each(cells.filter((cell) => cell.skip).map((cell) => [cell.name, cell.skip] as const))('%s (skipped: %s)', () => undefined);
     });
 
     it('selects the columns a load requires on a level narrowed by claimed keys alone', () => {
