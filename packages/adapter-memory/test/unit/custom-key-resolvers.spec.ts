@@ -25,11 +25,11 @@ import type { CustomKeyServing, WeatherService } from '../data/custom-key-resolv
 import { createMatrixResolver } from '../data/key-resolver-matrix';
 import {
     REVISION,
-    RemoteKeys,
     buildCustomKeyResolverQuery,
     buildCustomKeyResolverRecords,
     computeContactValues,
     contactKeys,
+    createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
@@ -126,8 +126,8 @@ class ConstantKeys implements MemoryKeyResolver {
 
 function createKeyResolvers(paths: string[], service: WeatherService) : MemoryKeyResolver[] {
     return [
-        new RemoteKeys(temperatureKeys, paths, service),
-        new RemoteKeys(weatherKeys, paths, service),
+        createRemoteKeys(temperatureKeys, paths, service),
+        createRemoteKeys(weatherKeys, paths, service),
         new ComputedKeys(contactKeys, paths),
         new ComputedKeys(displayKeys, paths),
         new ConstantKeys(revisionKeys, paths),

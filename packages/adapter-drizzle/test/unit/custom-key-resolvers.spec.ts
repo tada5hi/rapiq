@@ -26,20 +26,14 @@ import { DrizzleAdapter, defineMetadata, keyRelationResolver } from '../../src';
 import { createKeyValueEngine, keyValueDatamodel } from '../data/key-value';
 import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
-import type { MatrixKind, MatrixShape } from '../../../adapter-memory/test/data/key-resolver-matrix';
-import {
-    buildMatrixCells,
-    createMatrixResolver,
-    matrixSettings,
-    runMatrixOracle,
-} from '../../../adapter-memory/test/data/key-resolver-matrix';
+import { MATRIX_BASE_COLUMNS, describeMatrix, matrixSettings } from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     REVISION,
-    RemoteKeys,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
     contactOf,
+    createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverConditionCases,
@@ -130,8 +124,8 @@ class ConstantKeys implements DrizzleKeyResolver {
 
 function createKeyResolvers(root: CustomKeyResolverCase['root'], service: WeatherService) : DrizzleKeyResolver[] {
     return [
-        new RemoteKeys(temperatureKeys, customKeyResolverPaths[root], service),
-        new RemoteKeys(weatherKeys, customKeyResolverPaths[root], service),
+        createRemoteKeys(temperatureKeys, customKeyResolverPaths[root], service),
+        createRemoteKeys(weatherKeys, customKeyResolverPaths[root], service),
         new ComputedKeys(contactKeys),
         new ComputedKeys(displayKeys),
         new ConstantKeys(revisionKeys),
@@ -252,36 +246,24 @@ describe('custom key resolvers (drizzle)', () => {
         });
     });
 
-    describe('projection matrix', () => {
-        const cells = buildMatrixCells([]);
-
-        const run = async (shape: MatrixShape, kind: MatrixKind) => {
-            const created = createMatrixResolver(kind.id, customKeyResolverPaths[shape.root]);
-            const adapter = new DrizzleAdapter({
-                provider: 'sqlite',
-                metadata: defineMetadata(keyValueDatamodel, shape.root),
-                model: engine.query[shape.root],
-                keyResolvers: [created ? created.resolver : keyRelationResolver({
-                    ...matrixSettings, 
-                    owner: 'users', 
-                    relation: 'settings', 
-                })],
-            });
-            const records = await adapter.findMany<ObjectLiteral>(
-                buildCustomKeyResolverQuery(shape.input(kind)),
-                shape.id === 'base' ? { base: { columns: { id: true } } } : {},
-            );
-
-            return { records: projectCustomKeyRecords(records, shape.root), calls: created ? created.calls : [] };
-        };
-
-        it.each(cells.filter((cell) => !cell.skip).map((cell) => [cell.name, cell] as const))('%s', async (_name, { shape, kind }) => {
-            const oracle = await runMatrixOracle(shape, kind);
-
-            expect(await run(shape, kind)).toEqual(oracle);
+    describeMatrix(async (shape, kind, resolver) => {
+        const adapter = new DrizzleAdapter({
+            provider: 'sqlite',
+            metadata: defineMetadata(keyValueDatamodel, shape.root),
+            model: engine.query[shape.root],
+            keyResolvers: [resolver || keyRelationResolver({
+                ...matrixSettings,
+                owner: 'users',
+                relation: 'settings',
+            })],
         });
+        const base = { columns: Object.fromEntries(MATRIX_BASE_COLUMNS.map((column) => [column, true])) };
+        const records = await adapter.findMany<ObjectLiteral>(
+            buildCustomKeyResolverQuery(shape.input(kind)),
+            shape.id === 'base' ? { base } : {},
+        );
 
-        it.skip.each(cells.filter((cell) => cell.skip).map((cell) => [cell.name, cell.skip] as const))('%s (skipped: %s)', () => undefined);
+        return projectCustomKeyRecords(records, shape.root);
     });
 
     it('selects the columns a load requires on a level narrowed by claimed keys alone', () => {

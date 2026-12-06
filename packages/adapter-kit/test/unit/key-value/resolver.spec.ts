@@ -33,7 +33,7 @@ class RowsResolver extends BaseKeyValueResolver<Context, string, KeyValueLoad> {
     protected buildLoads(selections: KeyValueSelection[]) : KeyValueLoad[] {
         return selections.map((selection) => ({
             scope: selection.scope, 
-            reference: 'id', 
+            reference: 'id',
             selection, 
         }));
     }
@@ -79,7 +79,7 @@ describe('src/key-value/resolver', () => {
         settings.mount(records, {
             load: {
                 scope: '', 
-                reference: 'id', 
+                reference: 'id',
                 selection: { scope: '', names: ['locale'] }, 
             },
             rows: [{

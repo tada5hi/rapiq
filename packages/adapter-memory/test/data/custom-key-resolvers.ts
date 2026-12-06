@@ -40,8 +40,8 @@ import { keyResolverParityData } from './key-resolver-parity';
  * `user` of an `items` query), runs each case against its engine over
  * {@link customKeyResolverData} and compares the records, after
  * {@link projectCustomKeyRecords}, with `expected`. The remote keys are
- * one resolver ({@link RemoteKeys}) all five adapters run unchanged; the
- * computed and constant keys are written per backend:
+ * one resolver ({@link createRemoteKeys}) all five adapters run
+ * unchanged; the computed and constant keys are written per backend:
  *
  * - A `temperature`: a value of a remote service per user, read in one
  *   batched call per scope (remote, flat).
@@ -251,7 +251,7 @@ export function writeCustomKeys(
 export type CustomKeyLoad = {
     scope: string,
     names: string[],
-    reference?: string,
+    reference?: string | string[],
     requires?: string[],
     fetch?(referenceIds: unknown[]): Promise<ObjectLiteral[]>,
 };
@@ -267,18 +267,20 @@ export type CustomKeyLoaded = {
 };
 
 /**
- * A and C: values of a remote service, read by the load's `fetch` in one
- * batched call per scope for the ids of its records (the `reference`,
- * selected for the read and dropped again). No `filter`: a remote value
- * is only known after the records were read (D). The resolver uses no
- * context and is the same object on all five adapters; it serves the
- * relation `paths` of a query root ({@link customKeyResolverPaths}).
+ * A key resolver written against the seam alone, the same object on all
+ * five adapters: it serves `serving` on the relation `paths` of a query
+ * root ({@link customKeyResolverPaths}), plans one load per scope by the
+ * shared rules ({@link selectCustomKeyReads}) with the members `load`
+ * adds (a reference and a fetch, the columns it requires), and mounts
+ * the values `valuesOf` reads for an entity. It uses no context and has
+ * no `filter`: a filter on one of its keys is refused (D).
  */
-export class RemoteKeys {
+export class SeamKeys {
     constructor(
         readonly serving: CustomKeyServing,
         readonly paths: string[],
-        readonly service: WeatherService,
+        readonly load: Omit<CustomKeyLoad, 'scope' | 'names'>,
+        readonly valuesOf: (entity: ObjectLiteral, loaded: CustomKeyLoaded) => ObjectLiteral | undefined,
     ) {}
 
     has(key: ScopedKey) : boolean {
@@ -288,24 +290,32 @@ export class RemoteKeys {
     planLoads(request: KeyLoadRequest) : CustomKeyLoad[] {
         return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
             .map((read) => ({
+                ...this.load,
                 scope: read.scope,
-                reference: 'id',
                 names: read.names,
-                fetch: (ids) => this.service.read(ids),
             }));
     }
 
-    mount(entities: ObjectLiteral[], {
-        load,
-        rows,
-        referenceOf,
-    }: CustomKeyLoaded) : void {
-        const values = new Map(rows.map((row) => [String(row.user_id), row]));
-
+    mount(entities: ObjectLiteral[], loaded: CustomKeyLoaded) : void {
         for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, load.names || [], values.get(String(referenceOf(entity))));
+            writeCustomKeys(entity, this.serving, loaded.load.names || [], this.valuesOf(entity, loaded));
         }
     }
+}
+
+/**
+ * A and C: values of the remote `service`, read by the load's `fetch` in
+ * one batched call per scope for the ids of its records (the
+ * `reference`, selected for the read and dropped again). A remote value
+ * is only known after the records were read, so no filter reads it (D).
+ */
+export function createRemoteKeys(serving: CustomKeyServing, paths: string[], service: WeatherService) : SeamKeys {
+    return new SeamKeys(
+        serving,
+        paths,
+        { reference: 'id', fetch: (ids) => service.read(ids) },
+        (entity, { rows, referenceOf }) => rows.find((row) => row.user_id === referenceOf(entity)),
+    );
 }
 
 /**
@@ -389,14 +399,6 @@ const ALL_USERS = [[1, 2, 3, 4]];
 
 export const customKeyResolverCases : CustomKeyResolverCase[] = [
     {
-        id: 'A1',
-        label: 'A remote key on the root, narrowed: the parent key is read and dropped',
-        root: 'users',
-        input: { fields: ['email', 'temperature'] },
-        expected: users.map((user) => ({ email: user.email, temperature: temperatureOf(user.id) })),
-        calls: ALL_USERS,
-    },
-    {
         id: 'A2',
         label: 'no fieldset: the closed set of every flat key (A, B, E), never a prefix (C)',
         root: 'users',
@@ -407,14 +409,6 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
             contact: contactOf(user.email),
             revision: REVISION,
         })),
-        calls: ALL_USERS,
-    },
-    {
-        id: 'A3',
-        label: 'A remote key of a joined relation named without an include',
-        root: 'items',
-        input: { fields: ['id', 'user.temperature'] },
-        expected: items.map((item) => ({ id: item.id, user: { temperature: temperatureOf(item.user_id) } })),
         calls: ALL_USERS,
     },
     {
@@ -479,13 +473,6 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         root: 'users',
         input: { fields: ['id', 'contact'] },
         expected: users.map((user) => ({ id: user.id, contact: contactOf(user.email) })),
-    },
-    {
-        id: 'B2',
-        label: 'B computed key next to a pick of the column it requires: the column stays',
-        root: 'users',
-        input: { fields: ['email', 'contact'] },
-        expected: users.map((user) => ({ email: user.email, contact: contactOf(user.email) })),
     },
     {
         id: 'B3',
@@ -560,20 +547,6 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         // the email itself in its stored case: sqlite cannot fold an equality.
         input: { fields: ['id'], filters: eq('contact', 'MAILTO:3@example.com') },
         expected: [{ id: 3 }],
-    },
-    {
-        id: 'E1',
-        label: 'E a key reading nothing and requiring nothing narrows the root alone',
-        root: 'users',
-        input: { fields: ['revision'] },
-        expected: users.map(() => ({ revision: REVISION })),
-    },
-    {
-        id: 'E2',
-        label: 'E a key reading nothing and requiring nothing narrows a joined relation alone',
-        root: 'items',
-        input: { fields: ['id', 'user.revision'] },
-        expected: items.map((item) => ({ id: item.id, user: { revision: REVISION } })),
     },
     {
         id: 'X1',

@@ -42,19 +42,13 @@ import {
 } from '../../src';
 import type { CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
-import type { MatrixKind, MatrixShape } from '../../../adapter-memory/test/data/key-resolver-matrix';
-import {
-    buildMatrixCells,
-    createMatrixResolver,
-    matrixSettings,
-    runMatrixOracle,
-} from '../../../adapter-memory/test/data/key-resolver-matrix';
+import { describeMatrix, matrixSettings } from '../../../adapter-memory/test/data/key-resolver-matrix';
 import {
     REVISION,
-    RemoteKeys,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
+    createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
     customKeyResolverData,
@@ -151,8 +145,8 @@ class ConstantKeys implements SqlKeyResolver {
 
 function createKeyResolvers(paths: string[], service: WeatherService) : SqlKeyResolver[] {
     return [
-        new RemoteKeys(temperatureKeys, paths, service),
-        new RemoteKeys(weatherKeys, paths, service),
+        createRemoteKeys(temperatureKeys, paths, service),
+        createRemoteKeys(weatherKeys, paths, service),
         new ComputedKeys(contactKeys, paths),
         new ComputedKeys(displayKeys, paths),
         new ConstantKeys(revisionKeys, paths),
@@ -336,11 +330,7 @@ describe('custom key resolvers (sql)', () => {
         db.close();
     });
 
-    // plain SQL knows no primary key to select for a level narrowed to a
-    // key reading and requiring nothing (E): refused, see below.
-    const cases = customKeyResolverCases.filter((item) => !item.id.startsWith('E'));
-
-    it.each(cases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
+    it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
         const keyResolvers = createKeyResolvers(customKeyResolverPaths[item.root], service);
         const run = () => execute(db, item.root, buildCustomKeyResolverQuery(item.input), keyResolvers);
@@ -356,59 +346,45 @@ describe('custom key resolvers (sql)', () => {
     });
 
 
-    describe('projection matrix', () => {
-        const primaryKey = 'plain SQL knows no primary key: a level narrowed to a load reading and requiring nothing ' +
-            'is refused with key-load:primary-key (asserted below)';
-        const cells = buildMatrixCells([
-            {
-                shape: 'base',
-                reason: 'the caller assembles the select from the fragments: there is no selection of its own to narrow',
-            },
-            {
-                shape: 'whole-relation',
-                reason: 'plain SQL knows a relation by a dotted field or an include only: a bare `user` is a column of the root',
-            },
-            {
-                shape: 'key', 
-                kind: 'read-less', 
-                reason: primaryKey, 
-            },
-            {
-                shape: 'narrowed-include', 
-                kind: 'read-less', 
-                reason: primaryKey, 
-            },
-            {
-                shape: 'relation-key', 
-                kind: 'read-less', 
-                reason: primaryKey, 
-            },
-        ]);
+    const primaryKey = 'plain SQL knows no primary key: a level narrowed to a load reading and requiring nothing ' +
+        'is refused with key-load:primary-key (asserted below)';
 
-        const run = async (shape: MatrixShape, kind: MatrixKind) => {
-            const paths = customKeyResolverPaths[shape.root];
-            const created = createMatrixResolver(kind.id, paths);
-            const resolver = created ?
-                created.resolver :
-                keyTableResolver({
-                    ...matrixSettings,
-                    table: 'user_settings',
-                    foreignKey: 'user_id',
-                    paths,
-                });
-            const records = await execute(db, shape.root, buildCustomKeyResolverQuery(shape.input(kind)), [resolver]);
-
-            return { records: projectCustomKeyRecords(records, shape.root), calls: created ? created.calls : [] };
-        };
-
-        it.each(cells.filter((cell) => !cell.skip).map((cell) => [cell.name, cell] as const))('%s', async (_name, { shape, kind }) => {
-            const oracle = await runMatrixOracle(shape, kind);
-
-            expect(await run(shape, kind)).toEqual(oracle);
+    describeMatrix(async (shape, kind, resolver) => {
+        const paths = customKeyResolverPaths[shape.root];
+        const keyResolver = resolver || keyTableResolver({
+            ...matrixSettings,
+            table: 'user_settings',
+            foreignKey: 'user_id',
+            paths,
         });
+        const records = await execute(db, shape.root, buildCustomKeyResolverQuery(shape.input(kind)), [keyResolver]);
 
-        it.skip.each(cells.filter((cell) => cell.skip).map((cell) => [cell.name, cell.skip] as const))('%s (skipped: %s)', () => undefined);
-    });
+        return projectCustomKeyRecords(records, shape.root);
+    }, [
+        {
+            shape: 'base',
+            reason: 'the caller assembles the select from the fragments: there is no selection of its own to narrow',
+        },
+        {
+            shape: 'whole-relation',
+            reason: 'plain SQL knows a relation by a dotted field or an include only: a bare `user` is a column of the root',
+        },
+        {
+            shape: 'key',
+            kind: 'read-less',
+            reason: primaryKey,
+        },
+        {
+            shape: 'narrowed-include',
+            kind: 'read-less',
+            reason: primaryKey,
+        },
+        {
+            shape: 'relation-key',
+            kind: 'read-less',
+            reason: primaryKey,
+        },
+    ]);
 
     it('refuses a level narrowed to a key reading and requiring nothing: plain SQL knows no primary key', () => {
         const primaryKey = expect.objectContaining({ feature: 'key-load:primary-key' });

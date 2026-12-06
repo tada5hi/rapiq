@@ -5,11 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyLoadRequest, ObjectLiteral, ScopedKey } from '@rapiq/core';
+import type { ObjectLiteral } from '@rapiq/core';
 import { applyQueryAsync, keyRowsResolver } from '@rapiq/adapter-memory';
-import type { CustomKeyLoaded, CustomKeyResolverCase, CustomKeyServing } from './custom-key-resolvers';
+import type { CustomKeyLoaded, CustomKeyResolverCase } from './custom-key-resolvers';
 import {
     REVISION,
+    SeamKeys,
     buildCustomKeyResolverQuery,
     buildCustomKeyResolverRecords,
     contactOf,
@@ -17,10 +18,7 @@ import {
     handleOf,
     humidityOf,
     projectCustomKeyRecords,
-    readCustomKeyName,
-    selectCustomKeyReads,
     temperatureOf,
-    writeCustomKeys,
 } from './custom-key-resolvers';
 import { keyResolverParityData, keyResolverParitySettingsCondition } from './key-resolver-parity';
 
@@ -29,7 +27,7 @@ import { keyResolverParityData, keyResolverParitySettingsCondition } from './key
  * crossed with every kind of key load, run by each adapter's engine over
  * the rows of the custom key resolver suite (`user_settings` included)
  * and compared with `@rapiq/adapter-memory` over the same records
- * ({@link runMatrixOracle}). The comparison is exact, so a cell asserts the
+ * ({@link describeMatrix}). The comparison is exact, so a cell asserts the
  * values and that no column selected only for a load (a reference, a
  * required column, a primary key) survives. A cell an adapter cannot
  * express is skipped with its reason ({@link MatrixSkip}).
@@ -56,6 +54,11 @@ export type MatrixKind = {
      */
     key: string,
     /**
+     * The names a read without a fieldset loads: every flat name the
+     * kind serves, never a prefix.
+     */
+    closed: string[],
+    /**
      * The fieldset of the exclusion shape.
      */
     exclusion: string[],
@@ -63,36 +66,42 @@ export type MatrixKind = {
 
 export const matrixKinds : MatrixKind[] = [
     {
-        id: 'computed', 
-        key: 'contact', 
-        exclusion: ['-contact'], 
+        id: 'computed',
+        key: 'contact',
+        closed: ['contact'],
+        exclusion: ['-contact'],
     },
     {
-        id: 'read-less', 
-        key: 'revision', 
-        exclusion: ['-revision'], 
+        id: 'read-less',
+        key: 'revision',
+        closed: ['revision'],
+        exclusion: ['-revision'],
     },
     {
-        id: 'remote', 
-        key: 'temperature', 
-        exclusion: ['-temperature'], 
+        id: 'remote',
+        key: 'temperature',
+        closed: ['temperature'],
+        exclusion: ['-temperature'],
     },
     {
-        id: 'remote-two', 
-        key: 'handle', 
-        exclusion: ['-handle'], 
+        id: 'remote-two',
+        key: 'handle',
+        closed: ['handle'],
+        exclusion: ['-handle'],
     },
     // a whole-prefix read minus a key of it: the prefix alone narrows the root.
     {
-        id: 'remote-prefix', 
-        key: 'weather', 
-        exclusion: ['weather', '-weather.temperature'], 
+        id: 'remote-prefix',
+        key: 'weather',
+        closed: [],
+        exclusion: ['weather', '-weather.temperature'],
     },
     // the closed set minus one name: the other still loads.
     {
-        id: 'key-value', 
-        key: 'locale', 
-        exclusion: ['-locale'], 
+        id: 'key-value',
+        key: 'locale',
+        closed: ['locale', 'theme'],
+        exclusion: ['-locale'],
     },
 ];
 
@@ -104,7 +113,17 @@ export type MatrixShape = {
     label: string,
     root: CustomKeyResolverCase['root'],
     input: (kind: MatrixKind) => CustomKeyResolverCase['input'],
+    /**
+     * The input `@rapiq/adapter-memory` answers the shape with, when the
+     * engines read it otherwise (through a caller's own selection).
+     */
+    oracle?: (kind: MatrixKind) => CustomKeyResolverCase['input'],
 };
+
+/**
+ * The columns the caller's own selection of the `base` shape keeps.
+ */
+export const MATRIX_BASE_COLUMNS = ['id'];
 
 export const matrixShapes : MatrixShape[] = [
     {
@@ -160,13 +179,10 @@ export const matrixShapes : MatrixShape[] = [
         label: 'no fieldset, the caller narrowing the root to `id`',
         root: 'users',
         input: () => ({}),
+        // the caller's columns, and what a read without a fieldset loads.
+        oracle: (kind) => ({ fields: [...MATRIX_BASE_COLUMNS, ...kind.closed] }),
     },
 ];
-
-/**
- * The columns the caller's own selection of the `base` shape keeps.
- */
-export const MATRIX_BASE_COLUMNS = ['id'];
 
 /**
  * A cell an adapter cannot express, and why.
@@ -178,10 +194,25 @@ export type MatrixSkip = {
 };
 
 /**
- * The cells of an adapter: every shape with every kind, each with the
- * reason it is skipped, if it is.
+ * Whether a cell reads no key of its kind: a read without a fieldset of
+ * a kind loading nothing there (a prefix), or a fieldset excluding every
+ * name such a read loads.
  */
-export function buildMatrixCells(skips: MatrixSkip[]) : {
+function readsNoKey(shape: MatrixShape, kind: MatrixKind) : boolean {
+    const fields = shape.input(kind).fields || [];
+
+    return fields.every((name) => name.startsWith('-')) &&
+        kind.closed.every((name) => fields.includes(`-${name}`));
+}
+
+/**
+ * The cells of an adapter: every shape with every kind, each with the
+ * reason it is skipped, if it is. A cell reading no key of its kind is
+ * generated only when its fieldset names the kind (an exclusion: nothing
+ * loads, nothing leaks); without a fieldset it would assert nothing about
+ * the kind.
+ */
+function buildMatrixCells(skips: MatrixSkip[]) : {
     name: string,
     shape: MatrixShape,
     kind: MatrixKind,
@@ -191,11 +222,17 @@ export function buildMatrixCells(skips: MatrixSkip[]) : {
 
     for (const shape of matrixShapes) {
         for (const kind of matrixKinds) {
+            const idle = readsNoKey(shape, kind);
+
+            if (idle && (shape.input(kind).fields || []).length === 0) {
+                continue;
+            }
+
             const skip = skips.find((item) => (!item.shape || item.shape === shape.id) &&
                 (!item.kind || item.kind === kind.id));
 
             output.push({
-                name: `${shape.id} x ${kind.id}`,
+                name: `${shape.id} x ${kind.id}${idle ? ' (nothing loads, nothing leaks)' : ''}`,
                 shape,
                 kind,
                 ...(skip ? { skip: skip.reason } : {}),
@@ -207,50 +244,6 @@ export function buildMatrixCells(skips: MatrixSkip[]) : {
 }
 
 // -----------------------------------------------------------
-
-type MatrixLoad = {
-    scope: string,
-    names: string[],
-    reference?: string | string[],
-    requires?: string[],
-    fetch?(referenceIds: unknown[]): Promise<ObjectLiteral[]>,
-};
-
-/**
- * A key resolver of one kind, written against the seam alone: it serves
- * `serving` on the relation `paths` of a query root, plans one load per
- * scope by the shared rules (a closed set without a fieldset, never a
- * prefix there) with the members `load` adds, and mounts the values
- * `valuesOf` reads for an entity. It uses no context and fits every
- * adapter.
- */
-export class MatrixKeys {
-    constructor(
-        readonly serving: CustomKeyServing,
-        readonly paths: string[],
-        readonly load: Omit<MatrixLoad, 'scope' | 'names'>,
-        readonly valuesOf: (entity: ObjectLiteral, loaded: CustomKeyLoaded) => ObjectLiteral | undefined,
-    ) {}
-
-    has(key: ScopedKey) : boolean {
-        return this.paths.includes(key.scope) && !!readCustomKeyName(this.serving, key.name);
-    }
-
-    planLoads(request: KeyLoadRequest) : MatrixLoad[] {
-        return selectCustomKeyReads(request, this.serving, (scope) => this.paths.includes(scope))
-            .map((read) => ({
-                ...this.load, 
-                scope: read.scope, 
-                names: read.names, 
-            }));
-    }
-
-    mount(entities: ObjectLiteral[], loaded: CustomKeyLoaded) : void {
-        for (const entity of entities) {
-            writeCustomKeys(entity, this.serving, loaded.load.names || [], this.valuesOf(entity, loaded));
-        }
-    }
-}
 
 /**
  * The value of a reference row by the very reference object a record
@@ -269,7 +262,7 @@ function readFetched(entity: ObjectLiteral, { rows, referenceOf }: CustomKeyLoad
  * with its adapter's factory.
  */
 export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
-    resolver: MatrixKeys,
+    resolver: SeamKeys,
     calls: string[][],
 } | undefined {
     const calls : string[][] = [];
@@ -291,7 +284,7 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
         case 'computed':
             return {
                 calls,
-                resolver: new MatrixKeys(
+                resolver: new SeamKeys(
                     { names: ['contact'] },
                     paths,
                     { requires: ['email'] },
@@ -301,12 +294,12 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
         case 'read-less':
             return {
                 calls,
-                resolver: new MatrixKeys({ names: ['revision'] }, paths, {}, () => ({ revision: REVISION })),
+                resolver: new SeamKeys({ names: ['revision'] }, paths, {}, () => ({ revision: REVISION })),
             };
         case 'remote':
             return {
                 calls,
-                resolver: new MatrixKeys(
+                resolver: new SeamKeys(
                     { names: ['temperature'] },
                     paths,
                     { reference: 'id', fetch: fetchFor(byId) },
@@ -316,7 +309,7 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
         case 'remote-prefix':
             return {
                 calls,
-                resolver: new MatrixKeys(
+                resolver: new SeamKeys(
                     { names: ['temperature', 'humidity'], prefix: 'weather' },
                     paths,
                     { reference: 'id', fetch: fetchFor(byId) },
@@ -326,7 +319,7 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
         case 'remote-two':
             return {
                 calls,
-                resolver: new MatrixKeys(
+                resolver: new SeamKeys(
                     { names: ['handle'] },
                     paths,
                     {
@@ -349,17 +342,6 @@ export function createMatrixResolver(kind: MatrixKindId, paths: string[]) : {
 }
 
 /**
- * Keep the columns the caller's selection of the `base` shape selects,
- * and every served key, on records of the oracle.
- */
-export function narrowToBase(records: ObjectLiteral[]) : ObjectLiteral[] {
-    const columns = ['id', 'email', 'realm_id'];
-
-    return records.map((record) => Object.fromEntries(Object.entries(record)
-        .filter(([key]) => !columns.includes(key) || MATRIX_BASE_COLUMNS.includes(key))));
-}
-
-/**
  * The options of the built-in key-value resolver of the `key-value` kind:
  * the flat names `locale` and `theme` of the `user_settings` rows whose
  * `kind` is `setting`, hanging off `user_id`.
@@ -374,10 +356,7 @@ export const matrixSettings = {
  * engines are compared in (`projectCustomKeyRecords`), and the references
  * of every read of a remote kind.
  */
-export async function runMatrixOracle(shape: MatrixShape, kind: MatrixKind) : Promise<{
-    records: ObjectLiteral[],
-    calls: string[][],
-}> {
+async function runMatrixOracle(shape: MatrixShape, kind: MatrixKind) : Promise<MatrixResult> {
     const paths = customKeyResolverPaths[shape.root];
     const created = createMatrixResolver(kind.id, paths);
     const resolver = created ? created.resolver : keyRowsResolver({
@@ -386,15 +365,50 @@ export async function runMatrixOracle(shape: MatrixShape, kind: MatrixKind) : Pr
         foreignKey: 'user_id',
         paths,
     });
+    const input = shape.oracle ? shape.oracle(kind) : shape.input(kind);
     const output = await applyQueryAsync(
-        buildCustomKeyResolverQuery(shape.input(kind)),
+        buildCustomKeyResolverQuery(input),
         buildCustomKeyResolverRecords(shape.root),
         { keyResolvers: [resolver] },
     );
-    const records = projectCustomKeyRecords(output.data, shape.root);
 
     return {
-        records: shape.id === 'base' ? narrowToBase(records) : records,
+        records: projectCustomKeyRecords(output.data, shape.root),
         calls: created ? created.calls : [],
     };
+}
+
+/**
+ * The records an engine answers for a cell, projected by
+ * `projectCustomKeyRecords`, and the references of every read.
+ */
+export type MatrixResult = {
+    records: ObjectLiteral[],
+    calls: string[][],
+};
+
+/**
+ * The projection matrix of an adapter: a test per cell comparing what
+ * its engine answers with {@link runMatrixOracle}, exactly, and a skipped
+ * test per cell `skips` names, with its reason. `run` reads a cell with
+ * the kind's resolver, or with the adapter's own key-value resolver for
+ * the `key-value` kind (`resolver` undefined), and answers the records
+ * projected by `projectCustomKeyRecords`.
+ */
+export function describeMatrix(
+    run: (shape: MatrixShape, kind: MatrixKind, resolver: SeamKeys | undefined) => Promise<ObjectLiteral[]>,
+    skips: MatrixSkip[] = [],
+) : void {
+    describe('projection matrix', () => {
+        const cells = buildMatrixCells(skips);
+
+        it.each(cells.filter((cell) => !cell.skip).map((cell) => [cell.name, cell] as const))('%s', async (_name, { shape, kind }) => {
+            const created = createMatrixResolver(kind.id, customKeyResolverPaths[shape.root]);
+            const records = await run(shape, kind, created ? created.resolver : undefined);
+
+            expect({ records, calls: created ? created.calls : [] }).toEqual(await runMatrixOracle(shape, kind));
+        });
+
+        it.skip.each(cells.filter((cell) => cell.skip).map((cell) => [cell.name, cell.skip] as const))('%s (skipped: %s)', () => undefined);
+    });
 }

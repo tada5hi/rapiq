@@ -912,14 +912,14 @@ describe('src/keys', () => {
         it('lists the reference columns, then the required ones, each once', () => {
             expect(collectLoadKeys({ scope: '' })).toEqual([]);
             expect(collectLoadKeys({
-                scope: '', 
-                reference: 'id', 
-                requires: ['email', 'id'], 
+                scope: '',
+                reference: 'id',
+                requires: ['email', 'id'],
             })).toEqual(['id', 'email']);
             expect(collectLoadKeys({
-                scope: '', 
-                reference: ['lat', 'lon'], 
-                requires: ['lon', 'name'], 
+                scope: '',
+                reference: ['lat', 'lon'],
+                requires: ['lon', 'name'],
             })).toEqual(['lat', 'lon', 'name']);
         });
     });
