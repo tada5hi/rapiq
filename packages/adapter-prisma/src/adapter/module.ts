@@ -6,6 +6,7 @@
  */
 
 import { KeyResolverRegistry, createKeyRelationHydrator, planKeyRelationLoads } from '@rapiq/adapter-kit';
+import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { IQuery, IQueryVisitor, ISorts } from '@rapiq/core';
 import {
     AdapterError,
@@ -136,6 +137,15 @@ function guardSortRelationPaths(sorts: ISorts, metadata: IMetadata) : void {
  *
  * // mounts the keys of the key resolvers, a no-op without them
  * await hydrate(users);
+ * ```
+ *
+ * Bound to a model, `findMany()` and `findManyAndCount()` run the
+ * serialization, the hydration and the post-fetch pass of the field
+ * conditions in one call:
+ *
+ * ```typescript
+ * const adapter = new PrismaAdapter({ model: prisma.user });
+ * const [users, total] = await adapter.findManyAndCount(query);
  * ```
  */
 export class PrismaAdapter<
@@ -304,36 +314,41 @@ export class PrismaAdapter<
     /**
      * Serialize and run in one step: `execute` piped into the bound
      * model's `findMany`, the records hydrated with the keys of the key
-     * resolvers. Only available on a model-bound adapter, the counterpart
-     * of the typeorm adapter applying its state to the bound query
-     * builder.
+     * resolvers, then the post-fetch pass of the field conditions
+     * (`applyFieldConditions` of `@rapiq/adapter-memory`), which hides
+     * the values a field condition or a name suffix condition denies.
+     * Only available on a model-bound adapter, the counterpart of the
+     * typeorm adapter running on the bound query builder.
      */
     async findMany<T = Record<string, any>>(
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : Promise<T[]> {
-        if (hasFieldConditions(query.fields)) {
-            // a field condition (see `IField.condition`) and the name
-            // suffix condition of a whole-prefix read are enforced
-            // post-fetch; returning the delegate's rows raw would ship
-            // the hidden values and keys. The runner
-            // refuses instead of failing open: serialize with
-            // `execute()` and pipe the fetched rows through
-            // `@rapiq/adapter-memory`'s `applyFieldConditions`.
-            throw new AdapterError({
-                message: 'The query carries field conditions, which findMany() cannot ' +
-                    'enforce; use execute() and apply the conditions to the fetched ' +
-                    'rows (e.g. applyFieldConditions of @rapiq/adapter-memory).',
-                code: ErrorCode.FEATURE_UNSUPPORTED,
-            });
-        }
-
         const { args, hydrate } = this.execute(query, options);
         const records = await this.delegate().findMany(args);
 
-        await hydrate(records);
+        return this.complete<T>(query, records, hydrate, options);
+    }
 
-        return records;
+    /**
+     * {@link findMany} plus {@link count}: the page and the number of
+     * records matching the query BEFORE pagination, from one
+     * serialization. The two calls are separate statements; run the
+     * adapter on a transaction client for a consistent snapshot.
+     */
+    async findManyAndCount<T = Record<string, any>>(
+        query: IQuery,
+        options: ExecuteOptions<ARGS> = {},
+    ) : Promise<[T[], number]> {
+        const { args, hydrate } = this.execute(query, options);
+        const delegate = this.delegate();
+
+        const [records, total] = await Promise.all([
+            delegate.findMany(args),
+            delegate.count(args.where ? { where: args.where } : {}),
+        ]);
+
+        return [await this.complete<T>(query, records, hydrate, options), total];
     }
 
     /**
@@ -347,6 +362,27 @@ export class PrismaAdapter<
         const { args } = this.execute(query, options);
 
         return this.delegate().count(args.where ? { where: args.where } : {});
+    }
+
+    /**
+     * Mount the keys of the key resolvers, then hide what the field
+     * conditions deny.
+     *
+     * @internal
+     */
+    protected async complete<T>(
+        query: IQuery,
+        records: T[],
+        hydrate: PrismaAdapterOutput<ARGS>['hydrate'],
+        options: ExecuteOptions<ARGS>,
+    ) : Promise<T[]> {
+        await hydrate(records as Record<string, any>[]);
+
+        if (!hasFieldConditions(query.fields)) {
+            return records;
+        }
+
+        return applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
     }
 
     protected delegate() : Record<string, any> {

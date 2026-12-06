@@ -6,8 +6,8 @@
  */
 
 import type { ICondition, IQuery, ObjectLiteral } from '@rapiq/core';
-import { eq, hasFieldConditions } from '@rapiq/core';
-import { applyFieldConditions, applyQuery, keyRowsResolver } from '@rapiq/adapter-memory';
+import { eq } from '@rapiq/core';
+import { applyQuery, keyRowsResolver } from '@rapiq/adapter-memory';
 import { PrismaAdapter, defineMetadata, keyRelationResolver } from '../../src';
 import type { TestDatabase } from '../data/client';
 import { createDatabase } from '../data/client';
@@ -78,6 +78,7 @@ describe('key resolver parity (prisma vs memory)', () => {
     const runPrisma = async (root: KeyResolverParityCase['root'], query: IQuery) => {
         const model = root === 'users' ? 'user' : 'item';
         const adapter = new PrismaAdapter({
+            model: database.client[model],
             provider: database.provider,
             metadata: defineMetadata(keyValueDatamodel, model === 'user' ? 'User' : 'Item'),
             // one list for every model: a resolver serves the records of
@@ -97,12 +98,8 @@ describe('key resolver parity (prisma vs memory)', () => {
             ],
         });
 
-        const { args, hydrate } = adapter.execute(query);
-        const records = await database.client[model].findMany(args) as ObjectLiteral[];
-
-        await hydrate(records);
-
-        return hasFieldConditions(query) ? applyFieldConditions(query.fields, records) : records;
+        // the runner: findMany, hydrate and the field condition pass
+        return adapter.findMany(query);
     };
 
     const runMemory = (root: KeyResolverParityCase['root'], query: IQuery) => {

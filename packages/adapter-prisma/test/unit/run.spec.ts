@@ -25,7 +25,7 @@ import { datamodel } from '../data/datamodel';
  * A recording delegate: answers like a prisma model and captures the
  * argument objects it was called with.
  */
-function createRecordingClient() {
+function createRecordingClient(rows: Record<string, any>[] = [{ id: 1 }]) {
     const models : Record<string, any> = {};
 
     for (const model of datamodel.models) {
@@ -46,7 +46,7 @@ function createRecordingClient() {
         findMany: (args: any) => {
             calls.findMany.push(args);
 
-            return Promise.resolve([{ id: 1 }]);
+            return Promise.resolve(rows);
         },
         count: (args: any) => {
             calls.count.push(args);
@@ -116,29 +116,65 @@ describe('src/adapter/module.ts (runners)', () => {
         // rejections, never synchronous throws: every runner returns a
         // promise, so a .catch() must observe the failure.
         await expect(adapter.findMany(query)).rejects.toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED });
+        await expect(adapter.findManyAndCount(query)).rejects.toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED });
         await expect(adapter.count(query)).rejects.toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED });
     });
 
-    it('should reject typed when a field carries a visibility condition', async () => {
+    it('should run findManyAndCount with one serialization', async () => {
         const { client, calls } = createRecordingClient();
-        const adapter = new PrismaAdapter({ model: client.user });
 
-        // the condition is applied post-fetch; returning delegate rows raw
-        // would ship the conditioned column unredacted (#830 fail-open).
-        const conditioned = new Query({
-            fields: new Fields([
-                new Field('id'),
-                new Field('email', undefined, gte('age', 18)),
-            ]),
-        });
+        const [rows, total] = await new PrismaAdapter({ model: client.user }).findManyAndCount(query);
 
-        await expect(adapter.findMany(conditioned)).rejects.toMatchObject({ code: ErrorCode.FEATURE_UNSUPPORTED });
-        expect(calls.findMany).toHaveLength(0);
+        expect(rows).toEqual([{ id: 1 }]);
+        expect(total).toEqual(7);
+        expect(calls.findMany[0].take).toEqual(10);
+        expect(calls.count).toEqual([{ where: { age: { gte: 18 } } }]);
+    });
 
-        // execute() stays a pure serializer, and count() is safe: a
-        // field condition only hides values, it never changes the row set.
-        expect(adapter.execute(conditioned).args.select).toBeDefined();
-        await expect(adapter.count(conditioned)).resolves.toEqual(7);
+    // `email` is visible on the rows where `age` is at least 18 only
+    const conditioned = new Query({
+        fields: new Fields([
+            new Field('id'),
+            new Field('email', undefined, gte('age', 18)),
+        ]),
+    });
+
+    it('should apply the field conditions to the fetched rows', async () => {
+        const { client } = createRecordingClient([
+            {
+                id: 1, 
+                age: 17, 
+                email: 'minor@example.com', 
+            },
+            {
+                id: 2, 
+                age: 18, 
+                email: 'adult@example.com', 
+            },
+        ]);
+
+        const rows = await new PrismaAdapter({ model: client.user }).findMany(conditioned);
+
+        expect(rows).toEqual([
+            { id: 1, age: 17 },
+            {
+                id: 2, 
+                age: 18, 
+                email: 'adult@example.com', 
+            },
+        ]);
+    });
+
+    it('should apply the field conditions to the counted rows', async () => {
+        const { client } = createRecordingClient([{
+            id: 1, 
+            age: 17, 
+            email: 'minor@example.com', 
+        }]);
+
+        const [rows] = await new PrismaAdapter({ model: client.user }).findManyAndCount(conditioned);
+
+        expect(rows).toEqual([{ id: 1, age: 17 }]);
     });
 
     it('should reject typed for a model object that cannot run', async () => {

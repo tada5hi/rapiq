@@ -9,6 +9,8 @@ import type { Condition, Filter, Filters } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    Field,
+    Fields,
     FilterCompoundOperator,
     Filters as FiltersNode,
     Pagination,
@@ -269,14 +271,32 @@ describe('engine parity (prisma vs memory)', () => {
         });
 
         // the rows-plus-total composition a list endpoint runs
-        const [data, total] = await Promise.all([
-            bound.findMany(request),
-            bound.count(request),
-        ]);
+        const [data, total] = await bound.findManyAndCount(request);
 
         // ages: 18, 60, 33, 21 -> matched ids [2, 3, 4], page of 2
         expect(data.map((row: any) => row.id)).toEqual([2, 3]);
         expect(total).toEqual(3);
+    });
+
+    it('should hide the values a field condition denies when running', async () => {
+        const bound = new PrismaAdapter({
+            model: database.client.user,
+            metadata: defineMetadata(datamodel, 'User'),
+        });
+
+        // `email` is visible on the rows where `age` is 60 only; the
+        // sparse fieldset does not select `age`, the operand is forced.
+        const rows = await bound.findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, eq('age', 60)),
+            ]),
+            sorts: new Sorts([new Sort('id', SortDirection.ASC)]),
+            pagination: new Pagination(2, 0),
+        }));
+
+        expect(rows[0]).not.toHaveProperty('email');
+        expect(rows[1]!.email).toEqual('ashton.nel@gmail.com');
     });
 
     it('should conjoin a baseline where when running', async () => {
