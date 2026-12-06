@@ -6,8 +6,8 @@
  */
 
 import type { ICondition, IQuery, ObjectLiteral } from '@rapiq/core';
-import { eq, hasFieldConditions } from '@rapiq/core';
-import { applyFieldConditions, applyQuery, keyRowsResolver } from '@rapiq/adapter-memory';
+import { eq } from '@rapiq/core';
+import { applyQuery, keyRowsResolver } from '@rapiq/adapter-memory';
 import { DrizzleAdapter, defineMetadata, keyRelationResolver } from '../../src';
 import { createKeyValueEngine, keyValueDatamodel } from '../data/key-value';
 import type { KeyResolverParityCase } from '../../../adapter-memory/test/data/key-resolver-parity';
@@ -32,6 +32,7 @@ describe('engine: key resolver parity (drizzle vs memory)', () => {
 
     const runDrizzle = async (root: KeyResolverParityCase['root'], query: IQuery) => {
         const adapter = new DrizzleAdapter({
+            query: engine.query[root],
             provider: 'sqlite',
             metadata: defineMetadata(keyValueDatamodel, root),
             // one list for every table: a resolver serves the records of
@@ -51,12 +52,8 @@ describe('engine: key resolver parity (drizzle vs memory)', () => {
             ],
         });
 
-        const { config, hydrate } = adapter.execute(query);
-        const records = await (engine.query[root].findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
-
-        await hydrate(records);
-
-        return hasFieldConditions(query) ? applyFieldConditions(query.fields, records) : records;
+        // the runner: findMany, hydrate and the field condition pass
+        return adapter.findMany(query);
     };
 
     const runMemory = (root: KeyResolverParityCase['root'], query: IQuery) => {

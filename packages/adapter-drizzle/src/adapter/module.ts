@@ -6,8 +6,15 @@
  */
 
 import { KeyResolverRegistry, createKeyRelationHydrator, planKeyRelationLoads } from '@rapiq/adapter-kit';
+import { applyFieldConditions } from '@rapiq/adapter-memory';
 import type { IQuery, IQueryVisitor } from '@rapiq/core';
-import { AdapterError, assertKeyUsage, isGroupedQuery } from '@rapiq/core';
+import {
+    AdapterError,
+    ErrorCode,
+    assertKeyUsage,
+    hasFieldConditions,
+    isGroupedQuery,
+} from '@rapiq/core';
 import type { DrizzleKeyContext, DrizzleKeyResolver } from '../keys';
 import { isRelationSelected } from '../keys';
 import { resolveProviderOptions } from '../provider';
@@ -19,9 +26,15 @@ import { WhereRenderer } from './where';
 import type {
     DrizzleAdapterOptions,
     DrizzleAdapterOutput,
+    DrizzleTableQuery,
     ExecuteOptions,
     FindManyConfig,
 } from './types';
+
+/**
+ * The output key of the count's aggregate extra.
+ */
+const COUNT_KEY = 'count';
 
 /**
  * Serializes a parsed query into a drizzle relational-queries v2
@@ -46,6 +59,10 @@ import type {
  * // mounts the keys of the key resolvers, a no-op without them
  * await hydrate(users);
  * ```
+ *
+ * Bound to a table query (`query: db.query.users`), `findMany()` and
+ * `findManyAndCount()` run the serialization, the hydration and the
+ * post-fetch pass of the field conditions in one call.
  */
 export class DrizzleAdapter<
     CONFIG extends FindManyConfig = FindManyConfig,
@@ -103,6 +120,20 @@ export class DrizzleAdapter<
         query: IQuery,
         options: ExecuteOptions<CONFIG> = {},
     ) : DrizzleAdapterOutput<CONFIG> {
+        return this.serialize(query, options).output;
+    }
+
+    /**
+     * `execute()` plus whether the filters can match no record, which
+     * the count needs: the config expresses that as `limit: 0`, which a
+     * query's own `limit: 0` reads alike.
+     *
+     * @internal
+     */
+    protected serialize(
+        query: IQuery,
+        options: ExecuteOptions<CONFIG>,
+    ) : { output: DrizzleAdapterOutput<CONFIG>, impossible: boolean } {
         // the relational-queries findMany config has no grouping;
         // grouped queries are not supported by this adapter.
         if (isGroupedQuery(query)) {
@@ -182,14 +213,109 @@ export class DrizzleAdapter<
         }
 
         return {
-            config: config as CONFIG,
-            pagination: { limit, offset },
-            hydrate: createKeyRelationHydrator(loads),
+            output: {
+                config: config as CONFIG,
+                pagination: { limit, offset },
+                hydrate: createKeyRelationHydrator(loads),
+            },
+            impossible: filters.impossible,
         };
     }
 
     visitQuery(expr: IQuery) : DrizzleAdapterOutput<CONFIG> {
         return this.execute(expr);
+    }
+
+    // -----------------------------------------------------------
+
+    /**
+     * Serialize and run in one step: `execute` piped into the bound
+     * table query's `findMany`, the records hydrated with the keys of the
+     * key resolvers, then the post-fetch pass of the field conditions
+     * (`applyFieldConditions` of `@rapiq/adapter-memory`), which hides
+     * the values a field condition or a name suffix condition denies.
+     * Only available on an adapter constructed with `query`.
+     */
+    async findMany<T = Record<string, any>>(
+        query: IQuery,
+        options: ExecuteOptions<CONFIG> = {},
+    ) : Promise<T[]> {
+        const { config, hydrate } = this.execute(query, options);
+        const records = await this.tableQuery().findMany(config);
+
+        return this.complete<T>(query, records, hydrate, options);
+    }
+
+    /**
+     * {@link findMany} plus the number of records matching the query's
+     * filters (and the baseline `where`) BEFORE pagination: the total a
+     * response meta block reports. The relational queries have no count,
+     * so it is a second `findMany` of the same `where` that selects no
+     * column and one aggregate extra, `count(*)`, through the `sql` tag
+     * drizzle hands to an extra; a single row comes back, whatever the
+     * number of matches. The two calls are separate statements; bind the
+     * adapter to a transaction's `tx.query.<table>` for a consistent
+     * snapshot.
+     */
+    async findManyAndCount<T = Record<string, any>>(
+        query: IQuery,
+        options: ExecuteOptions<CONFIG> = {},
+    ) : Promise<[T[], number]> {
+        const { output, impossible } = this.serialize(query, options);
+        const table = this.tableQuery();
+
+        const records = await table.findMany(output.config);
+
+        let total = 0;
+
+        if (!impossible) {
+            const [row] = await table.findMany({
+                ...(output.config.where ? { where: output.config.where } : {}),
+                columns: {},
+                extras: { [COUNT_KEY]: (_table: unknown, { sql }: { sql: (...input: any[]) => unknown }) => sql`count(*)` },
+            });
+
+            // pg answers a bigint count as a string
+            total = Number(row?.[COUNT_KEY] ?? 0);
+        }
+
+        return [await this.complete<T>(query, records, output.hydrate, options), total];
+    }
+
+    /**
+     * Mount the keys of the key resolvers, then hide what the field
+     * conditions deny.
+     *
+     * @internal
+     */
+    protected async complete<T>(
+        query: IQuery,
+        records: Record<string, any>[],
+        hydrate: DrizzleAdapterOutput<CONFIG>['hydrate'],
+        options: ExecuteOptions<CONFIG>,
+    ) : Promise<T[]> {
+        await hydrate(records);
+
+        if (!hasFieldConditions(query.fields)) {
+            return records as T[];
+        }
+
+        return applyFieldConditions(query.fields, records as T[], { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
+    }
+
+    /**
+     * @internal
+     */
+    protected tableQuery() : DrizzleTableQuery {
+        if (!this.options.query) {
+            throw new AdapterError({
+                message: 'The adapter is not bound to a table query; ' +
+                    'construct it with `{ query: db.query.<table> }` to run queries.',
+                code: ErrorCode.FEATURE_UNSUPPORTED,
+            });
+        }
+
+        return this.options.query;
     }
 }
 

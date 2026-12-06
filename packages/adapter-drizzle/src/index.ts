@@ -17,6 +17,7 @@ export {
 export type {
     DrizzleAdapterOptions,
     DrizzleAdapterOutput,
+    DrizzleTableQuery,
     ExecuteOptions,
     FiltersAdapterOptions,
     FindManyConfig,
