@@ -87,6 +87,12 @@ function readEmail(value: unknown, caseFold: boolean) : string | undefined {
 const contact : SqlKeyResolver = {
     has: (key: ScopedKey) => key.scope === '' && key.name === 'contact',
     filter: (key: ScopedKey, plan: ConditionPlan, { filters }: SqlKeyContext) : SqlKeyFragment => {
+        // eq and ne with null arrive as a `null-check` plan: a computed
+        // contact is never null
+        if (plan.kind === 'null-check') {
+            return [plan.negated ? '1 = 1' : '1 = 0', []];
+        }
+
         // eq and ne arrive as a `compare` plan, in and nin as `one-of`;
         // `negated` marks ne, nin and a not() around them
         let values : unknown[];
@@ -176,7 +182,7 @@ const [users, total] = await adapter.findManyAndCount(query);
 
 The `findMany()` and `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run `hydrate` with the semantics below, then the post-fetch pass of the [field conditions](#hidden-keys-are-hidden-after-the-fetch), and return what the fieldset selects: a column selected only for a load or a condition is dropped again. The total counts the records the filters match before pagination. A failing read or mount rejects the call; a second call reads again.
 
-The loads of a record read run one after the other in plan order: a load reads for the parent ids its scope carries once every earlier load mounted, so one may correlate on a property an earlier one mounts, and a typeorm `hydrate` holds one connection at a time. A remote source answering several loads at once batches inside its own `fetch` (or `mount`). The keys appended to the selection only for the loads are put back for each mount and dropped again after it. A read or a mount failing fails the call and drops them as well (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); a failed prisma or drizzle `hydrate` also drops the relations of rows, and a retry puts both back and mounts only the loads that did not mount yet.
+The loads of a record read run one after the other in plan order: a load reads for the parent ids its scope carries once every earlier load mounted, and its mount sees what the earlier ones mounted; a typeorm `hydrate` holds one connection at a time. A `parentKey` (sql, typeorm) and a column in `requires` (sql, typeorm, prisma, drizzle) still name a stored column, since a read the fieldset narrows selects them; only memory, whose records keep every property, lets a load correlate on a property an earlier load mounts. A remote source answering several loads at once batches inside its own `fetch` (or `mount`). The keys appended to the selection only for the loads are put back for each mount and dropped again after it. A read or a mount failing fails the call and drops them as well (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); a failed prisma or drizzle `hydrate` also drops the relations of rows, and a retry puts both back and mounts only the loads that did not mount yet.
 
 A load reading no rows and requiring no column (a constant, say) still narrows its level when the fieldset names only its keys there (a column of a relation is no column of the root): `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` select the level's primary key for it and drop it after the loads (prisma and drizzle with a metadata answering `getPrimaryKey`; one naming none refuses the level with `key-load:primary-key`). `@rapiq/adapter-sql` knows no primary key and refuses such a level the same way: let the load require a column.
 

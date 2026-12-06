@@ -304,6 +304,12 @@ function readEmail(value: unknown, caseFold: boolean) : string | undefined {
 const docsContact : SqlKeyResolver = {
     has: (key: ScopedKey) => key.scope === '' && key.name === 'contact',
     filter: (key: ScopedKey, plan: ConditionPlan, { filters }: SqlKeyContext) : SqlKeyFragment => {
+        // eq and ne with null arrive as a `null-check` plan: a computed
+        // contact is never null
+        if (plan.kind === 'null-check') {
+            return [plan.negated ? '1 = 1' : '1 = 0', []];
+        }
+
         // eq and ne arrive as a `compare` plan, in and nin as `one-of`;
         // `negated` marks ne, nin and a not() around them
         let values : unknown[];
@@ -403,6 +409,9 @@ describe('custom key resolvers (sql)', () => {
         // an operand naming no email matches no record, its negation every one.
         expect(await ids(eq('contact', 'tel:1'))).toEqual([]);
         expect(await ids(ne('contact', 'tel:1'))).toEqual([1, 2, 3, 4]);
+        // a computed contact is never null.
+        expect(await ids(eq('contact', null))).toEqual([]);
+        expect(await ids(ne('contact', null))).toEqual([1, 2, 3, 4]);
 
         await expect(ids(startsWith('contact', 'mailto:')))
             .rejects.toMatchObject({ code: ErrorCode.OPERATOR_UNSUPPORTED });
