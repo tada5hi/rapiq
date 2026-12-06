@@ -422,7 +422,11 @@ describe('custom key resolvers (typeorm)', () => {
     it('drops a primary key inside an embedded the root selects only for a key, the embedded with it', async () => {
         const revision : TypeormKeyResolver = {
             has: (key) => key.scope === '' && key.name === 'revision',
-            planLoads: (request) => (request.keys.some((key) => !key.excluded) ? [{ scope: '' }] : []),
+            planLoads: (request) => {
+                const read = request.keys.some((key) => !key.excluded);
+
+                return read ? [{ scope: '' }] : [];
+            },
             mount: (entities) => {
                 for (const entity of entities) {
                     entity.revision = REVISION;
