@@ -125,6 +125,13 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
             // refused when the key is read, or when the entity is read
             // whole.
             isStored: (key, resolver) => isStoredKey(this.queryBuilder, key, resolver),
+            // the reference a remote key reads by default.
+            primaryKey: (path) => {
+                const { mainAlias } = this.queryBuilder.expressionMap;
+                const entity = mainAlias && mainAlias.hasMetadata ? findRelationPathMetadata(mainAlias.metadata, path) : undefined;
+
+                return entity ? entity.primaryColumns.map((column) => column.propertyPath) : undefined;
+            },
         });
 
         // a resolver checks its declaration against the builder's

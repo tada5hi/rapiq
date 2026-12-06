@@ -12,8 +12,10 @@ import {
     collectConditionFields,
     isFilter,
     isFilters,
+    isKeyDeclaration,
     isWildcardKey,
 } from '@rapiq/core';
+import { createKeyDeclarationMount } from '@rapiq/adapter-kit';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
 import { isTypeormKeyTableResolver } from '../adapter';
@@ -108,18 +110,23 @@ export function assertSchemaMatchesEntity<
 
     // the resolvers registered under the schema serve its records.
     const connection = dataSource || metadata.connection;
-    const tables = (schema.name && options?.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
+    const registered = schema.name && options?.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
         options.keyResolvers[schema.name]! :
-        [])
-        .filter(isTypeormKeyTableResolver);
+        [];
+    const tables = registered.filter(isTypeormKeyTableResolver);
+    // the mounts of the key tables and of the declared keys.
+    const mounts = [
+        ...tables.map((table) => table.source.mount),
+        ...registered.filter(isKeyDeclaration).map((declaration) => createKeyDeclarationMount(declaration)),
+    ];
     // a prefix resolver serves its prefix as a whole (`<prefix>.<key>`
     // keys); every other one serves undotted root names only.
-    const isServedRelation = (name: string) => tables.some(
-        (table) => table.source.mount.prefix === name,
+    const isServedRelation = (name: string) => mounts.some(
+        (mount) => mount.prefix === name,
     );
-    const isServed = (key: string) => tables.some(
-        (table) => (typeof table.source.mount.prefix !== 'undefined' || !key.includes('.')) &&
-            table.source.mount.resolve(key) !== undefined,
+    const isServed = (key: string) => mounts.some(
+        (mount) => (typeof mount.prefix !== 'undefined' || !key.includes('.')) &&
+            mount.resolve(key) !== undefined,
     );
     // a wildcard entry admits the keys of a map column (JSON or hstore)
     // or of a served prefix; any other column holds no keys.

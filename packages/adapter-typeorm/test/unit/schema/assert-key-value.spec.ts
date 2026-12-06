@@ -8,8 +8,10 @@
 import {
     AdapterError,
     and,
+    computedKey,
     defineSchema,
     eq,
+    remoteKey,
 } from '@rapiq/core';
 import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
 import type { DataSource } from 'typeorm';
@@ -75,6 +77,14 @@ describe('src/schema/assert.ts (key-value tables)', () => {
 
         expect(run(options, [createTable()])).not.toThrow();
         expect(grabKeys(run(options))).toEqual(['clientId', 'tokenUrl']);
+    });
+
+    it('should accept the names of the declared keys of the schema', () => {
+        const schema = defineSchema({ name: 'user', fields: { allowed: ['id', 'fullName', 'weather.*'] } });
+        const keyResolvers = { user: [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })] };
+
+        expect(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User), { keyResolvers })).not.toThrow();
+        expect(grabKeys(() => assertSchemaMatchesEntity(schema, dataSource.getMetadata(User)))).toEqual(['fullName', 'weather.*']);
     });
 
     it('should accept the data source overload with options', () => {
