@@ -32,7 +32,7 @@ export function refuse(reason: string) : { permitted: false, reason: string } {
 const IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_]*$/u;
 
 /** The segment grammar of a key below a wildcard prefix (schemas.md, Wildcard entries: Free-form grammar). */
-const FREE_FORM_SEGMENT = /^[A-Za-z0-9_](?:[A-Za-z0-9_:-]*[A-Za-z0-9_])?$/u;
+export const FREE_FORM_SEGMENT = /^[A-Za-z0-9_](?:[A-Za-z0-9_:-]*[A-Za-z0-9_])?$/u;
 
 export const RESERVED_NAMES = ['__proto__', 'constructor', 'prototype'];
 

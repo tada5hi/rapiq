@@ -5,7 +5,9 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
+import { ITSELF } from '@rapiq/core';
 import { ExpressionParser } from '@rapiq/parser-expression';
+import { FREE_FORM_SEGMENT } from '../../oracle/core';
 import type { AbstractCondition } from '../../requests/filters';
 import type { Dialect } from './index';
 
@@ -44,6 +46,26 @@ function render(input: AbstractCondition) : string {
     return '';
 }
 
+/**
+ * A key outside the free-form grammar (`attributes.-x`, `attributes.x.`)
+ * is one the tokenizer cannot read, refused as `syntaxInvalid` where the
+ * other dialects report a key code (guide/schemas.md, Wildcard entries).
+ */
+function namesUnreadableKey(input: AbstractCondition) : boolean {
+    switch (input.kind) {
+        case 'and':
+        case 'or':
+            return input.children.some(namesUnreadableKey);
+        case 'not':
+            return namesUnreadableKey(input.child);
+        default: {
+            const unreadable = input.field !== ITSELF && input.field.split('.').some((segment) => !FREE_FORM_SEGMENT.test(segment));
+
+            return unreadable || (input.kind === 'elemMatch' && namesUnreadableKey(input.child));
+        }
+    }
+}
+
 export const EXPRESSION : Dialect = {
     name: 'expression',
     createParser: (registry) => new ExpressionParser(registry),
@@ -53,6 +75,6 @@ export const EXPRESSION : Dialect = {
         groupsIssuesByRelation: false,
         reordersConjuncts: false,
         divergesOn: () => false,
-        cannotCompare: () => false,
+        cannotCompare: namesUnreadableKey,
     },
 };

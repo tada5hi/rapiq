@@ -78,7 +78,7 @@ Each run of a property takes four steps:
 
 **A property cannot pass vacuously.** `support/liveness.ts` fails a property when none of its parsed outputs was non-empty, so a generator that only produces refused requests turns red instead of green.
 
-**Dialect differences are declared, not ignored.** Each dialect lists the documented differences the agreement property tolerates: expression stops at the first key violation, simple records one issue per rejected relation and orders its root conjuncts its own way, mongo negates by De Morgan operator flipping and cannot negate `$size` or `$elemMatch`. A request a dialect cannot spell (the simple dialect has no compound or array operator) is skipped for that dialect.
+**Dialect differences are declared, not ignored.** Each dialect lists the documented differences the agreement property tolerates: expression stops at the first key violation, simple records one issue per rejected relation and orders its root conjuncts its own way, mongo negates by De Morgan operator flipping and cannot negate `$size` or `$elemMatch`. A request a dialect cannot spell (the simple dialect has no compound or array operator) is skipped for that dialect, and the expression dialect refuses a key outside the free-form grammar as `syntaxInvalid`, which the agreement property does not compare.
 
 ## Layout
 
