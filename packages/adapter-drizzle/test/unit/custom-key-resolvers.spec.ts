@@ -38,6 +38,7 @@ import {
     contactOf,
     createCustomKeyResolverSchema,
     createCustomKeyResolvers,
+    createDeclaredKeyResolvers,
     createRemoteKeys,
     createWeatherService,
     customKeyResolverCases,
@@ -55,17 +56,23 @@ import {
 describe('custom key resolvers (drizzle)', () => {
     const engine = createKeyValueEngine(keyResolverParityData);
 
-    const createAdapter = (root: CustomKeyResolverCase['root'], keyResolvers: KeyResolverMap<DrizzleKeyResolver>) => new DrizzleAdapter({
+    const createAdapter = (
+        root: CustomKeyResolverCase['root'],
+        keyResolvers: KeyResolverMap<DrizzleKeyResolver>,
+        registration = createCustomKeyResolverSchema(root),
+    ) => new DrizzleAdapter({
         provider: 'sqlite',
         metadata: defineMetadata(keyValueDatamodel, root),
         keyResolvers,
-        ...createCustomKeyResolverSchema(root),
+        ...registration,
     });
 
     it.each(customKeyResolverCases.map((item) => [item.id, item.label, item] as const))('%s: %s', async (_id, _label, item) => {
         const service = createWeatherService();
         const run = async () => {
-            const { config, hydrate } = createAdapter(item.root, createCustomKeyResolvers(service))
+            // A, B and C declared on the schema, E in the adapter's map.
+            const { keyResolvers, ...registration } = createDeclaredKeyResolvers(item.root, service);
+            const { config, hydrate } = createAdapter(item.root, keyResolvers, registration)
                 .execute(buildCustomKeyResolverQuery(item.input));
             const records = await (engine.query[item.root].findMany as (input: unknown) => Promise<ObjectLiteral[]>)(config);
 

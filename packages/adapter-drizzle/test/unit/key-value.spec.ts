@@ -680,6 +680,16 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users')).toThrow();
         });
 
+        it('should accept the names of the keys the schema declares itself', () => {
+            const schema = defineSchema<any>({
+                name: 'user',
+                fields: { allowed: ['id', 'fullName', 'weather.*'] },
+                keyResolvers: [computedKey({ name: 'fullName', compute: () => null }), remoteKey({ name: 'weather.*', fetch: () => new Map() })],
+            });
+
+            expect(() => assertSchemaMatchesTable(schema, keyValueDatamodel, 'users')).not.toThrow();
+        });
+
         it('should accept a served prefix as a whole-prefix read of the fields, never as a filter or a sort key', () => {
             const defaults = defineSchema<any>({
                 name: 'user',

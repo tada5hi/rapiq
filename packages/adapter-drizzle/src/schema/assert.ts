@@ -5,14 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { createKeyDeclarationMount, createServedKeys, isKeyRelationResolver } from '@rapiq/adapter-kit';
+import { createServedKeys } from '@rapiq/adapter-kit';
 import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
     isFilter,
     isFilters,
-    isKeyDeclaration,
     isWildcardKey,
 } from '@rapiq/core';
 import { SchemaTableMismatchError } from '../errors';
@@ -58,15 +57,16 @@ export function assertSchemaMatchesTable<
 
     const invalid = new Set<string>();
 
-    // the resolvers registered under the schema serve its records.
-    const registered = schema.name && options.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
-        options.keyResolvers[schema.name]! :
-        [];
-    const served = createServedKeys([
-        ...registered.filter(isKeyRelationResolver).map((resolver) => resolver.source.mount),
-        // a declared key serves its name, or the keys below its prefix.
-        ...registered.filter(isKeyDeclaration).map((declaration) => createKeyDeclarationMount(declaration)),
-    ]);
+    // the resolvers the schema declares and those registered under its
+    // name serve its records: the names every resolver naming them
+    // serves.
+    const registered = [
+        ...schema.keyResolvers,
+        ...schema.name && options.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
+            options.keyResolvers[schema.name]! :
+            [],
+    ];
+    const served = createServedKeys(registered.flatMap((resolver) => (resolver.keyMount ? [resolver.keyMount] : [])));
     const isServed = (key: string) => served.has(key);
     const isServedPrefix = (name: string) => served.hasPrefix(name);
 
