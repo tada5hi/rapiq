@@ -57,7 +57,7 @@ export function readQuerySchemaStamp(query: IQuery) : QuerySchemaStamp | undefin
  * name). Undefined without any schema information: no parse, no
  * `fallback.schema`.
  */
-export function querySchemaLookup(
+export function createQuerySchemaNameLookup(
     query: IQuery | undefined,
     fallback: { schema?: string, registry?: SchemaRegistry } = {},
 ) : ((path: string) => string | undefined) | undefined {
@@ -119,13 +119,13 @@ function resolveQuerySchema(
 /**
  * The schema object of the records each relation path of a query
  * reaches (`''` for the root), undefined for records without one: the
- * same walk as {@link querySchemaLookup}. The root is the schema object
+ * same walk as {@link createQuerySchemaNameLookup}. The root is the schema object
  * the query was parsed against (also one without a name), else the
  * schema of `fallback.schema` in `fallback.registry`; a related schema
  * resolves through the registry. An adapter reads the key resolvers
  * declared on it (`defineSchema({ keyResolvers })`).
  */
-export function querySchemaObjectLookup(
+export function createQuerySchemaLookup(
     query: IQuery | undefined,
     fallback: { schema?: string, registry?: SchemaRegistry } = {},
 ) : ((path: string) => Schema<any> | undefined) | undefined {

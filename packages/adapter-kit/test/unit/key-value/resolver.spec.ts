@@ -7,7 +7,7 @@
 
 import type {
     ConditionPlan,
-    KeySelection,
+    KeyProjection,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
@@ -26,8 +26,8 @@ class RowsResolver extends BaseKeyValueResolver<Context, string, KeyValueLoad> {
         return `${context.path}:${key.schema}.${key.name}:${condition.kind}`;
     }
 
-    protected buildLoad(selection: KeySelection) : KeyValueLoad {
-        return { reference: 'id', selection };
+    protected buildLoad(projection: KeyProjection) : KeyValueLoad {
+        return { reference: 'id', projection };
     }
 
     protected referenceOfRow(row: ObjectLiteral) : unknown {
@@ -64,8 +64,8 @@ describe('src/key-value/resolver', () => {
         expect(resolveKey('user.email', options).resolver).toBeUndefined();
     });
 
-    it('loads the selection of the records at a path', () => {
-        expect(settings.planLoads({ keys: [], whole: true }, context).map((load) => load.selection)).toEqual([{ names: ['locale'] }]);
+    it('loads the projection of the records at a path', () => {
+        expect(settings.planLoads({ keys: [], whole: true }, context).map((load) => load.projection)).toEqual([{ names: ['locale'] }]);
         expect(settings.planLoads({ keys: [], whole: false }, context)).toEqual([]);
     });
 
@@ -75,7 +75,7 @@ describe('src/key-value/resolver', () => {
         settings.mount(records, {
             load: {
                 reference: 'id',
-                selection: { names: ['locale'] },
+                projection: { names: ['locale'] },
             },
             rows: [{
                 user_id: 1, 
@@ -93,7 +93,7 @@ describe('src/key-value/resolver', () => {
             resolver: attributes,
             load: {
                 reference: 'id',
-                selection: { names },
+                projection: { names },
             },
             path,
         });

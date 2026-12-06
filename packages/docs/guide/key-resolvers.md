@@ -64,7 +64,7 @@ An adapter reads the schema of the records each relation path reaches, the schem
 - A relation the registry maps to **no schema** serves no resolved key: its keys are columns.
 - A read **continuing** another (`{ clear: false }` on sql and typeorm) keeps that read's key resolvers and its schema: neither the schema its own query carries nor the adapter's options replace it, and its own `keyResolvers` add to the earlier ones. A continuing read with key resolvers whose query was parsed against another root schema is refused (`featureUnsupported('key-resolver:continuation')`, a server configuration fault): a read cannot continue across roots.
 
-`querySchemaLookup(query, { schema, registry })` and `querySchemaObjectLookup(query, { schema, registry })` of `@rapiq/core` answer the schema name and the schema object of a path the way the adapters read them.
+`createQuerySchemaNameLookup(query, { schema, registry })` and `createQuerySchemaLookup(query, { schema, registry })` of `@rapiq/core` answer the schema name and the schema object of a path the way the adapters read them.
 
 Each entity, model or table has a schema of its own. An entity of single-table inheritance (`Lead extends Person`) is no exception: declare or register the keys on each schema whose records they serve (`{ person: [settings], lead: [settings, scores] }`).
 
@@ -344,4 +344,4 @@ const data = hasFieldConditions(query) ?
 
 The same pass applies a [field condition](/guide/fields#row-scoped-fields) of a named key below a prefix (`fields=attributes.department` with a condition verdict). A resolver mounts that key as an entry of the map (`attributes['app.theme']` for `attributes.app.theme`), so the condition is judged on the record carrying the map, never on the map: a failing one removes that entry alone, the other entries stay.
 
-The generic resolvers and the mounts every resolver shares (`flatKeyMount()`, `prefixKeyMount()`, `selectKeyRead()`, `assertKeyMountOverlap()`) live in `@rapiq/core`; the shared key resolver registry (`KeyResolverRegistry`), the filter pre-pass and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their factories on.
+The generic resolvers and the mounts every resolver shares (`flatKeyMount()`, `prefixKeyMount()`, `projectKeyRead()`, `assertKeyMountOverlap()`) live in `@rapiq/core`; the shared key resolver registry (`KeyResolverRegistry`), the filter pre-pass and the row-shaped half of these rules live in [`@rapiq/adapter-kit`](/packages/adapter-kit), which the adapters build their factories on.

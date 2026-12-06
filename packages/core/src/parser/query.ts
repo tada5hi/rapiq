@@ -445,7 +445,7 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
      * parser's registry: an adapter maps the relations of the query
      * through it, as the parse did, so a key resolver serves the keys of
      * a schema wherever the query reaches its records
-     * (`querySchemaLookup()`). A parse without a schema leaves none.
+     * (`createQuerySchemaNameLookup()`). A parse without a schema leaves none.
      *
      * @internal
      */

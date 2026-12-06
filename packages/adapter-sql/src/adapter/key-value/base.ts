@@ -16,7 +16,7 @@ import type {
     ConditionPlan,
     ICondition,
     IKeyResolver,
-    KeySelection,
+    KeyProjection,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
@@ -233,15 +233,15 @@ export abstract class BaseKeyTableResolver<
      * post-fetch pass keep. The mount takes only the exact names and
      * subtracts the excluded. The backend adds the parent restriction.
      */
-    protected whereRows(rows: FiltersBaseAdapter, selection: KeySelection) : void {
+    protected whereRows(rows: FiltersBaseAdapter, projection: KeyProjection) : void {
         if (this.source.condition) {
             this.renderInto(rows, this.source.condition);
         }
 
-        if (selection.names) {
+        if (projection.names) {
             rows.whereRaw(
-                `${rows.buildField(this.source.keyColumn)} in (${rows.buildParamsPlaceholders(selection.names).join(', ')})`,
-                ...selection.names,
+                `${rows.buildField(this.source.keyColumn)} in (${rows.buildParamsPlaceholders(projection.names).join(', ')})`,
+                ...projection.names,
             );
         }
     }

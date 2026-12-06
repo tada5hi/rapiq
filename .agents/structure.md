@@ -81,10 +81,10 @@ packages/core/src/
 ├── build/                # typed build layer: defineQuery + per-parameter define* factories
 │   └── parameter/        # Build*Input types + defineFields/defineFilters/… (schema-free, direct-to-AST)
 ├── key-resolver/         # the key resolver seam: SchemaKey, IKeyResolver (keyMount/has/condition/filter/planLoads/mount), KeyLoad/KeyLoaded (types.ts), defineKeyResolvers (registration by schema name, module.ts)
-│   ├── mount/            # flat/prefix mounts, isKeyMap, selectKeyRead, assertKeyMountOverlap, encodeReference; KeyMount/KeySelection
+│   ├── mount/            # flat/prefix mounts, isKeyMap, projectKeyRead, assertKeyMountOverlap, encodeReference; KeyMount/KeyProjection
 │   ├── generic/          # defineComputedKey/defineRemoteKey (plain generic resolvers); GenericKeyResolver
 │   ├── resolve/          # resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage
-│   └── schema/           # the parse stamp, querySchemaLookup, querySchemaObjectLookup
+│   └── schema/           # the parse stamp, createQuerySchemaNameLookup, createQuerySchemaLookup
 ├── schema/               # Schema, defineSchema() (incl. the generic `keyResolvers` of its records), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
@@ -143,7 +143,7 @@ packages/adapter-memory/src/
 packages/adapter-kit/src/
 ├── keys/                 # resolver-registry.ts (KeyResolverRegistry), load-set.ts (KeyLoadSet: references, merge through each load's resolver, appended-key strip, hydrate loop), reference.ts (reference reads, appended-key strip and restore, assertKeyLoad, normalizeReference), path.ts (records of a relation path), filter.ts (planKeyFilters, filterKey), types.ts (KeyLoadPlan, KeyResolverReadInput, KeyFilterOptions; KeyLoad and KeyLoaded come from @rapiq/core)
 ├── key-relation/         # resolver.ts (BaseKeyRelationResolver, isKeyRelationResolver brand), plan.ts (planKeyRelationLoads, createKeyRelationHydrator: one mount per record)
-└── key-value/            # source.ts (defineKeyValueSource defaults, key grammar; the mounts and the selection come from @rapiq/core), leaf.ts (planKeyValueLeaf, renderKeyValueLeaf), apply.ts (mount rows: exact names, exclusions subtracted), served.ts (createServedKeys), resolver.ts (BaseKeyValueResolver)
+└── key-value/            # source.ts (defineKeyValueSource defaults, key grammar; the mounts and the projection come from @rapiq/core), leaf.ts (planKeyValueLeaf, renderKeyValueLeaf), apply.ts (mount rows: exact names, exclusions subtracted), served.ts (createServedKeys), resolver.ts (BaseKeyValueResolver)
 
 packages/cache/src/
 ├── tag.ts                # the tag vocabulary: buildCollectionTag / buildRecordTag / buildScopedTag (shared by readers and writers)

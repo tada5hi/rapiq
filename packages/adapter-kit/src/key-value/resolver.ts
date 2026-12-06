@@ -11,12 +11,12 @@ import type {
     KeyLoadRequest,
     KeyLoaded,
     KeyMount,
-    KeySelection,
+    KeyProjection,
     MaybeAsync,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import { isKeyMountName, selectKeyRead } from '@rapiq/core';
+import { isKeyMountName, projectKeyRead } from '@rapiq/core';
 import { mountKeyValueRows } from './apply';
 import type { KeyValueLoad, KeyValueSource } from './types';
 
@@ -24,7 +24,7 @@ import type { KeyValueLoad, KeyValueSource } from './types';
  * The backend-independent half of a key resolver serving the rows of a
  * key-value source: which keys it claims (the names of its mount, on the
  * records of the schema it is registered under), which load the records
- * at a relation path need (`selectKeyRead()`) and how the rows of a
+ * at a relation path need (`projectKeyRead()`) and how the rows of a
  * load mount onto them. A backend adds the filter fragment, the load in
  * its own form (a `KeyValueLoad`) and the reference a row points at.
  */
@@ -50,10 +50,10 @@ export abstract class BaseKeyValueResolver<
     abstract filter(key: SchemaKey, condition: ConditionPlan, context: CONTEXT): FRAGMENT;
 
     /**
-     * The load of a selection, in the backend's form, for the records
+     * The load of a projection, in the backend's form, for the records
      * the context's path reaches.
      */
-    protected abstract buildLoad(selection: KeySelection, context: CONTEXT): LOAD;
+    protected abstract buildLoad(projection: KeyProjection, context: CONTEXT): LOAD;
 
     /**
      * The reference a row points at (its foreign key).
@@ -65,13 +65,13 @@ export abstract class BaseKeyValueResolver<
     }
 
     planLoads(request: KeyLoadRequest, context: CONTEXT) : LOAD[] {
-        const selection = selectKeyRead(this.source.mount, request);
+        const projection = projectKeyRead(this.source.mount, request);
 
-        return selection ? [this.buildLoad(selection, context)] : [];
+        return projection ? [this.buildLoad(projection, context)] : [];
     }
 
     /**
-     * Mount the rows of a load onto its records by its selection: a flat
+     * Mount the rows of a load onto its records by its projection: a flat
      * name without a row as `null`, a prefix as a map (extending one
      * another load of the same round mounted, else replacing it). A
      * whole-prefix read mounts every loaded key: hiding the keys its name
@@ -80,7 +80,7 @@ export abstract class BaseKeyValueResolver<
     mount(entities: ObjectLiteral[], loaded: KeyLoaded<LOAD>) : MaybeAsync<void> {
         const { keyColumn } = this.source;
 
-        mountKeyValueRows(entities, loaded.load.selection, loaded.rows, this.source.mount, {
+        mountKeyValueRows(entities, loaded.load.projection, loaded.rows, this.source.mount, {
             referenceOf: loaded.referenceOf,
             referenceOfRow: (row) => this.referenceOfRow(row),
             nameOfRow: (row) => row[keyColumn],

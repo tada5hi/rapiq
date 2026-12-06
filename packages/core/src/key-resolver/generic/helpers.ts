@@ -14,7 +14,7 @@ import {
     isWildcardKey,
     isWildcardPrefixValid,
 } from '../../utils/wildcard';
-import type { KeyMount, KeySelection } from '../mount';
+import type { KeyMount, KeyProjection } from '../mount';
 import {
     assertKeyMountOverlap,
     flatKeyMount,
@@ -56,7 +56,7 @@ function createMount(name: string) : KeyMount {
 export function applyValue(
     mount: KeyMount,
     entity: ObjectLiteral,
-    selection: KeySelection,
+    projection: KeyProjection,
     value: unknown,
     round: WeakSet<ObjectLiteral> | undefined,
 ) : void {
@@ -64,13 +64,13 @@ export function applyValue(
     const values : Record<string, unknown> = Object.create(null);
 
     if (typeof mount.prefix === 'undefined') {
-        for (const name of selection.names || []) {
+        for (const name of projection.names || []) {
             values[name] = value ?? null;
         }
     } else if (isObject(value)) {
         for (const [name, item] of Object.entries(value)) {
-            const selected = !selection.names || selection.names.includes(name);
-            const excluded = !!selection.excluded && selection.excluded.includes(name);
+            const selected = !projection.names || projection.names.includes(name);
+            const excluded = !!projection.excluded && projection.excluded.includes(name);
 
             if (selected && !excluded) {
                 values[name] = item;

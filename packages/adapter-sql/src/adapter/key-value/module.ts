@@ -6,7 +6,7 @@
  */
 
 import { defineKeyValueSource } from '@rapiq/adapter-kit';
-import type { KeySelection, ObjectLiteral } from '@rapiq/core';
+import type { KeyProjection, ObjectLiteral } from '@rapiq/core';
 import { escapeTableName } from '../../helpers';
 import type { SqlKeyContext } from '../keys';
 import { BaseKeyTableResolver } from './base';
@@ -39,20 +39,20 @@ export class KeyTableResolver<
     }
 
     /**
-     * The statement of a selection:
+     * The statement of a projection:
      * `select * from <table> where <fk> in (...) [and <row restriction>]`,
      * placeholders numbered from 1. The row restriction is rendered once
      * right away, so a resolver `condition` the dialect cannot express
      * (`regex` on sqlite, say) is refused by `execute()` rather than by a
      * later `build`.
      */
-    protected buildLoad(selection: KeySelection, context: SqlKeyContext) : KeyTableLoad {
-        this.whereRows(this.createRowFilters(context.createFilters(), undefined, context), selection);
+    protected buildLoad(projection: KeyProjection, context: SqlKeyContext) : KeyTableLoad {
+        this.whereRows(this.createRowFilters(context.createFilters(), undefined, context), projection);
 
         return {
             reference: this.reference,
-            names: selection.names,
-            selection,
+            names: projection.names,
+            projection,
             build: (referenceIds) => {
                 const name = this.tableName(context);
 
@@ -67,7 +67,7 @@ export class KeyTableResolver<
                     ...referenceIds,
                 );
 
-                this.whereRows(rows, selection);
+                this.whereRows(rows, projection);
 
                 const [where, params] = rows.getQueryAndParameters();
 

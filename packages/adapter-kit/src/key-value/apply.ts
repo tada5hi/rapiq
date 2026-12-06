@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { KeyMount, KeySelection, ObjectLiteral } from '@rapiq/core';
+import type { KeyMount, KeyProjection, ObjectLiteral } from '@rapiq/core';
 import { normalizeReference } from '../keys/reference';
 
 
@@ -45,7 +45,7 @@ type KeyValueRowReader = {
  */
 export function mountKeyValueRows(
     records: ObjectLiteral[],
-    selection: KeySelection,
+    projection: KeyProjection,
     rows: ObjectLiteral[],
     mount: KeyMount,
     reader: KeyValueRowReader,
@@ -70,8 +70,8 @@ export function mountKeyValueRows(
         }
     }
 
-    const names = selection.names ? new Set(selection.names) : undefined;
-    const excluded = selection.excluded ? new Set(selection.excluded) : undefined;
+    const names = projection.names ? new Set(projection.names) : undefined;
+    const excluded = projection.excluded ? new Set(projection.excluded) : undefined;
 
     for (const record of records) {
         // no prototype: a stored name such as `__proto__` stays an own
@@ -79,7 +79,7 @@ export function mountKeyValueRows(
         const values : Record<string, unknown> = Object.create(null);
 
         if (typeof mount.prefix === 'undefined') {
-            for (const name of selection.names || []) {
+            for (const name of projection.names || []) {
                 values[name] = null;
             }
         }

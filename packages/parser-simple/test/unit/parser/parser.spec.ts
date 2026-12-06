@@ -21,8 +21,8 @@ import {
     Sort,
     SortDirection,
     Sorts,
+    createQuerySchemaNameLookup,
     defineSchema,
-    querySchemaLookup,
 } from '@rapiq/core';
 import { SimpleParser } from '../../../src';
 
@@ -52,7 +52,7 @@ describe('src/parser', () => {
 
         const parser = new SimpleParser(registry);
         const output = parser.parse({ relations: ['realm'] }, { schema: 'user' });
-        const schemaOf = querySchemaLookup(output)!;
+        const schemaOf = createQuerySchemaNameLookup(output)!;
 
         expect(schemaOf('')).toEqual('user');
         expect(schemaOf('realm')).toEqual('realm');
@@ -65,9 +65,9 @@ describe('src/parser', () => {
             sorts: output.sorts,
         }));
         expect(Object.keys(output)).toEqual(Object.keys(new Query()));
-        expect(querySchemaLookup(await parser.parseAsync({ fields: ['id'] }, { schema: 'user' }))!('')).toEqual('user');
+        expect(createQuerySchemaNameLookup(await parser.parseAsync({ fields: ['id'] }, { schema: 'user' }))!('')).toEqual('user');
         // no schema: no stamp, so the adapter's options apply.
-        expect(querySchemaLookup(new SimpleParser().parse({ fields: ['id'] }))).toBeUndefined();
+        expect(createQuerySchemaNameLookup(new SimpleParser().parse({ fields: ['id'] }))).toBeUndefined();
     });
 
     it('should stamp a schema object it was given, its relations mapping through it', () => {
@@ -81,15 +81,15 @@ describe('src/parser', () => {
         const item = parser.parse({ fields: ['id', 'author.locale'] }, { schema: defineSchema({ name: 'item', schemaMapping: { author: 'user' } }) });
 
         expect(item.fields).toEqual(new Fields([new Field('id'), new Field('author.locale')]));
-        expect(querySchemaLookup(item, { schema: 'user', registry })!('')).toEqual('item');
-        expect(querySchemaLookup(item)!('author')).toEqual('user');
+        expect(createQuerySchemaNameLookup(item, { schema: 'user', registry })!('')).toEqual('item');
+        expect(createQuerySchemaNameLookup(item)!('author')).toEqual('user');
 
         // a schema without a name names no root, the adapter's may.
         const unnamed = parser.parse({ fields: ['id'] }, { schema: defineSchema({ schemaMapping: { author: 'user' } }) });
 
-        expect(querySchemaLookup(unnamed)!('')).toBeUndefined();
-        expect(querySchemaLookup(unnamed)!('author')).toEqual('user');
-        expect(querySchemaLookup(unnamed, { schema: 'item', registry })!('')).toEqual('item');
+        expect(createQuerySchemaNameLookup(unnamed)!('')).toBeUndefined();
+        expect(createQuerySchemaNameLookup(unnamed)!('author')).toEqual('user');
+        expect(createQuerySchemaNameLookup(unnamed, { schema: 'item', registry })!('')).toEqual('item');
     });
 
     it('should keep dotted keys when parsing without a schema', async () => {

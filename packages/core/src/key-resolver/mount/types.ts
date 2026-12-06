@@ -40,7 +40,7 @@ export type KeyMount = KeyMountBase & (
  * Which stored names a source loads for the records at one relation
  * path.
  */
-export type KeySelection = {
+export type KeyProjection = {
     /**
      * The stored names to load, the only names a load may narrow by
      * (`in (<names>)`, a superset of the exact names under any

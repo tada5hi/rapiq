@@ -10,7 +10,7 @@ import type {
     IKeyResolver,
     KeyLoad,
     KeyLoaded,
-    KeySelection,
+    KeyProjection,
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
@@ -135,10 +135,10 @@ export type KeyRelationSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> 
 
 /**
  * A load of a key-value resolver over a relation of rows: the relation
- * selected for one selection of names.
+ * selected for one projection of names.
  */
 export type KeyValueRelationLoad = KeyRelationLoad & {
     relation: string,
     args: ObjectLiteral | true,
-    selection: KeySelection,
+    projection: KeyProjection,
 };

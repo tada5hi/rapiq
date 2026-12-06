@@ -18,7 +18,7 @@ import {
 import type {
     ConditionPlan,
     IKeyResolver,
-    KeySelection,
+    KeyProjection,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
@@ -154,22 +154,22 @@ export class KeyRowsResolver<
     }
 
     /**
-     * The load of a selection, reading the rows of the references that
+     * The load of a projection, reading the rows of the references that
      * the `condition` admits when the query runs, restricted to the
      * selected names. The mount takes only those exact names and
      * subtracts the excluded ones; a name suffix condition is left to
      * the projection, which hides the keys failing it.
      */
-    protected buildLoad(selection: KeySelection, context: MemoryKeyContext) : KeyRowsLoad {
+    protected buildLoad(projection: KeyProjection, context: MemoryKeyContext) : KeyRowsLoad {
         const admits = this.admits(context);
         const { keyColumn } = this.source;
 
         return {
             reference: this.reference,
-            selection,
+            projection,
             fetch: (referenceIds) => {
                 const ids = new Set(referenceIds.map((id) => normalizeReference(id)));
-                const names = selection.names ? new Set(selection.names) : undefined;
+                const names = projection.names ? new Set(projection.names) : undefined;
 
                 return this.rows.filter((row) => {
                     if (!isObject(row) || !admits(row)) {

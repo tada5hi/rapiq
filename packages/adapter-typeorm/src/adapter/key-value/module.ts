@@ -7,7 +7,7 @@
 
 import type { KeyValueLoad } from '@rapiq/adapter-kit';
 import { defineKeyValueSource } from '@rapiq/adapter-kit';
-import type { IKeyResolver, KeySelection, ObjectLiteral } from '@rapiq/core';
+import type { IKeyResolver, KeyProjection, ObjectLiteral } from '@rapiq/core';
 import { AdapterError, collectConditionFields } from '@rapiq/core';
 import type { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import { BaseKeyTableResolver, escapeTableName, isKeyTableResolver } from '@rapiq/adapter-sql';
@@ -238,18 +238,18 @@ export class TypeormKeyTableResolver<
      * express (`regex` on sqlite, say) is refused by `execute()` rather
      * than by `hydrate()`.
      */
-    protected buildLoad(selection: KeySelection, context: TypeormKeyContext) : TypeormKeyTableLoad {
+    protected buildLoad(projection: KeyProjection, context: TypeormKeyContext) : TypeormKeyTableLoad {
         // read at execute(), like the filters' soft-delete clause: a
         // later withDeleted() call must not make the loads disagree with
         // them.
         const { withDeleted } = context.queryBuilder.expressionMap;
         const reference = this.referenceOf(context);
-        const { queryBuilder, foreignKey } = this.buildRowQuery(context, selection, withDeleted);
+        const { queryBuilder, foreignKey } = this.buildRowQuery(context, projection, withDeleted);
 
         return {
             reference,
-            names: selection.names,
-            selection,
+            names: projection.names,
+            projection,
             // an array parameter stays bound on every driver; sqlite
             // inlines a single numeric one.
             fetch: (referenceIds) => queryBuilder.clone()
@@ -259,7 +259,7 @@ export class TypeormKeyTableResolver<
     }
 
     /**
-     * The query reading the rows of a selection, without the parent
+     * The query reading the rows of a projection, without the parent
      * restriction, and the rendered foreign key column. The rows carry
      * the target's selected columns plus `foreignKey`, `keyColumn`,
      * `valueColumn` and the `condition` fields, even when one is
@@ -269,7 +269,7 @@ export class TypeormKeyTableResolver<
      */
     protected buildRowQuery(
         context: TypeormKeyContext,
-        selection: KeySelection,
+        projection: KeyProjection,
         withDeleted: boolean,
     ) : { queryBuilder: SelectQueryBuilder<any>, foreignKey: string } {
         const root = context.queryBuilder;
@@ -311,7 +311,7 @@ export class TypeormKeyTableResolver<
         const filters = new FiltersAdapter(queryBuilder, new RelationsAdapter(queryBuilder));
         const rows = this.createRowFilters(filters, alias, { ...filters.keyContext(), queryBuilder });
 
-        this.whereRows(rows, selection);
+        this.whereRows(rows, projection);
         rows.execute();
 
         return { queryBuilder, foreignKey: rows.buildField(this.foreignKey) };

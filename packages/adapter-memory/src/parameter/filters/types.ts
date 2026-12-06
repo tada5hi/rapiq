@@ -50,7 +50,7 @@ export type FiltersVisitorOptions = {
      * The name of the schema of the root records and the registry the
      * schemas of their relations resolve through, for a query built by
      * hand. A parsed query carries the schema it was parsed
-     * against, which wins (`querySchemaLookup()`): its relations map
+     * against, which wins (`createQuerySchemaNameLookup()`): its relations map
      * through that schema, and one without a name takes the name of its
      * root records from here. A read with key resolvers but no schema
      * information is refused as a whole

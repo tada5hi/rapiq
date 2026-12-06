@@ -16,9 +16,9 @@ import type {
 } from '@rapiq/core';
 import {
     AdapterError,
+    createQuerySchemaLookup,
+    createQuerySchemaNameLookup,
     isObject,
-    querySchemaLookup,
-    querySchemaObjectLookup,
     readQuerySchemaStamp,
     resolveKey,
     stringifyKey,
@@ -159,7 +159,7 @@ export class KeyResolverRegistry<
      * then `input.resolvers`, the read's own (a resolver listed twice
      * counts once), each list checked as a whole; and the schema of each
      * relation path's records, the schema the query was parsed against,
-     * else the adapter's `schema` and `registry` (`querySchemaLookup()`).
+     * else the adapter's `schema` and `registry` (`createQuerySchemaNameLookup()`).
      * A read with resolvers of a map but no schema information is
      * refused as a whole, whatever it names
      * (`featureUnsupported('key-resolver:schema')`, a server
@@ -185,7 +185,7 @@ export class KeyResolverRegistry<
         let root : string | undefined;
 
         if (this.options.read && this.options.schemaOf) {
-            const own = querySchemaLookup(input.query);
+            const own = createQuerySchemaNameLookup(input.query);
 
             ({ schemaOf, schemaAt } = this.options);
             declares = !!this.options.declares;
@@ -193,8 +193,8 @@ export class KeyResolverRegistry<
         } else {
             const fallback = this.options.read ? {} : { schema: input.schema, registry: input.registry };
 
-            schemaOf = querySchemaLookup(input.query, fallback);
-            schemaAt = querySchemaObjectLookup(input.query, fallback);
+            schemaOf = createQuerySchemaNameLookup(input.query, fallback);
+            schemaAt = createQuerySchemaLookup(input.query, fallback);
 
             if (schemaAt) {
                 const stamp = input.query ? readQuerySchemaStamp(input.query) : undefined;

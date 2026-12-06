@@ -9,7 +9,7 @@ import type {
     ICondition,
     KeyLoad,
     KeyMount,
-    KeySelection,
+    KeyProjection,
     ObjectLiteral,
 } from '@rapiq/core';
 
@@ -88,10 +88,10 @@ export type KeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = {
 
 /**
  * A load of a key-value resolver: correlated on the reference of its
- * records, it reads the rows of one selection.
+ * records, it reads the rows of one projection.
  */
 export type KeyValueLoad = KeyLoad & {
-    selection: KeySelection,
+    projection: KeyProjection,
 };
 
 /**

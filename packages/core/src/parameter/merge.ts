@@ -23,7 +23,7 @@ import type { IQuery } from './types';
  * declare different ones. Aggregates follow the same rule, and a group
  * key equal to an aggregate key throws a typed MergeError. An absent
  * member of an external IQuery reads as empty. The schema a query was
- * parsed against (`querySchemaLookup()`) is the first input's carrying
+ * parsed against (`createQuerySchemaNameLookup()`) is the first input's carrying
  * one.
  *
  * Immutable: inputs stay untouched, a new {@link Query} is returned.

@@ -7,7 +7,7 @@
 
 import type { ConditionPlan, ICondition } from '../../parameter';
 import type { MaybeAsync, ObjectLiteral } from '../../types';
-import type { KeySelection } from '../mount';
+import type { KeyProjection } from '../mount';
 import type { IKeyResolver, KeyLoad, KeyLoaded } from '../types';
 
 /**
@@ -82,7 +82,7 @@ export type RemoteKeyOptions = {
 export type GenericKeyResolver = IKeyResolver<unknown, never, KeyLoad[], KeyLoaded>;
 
 /**
- * A load of a generic resolver: the selection of names it mounts (also
+ * A load of a generic resolver: the projection of names it mounts (also
  * the `names` a load statement of `@rapiq/adapter-sql` reports), the
  * columns a computed key requires, or the reference and the fetch of a
  * remote key.
@@ -90,7 +90,7 @@ export type GenericKeyResolver = IKeyResolver<unknown, never, KeyLoad[], KeyLoad
  * @internal
  */
 export type GenericKeyLoad = KeyLoad & {
-    selection: KeySelection,
+    projection: KeyProjection,
     names?: string[],
 };
 

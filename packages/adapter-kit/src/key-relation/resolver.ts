@@ -18,7 +18,7 @@ import {
     assertKeyMountOverlap,
     isKeyMountName,
     isObject,
-    selectKeyRead,
+    projectKeyRead,
 } from '@rapiq/core';
 import type { KeyValueLeafOperand, KeyValueSource } from '../key-value';
 import {
@@ -224,8 +224,8 @@ export abstract class BaseKeyRelationResolver<
     }
 
     /**
-     * The load of the selection of the records at the context's path
-     * (`selectKeyRead()`): the relation under them, restricted to
+     * The load of the projection of the records at the context's path
+     * (`projectKeyRead()`): the relation under them, restricted to
      * the rows the `condition` admits and, for a read of named keys, to
      * those names. A whole-prefix read is never narrowed by its
      * exclusions or its name suffix condition: the mount subtracts the
@@ -234,9 +234,9 @@ export abstract class BaseKeyRelationResolver<
      */
     planLoads(request: KeyLoadRequest, context: CONTEXT) : KeyValueRelationLoad[] {
         const { keyColumn, condition } = this.source;
-        const selection = selectKeyRead(this.source.mount, request);
+        const projection = projectKeyRead(this.source.mount, request);
 
-        if (!selection) {
+        if (!projection) {
             return [];
         }
 
@@ -246,8 +246,8 @@ export abstract class BaseKeyRelationResolver<
             parts.push(context.renderCondition(condition, join(context.path, this.relation)));
         }
 
-        if (selection.names) {
-            parts.push({ [keyColumn]: { in: selection.names } } as unknown as WHERE);
+        if (projection.names) {
+            parts.push({ [keyColumn]: { in: projection.names } } as unknown as WHERE);
         }
 
         const where = andWhere(parts);
@@ -264,14 +264,14 @@ export abstract class BaseKeyRelationResolver<
         return [{
             relation: this.relation,
             args,
-            selection,
+            projection,
         }];
     }
 
     /**
      * Mount the rows of a load, read off each record's relation (the
      * rows `hydrate` hands over with the record each was read off), by
-     * its selection: a flat name without a row as `null`, a prefix as a map;
+     * its projection: a flat name without a row as `null`, a prefix as a map;
      * only the exact names a named read requests, without the excluded.
      * A whole-prefix read mounts every loaded key: hiding the keys its
      * name suffix condition fails is the consumer's post-fetch pass.
@@ -279,7 +279,7 @@ export abstract class BaseKeyRelationResolver<
     mount(entities: ObjectLiteral[], loaded: KeyRelationLoaded<KeyValueRelationLoad>) : void {
         const { keyColumn } = this.source;
 
-        mountKeyValueRows(entities, loaded.load.selection, loaded.rows, this.source.mount, {
+        mountKeyValueRows(entities, loaded.load.projection, loaded.rows, this.source.mount, {
             referenceOf: (record) => record,
             referenceOfRow: (row) => loaded.recordOf(row),
             nameOfRow: (row) => row[keyColumn],

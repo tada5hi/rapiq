@@ -8,7 +8,7 @@
 import { AdapterError } from '../../errors';
 import type { ObjectLiteral } from '../../types';
 import { isPromiseLike } from '../../utils';
-import { encodeReference, selectKeyRead } from '../mount';
+import { encodeReference, projectKeyRead } from '../mount';
 import type { KeyLoaded } from '../types';
 import { applyValue, defineKeyResolverBase } from './helpers';
 import type { GenericKeyLoad, GenericKeyResolver, RemoteKeyOptions } from './types';
@@ -52,16 +52,16 @@ export function defineRemoteKey(options: RemoteKeyOptions) : GenericKeyResolver 
     return {
         ...base,
         planLoads: (request) => {
-            const selection = selectKeyRead(base.keyMount, request);
+            const projection = projectKeyRead(base.keyMount, request);
 
-            if (!selection) {
+            if (!projection) {
                 return [];
             }
 
             const load : GenericKeyLoad = {
                 reference: typeof reference === 'string' ? reference : [...reference],
-                selection,
-                ...(selection.names ? { names: selection.names } : {}),
+                projection,
+                ...(projection.names ? { names: projection.names } : {}),
                 fetch: (references) => {
                     const answer = options.fetch(references);
 
@@ -74,7 +74,7 @@ export function defineRemoteKey(options: RemoteKeyOptions) : GenericKeyResolver 
             return [load];
         },
         mount: (entities, loaded: KeyLoaded) => {
-            const { selection } = loaded.load as GenericKeyLoad;
+            const { projection } = loaded.load as GenericKeyLoad;
             // the fetched keys are the references the read compared, by
             // type and value (`1` and `'1'` apart, equal dates one): no
             // widening to a string form.
@@ -91,7 +91,7 @@ export function defineRemoteKey(options: RemoteKeyOptions) : GenericKeyResolver 
                     undefined :
                     values.get(normalize(id));
 
-                applyValue(base.keyMount, entity, selection, value, loaded.round);
+                applyValue(base.keyMount, entity, projection, value, loaded.round);
             }
         },
     };

@@ -6,7 +6,7 @@
  */
 
 import type { ObjectLiteral } from '../../types';
-import { selectKeyRead } from '../mount';
+import { projectKeyRead } from '../mount';
 import type { KeyLoaded, SchemaKey } from '../types';
 import { applyValue, defineKeyResolverBase } from './helpers';
 import type { ComputedKeyOptions, GenericKeyLoad, GenericKeyResolver } from './types';
@@ -37,25 +37,25 @@ export function defineComputedKey<RECORD extends ObjectLiteral = ObjectLiteral>(
             {}
         ),
         planLoads: (request) => {
-            const selection = selectKeyRead(base.keyMount, request);
+            const projection = projectKeyRead(base.keyMount, request);
 
-            if (!selection) {
+            if (!projection) {
                 return [];
             }
 
             const load : GenericKeyLoad = {
                 requires: [...requires],
-                selection,
-                ...(selection.names ? { names: selection.names } : {}),
+                projection,
+                ...(projection.names ? { names: projection.names } : {}),
             };
 
             return [load];
         },
         mount: (entities, loaded: KeyLoaded) => {
-            const { selection } = loaded.load as GenericKeyLoad;
+            const { projection } = loaded.load as GenericKeyLoad;
 
             for (const entity of entities) {
-                applyValue(base.keyMount, entity, selection, options.compute(entity as RECORD), loaded.round);
+                applyValue(base.keyMount, entity, projection, options.compute(entity as RECORD), loaded.round);
             }
         },
     };

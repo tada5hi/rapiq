@@ -15,7 +15,7 @@ import {
     ne,
     not,
     prefixKeyMount,
-    selectKeyRead,
+    projectKeyRead,
     startsWith,
 } from '../../../../src';
 
@@ -174,29 +174,29 @@ describe('src/key-resolver/mount', () => {
         });
     });
 
-    describe('selectKeyRead', () => {
+    describe('projectKeyRead', () => {
         describe('flat', () => {
             it('loads every served name of records read without a fieldset', () => {
-                expect(selectKeyRead(settings, { keys: [], whole: true })).toEqual({ names: ['locale', 'theme'] });
+                expect(projectKeyRead(settings, { keys: [], whole: true })).toEqual({ names: ['locale', 'theme'] });
             });
 
             it('loads only the requested names', () => {
-                expect(selectKeyRead(settings, { keys: [read('theme')], whole: true })).toEqual({ names: ['theme'] });
+                expect(projectKeyRead(settings, { keys: [read('theme')], whole: true })).toEqual({ names: ['theme'] });
             });
 
             it('loads nothing for records narrowed to other fields', () => {
-                expect(selectKeyRead(settings, { keys: [], whole: false })).toBeUndefined();
+                expect(projectKeyRead(settings, { keys: [], whole: false })).toBeUndefined();
             });
 
             it('subtracts exclusions', () => {
-                expect(selectKeyRead(settings, {
+                expect(projectKeyRead(settings, {
                     keys: [read('theme', { excluded: true })],
                     whole: true,
                 })).toEqual({ names: ['locale'] });
             });
 
             it('loads nothing when every served name is excluded', () => {
-                expect(selectKeyRead(settings, {
+                expect(projectKeyRead(settings, {
                     keys: [read('theme', { excluded: true }), read('locale', { excluded: true })],
                     whole: true,
                 })).toBeUndefined();
@@ -209,7 +209,7 @@ describe('src/key-resolver/mount', () => {
             // collation `not like 'app.%'` or `not in ('salary')` would
             // drop `APP.secret` or `SALARY`, which the case-sensitive
             // post-fetch pass keeps.
-                expect(selectKeyRead(attributes, {
+                expect(projectKeyRead(attributes, {
                     keys: [
                         read('attributes', { nameSuffixCondition: not(startsWith(ITSELF, 'app.')) }),
                         read('attributes', { nameSuffixCondition: ne(ITSELF, 'salary') }),
@@ -223,14 +223,14 @@ describe('src/key-resolver/mount', () => {
             });
 
             it('loads the requested keys, dots kept', () => {
-                expect(selectKeyRead(attributes, {
+                expect(projectKeyRead(attributes, {
                     keys: [read('attributes.department'), read('attributes.app.theme')],
                     whole: true,
                 })).toEqual({ names: ['department', 'app.theme'] });
             });
 
             it('never loads a prefix for a read without a fieldset', () => {
-                expect(selectKeyRead(attributes, { keys: [], whole: true })).toBeUndefined();
+                expect(projectKeyRead(attributes, { keys: [], whole: true })).toBeUndefined();
             });
         });
     });

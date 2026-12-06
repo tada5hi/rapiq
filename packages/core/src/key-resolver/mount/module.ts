@@ -10,7 +10,7 @@ import type { ObjectLiteral } from '../../types';
 import { isObject, toIssuePath } from '../../utils';
 import { isFreeFormKeyValid, isWildcardPrefixValid } from '../../utils/wildcard';
 import type { KeyLoadRequest, SchemaKey } from '../types';
-import type { KeyMount, KeySelection } from './types';
+import type { KeyMount, KeyProjection } from './types';
 
 /**
  * The brand of a map a prefix mount wrote, shared by every copy of the
@@ -177,12 +177,12 @@ function resolveNames(mount: KeyMount, keys: SchemaKey[]) : string[] {
  *   joined for a filter, load nothing.
  * - A prefix mount loads every key of a whole-prefix read (`<prefix>`
  *   included); the excluded names ride along for the mount to skip.
- *   The read's name suffix condition stays out of the selection: the
+ *   The read's name suffix condition stays out of the projection: the
  *   consumer's post-fetch pass enforces it. Otherwise it loads the keys
  *   the request includes; a read without a fieldset never loads a
  *   prefix.
  *
- * A load narrows only by the positive `names` of a selection, a superset
+ * A load narrows only by the positive `names` of a projection, a superset
  * of what the mount takes under any collation (the mount takes only the
  * exact names). A negation (the excluded names, a name suffix condition)
  * never narrows a load: under a case-insensitive collation or `LIKE` it
@@ -192,21 +192,21 @@ function resolveNames(mount: KeyMount, keys: SchemaKey[]) : string[] {
  * `request.keys` are the keys of the fieldset the resolver claims at
  * the path.
  */
-export function selectKeyRead(
+export function projectKeyRead(
     mount: KeyMount,
     request: KeyLoadRequest,
-) : KeySelection | undefined {
+) : KeyProjection | undefined {
     return typeof mount.prefix === 'undefined' ?
-        selectFlat(mount, mount.names, request.keys, request.whole) :
-        selectPrefix(mount, mount.prefix, request.keys);
+        projectFlat(mount, mount.names, request.keys, request.whole) :
+        projectPrefix(mount, mount.prefix, request.keys);
 }
 
-function selectFlat(
+function projectFlat(
     mount: KeyMount,
     served: string[],
     keys: SchemaKey[],
     whole: boolean,
-) : KeySelection | undefined {
+) : KeyProjection | undefined {
     const includes = keys.filter((key) => !key.excluded);
 
     if (includes.length > 0) {
@@ -227,11 +227,11 @@ function selectFlat(
     return names.length > 0 ? { names } : undefined;
 }
 
-function selectPrefix(
+function projectPrefix(
     mount: KeyMount,
     prefix: string,
     keys: SchemaKey[],
-) : KeySelection | undefined {
+) : KeyProjection | undefined {
     const includes = keys.filter((key) => !key.excluded);
 
     const whole = includes.some((key) => key.name === prefix);
