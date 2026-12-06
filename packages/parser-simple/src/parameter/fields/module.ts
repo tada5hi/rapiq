@@ -62,14 +62,6 @@ function wholePrefixObligation(prefix: string) : Pick<FieldObligation, 'key' | '
 }
 
 /**
- * The projection level a field name belongs to, as a comparable key: the
- * relation path segments (none for the root).
- */
-function levelOf(name: string) : string {
-    return JSON.stringify(toIssuePath(name).slice(0, -1));
-}
-
-/**
  * Whether a projection level, given as relation path segments (none for
  * the root), is emitted: the root always, a relation level only when the
  * query includes that relation.
@@ -206,13 +198,13 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         this.refuseEmptied(
+            options,
             fallback ? [output, fallback.output] : [output],
             result,
             pending,
             rejected,
             scope.throwOnFailure,
             issueCollector,
-            options.relations,
         );
 
         return { output: result, scope };
@@ -265,13 +257,13 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         this.refuseEmptied(
+            options,
             fallback ? [output, fallback.output] : [output],
             result,
             pending,
             rejected,
             scope.throwOnFailure,
             issueCollector,
-            options.relations,
         );
 
         return { output: result, scope };
@@ -386,23 +378,34 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      *
      * @internal
      */
-    protected refuseEmptied(
+    protected refuseEmptied<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        options: SimpleFieldsParseOptions<RECORD>,
         before: IFields[],
         after: IFields,
         pending: FieldObligation[],
         rejected: string[],
         throwOnFailure: boolean,
         issueCollector: IIssueCollector,
-        relations?: IRelations,
     ) : void {
+        const { relations } = options;
+        // a silent probe: the names were resolved already, so the walk
+        // neither records a relation obligation nor reports a failure.
+        const probe = ResolutionScope.for(this.registry, Parameter.FIELDS, options.schema, {
+            throwOnFailure: false,
+            obligationSink: [],
+        });
+        const levelOf = (name: string) => JSON.stringify(this.levelOf(probe, name));
         const remaining = new Set(after.value.map((field) => levelOf(field.name)));
         const emptied = new Set<string>();
 
         for (const fields of before) {
             for (const field of fields.value) {
-                const level = levelOf(field.name);
+                const segments = this.levelOf(probe, field.name);
+                const level = JSON.stringify(segments);
 
-                if (!remaining.has(level) && isEmittedLevel(toIssuePath(field.name).slice(0, -1), relations)) {
+                if (!remaining.has(level) && isEmittedLevel(segments, relations)) {
                     emptied.add(level);
                 }
             }
@@ -520,6 +523,43 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         return { key, schema: target.schema };
+    }
+
+    /**
+     * The projection level the canonical field `name` of `scope` belongs
+     * to: its relation path segments (none for the root). The walk stops
+     * at the leaf, or where the rest is a wildcard name of the schema
+     * reached: a key below a wildcard prefix (`items.attributes.app.theme`)
+     * and a whole-prefix read (`items.attributes`) sit on the level of the
+     * schema declaring the prefix (`items`), not below their last dot.
+     *
+     * @internal
+     */
+    protected levelOf<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        scope: FieldsScope<RECORD>,
+        name: string,
+    ) : string[] {
+        const segments = toIssuePath(name);
+        let target = scope;
+        let offset = 0;
+
+        while (
+            offset < segments.length - 1 &&
+            !target.isWildcardName(arrayToPath(segments.slice(offset)))
+        ) {
+            const child = target.descend(segments[offset] as string, { optional: true, gated: false });
+
+            if (!(child instanceof ResolutionScope)) {
+                break;
+            }
+
+            target = child;
+            offset++;
+        }
+
+        return segments.slice(0, offset);
     }
 
     /**
@@ -898,12 +938,25 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             if (typeof input === 'string') {
                 temp = input.split(',');
             } else {
-                temp = input;
+                // a string element is a list as well: qs keeps
+                // `fields=id,name&fields[user]=locale` as
+                // `['id,name', { user: 'locale' }]`, and no key holds a comma.
+                temp = input.flatMap((element) => (typeof element === 'string' ? element.split(',') : [element]));
             }
 
             const output : Record<string, string[]> = Object.create(null);
 
             for (const element of temp) {
+                // an object entry narrows its relations exactly as the
+                // object-only form does.
+                if (isObject(element)) {
+                    for (const [key, value] of Object.entries(this.normalize(element, scope, path, level))) {
+                        this.append(output, key, value);
+                    }
+
+                    continue;
+                }
+
                 if (typeof element !== 'string') {
                     scope.refuse({
                         code: ErrorCode.INPUT_INVALID,

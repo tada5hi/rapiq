@@ -10,8 +10,11 @@ import { DEFAULT_ID } from '@rapiq/core';
 import {
     ALIAS_POOL,
     COLUMN_POOL,
+    PREFIX,
     RELATION_POOL,
     UNKNOWN,
+    WILDCARD,
+    WILDCARD_KEYS,
 } from '../model/arbitrary';
 import type { GraphModel, SchemaModel } from '../model/types';
 import { rootOf, schemaAt } from '../model/types';
@@ -46,8 +49,9 @@ type Form = 'string' | 'array' | 'record' | 'named' | 'tuple' | 'nested';
 
 /**
  * The canonical full path of an entry: each segment mapped once through
- * the fields mapping of its level, a dotted target split into hops.
- * Undefined when a hop binds no schema.
+ * the fields mapping of its level, a dotted target split into hops; the
+ * segments after a hop that binds no schema (a wildcard prefix) verbatim.
+ * Undefined for an unknown relation group.
  */
 function canonical(model: GraphModel, entry: Entry) : string | undefined {
     const segments = [...entry.group, ...entry.name.split('.')];
@@ -56,7 +60,13 @@ function canonical(model: GraphModel, entry: Entry) : string | undefined {
 
     for (const [index, segment] of segments.entries()) {
         if (!schema) {
-            return undefined;
+            if (index <= entry.group.length) {
+                return undefined;
+            }
+
+            output.push(segment);
+
+            continue;
         }
 
         const parts = (Object.hasOwn(schema.mapping.fields, segment) ? schema.mapping.fields[segment] as string : segment).split('.');
@@ -70,8 +80,9 @@ function canonical(model: GraphModel, entry: Entry) : string | undefined {
 
 /**
  * Names proposed at a level: pool columns, an unknown and a reserved
- * name, aliases and one-hop dotted names. The level's allowed (or,
- * open, declared) columns are preferred.
+ * name, aliases, one-hop dotted names, the wildcard prefix and keys
+ * below it. The level's allowed (or, open, declared) columns are
+ * preferred, a wildcard entry standing for its prefix and keys.
  */
 function name(model: GraphModel, group: string[]) : fc.Arbitrary<string> {
     const schema = schemaAt(model, group);
@@ -81,10 +92,13 @@ function name(model: GraphModel, group: string[]) : fc.Arbitrary<string> {
         RESERVED_NAMES[0] as string,
         ...ALIAS_POOL,
         ...Object.keys(schema?.mapping.fields ?? {}),
-        ...RELATION_POOL.flatMap((relation) => ['id', 'secret', UNKNOWN].map((leaf) => `${relation}.${leaf}`)),
+        ...RELATION_POOL.flatMap((relation) => ['id', 'secret', UNKNOWN, `${PREFIX}.secret`].map((leaf) => `${relation}.${leaf}`)),
+        PREFIX,
+        ...WILDCARD_KEYS.map((key) => `${PREFIX}.${key}`),
     ];
     const open = schema && typeof schema.allowed.fields === 'undefined' && typeof schema.fieldsDefault === 'undefined';
-    const good = open ? schema.columns : [...(schema?.allowed.fields ?? []), ...(schema?.fieldsDefault ?? [])];
+    const good = (open ? schema.columns : [...(schema?.allowed.fields ?? []), ...(schema?.fieldsDefault ?? [])])
+        .flatMap((item) => (item === WILDCARD ? [PREFIX, `${PREFIX}.secret`, `${PREFIX}.app.theme`] : [item]));
 
     return fc.oneof(
         { arbitrary: fc.constantFrom(...all), weight: 2 },
@@ -112,9 +126,13 @@ function entry(model: GraphModel) : fc.Arbitrary<Entry> {
     }));
 }
 
-/** The modifier sits on the leaf, after the last dot, where the parser splits it off. */
+/**
+ * The modifier sits on the leaf, after the last dot, where the parser
+ * splits it off; a key below the wildcard prefix is one name, led by its
+ * modifier (fields.md, Wildcards).
+ */
 function spell(path: string, operator: string) : string {
-    const index = path.lastIndexOf('.');
+    const index = path.startsWith(`${PREFIX}.`) ? -1 : path.lastIndexOf('.');
 
     return `${path.substring(0, index + 1)}${operator}${path.substring(index + 1)}`;
 }

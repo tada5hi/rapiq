@@ -347,6 +347,23 @@ describe('src/fields/index.ts', () => {
         ]);
     });
 
+    it.each([
+        [['name', { realm: ['id'] }]],
+        [[{ realm: ['id'] }, 'name']],
+    ])('should merge an array mixing root names and relation groups: %j', (input) => {
+        const data = parser.parse(input, {
+            schema: 'user',
+            relations: new Relations([
+                new Relation('realm'),
+            ]),
+        });
+
+        expect(interpreter.interpret(data)).toEqual([
+            'name',
+            'realm.id',
+        ]);
+    });
+
     it('should throw on invalid input shape', async () => {
         const error = FieldsParseError.inputInvalid();
 

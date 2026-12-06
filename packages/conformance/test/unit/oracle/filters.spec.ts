@@ -33,6 +33,8 @@ const GATED = {
     },
 };
 
+const WILDCARD = { s0: { allowed: { filters: ['attributes.*'] }, deny: { filters: ['owner.attributes.secret'] } }, s1: { allowed: { filters: ['attributes.*'] } } };
+
 const CASES : [string, GraphOverrides, Check, boolean][] = [
     ['lets filters.relations permit a relation for filters', RELATIONS, key('items.name'), true],
     ['lets filters.relations replace the relations allow-list', RELATIONS, key('owner.name'), false],
@@ -65,6 +67,11 @@ const CASES : [string, GraphOverrides, Check, boolean][] = [
     ['refuses ITSELF as an outermost target', TAGS, target(ITSELF), false],
     ['refuses ITSELF inside an interior path', TAGS, interior(['tags'], `a.${ITSELF}`), false],
     ['refuses an interior below a refused target', { s0: { arrays: [] } }, interior(['tags'], 'kind'), false],
+    ['refuses a wildcard key the root hook denies by full path', WILDCARD, key('owner.attributes.secret'), false],
+    ['applies a wildcard in a relation interior', WILDCARD, interior(['owner'], 'attributes.app.theme'), true],
+    ['refuses an interior wildcard key the root hook denies by full path', WILDCARD, interior(['owner'], 'attributes.secret'), false],
+    ['refuses an array target below a wildcard prefix', WILDCARD, target('attributes.x'), false],
+    ['refuses a wildcard prefix as an array target', WILDCARD, target('attributes'), false],
 ];
 
 describe('policy/oracle (filters)', () => {

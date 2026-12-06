@@ -29,6 +29,8 @@ const CASES : [string, GraphOverrides, string, boolean, boolean][] = [
     ['keeps the fields hook for an implicit field', BYPASS, 'items.secret', true, false],
     ['keeps the related allow-list for an implicit field', BYPASS, 'items.name', true, false],
     ['bypasses only the first hop', BYPASS, 'items.owner.id', true, false],
+    ['reads a bare wildcard prefix whole', { s0: { allowed: { fields: ['attributes.*'] } } }, 'attributes', false, true],
+    ['judges a whole-prefix read under its wildcard entry', { s0: { allowed: { fields: ['attributes.*'] }, deny: { fields: ['attributes.*'] } } }, 'attributes', false, false],
 ];
 
 describe('policy/oracle (fields)', () => {
@@ -38,5 +40,9 @@ describe('policy/oracle (fields)', () => {
 
     it('should not apply fields.default to filters', () => {
         expect(checkFilterKey(defineGraph(DEFAULT_ONLY), 'secret').permitted).toBe(true);
+    });
+
+    it('should not read a bare wildcard prefix whole in filters', () => {
+        expect(checkFilterKey(defineGraph({ s0: { allowed: { filters: ['attributes.*'] } } }), 'attributes').permitted).toBe(false);
     });
 });
