@@ -9,15 +9,16 @@ import type {
     ConditionPlan,
     IKeyResolver,
     KeyLoadRequest,
+    KeyLoaded,
+    KeyValueMount,
+    KeyValueSelection,
     MaybeAsync,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import type { KeyLoaded } from '../keys';
+import { isKeyValueMountName, selectKeyValueRead } from '@rapiq/core';
 import { mountKeyValueRows } from './apply';
-import { isKeyValueMountName } from './mount/module';
-import { selectKeyValueRead } from './select';
-import type { KeyValueLoad, KeyValueSelection, KeyValueSource } from './types';
+import type { KeyValueLoad, KeyValueSource } from './types';
 
 /**
  * The backend-independent half of a key resolver serving the rows of a
@@ -34,6 +35,13 @@ export abstract class BaseKeyValueResolver<
     ROW extends ObjectLiteral = ObjectLiteral,
 > implements IKeyResolver<CONTEXT, FRAGMENT, LOAD[], KeyLoaded<LOAD>> {
     readonly source: KeyValueSource<ROW>;
+
+    /**
+     * The names the source serves (`IKeyResolver.keyMount`).
+     */
+    get keyMount() : KeyValueMount {
+        return this.source.mount;
+    }
 
     protected constructor(source: KeyValueSource<ROW>) {
         this.source = source;

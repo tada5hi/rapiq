@@ -5,10 +5,21 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IKeyResolver, KeyLoadRequest } from '@rapiq/core';
-import { Query, SchemaRegistry, defineSchema } from '@rapiq/core';
-import type { KeyValueMount } from '../../../src';
-import { KeyResolverRegistry, flatKeyValueMount, prefixKeyValueMount } from '../../../src';
+import type {
+    IKeyResolver,
+    KeyLoadRequest,
+    KeyValueMount,
+    PortableKeyResolver,
+} from '@rapiq/core';
+import {
+    Query,
+    SchemaRegistry,
+    computedKey,
+    defineSchema,
+    flatKeyValueMount,
+    prefixKeyValueMount,
+} from '@rapiq/core';
+import { KeyResolverRegistry } from '../../../src';
 import { mergeKeyResolvers } from '../../../src/keys/resolver-registry';
 import { expectFeature } from '../key-value/utils';
 
@@ -238,6 +249,68 @@ describe('src/keys/resolver-registry', () => {
         });
     });
 
+    describe('resolvers declared on a schema', () => {
+        const declaredOn = (keyResolvers: PortableKeyResolver[]) => {
+            const registry = new SchemaRegistry();
+
+            registry.add(defineSchema({ name: 'item' }));
+            registry.add(defineSchema({
+                name: 'user',
+                schemaMapping: { friend: 'user' },
+                keyResolvers,
+            }));
+
+            return registry;
+        };
+        const { schemaOf: _schemaOf, ...base } = options;
+
+        it('serves the schema\'s, then the adapter\'s, then the read\'s at every path of its records, each once', () => {
+            const locale = computedKey({ name: 'locale', compute: () => 'de' });
+            const theme = computedKey({ name: 'theme', compute: () => 'dark' });
+            const nickname = claim('nickname');
+            const title = claim('title');
+            const registry = declaredOn([locale, theme]);
+            const bound = new KeyResolverRegistry({ user: [theme, nickname] }, base).bindRead({
+                query: new Query(),
+                resolvers: { user: [nickname, title] },
+                schema: 'item',
+                registry,
+            });
+
+            expect(bound.resolversAt('user')).toEqual([locale, theme, nickname, title]);
+            expect(bound.resolversAt('user.friend')).toEqual([locale, theme, nickname, title]);
+            expect(bound.resolve('user.friend.locale')).toMatchObject({ path: 'user.friend', resolver: locale });
+            // the item records declare none.
+            expect(bound.resolversAt('')).toEqual([]);
+            expect(bound.isEmpty()).toBe(false);
+        });
+
+        it('checks the resolvers a schema declares with the adapter\'s of that schema', () => {
+            const locale = computedKey({ name: 'locale', compute: () => 'de' });
+            const stored : IKeyResolver<Context> = { ...claim('locale'), keyMount: flatKeyValueMount(['locale']) };
+            const bound = new KeyResolverRegistry({ user: [stored] }, base).bindRead({
+                query: new Query(),
+                schema: 'item',
+                registry: declaredOn([locale]),
+            });
+
+            expectFeature(() => bound.resolve('user.locale'), 'key-value:overlap');
+        });
+
+        it('finds none without schema information: every key a column', () => {
+            const registry = new KeyResolverRegistry({}, base);
+
+            expect(registry.forRead({ query: new Query() })).toBeUndefined();
+            // a query built by hand names its schema through the options.
+            expect(registry.forRead({
+                query: new Query(),
+                schema: 'user',
+                registry: declaredOn([computedKey({ name: 'locale', compute: () => 'de' })]),
+            }))
+                .toBeDefined();
+        });
+    });
+
     it('plans the loads at every path the schema of a resolver appears at, the root first', () => {
         const requests : [string, KeyLoadRequest][] = [];
         const locale = claim('locale', requests);
@@ -292,7 +365,7 @@ describe('src/keys/resolver-registry', () => {
     });
 
     it('refuses a whole read mounting a name its records store, before any load is planned', () => {
-        const mountOf = (mount: KeyValueMount) : IKeyResolver<Context> => ({ ...claim('locale'), source: { mount } } as IKeyResolver<Context>);
+        const mountOf = (mount: KeyValueMount) : IKeyResolver<Context> => ({ ...claim('locale'), keyMount: mount });
         const flat = mountOf(flatKeyValueMount(['email', 'theme']));
         const prefix = mountOf(prefixKeyValueMount('profile'));
         const isStored = (key: { path: string, name: string }) => key.path === 'user' && ['email', 'profile'].includes(key.name);

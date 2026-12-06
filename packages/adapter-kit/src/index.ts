@@ -5,7 +5,6 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-export * from './declaration';
 export * from './fields';
 export * from './key-relation';
 export * from './key-value';

@@ -5,7 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral } from '@rapiq/core';
+import type { KeyLoad, ObjectLiteral } from '@rapiq/core';
+import type { KeyLoadMounter, KeyLoadPlanItem } from '../../../src';
 import {
     KeyLoadSet,
     ReferenceIndex,
@@ -15,7 +16,6 @@ import {
     normalizeReference,
     removePathKeys,
 } from '../../../src';
-import type { KeyLoad, KeyLoadMounter, KeyLoadPlanItem } from '../../../src';
 import { readLoadKey, restoreKey, stripKey } from '../../../src/keys/reference';
 import { expectFeature } from '../key-value/utils';
 

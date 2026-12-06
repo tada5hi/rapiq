@@ -8,15 +8,13 @@
 import type { SchemaKey } from '@rapiq/core';
 import {
     ITSELF,
+    flatKeyValueMount,
     ne,
     not,
-    startsWith,
-} from '@rapiq/core';
-import {
-    flatKeyValueMount,
     prefixKeyValueMount,
     selectKeyValueRead,
-} from '../../../src';
+    startsWith,
+} from '@rapiq/core';
 
 const settings = flatKeyValueMount(['locale', 'theme']);
 const attributes = prefixKeyValueMount('attributes');

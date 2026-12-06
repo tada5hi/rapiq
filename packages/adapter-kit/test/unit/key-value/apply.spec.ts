@@ -6,7 +6,7 @@
  */
 
 import type { ObjectLiteral } from '@rapiq/core';
-import { flatKeyValueMount, prefixKeyValueMount } from '../../../src';
+import { flatKeyValueMount, prefixKeyValueMount } from '@rapiq/core';
 import { mountKeyValueRows } from '../../../src/key-value/apply';
 
 const reader : Parameters<typeof mountKeyValueRows>[4] = {

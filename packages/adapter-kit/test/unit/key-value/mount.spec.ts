@@ -6,14 +6,14 @@
  */
 
 import type { ObjectLiteral } from '@rapiq/core';
-import { eq } from '@rapiq/core';
 import {
     assertKeyValueOverlap,
-    defineKeyValueSource,
+    eq,
     flatKeyValueMount,
+    isKeyValueMountName,
     prefixKeyValueMount,
-} from '../../../src';
-import { isKeyValueMountName } from '../../../src/key-value/mount/module';
+} from '@rapiq/core';
+import { defineKeyValueSource } from '../../../src';
 import { encodeKeyValueOperand } from '../../../src/key-value/source';
 import { expectFeature } from './utils';
 

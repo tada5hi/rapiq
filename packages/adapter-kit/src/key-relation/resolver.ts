@@ -9,20 +9,24 @@ import type {
     ConditionPlan,
     IKeyResolver,
     KeyLoadRequest,
+    KeyValueMount,
     ObjectLiteral,
     SchemaKey,
 } from '@rapiq/core';
-import { AdapterError, isObject } from '@rapiq/core';
+import {
+    AdapterError,
+    assertKeyValueOverlap,
+    isKeyValueMountName,
+    isObject,
+    selectKeyValueRead,
+} from '@rapiq/core';
 import type { KeyValueLeafOperand, KeyValueSource } from '../key-value';
 import {
-    assertKeyValueOverlap,
     defineKeyValueSource,
     planKeyValueLeaf,
     renderKeyValueLeaf,
-    selectKeyValueRead,
 } from '../key-value';
 import { mountKeyValueRows } from '../key-value/apply';
-import { isKeyValueMountName } from '../key-value/mount/module';
 import type {
     KeyRelationContext,
     KeyRelationLoaded,
@@ -105,6 +109,13 @@ export abstract class BaseKeyRelationResolver<
     readonly [KEY_RELATION_RESOLVER] = true;
 
     readonly source: KeyValueSource<ROW>;
+
+    /**
+     * The names the source serves (`IKeyResolver.keyMount`).
+     */
+    get keyMount() : KeyValueMount {
+        return this.source.mount;
+    }
 
     readonly relation: string;
 

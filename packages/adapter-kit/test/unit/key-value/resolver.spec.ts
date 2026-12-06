@@ -5,14 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ConditionPlan, ObjectLiteral, SchemaKey } from '@rapiq/core';
-import { resolveKey } from '@rapiq/core';
 import type {
-    KeyLoadPlanItem,
-    KeyValueLoad,
+    ConditionPlan,
     KeyValueSelection,
-    KeyValueSourceOptions,
-} from '../../../src';
+    ObjectLiteral,
+    SchemaKey,
+} from '@rapiq/core';
+import { resolveKey } from '@rapiq/core';
+import type { KeyLoadPlanItem, KeyValueLoad, KeyValueSourceOptions } from '../../../src';
 import { BaseKeyValueResolver, KeyLoadSet, defineKeyValueSource } from '../../../src';
 
 type Context = { path: string };

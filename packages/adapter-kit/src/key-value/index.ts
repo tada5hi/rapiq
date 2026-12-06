@@ -6,10 +6,7 @@
  */
 
 export { planKeyValueLeaf, renderKeyValueLeaf } from './leaf';
-export * from './mount';
-export { assertKeyValueOverlap } from './overlap';
 export { BaseKeyValueResolver } from './resolver';
-export { selectKeyValueRead } from './select';
 export { createServedKeys } from './served';
 export { defineKeyValueSource } from './source';
 export * from './types';

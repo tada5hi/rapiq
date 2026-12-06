@@ -5,9 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError } from '@rapiq/core';
+import { AdapterError, flatKeyValueMount, prefixKeyValueMount } from '@rapiq/core';
 import type { ObjectLiteral } from '@rapiq/core';
-import { flatKeyValueMount, prefixKeyValueMount } from './mount';
+
 import type { KeyValueOperand, KeyValueSource, KeyValueSourceOptions } from './types';
 
 /**
