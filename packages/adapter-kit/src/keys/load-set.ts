@@ -209,8 +209,8 @@ export class KeyLoadSet<
      * Run every load as one hydration round, in plan order: `fetch`
      * reads the rows of a load for the references of its scope once every
      * earlier load merged (skipped without references), then the load
-     * merges. A read or a merge failing fails the call, the appended
-     * keys removed.
+     * merges. A reference refused, a read or a merge failing fails the
+     * call, the appended keys removed.
      */
     async hydrate(
         records: ObjectLiteral[],
@@ -236,10 +236,11 @@ export class KeyLoadSet<
             this.startRound();
 
             for (const item of this.items) {
-                const ids = this.referenceIds(records, item);
                 let rows : ObjectLiteral[];
 
                 try {
+                    const ids = this.referenceIds(records, item);
+
                     rows = ids.length > 0 ? await fetch(item, ids) : [];
                 } catch (error) {
                     this.strip(records);

@@ -450,7 +450,7 @@ describe('src/key-relation', () => {
             );
             const records : ObjectLiteral[] = [
                 { realm_id: 1, email: 'a' },
-                { realm_id: '1', email: 'a' },
+                { realm_id: 1, email: 'a' },
                 { realm_id: null, email: 'a' },
             ];
 

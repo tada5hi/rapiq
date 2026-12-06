@@ -8,6 +8,7 @@
 import type { ObjectLiteral } from '@rapiq/core';
 import {
     KeyLoadSet,
+    ReferenceIndex,
     assertKeyLoad,
     collectLoadKeys,
     collectScopeRecords,
@@ -660,6 +661,15 @@ describe('src/keys', () => {
             expect(records).toEqual([{ name: 'x', rootRows: 1 }]);
         });
 
+        it('strips the appended keys when a reference of a hydrate is refused', async () => {
+            const set = new KeyLoadSet({ items: [item('', 'realm', [])], appended: [{ scope: '', key: 'realm' }] });
+            const records : ObjectLiteral[] = [{ realm: { id: 1 }, name: 'x' }];
+
+            await expect(set.hydrate(records, async () => [])).rejects.toMatchObject({ feature: 'key-load:reference' });
+
+            expect(records).toEqual([{ name: 'x' }]);
+        });
+
         it('strips the appended keys when a mount fails, and restores them for a retry', async () => {
             const seen : unknown[] = [];
             let fail = true;
@@ -760,8 +770,8 @@ describe('src/keys', () => {
             });
             const records : ObjectLiteral[] = [
                 { id: 1, user: { realm_id: 1, email: 'a' } },
-                // equal by value, a driver handing the id back as a string.
-                { id: 2, user: { realm_id: '1', email: 'a' } },
+                // equal by value: one reference.
+                { id: 2, user: { realm_id: 1, email: 'a' } },
                 { id: 3, user: { realm_id: 2, email: 'a' } },
                 // a combination holding null references nothing.
                 { id: 4, user: { realm_id: null, email: 'b' } },
@@ -833,6 +843,68 @@ describe('src/keys', () => {
             expect(records).toEqual([{ user: { handle: 'x' } }]);
             // a repeated read finds the stripped columns, as one object again.
             expect(set.referenceIds(records, item)).toEqual([{ realm_id: 1, email: 'a' }]);
+        });
+    });
+
+    describe('ReferenceIndex', () => {
+        const read = (record: ObjectLiteral, key: string) => record[key];
+        // the values of `a`, next to a fixed `b` for a reference of two columns.
+        const collect = (values: unknown[], columns: 1 | 2) => {
+            const index = new ReferenceIndex(columns === 1 ? 'a' : ['a', 'b'], read);
+            const records = values.map((a) => ({ a, b: 'x' }));
+
+            return {
+                index,
+                records,
+                references: index.collect(records),
+            };
+        };
+
+        it.each([1, 2] as const)('never merges values of different types (%s columns)', (columns) => {
+            const values = [1, '1', 1n, true, 'true', new Date(0), new Date(0).toISOString(), new Uint8Array([171]), 'ab'];
+
+            expect(collect(values, columns).references).toHaveLength(values.length);
+        });
+
+        it.each([1, 2] as const)('reads equal dates, binaries and bigints as one reference each, the first one met (%s columns)', (columns) => {
+            const {
+                index,
+                records,
+                references,
+            } = collect([
+                new Date(0),
+                new Date(0),
+                new Uint8Array([171]),
+                new Uint8Array([171]),
+                7n,
+                7n,
+            ], columns);
+
+            expect(references).toHaveLength(3);
+            expect(index.of(records[1]!)).toBe(index.of(records[0]!));
+            expect(index.of(records[3]!)).toBe(index.of(records[2]!));
+            expect(index.of(records[5]!)).toBe(index.of(records[4]!));
+        });
+
+        it('keeps combinations apart whose strings hold a separator', () => {
+            const index = new ReferenceIndex(['a', 'b'], read);
+
+            expect(index.collect([
+                { a: 'x","y', b: 'z' },
+                { a: 'x', b: 'y","z' },
+                { a: 'x|y', b: 'z' },
+                { a: 'x', b: 'y|z' },
+            ])).toHaveLength(4);
+        });
+
+        it.each([1, 2] as const)('refuses a value that cannot be a reference (%s columns)', (columns) => {
+            const circular : ObjectLiteral = { id: 1 };
+
+            circular.self = circular;
+
+            for (const value of [{ id: 1 }, [1], circular, { n: 1n }]) {
+                expectFeature(() => collect([value], columns), 'key-load:reference');
+            }
         });
     });
 

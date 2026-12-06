@@ -219,12 +219,26 @@ export function assertKeyLoad(
 }
 
 /**
+ * The bytes of a binary value as hex.
+ */
+function toHex(value: Uint8Array) : string {
+    let output = '';
+
+    for (const byte of value) {
+        output += byte.toString(16).padStart(2, '0');
+    }
+
+    return output;
+}
+
+/**
  * A driver may hand the same id back as a number on one side and a
  * string on the other (a pg int4 primary key next to an int8
  * reference), so numeric keys are compared in their string form. A
  * binary key (a `binary(16)` uuid read as a Buffer) is a fresh object
- * per row and is compared by its hex form. Rows are grouped by, and
- * records matched on, this form of their reference.
+ * per row and is compared by its hex form. The rows of a key-value
+ * source are grouped by, and records matched on, this form of their
+ * reference.
  */
 export function normalizeReference(value: unknown) : unknown {
     if (typeof value === 'number' || typeof value === 'bigint') {
@@ -232,16 +246,48 @@ export function normalizeReference(value: unknown) : unknown {
     }
 
     if (value instanceof Uint8Array) {
-        let output = '';
-
-        for (const byte of value) {
-            output += byte.toString(16).padStart(2, '0');
-        }
-
-        return output;
+        return toHex(value);
     }
 
     return value;
+}
+
+/**
+ * The form the reference column `key` of a record is compared in by a
+ * {@link ReferenceIndex}, tagged by type: values of different types are
+ * different references (`1` and `'1'`, `1n` and `1`, a date and its ISO
+ * string, a binary and its hex string), equal dates, binaries and
+ * bigints one. A value of any other type (an object or an array: a
+ * relation, a JSON value) cannot be a reference and is refused
+ * (`featureUnsupported('key-load:reference')`).
+ */
+function encodeReference(key: string, value: unknown) : string {
+    switch (typeof value) {
+        case 'string':
+            return `s${value}`;
+        case 'number':
+            return `n${String(value)}`;
+        case 'bigint':
+            return `i${String(value)}`;
+        case 'boolean':
+            return `b${String(value)}`;
+        default:
+            break;
+    }
+
+    if (value instanceof Date) {
+        return `d${String(value.getTime())}`;
+    }
+
+    if (value instanceof Uint8Array) {
+        return `x${toHex(value)}`;
+    }
+
+    throw AdapterError.featureUnsupported(
+        'key-load:reference',
+        `The reference column "${key}" holds a value that cannot be a reference: ` +
+        'a string, a number, a bigint, a boolean, a date or a binary value.',
+    );
 }
 
 /**
@@ -276,9 +322,12 @@ export function collectLoadKeys(load: KeyLoad) : string[] {
 
 /**
  * The references of the records of one load (`KeyLoad.reference`): for
- * one column its values, for several one object per distinct
- * combination of their values (`{ lat, lon }`), compared by
- * {@link normalizeReference}. `collect()` remembers the reference it
+ * one column its distinct values, for several one object per distinct
+ * combination of their values (`{ lat, lon }`). Both compare a value by
+ * its type and value alike (`1` and `'1'` are two references, two equal
+ * dates one, the first met), and refuse a value that cannot be a
+ * reference, an object say (`featureUnsupported('key-load:reference')`).
+ * `collect()` remembers the reference it
  * answered for each record, and `of(record)` answers it, so a `Map`
  * keyed by the references a read received finds the value of a record
  * by identity, also when the references of another page were collected
@@ -314,11 +363,11 @@ export class ReferenceIndex {
      * through `of()` from now on.
      */
     collect(records: ObjectLiteral[]) : unknown[] {
-        const combinations = new Map<string, ObjectLiteral>();
+        const canonical = new Map<string, unknown>();
         const output = new Set<unknown>();
 
         for (const record of records) {
-            const reference = this.compute(record, combinations);
+            const reference = this.compute(record, canonical);
 
             this.recorded.set(record, reference);
 
@@ -349,36 +398,45 @@ export class ReferenceIndex {
     }
 
     /**
-     * The reference of `record`, the object of a combination of several
-     * columns taken from `combinations` (one per distinct combination).
+     * The reference of `record`: the first value met of those equal to
+     * its own (`canonical`, by their compared form), or of a combination
+     * of several columns the one object of it.
      *
      * @internal
      */
-    protected compute(record: ObjectLiteral, combinations: Map<string, ObjectLiteral>) : unknown {
+    protected compute(record: ObjectLiteral, canonical: Map<string, unknown>) : unknown {
         if (this.keys.length === 0) {
             return undefined;
         }
 
-        if (this.keys.length === 1) {
-            return this.read(record, this.keys[0]!);
-        }
-
         const values = this.keys.map((key) => this.read(record, key));
-        const incomplete = values.some((value) => value === null || typeof value === 'undefined');
+        let id : string;
 
-        if (incomplete) {
-            return undefined;
+        if (this.keys.length === 1) {
+            const [value] = values;
+
+            if (value === null || typeof value === 'undefined') {
+                return value;
+            }
+
+            id = encodeReference(this.keys[0]!, value);
+        } else {
+            const incomplete = values.some((value) => value === null || typeof value === 'undefined');
+
+            if (incomplete) {
+                return undefined;
+            }
+
+            id = JSON.stringify(values.map((value, index) => encodeReference(this.keys[index]!, value)));
         }
 
-        const id = JSON.stringify(values.map((value) => normalizeReference(value)));
-        let reference = combinations.get(id);
-
-        if (!reference) {
+        if (!canonical.has(id)) {
             // own properties, a column named `__proto__` included.
-            reference = Object.fromEntries(this.keys.map((key, index) => [key, values[index]]));
-            combinations.set(id, reference);
+            canonical.set(id, this.keys.length === 1 ?
+                values[0] :
+                Object.fromEntries(this.keys.map((key, index) => [key, values[index]])));
         }
 
-        return reference;
+        return canonical.get(id);
     }
 }
