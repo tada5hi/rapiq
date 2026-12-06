@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ConditionPlan, ICondition, IKeyResolver } from '@rapiq/core';
+import type {
+    ConditionPlan,
+    ElemMatchPlan,
+    ICondition,
+    IKeyResolver,
+} from '@rapiq/core';
 import {
     Condition,
     ErrorCode,
@@ -220,6 +225,26 @@ describe('src/keys/filter', () => {
                 operator: 'and',
                 negated: false,
                 children: [planCondition(eq('age', 1)), { kind: 'constant', verdict: false }],
+            });
+        });
+
+        it('reads an empty group inside an elemMatch of the answer as its verdict, keeping the elemMatch', () => {
+            const answer = (condition: ICondition) => createResolver(() => condition).resolver;
+
+            expect(plan(eq('k', 1), answer(elemMatch('tags', or())))).toEqual({
+                kind: 'elem-match',
+                field: 'tags',
+                condition: { kind: 'constant', verdict: false },
+            });
+            expect(plan(eq('k', 1), answer(elemMatch('tags', and(eq(ITSELF, 'x'), and()))))).toEqual({
+                kind: 'elem-match',
+                field: 'tags',
+                condition: {
+                    kind: 'compound',
+                    operator: 'and',
+                    negated: false,
+                    children: [(planCondition(elemMatch('tags', eq(ITSELF, 'x'))) as ElemMatchPlan).condition, { kind: 'constant', verdict: true }],
+                },
             });
         });
 

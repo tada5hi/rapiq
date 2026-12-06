@@ -165,30 +165,42 @@ function placeAt(condition: ICondition, path: string) : ICondition {
 }
 
 /**
- * Lower a placed answer with the case policy of its key: an empty
- * `and()` holds for every record, an empty `or()` for none, a `not()`
- * and a `nor()` their complements (a group never vanishes, unlike in a
- * client filter).
+ * The answer with every empty group replaced by a leaf of its verdict:
+ * an empty `and()` holds for every record, an empty `or()` for none, a
+ * `not()` and a `nor()` their complements (a group never vanishes,
+ * unlike in a client filter), inside an `elemMatch` too, which keeps
+ * its target. A membership of no value is the leaf planned as a
+ * constant.
  */
-function lowerAnswer(condition: ICondition, caseSensitive: boolean) : ConditionPlan {
+function settleEmptyGroups(condition: ICondition) : ICondition {
     if (isFilters(condition)) {
-        const children = condition.value.map((child) => lowerAnswer(child, caseSensitive));
-        const negated = condition.operator === 'not' || condition.operator === 'nor';
-        const operator = condition.operator === 'or' || condition.operator === 'nor' ? 'or' : 'and';
+        if (condition.value.length === 0) {
+            const negated = condition.operator === 'not' || condition.operator === 'nor';
+            const conjunction = condition.operator === 'and' || condition.operator === 'not';
 
-        if (children.length === 0) {
-            return { kind: 'constant', verdict: (operator === 'and') !== negated };
+            return new Filter(conjunction !== negated ? FilterFieldOperator.NOT_IN : FilterFieldOperator.IN, 'id', []);
         }
 
-        return {
-            kind: 'compound',
-            operator,
-            negated,
-            children,
-        };
+        return new Filters(
+            condition.operator,
+            condition.value.map((child) => settleEmptyGroups(child)),
+            { preserved: condition.preserved },
+        );
     }
 
-    return planCondition(condition, { caseSensitive }) ?? { kind: 'constant', verdict: true };
+    if (isFilter(condition) && condition.operator === FilterFieldOperator.ELEM_MATCH && isCondition(condition.value)) {
+        return new Filter(condition.operator, condition.field, settleEmptyGroups(condition.value), { preserved: condition.preserved });
+    }
+
+    return condition;
+}
+
+/**
+ * Lower a placed answer with the case policy of its key, every empty
+ * group read as its verdict (see `settleEmptyGroups`).
+ */
+function lowerAnswer(condition: ICondition, caseSensitive: boolean) : ConditionPlan {
+    return planCondition(settleEmptyGroups(condition), { caseSensitive }) ?? { kind: 'constant', verdict: true };
 }
 
 /**
