@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.7.0](https://github.com/tada5hi/rapiq/compare/adapter-prisma-v2.6.0...adapter-prisma-v2.7.0) (2026-12-06)
+
+
+### Features
+
+* **adapter-memory:** resolve keys through key resolvers in adapter-memory, adapter-prisma and adapter-drizzle ([#1058](https://github.com/tada5hi/rapiq/issues/1058)) ([34ef5ec](https://github.com/tada5hi/rapiq/commit/34ef5eca4980becbc3974213d3a90f5b507bd911))
+* add findMany and findManyAndCount runners to the typeorm, prisma and drizzle adapters ([#1070](https://github.com/tada5hi/rapiq/issues/1070)) ([7e5aff9](https://github.com/tada5hi/rapiq/commit/7e5aff9490e28ed6f3e01c89720d2f5843b56e9e))
+* **core:** admit wildcard keys in allow-lists ([#1051](https://github.com/tada5hi/rapiq/issues/1051)) ([e53ddf3](https://github.com/tada5hi/rapiq/commit/e53ddf3905e297185339e3a866c9a5abb2c5c1c4))
+* let a key load reference several columns and fetch on every adapter ([#1076](https://github.com/tada5hi/rapiq/issues/1076)) ([dddb246](https://github.com/tada5hi/rapiq/commit/dddb246a31a946a4bba29024fc094d9a8f5f6efd))
+* let key resolvers serve any source ([#1073](https://github.com/tada5hi/rapiq/issues/1073)) ([a682353](https://github.com/tada5hi/rapiq/commit/a68235322b5ff5a728e5096c24ed3084430fad33))
+
+
+### Bug Fixes
+
+* **adapter-drizzle:** extend a baseline relation with condition operands ([#1071](https://github.com/tada5hi/rapiq/issues/1071)) ([b1dd091](https://github.com/tada5hi/rapiq/commit/b1dd0916f571bc7e20397a9113262e4aa2f9d039))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.6.0 to ^2.7.0
+    * @rapiq/adapter-kit bumped from ^2.6.0 to ^0.1.0
+    * @rapiq/adapter-memory bumped from ^2.6.0 to ^2.7.0
+
 ## [2.6.0](https://github.com/tada5hi/rapiq/compare/adapter-prisma-v2.5.1...adapter-prisma-v2.6.0) (2026-12-04)
 
 
