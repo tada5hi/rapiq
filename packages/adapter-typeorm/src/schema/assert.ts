@@ -108,7 +108,9 @@ export function assertSchemaMatchesEntity<
 
     // the resolvers registered under the schema serve its records.
     const connection = dataSource || metadata.connection;
-    const tables = ((schema.name && options?.keyResolvers?.[schema.name]) || [])
+    const tables = (schema.name && options?.keyResolvers && Object.hasOwn(options.keyResolvers, schema.name) ?
+        options.keyResolvers[schema.name]! :
+        [])
         .filter(isTypeormKeyTableResolver);
     // a prefix resolver serves its prefix as a whole (`<prefix>.<key>`
     // keys); every other one serves undotted root names only.

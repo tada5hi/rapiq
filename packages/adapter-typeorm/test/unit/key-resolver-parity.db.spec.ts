@@ -160,7 +160,7 @@ describe('key resolver parity (typeorm vs memory)', () => {
                         foreignKey: 'user_id',
                         prefix: 'attributes',
                     }),
-                ], 
+                ],
             }),
         });
 

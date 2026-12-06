@@ -98,16 +98,21 @@ export class TypeormKeyTableResolver<
 
     /**
      * `reference`, else the single primary column of the entity at the
-     * context's path. Without metadata of that entity, `reference` is
-     * required (`featureUnsupported('key-value:reference')`).
+     * context's path, once the rows are known to hang off that entity
+     * (`assertRecords()`). Without metadata of that entity, `reference`
+     * is required (`featureUnsupported('key-value:reference')`).
      */
     protected referenceOf(context: TypeormKeyContext) : string {
+        const root = rootOf(context.queryBuilder);
+        const entity = root ? findRelationPathMetadata(root, context.path) : undefined;
+
+        if (entity) {
+            this.assertRecords(entity, context);
+        }
+
         if (this.reference) {
             return this.reference;
         }
-
-        const root = rootOf(context.queryBuilder);
-        const entity = root ? findRelationPathMetadata(root, context.path) : undefined;
 
         if (!entity) {
             throw AdapterError.featureUnsupported(
@@ -125,6 +130,48 @@ export class TypeormKeyTableResolver<
         assertReference(reference);
 
         return reference;
+    }
+
+    /**
+     * Refuse serving the entities `entity` when the rows hang off another
+     * entity: a target whose many-to-one relation joins on `foreignKey`
+     * names the entity of its rows, which `entity` must be or inherit
+     * from (single-table inheritance). A resolver registered under the
+     * schema of another entity is a server configuration fault
+     * (`featureUnsupported('key-value:schema')`).
+     *
+     * @internal
+     */
+    protected assertRecords(entity: EntityMetadata, context: TypeormKeyContext) : void {
+        const { connection } = context.queryBuilder;
+
+        if (!connection.hasMetadata(this.target)) {
+            return;
+        }
+
+        const target = connection.getMetadata(this.target);
+        const relation = target.manyToOneRelations.find((item) => item.joinColumns.some((column) => !!column.referencedColumn && (
+            column.propertyName === this.foreignKey ||
+            column.databaseName === this.foreignKey
+        )));
+
+        if (!relation) {
+            return;
+        }
+
+        const parent = relation.inverseEntityMetadata;
+
+        for (let current : EntityMetadata | undefined = entity; current; current = current.parentEntityMetadata) {
+            if (current === parent) {
+                return;
+            }
+        }
+
+        throw AdapterError.featureUnsupported(
+            'key-value:schema',
+            `The key table resolver of ${target.name} serves ${entity.name} records, but its rows hang off ` +
+            `${parent.name}: register it under the schema of ${parent.name}.`,
+        );
     }
 
     protected metadata(context: TypeormKeyContext) : EntityMetadata {

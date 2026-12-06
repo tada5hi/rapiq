@@ -79,9 +79,9 @@ export type TypeormAdapterOptions = {
     /**
      * The name of the schema of the builder's root entity and the
      * registry the schemas of its relations resolve through, for a query
-     * built by hand: a parsed query carries the schema it was parsed
-     * against (`readQuerySchema()`). Without either, no key resolver
-     * serves a key and a key one of them would claim is refused
+     * built by hand: a parsed query carries the name of the schema it was parsed
+     * against (`querySchemaLookup()`). A read with key resolvers but
+     * neither is refused as a whole
      * (`featureUnsupported('key-resolver:schema')`).
      */
     schema?: string,

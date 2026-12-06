@@ -5,13 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type {
-    KeyLoadAppendedKey,
-    KeyLoadPlan,
-    KeyLoadSelectedKey,
-    PathKey,
-} from '@rapiq/adapter-kit';
+import type { KeyLoadAppendedKey, KeyLoadPlan, KeyLoadSelectedKey } from '@rapiq/adapter-kit';
 import { collectLoadKeys } from '@rapiq/adapter-kit';
+import type { PathKey } from '@rapiq/core';
 import { FieldOperator } from '@rapiq/core';
 import { FieldsBaseAdapter } from '@rapiq/adapter-sql';
 import type { SelectQueryBuilder } from 'typeorm';
