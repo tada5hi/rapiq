@@ -37,6 +37,7 @@ import type {
 import { Adapter, buildRelationAlias, sqlite } from '../../src';
 import type { CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import {
+    REVISION,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
@@ -48,7 +49,6 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
-    REVISION,
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
@@ -87,9 +87,9 @@ class RemoteKeys implements SqlKeyResolver {
     }
 
     mount(entities: ObjectLiteral[], {
-        load, 
-        rows, 
-        parentOf, 
+        load,
+        rows,
+        parentOf,
     }: SqlKeyLoaded<NamedLoad>) : void {
         const values = new Map(rows.map((row) => [String(row.user_id), row]));
 
@@ -226,9 +226,9 @@ async function execute(
     keyResolvers: SqlKeyResolver[],
 ) : Promise<ObjectLiteral[]> {
     const adapter = new Adapter({
-        ...sqlite, 
-        rootAlias: root, 
-        keyResolvers, 
+        ...sqlite,
+        rootAlias: root,
+        keyResolvers,
     });
     const fragments = adapter.execute(query);
     const aliasOf = (path: string) => (path ? buildRelationAlias(path) : root);
@@ -412,9 +412,9 @@ describe('custom key resolvers (sql)', () => {
 
     it('selects the columns a load requires, the parent key of a fetch included', () => {
         const adapter = new Adapter({
-            ...sqlite, 
-            rootAlias: 'users', 
-            keyResolvers: createKeyResolvers([''], createWeatherService()), 
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: createKeyResolvers([''], createWeatherService()),
         });
 
         expect(adapter.execute(defineQuery({ fields: ['realm_id', 'temperature', 'display'] })).columns)
@@ -423,9 +423,9 @@ describe('custom key resolvers (sql)', () => {
 
     it('hands a load without a read no statement and no rows', async () => {
         const adapter = new Adapter({
-            ...sqlite, 
-            rootAlias: 'users', 
-            keyResolvers: createKeyResolvers([''], createWeatherService()), 
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: createKeyResolvers([''], createWeatherService()),
         });
         const [load] = adapter.execute(defineQuery({ fields: ['id', 'contact'] })).loads!;
         const records : ObjectLiteral[] = [{ id: 1, email: 'a@x' }];
@@ -491,10 +491,14 @@ describe('custom key resolvers (sql)', () => {
         const { loads } = adapter.execute(defineQuery({ fields: ['email', 'temperature', 'weather.humidity'] }));
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];
         const merges : unknown[] = [];
+        const mergeAll = () => {
+            for (const load of loads!) {
+                merges.push(load.merge(records, load.fetch!(load.parentIds(records))));
+            }
+        };
 
         // the second merge is refused while the first one's rows are pending.
-        expect(() => loads!.map((load) => merges.push(load.merge(records, load.fetch!(load.parentIds(records))))))
-            .toThrow(expect.objectContaining({ feature: 'key-load:overlap' }));
+        expect(mergeAll).toThrow(expect.objectContaining({ feature: 'key-load:overlap' }));
 
         await Promise.all(merges);
 
@@ -556,9 +560,9 @@ describe('custom key resolvers (sql)', () => {
             },
         };
         const adapter = new Adapter({
-            ...sqlite, 
-            rootAlias: 'users', 
-            keyResolvers: createKeyResolvers([''], failing), 
+            ...sqlite,
+            rootAlias: 'users',
+            keyResolvers: createKeyResolvers([''], failing),
         });
         const [load] = adapter.execute(defineQuery({ fields: ['email', 'temperature'] })).loads!;
         const records : ObjectLiteral[] = [{ email: '1@example.com', id: 1 }];

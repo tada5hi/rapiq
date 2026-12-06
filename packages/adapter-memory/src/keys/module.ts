@@ -291,7 +291,11 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
             load.fetch([...ids]) :
             [];
 
-        return { entities, parentOf, rows };
+        return {
+            entities,
+            parentOf,
+            rows,
+        };
     };
 
     return {
@@ -299,13 +303,21 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
             const output = records.map((record) => cloneAlong(record, root)) as ObjectLiteral[];
 
             for (const item of items) {
-                const { entities, parentOf, rows } = prepare(output, item);
+                const {
+                    entities,
+                    parentOf,
+                    rows,
+                } = prepare(output, item);
 
                 if (isPromiseLike(rows)) {
                     refuseAsync(rows);
                 }
 
-                const pending = item.resolver.mount(entities, { load: item.load, rows, parentOf });
+                const pending = item.resolver.mount(entities, {
+                    load: item.load,
+                    rows,
+                    parentOf,
+                });
 
                 if (isPromiseLike(pending)) {
                     refuseAsync(pending);
@@ -318,7 +330,11 @@ export function createKeyMounter<T>(items: MemoryKeyLoadItem[]) : KeyMounter<T> 
             const output = records.map((record) => cloneAlong(record, root)) as ObjectLiteral[];
 
             for (const item of items) {
-                const { entities, parentOf, rows } = prepare(output, item);
+                const {
+                    entities,
+                    parentOf,
+                    rows,
+                } = prepare(output, item);
 
                 await item.resolver.mount(entities, {
                     load: item.load,

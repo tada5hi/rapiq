@@ -26,6 +26,7 @@ import { createKeyValueEngine, keyValueDatamodel } from '../data/key-value';
 import { keyResolverParityData } from '../../../adapter-memory/test/data/key-resolver-parity';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import {
+    REVISION,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
@@ -35,7 +36,6 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
-    REVISION,
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
@@ -66,9 +66,9 @@ class RemoteKeys implements DrizzleKeyResolver {
     planLoads(request: KeyLoadRequest, context: DrizzleKeyContext) : NamedLoad[] {
         return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'users')
             .map((read) => ({
-                scope: read.scope, 
-                names: read.names, 
-                requires: ['id'], 
+                scope: read.scope,
+                names: read.names,
+                requires: ['id'],
             }));
     }
 
@@ -110,9 +110,9 @@ class ComputedKeys implements DrizzleKeyResolver {
     planLoads(request: KeyLoadRequest, context: DrizzleKeyContext) : NamedLoad[] {
         return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'users')
             .map((read) => ({
-                scope: read.scope, 
-                names: read.names, 
-                requires: requireContactColumns(read.names), 
+                scope: read.scope,
+                names: read.names,
+                requires: requireContactColumns(read.names),
             }));
     }
 
@@ -202,9 +202,9 @@ describe('custom key resolvers (drizzle)', () => {
         await hydrate(records);
 
         expect(records[0]).toEqual({
-            id: 1, 
-            email: '1@example.com', 
-            contact: 'mailto:1@example.com', 
+            id: 1,
+            email: '1@example.com',
+            contact: 'mailto:1@example.com',
         });
     });
 

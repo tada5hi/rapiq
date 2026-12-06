@@ -253,8 +253,9 @@ export abstract class FieldsBaseAdapter<
         // column is never joined, a root without one reads every column.
         for (const scope of included) {
             const prefix = `${this.escapeField(this.relations.buildAlias(scope))}.`;
+            const unselected = columns.every((column) => !column.startsWith(prefix));
 
-            if (!columns.some((column) => column.startsWith(prefix))) {
+            if (unselected) {
                 for (const key of this.primaryKeyOf(scope)) {
                     append(scope, key, this.buildField(`${scope}.${key}`, { projected: true }));
                 }

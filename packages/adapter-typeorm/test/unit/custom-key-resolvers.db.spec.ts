@@ -34,6 +34,7 @@ import {
 import { createDataSource, createDataSourceOptions } from '../data/factory';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import {
+    REVISION,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
@@ -44,7 +45,6 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
-    REVISION,
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
@@ -108,9 +108,9 @@ class RemoteKeys implements TypeormKeyResolver {
     }
 
     mount(entities: ObjectLiteral[], {
-        load, 
-        rows, 
-        parentOf, 
+        load,
+        rows,
+        parentOf,
     }: TypeormKeyLoaded<NamedLoad>) : void {
         const values = new Map(rows.map((row) => [String(row.user_id), row]));
 
@@ -298,28 +298,28 @@ describe('custom key resolvers (typeorm)', () => {
             {
                 id: 1,
                 user: {
-                    id: 1, 
-                    temperature: 27, 
-                    contact: 'mailto:1@example.com', 
-                }, 
+                    id: 1,
+                    temperature: 27,
+                    contact: 'mailto:1@example.com',
+                },
             },
             {
                 id: 2,
                 user: {
-                    id: 1, 
-                    temperature: 27, 
-                    contact: 'mailto:1@example.com', 
-                }, 
+                    id: 1,
+                    temperature: 27,
+                    contact: 'mailto:1@example.com',
+                },
             },
         ]);
 
         const closed = await execute('items', defineQuery({ relations: ['user'] }), createKeyResolvers(service), { hydrationMode: 'key' });
 
         expect(closed[0]).toEqual({
-            id: 1, 
-            title: 'book', 
-            user_id: 1, 
-            user: { id: 1 }, 
+            id: 1,
+            title: 'book',
+            user_id: 1,
+            user: { id: 1 },
         });
         expect(service.calls).toHaveLength(1);
     });

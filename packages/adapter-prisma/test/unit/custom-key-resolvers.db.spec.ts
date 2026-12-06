@@ -28,6 +28,7 @@ import { keyValueDatamodel } from '../data/datamodel';
 import type { User } from '../data/type';
 import type { CustomKeyResolverCase, CustomKeyServing, WeatherService } from '../../../adapter-memory/test/data/custom-key-resolvers';
 import {
+    REVISION,
     buildCustomKeyResolverQuery,
     computeContactValues,
     contactKeys,
@@ -38,7 +39,6 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
-    REVISION,
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
@@ -69,9 +69,9 @@ class RemoteKeys implements PrismaKeyResolver {
     planLoads(request: KeyLoadRequest, context: PrismaKeyContext) : NamedLoad[] {
         return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'User')
             .map((read) => ({
-                scope: read.scope, 
-                names: read.names, 
-                requires: ['id'], 
+                scope: read.scope,
+                names: read.names,
+                requires: ['id'],
             }));
     }
 
@@ -113,9 +113,9 @@ class ComputedKeys implements PrismaKeyResolver {
     planLoads(request: KeyLoadRequest, context: PrismaKeyContext) : NamedLoad[] {
         return selectCustomKeyReads(request, this.serving, (scope) => context.ownerOf(scope) === 'User')
             .map((read) => ({
-                scope: read.scope, 
-                names: read.names, 
-                requires: requireContactColumns(read.names), 
+                scope: read.scope,
+                names: read.names,
+                requires: requireContactColumns(read.names),
             }));
     }
 
@@ -176,9 +176,9 @@ describe('custom key resolvers (prisma)', () => {
             address: null,
             created_at: null,
             realm: user.realm_id === null ? null : {
-                id: user.realm_id, 
-                name: `realm-${user.realm_id}`, 
-                description: null, 
+                id: user.realm_id,
+                name: `realm-${user.realm_id}`,
+                description: null,
             },
             items: [],
         }));

@@ -23,6 +23,7 @@ import type {
 import { applyQuery, applyQueryAsync } from '../../src';
 import type { CustomKeyServing, WeatherService } from '../data/custom-key-resolvers';
 import {
+    REVISION,
     buildCustomKeyResolverQuery,
     buildCustomKeyResolverRecords,
     computeContactValues,
@@ -34,7 +35,6 @@ import {
     expectCustomKeyRefusal,
     planContactLeaf,
     projectCustomKeyRecords,
-    REVISION,
     readCustomKeyName,
     requireContactColumns,
     revisionKeys,
@@ -74,9 +74,9 @@ class RemoteKeys implements MemoryKeyResolver {
     }
 
     mount(entities: ObjectLiteral[], {
-        load, 
-        rows, 
-        parentOf, 
+        load,
+        rows,
+        parentOf,
     }: MemoryKeyLoaded<NamedLoad>) : void {
         const values = new Map(rows.map((row) => [String(row.user_id), row]));
 
