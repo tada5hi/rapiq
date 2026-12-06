@@ -61,9 +61,10 @@ export class CompiledQuery<T = Record<string, any>> {
     /**
      * Apply the whole query to a collection: filter, sort, paginate,
      * mount the keys of the key resolvers, project. The input array and
-     * its records are never mutated. A key resolver reading or mounting
-     * asynchronously (a remote source) is refused
-     * (`featureUnsupported('key-resolver:async-mount')`): use
+     * its records are never mutated. A key resolver fetching or
+     * mounting asynchronously (a remote source) is refused
+     * (`featureUnsupported('key-resolver:async-mount')`) once its fetch
+     * or mount answered with a Promise, so the call has started: use
      * {@link applyAsync}.
      */
     apply(data: T[]) : ApplyOutput<T> {
@@ -75,8 +76,8 @@ export class CompiledQuery<T = Record<string, any>> {
 
     /**
      * Apply the whole query like {@link apply}, awaiting the key
-     * resolvers: the reads of a page start at once, the mounts run in
-     * order. The filters stay synchronous.
+     * resolvers: one load after the other, each fetch and mount awaited
+     * before the next load fetches. The filters stay synchronous.
      */
     async applyAsync(data: T[]) : Promise<ApplyOutput<T>> {
         const { records, total } = this.select(data);

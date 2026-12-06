@@ -43,17 +43,24 @@ export type MemoryKeyFragment = Predicate;
 /**
  * One batched load of a key resolver of `@rapiq/adapter-memory`: the
  * generic load shape (`scope`, `parentKey`) and the rows it reads for
- * the parent ids of its scope. A load without `read` reads no rows and
- * mounts with none (a key computed from the record); the records keep
- * every property, so `requires` selects nothing here.
+ * the parent ids of its scope. A load without `fetch` reads no rows and
+ * mounts with none (a key computed from the record).
  */
 export type MemoryKeyLoad = KeyLoad & {
     /**
-     * Read the rows of the parent ids. A Promise (a remote source) is
-     * awaited by `applyAsync()` / `applyQueryAsync()`; the synchronous
-     * `apply()` refuses it (`featureUnsupported('key-resolver:async-mount')`).
+     * Read the rows of the parent ids; never called without parent ids.
+     * A Promise (a remote source) is awaited by `applyAsync()` /
+     * `applyQueryAsync()`; the synchronous `apply()` refuses it
+     * (`featureUnsupported('key-resolver:async-mount')`) once the fetch
+     * answered with it, so the fetch has started.
      */
-    read?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
+    fetch?(parentIds: unknown[]): MaybeAsync<ObjectLiteral[]>,
+    /**
+     * Has no effect here: the mount reads the records themselves, which
+     * keep every property. Accepted so a resolver shares its load shape
+     * with the other adapters.
+     */
+    requires?: string[],
 };
 
 /**
@@ -84,13 +91,13 @@ export type MemoryKeyRegistry = KeyResolverRegistry<MemoryKeyContext, MemoryKeyR
  */
 export type KeyMounter<T> = {
     /**
-     * Mount synchronously; a read or a mount answering with a Promise is
-     * refused with `featureUnsupported('key-resolver:async-mount')`.
+     * Mount synchronously; a fetch or a mount answering with a Promise
+     * is refused with `featureUnsupported('key-resolver:async-mount')`.
      */
     mount(records: T[]): T[],
     /**
-     * Mount, awaiting the reads (all of a page at once) and the mounts
-     * (in plan order).
+     * Mount, awaiting each fetch and each mount, one load after the
+     * other in plan order.
      */
     mountAsync(records: T[]): Promise<T[]>,
 };

@@ -66,7 +66,7 @@ class RemoteKeys implements MemoryKeyResolver {
                 scope: read.scope,
                 parentKey: 'id',
                 names: read.names,
-                read: (ids) => this.service.read(ids),
+                fetch: (ids) => this.service.read(ids),
             }));
     }
 
@@ -168,52 +168,69 @@ describe('custom key resolvers (memory)', () => {
             .toThrow(expect.objectContaining({ feature: 'key-resolver:async-mount', issues: [] }));
     });
 
-    it('reads the loads of a page at once', async () => {
-        const started : string[] = [];
-        const releases : (() => void)[] = [];
-        const service = createWeatherService();
-        const gated : WeatherService = {
-            ...service,
-            read: (ids) => {
-                started.push(ids.join(','));
+    it('reads each load of a page once the earlier loads mounted', async () => {
+        const events : string[] = [];
+        // the first resolver mounts the property the second correlates on.
+        const external : MemoryKeyResolver = {
+            has: (key) => key.name === 'externalId',
+            planLoads: (request) => (request.keys.length > 0 ? [{ scope: '' }] : []),
+            mount: (entities) => {
+                events.push('mount:external');
 
-                return new Promise((resolve) => {
-                    releases.push(() => resolve(service.read(ids)));
-                });
+                for (const entity of entities) {
+                    entity.externalId = `x${entity.id}`;
+                }
             },
         };
-        const keyResolvers = createKeyResolvers([''], gated);
-        const output = applyQueryAsync(
-            defineQuery({ fields: ['id', 'temperature', 'weather.humidity'] }),
-            buildCustomKeyResolverRecords('users').slice(0, 2),
-            { keyResolvers },
-        );
+        const remote = (async: boolean) : MemoryKeyResolver => ({
+            has: (key) => key.name === 'remote',
+            planLoads: (request) => (request.keys.length > 0 ? [{
+                scope: '',
+                parentKey: 'externalId',
+                fetch: (ids) => {
+                    events.push(`fetch:${ids.join(',')}`);
 
-        await Promise.resolve();
+                    const rows = ids.map((id) => ({ id, value: `${String(id)}!` }));
 
-        // both remote reads run before either answered.
-        expect(started).toEqual(['1,2', '1,2']);
+                    return async ? Promise.resolve(rows) : rows;
+                },
+            }] : []),
+            mount: (entities, { rows, parentOf }) => {
+                events.push('mount:remote');
 
-        releases.forEach((release) => release());
-
-        expect((await output).data).toEqual([
+                for (const entity of entities) {
+                    entity.remote = rows.find((row) => row.id === parentOf(entity))?.value ?? null;
+                }
+            },
+        });
+        const query = defineQuery({ fields: ['id', 'externalId', 'remote'] });
+        const records = [{ id: 1 }, { id: 2 }];
+        const expected = [
             {
-                id: 1, 
-                temperature: 27, 
-                weather: { humidity: 13 }, 
+                id: 1,
+                externalId: 'x1',
+                remote: 'x1!',
             },
             {
-                id: 2, 
-                temperature: 14, 
-                weather: { humidity: 26 }, 
+                id: 2,
+                externalId: 'x2',
+                remote: 'x2!',
             },
-        ]);
+        ];
+
+        expect(applyQuery(query, records, { keyResolvers: [external, remote(false)] }).data).toEqual(expected);
+        expect(events).toEqual(['mount:external', 'fetch:x1,x2', 'mount:remote']);
+
+        events.length = 0;
+
+        expect((await applyQueryAsync(query, records, { keyResolvers: [external, remote(true)] })).data).toEqual(expected);
+        expect(events).toEqual(['mount:external', 'fetch:x1,x2', 'mount:remote']);
     });
 
     it('refuses a load reading rows without a parent key', () => {
         const resolver : MemoryKeyResolver = {
             has: (key) => key.name === 'temperature',
-            planLoads: () => [{ scope: '', read: () => [] }],
+            planLoads: () => [{ scope: '', fetch: () => [] }],
             mount: () => undefined,
         };
 

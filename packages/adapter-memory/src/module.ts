@@ -144,7 +144,7 @@ export function applyQuery<T = Record<string, any>>(
 
 /**
  * Apply `query` like {@link applyQuery}, awaiting the key resolvers that
- * read or mount asynchronously (a remote source): see
+ * fetch or mount asynchronously (a remote source): see
  * `CompiledQuery.applyAsync`.
  */
 export async function applyQueryAsync<T = Record<string, any>>(

@@ -177,7 +177,7 @@ export class KeyRowsResolver<
             scope: selection.scope,
             parentKey: this.parentKey,
             selection,
-            read: (parentIds) => {
+            fetch: (parentIds) => {
                 const ids = new Set(parentIds.map((id) => normalizeParentKey(id)));
                 const names = selection.names ? new Set(selection.names) : undefined;
 
