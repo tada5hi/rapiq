@@ -5,6 +5,6 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-export { assertKeyUsage, resolveKey } from './module';
+export { assertKeyUsage, defineKeyResolvers, resolveKey } from './module';
 export { createSchemaLookup, readQuerySchema } from './schema';
 export * from './types';
