@@ -79,7 +79,7 @@ const adapter = new TypeormAdapter({
 const [entities, total] = await adapter.findManyAndCount(query);
 ```
 
-The `queryBuilder` is bound at construction. `findMany(query)` and `findManyAndCount(query)` (plus the number of matches before pagination) are the whole read: they apply the query to the builder, fetch, load the keys of the key resolvers and hide the values the field conditions deny. The applied limit and offset for a response `meta` block are `query.pagination`.
+The `queryBuilder` is bound at construction. `findMany(query)` and `findManyAndCount(query)` (plus the number of matches before pagination) are the whole read: they apply the query to the builder, fetch, load the keys of the key resolvers and hide the values the field conditions deny, returning what the fieldset selects (a column selected only because a condition reads it is removed). The applied limit and offset for a response `meta` block are `query.pagination`.
 
 For a fetch of your own (raw rows, a stream, more conditions on the builder), `adapter.execute(query)` applies the query without fetching and returns the pagination plus `hydrate`. The remaining steps are then yours:
 

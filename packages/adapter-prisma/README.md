@@ -74,7 +74,7 @@ npm install @rapiq/core @rapiq/adapter-memory @rapiq/adapter-prisma
 
 ## Running the query
 
-A model-bound adapter runs what it serializes: `findMany` pipes the arguments into the delegate, mounts the keys of the key resolvers and hides the values the field conditions deny (`applyFieldConditions` of `@rapiq/adapter-memory`); `findManyAndCount` adds the pre-pagination total, and `count` reports that total alone. All accept the same `base` option. `execute()` stays the pure serializer: after a `findMany(args)` of your own, `hydrate` and the field condition pass are yours.
+A model-bound adapter runs what it serializes: `findMany` pipes the arguments into the delegate, mounts the keys of the key resolvers and hides the values the field conditions deny (`applyFieldConditions` of `@rapiq/adapter-memory`), then removes the columns selected only because a condition reads them; `findManyAndCount` adds the pre-pagination total, and `count` reports that total alone. All accept the same `base` option. `execute()` stays the pure serializer: after a `findMany(args)` of your own, `hydrate` and the field condition pass are yours.
 
 ```typescript
 const [rows, total] = await adapter.findManyAndCount(query, {

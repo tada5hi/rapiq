@@ -141,7 +141,7 @@ const rows = await queryBuilder.getMany();
 res.json(applyFieldConditions(query.fields, rows));
 ```
 
-The serializer adapters are in the same position. `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` keep the column selected and force-project the columns the condition reads as select-only entries (in drizzle, an operand that addresses a relation hydrates through `with` instead), so the fetched rows carry everything `applyFieldConditions` needs; nothing applies the condition in the database. Their `findMany()` / `findManyAndCount()` runners (bound to `model: prisma.user` or `query: db.query.users`) apply the pass; after `execute()` and a call of your own, apply it as above.
+The serializer adapters are in the same position. `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` keep the column selected and force-project the columns the condition reads as select-only entries (in drizzle, an operand that addresses a relation hydrates through `with` instead), so the fetched rows carry everything `applyFieldConditions` needs; nothing applies the condition in the database. Their `findMany()` / `findManyAndCount()` runners (bound to `model: prisma.user` or `model: db.query.users`) apply the pass; after `execute()` and a call of your own, apply it as above.
 
 `execute()` followed by your own fetch is fail-open by construction. If the column must never reach the process at all, reject the field (`return false`) instead of answering with a condition.
 :::

@@ -104,7 +104,7 @@ import { DrizzleAdapter, defineMetadata } from '@rapiq/adapter-drizzle';
 const adapter = new DrizzleAdapter({
     provider: 'pg',
     metadata: defineMetadata(datamodel, 'users'),
-    query: db.query.users,  // binds the runners
+    model: db.query.users,  // binds the runners
 });
 
 const [users, total] = await adapter.findManyAndCount(query, {
@@ -112,7 +112,7 @@ const [users, total] = await adapter.findManyAndCount(query, {
 });
 ```
 
-Without the `query` binding the adapter only serializes: `adapter.execute(query)` returns the `config` for a `db.query.users.findMany(config)` of your own, the applied pagination and `hydrate`.
+Without the `model` binding the adapter only serializes: `adapter.execute(query)` returns the `config` for a `db.query.users.findMany(config)` of your own, the applied pagination and `hydrate`.
 
 One `DrizzleAdapter` instance is stateless and safely shared across requests. The [package page](/packages/adapter-drizzle) covers the dialect presets, the table metadata and how negation is rendered exactly despite SQL's three-valued `NOT`.
 

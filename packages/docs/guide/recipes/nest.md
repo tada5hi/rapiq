@@ -214,7 +214,7 @@ export class UsersController {
 
     constructor(@Inject(DATABASE) db: Database) {
         // stateless: one instance, bound to the injected database's table
-        this.adapter = new DrizzleAdapter({ ...userAdapterOptions, query: db.query.users });
+        this.adapter = new DrizzleAdapter({ ...userAdapterOptions, model: db.query.users });
     }
 
     @Get()

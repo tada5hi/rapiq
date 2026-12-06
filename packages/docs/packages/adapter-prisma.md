@@ -55,7 +55,7 @@ const [page, total] = await adapter.findManyAndCount(query);
 const count = await adapter.count(query);
 ```
 
-`findMany` passes the arguments to the model's `findMany`, mounts the keys of the [key resolvers](#key-resolvers) onto the rows, then hides the values a [field condition](/guide/schemas#condition-verdicts) denies and the keys the name suffix condition of a [whole-prefix read](/guide/fields#wildcards) denies, through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory). The columns a condition reads stay on the rows, as after a manual pass.
+`findMany` passes the arguments to the model's `findMany`, mounts the keys of the [key resolvers](#key-resolvers) onto the rows, then hides the values a [field condition](/guide/schemas#condition-verdicts) denies and the keys the name suffix condition of a [whole-prefix read](/guide/fields#wildcards) denies, through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory). The runners return what the fieldset selects: a column or relation selected only because a condition reads it is removed after the pass. After `execute()` and your own fetch, those operands stay on the rows.
 
 `count` sees the query's filters (and any baseline `where`) but never the page window: the pre-pagination total a response meta block reports. `findManyAndCount` serializes once and runs both calls; they are two statements, so bind the adapter to the model of an interactive transaction (`tx.user`) when the page and the total must come from one snapshot. On an adapter constructed with explicit `{ provider, metadata }` the runners reject with a typed error, since there is nothing to run against; `execute()` stays the pure serializer either way.
 

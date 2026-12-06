@@ -18,15 +18,15 @@ import { DrizzleAdapter, defineMetadata } from '@rapiq/adapter-drizzle';
 const adapter = new DrizzleAdapter({
     provider: 'pg',
     metadata: defineMetadata(datamodel, 'users'),
-    query: db.query.users,
+    model: db.query.users,
 });
 
 const [users, total] = await adapter.findManyAndCount(query);
 ```
 
-`provider` names the dialect the config will execute against (see [Case sensitivity](#case-sensitivity)); `metadata` supplies the table facts the serializer needs (see [Table metadata](#table-metadata)); `query`, the relational query of the table, binds the runners (see [Running the query](#running-the-query)).
+`provider` names the dialect the config will execute against (see [Case sensitivity](#case-sensitivity)); `metadata` supplies the table facts the serializer needs (see [Table metadata](#table-metadata)); `model`, the relational query of the table (the counterpart of the prisma adapter's model delegate), binds the runners (see [Running the query](#running-the-query)).
 
-For a call of your own, `execute(query)` returns the config, the applied pagination and `hydrate`, and needs no `query` binding:
+For a call of your own, `execute(query)` returns the config, the applied pagination and `hydrate`, and needs no `model` binding:
 
 ```typescript
 const { config, pagination, hydrate } = adapter.execute(query);
@@ -48,7 +48,7 @@ const rows = await adapter.findMany(query);
 const [page, total] = await adapter.findManyAndCount(query);
 ```
 
-`findMany` passes the config to `findMany` of the bound table query, mounts the keys of the [key resolvers](#key-resolvers) onto the records, then hides the values a [field condition](/guide/schemas#condition-verdicts) denies and the keys the name suffix condition of a [whole-prefix read](/guide/fields#wildcards) denies, through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory). The columns a condition reads stay on the records, as after a manual pass.
+`findMany` passes the config to `findMany` of the bound table query, mounts the keys of the [key resolvers](#key-resolvers) onto the records, then hides the values a [field condition](/guide/schemas#condition-verdicts) denies and the keys the name suffix condition of a [whole-prefix read](/guide/fields#wildcards) denies, through `applyFieldConditions` of [@rapiq/adapter-memory](/packages/adapter-memory). The runners return what the fieldset selects: a column or relation selected only because a condition reads it is removed after the pass. After `execute()` and your own fetch, those operands stay on the records.
 
 The relational queries have no count, so `findManyAndCount` counts with a second `findMany` of the same `where` (the baseline's included) that selects no column and a single `count(*)` extra, built with the `sql` tag drizzle passes to an extra; one row comes back however many records match, and the package still imports nothing from drizzle. The total ignores the page window and, for an [unsatisfiable filter](#parameter-mapping), is 0 without a query. The two calls are separate statements: bind the adapter to a transaction's `tx.query.users` when the page and the total must come from one snapshot.
 
@@ -248,7 +248,7 @@ const adapter = new DrizzleAdapter({
     ],
 });
 
-// with `query: db.query.users` bound: loads and mounts the served keys
+// with `model: db.query.users` bound: loads and mounts the served keys
 const users = await adapter.findMany(query);
 ```
 

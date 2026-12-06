@@ -13,7 +13,7 @@ src/
 └── routes/users.ts  # the only file this chapter touches
 ```
 
-Both adapters are **serializers**: `execute(query)` returns a plain value (a `findMany` argument object for Prisma, a relational query config for Drizzle) instead of mutating a builder. Bound to the model or table they read (`model: prisma.user`, `query: db.query.users`), they also run it: `findManyAndCount(query)` is the same whole read as on TypeORM. That flips two habits from the TypeORM route:
+Both adapters are **serializers**: `execute(query)` returns a plain value (a `findMany` argument object for Prisma, a relational query config for Drizzle) instead of mutating a builder. Bound to the model or table they read (`model: prisma.user`, `model: db.query.users`), they also run it: `findManyAndCount(query)` is the same whole read as on TypeORM. That flips two habits from the TypeORM route:
 
 - the adapter is **stateless**: construct one instance per model/table and share it across requests, instead of one per request;
 - a serializer does not inspect your database or entities, so the model facts arrive as options: `metadata` and `provider` are **required**.
@@ -101,7 +101,7 @@ import { db } from '../db';
 
 // stateless: one instance per table, shared across requests
 const adapter = new DrizzleAdapter({
-    query: db.query.users,  // binds the runners
+    model: db.query.users,  // binds the runners
     provider: 'pg',
     metadata: defineMetadata({
         users: {

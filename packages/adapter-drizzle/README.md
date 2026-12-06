@@ -42,7 +42,7 @@ import { DrizzleAdapter, defineMetadata } from '@rapiq/adapter-drizzle';
 const adapter = new DrizzleAdapter({
     provider: 'pg',
     metadata: defineMetadata(datamodel, 'users'),
-    query: db.query.users, // binds the runners
+    model: db.query.users, // binds the runners
 });
 
 // the page, and the number of matches before pagination
@@ -74,7 +74,7 @@ Requires drizzle-orm v1 (relational queries v2) on the consuming side; the adapt
 
 ## Running the query
 
-Bound to a table query (`query: db.query.users`), the adapter runs what it serializes: `findMany` passes the config to that query's `findMany`, mounts the keys of the key resolvers and hides the values the field conditions deny (`applyFieldConditions` of `@rapiq/adapter-memory`); `findManyAndCount` adds the total before pagination. The relational queries have no count, so the total is a second `findMany` of the same `where` that selects no column and one `count(*)` extra, built with the `sql` tag drizzle hands to an extra. An unbound adapter rejects the runners with a typed `AdapterError`. After a `findMany(config)` of your own, `hydrate` and the field condition pass are yours.
+Bound to a table query (`model: db.query.users`), the adapter runs what it serializes: `findMany` passes the config to that query's `findMany`, mounts the keys of the key resolvers and hides the values the field conditions deny (`applyFieldConditions` of `@rapiq/adapter-memory`), then removes the columns selected only because a condition reads them; `findManyAndCount` adds the total before pagination. The relational queries have no count, so the total is a second `findMany` of the same `where` that selects no column and one `count(*)` extra, built with the `sql` tag drizzle hands to an extra. An unbound adapter rejects the runners with a typed `AdapterError`. After a `findMany(config)` of your own, `hydrate` and the field condition pass are yours.
 
 ## Table metadata
 
