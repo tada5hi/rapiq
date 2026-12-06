@@ -6,7 +6,7 @@
  */
 
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
-import { filterKey } from '@rapiq/adapter-kit';
+import { filterKey, isPlanNegated, placeKeyCondition } from '@rapiq/adapter-kit';
 import type {
     ComparePlan,
     CompoundPlan,
@@ -24,6 +24,8 @@ import {
     FILTER_OPERATOR_SEMANTICS,
     ITSELF,
     interpretPlan,
+    isCondition,
+    planCondition,
 } from '@rapiq/core';
 import {
     compareValues,
@@ -77,15 +79,26 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
     protected keyResolverRegistry : KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver> | undefined;
 
     /**
+     * How the condition a key resolver answers for a leaf compares
+     * strings: as the filter it stands in.
+     */
+    protected caseSensitive : string[] | boolean | undefined;
+
+    /**
      * @param keyResolverRegistry the key resolvers: a leaf on a key one of them claims
      * is that resolver's to evaluate.
+     * @param caseSensitive the case policy of the filter (`planCondition`).
      */
-    constructor(keyResolverRegistry?: KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>) {
+    constructor(
+        keyResolverRegistry?: KeyResolverRegistry<MemoryKeyContext, MemoryKeyResolver>,
+        caseSensitive?: string[] | boolean,
+    ) {
         this.paths = new Set();
         this.bindingPrefix = '';
         this.fieldPrefix = '';
         this.scopeSequence = 0;
         this.keyResolverRegistry = keyResolverRegistry;
+        this.caseSensitive = caseSensitive;
     }
 
     // -----------------------------------------------------------
@@ -264,7 +277,9 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
      * Hand a leaf on a key a resolver claims to that resolver: its
      * fragment, a predicate over the record the key belongs to (the root
      * record, or the element bound to the relation path), is the
-     * condition (`IKeyResolver.filter`). Undefined for a property path.
+     * condition (`IKeyResolver.filter`); a condition it answers is placed
+     * at the key's relation path (`placeKeyCondition()`) and compiled
+     * like the filter around it. Undefined for a property path.
      * A claimed key inside an `elemMatch` interior is refused
      * (`featureUnsupported('filters:key-resolver-elem-match')`, traced at
      * the key): the interior binds every leaf to one element, which a
@@ -289,7 +304,20 @@ export class FiltersCompiler implements IPlanInterpreter<ConditionEval> {
         }
 
         const { path } = resolved;
-        const fragment = filterKey(resolved.resolver, resolved.key, plan, this.keyResolverRegistry.context(path), path);
+        const registry = this.keyResolverRegistry;
+        const fragment = filterKey(resolved.resolver, resolved.key, plan, registry.context(path), path);
+
+        if (isCondition(fragment)) {
+            const condition = placeKeyCondition(fragment, {
+                path,
+                name: resolved.name,
+                negated: isPlanNegated(plan),
+                isClaimed: (field) => typeof registry.resolve(field).resolver !== 'undefined',
+            });
+            const lowered = planCondition(condition, { caseSensitive: this.caseSensitive });
+
+            return lowered ? interpretPlan(lowered, this) : () => true;
+        }
 
         if (path.length === 0) {
             return (_ctx, root) => fragment(root);

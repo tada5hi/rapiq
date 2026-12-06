@@ -79,6 +79,6 @@ export class FiltersVisitor implements IFiltersVisitor<Predicate>, IFilterVisito
     }
 
     protected createCompiler() : FiltersCompiler {
-        return new FiltersCompiler(this.keyResolverRegistry);
+        return new FiltersCompiler(this.keyResolverRegistry, this.options.caseSensitive);
     }
 }

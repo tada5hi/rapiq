@@ -10,10 +10,10 @@ import type {
     ICondition,
     KeyLoadRequest,
     ObjectLiteral,
+    RemoteKey,
     SchemaKey,
 } from '@rapiq/core';
 import {
-    AdapterError,
     Field,
     FieldOperator,
     Fields,
@@ -25,36 +25,43 @@ import {
     Sort,
     Sorts,
     and,
+    computedKey,
+    defineKeyResolvers,
     eq,
     isBaseError,
     isObject,
+    ne,
     not,
+    or,
+    remoteKey,
 } from '@rapiq/core';
 import { createKeyResolverParitySchema, keyResolverParityData } from './key-resolver-parity';
 
 /**
- * Conformance cases for custom key resolvers: resolvers an application
- * writes against each adapter's `IKeyResolver` seam from scratch, no
- * key-value factory involved. Every adapter suite registers the
- * archetypes under the schema `user`, so they serve every user record a
- * query reaches (the root of a `users` query, `user` of an `items`
- * query), runs each case against its engine over
- * {@link customKeyResolverData} and compares the records, after
- * {@link projectCustomKeyRecords}, with `expected`. The remote keys are
- * one resolver ({@link createRemoteKeys}) all five adapters run
- * unchanged; the computed and constant keys are written per backend:
+ * Conformance cases for the keys an application serves without any
+ * key-value factory: declared keys (`computedKey()`, `remoteKey()`) and
+ * a low-level resolver written against the `IKeyResolver` seam. Every
+ * adapter suite registers the same map ({@link createCustomKeyResolvers})
+ * under the schema `user`, so the keys serve every user record a query
+ * reaches (the root of a `users` query, `user` of an `items` query),
+ * runs each case against its engine over {@link customKeyResolverData}
+ * and compares the records, after {@link projectCustomKeyRecords}, with
+ * `expected`:
  *
  * - A `temperature`: a value of a remote service per user, read in one
  *   batched call per relation path (remote, flat).
  * - C `weather.*`: a map per user (`temperature`, `humidity`) from one
  *   remote response (remote, wildcard prefix).
- * - B `contact` (`mailto:<email>`) and `display.*` (`contact`, `label` as
- *   `#<id>`): computed from the user's own columns, which the resolver
- *   requires, and filterable by an equality (computed, flat and prefix).
+ * - B `contact` (`mailto:<email>`), `display.*` (`contact`, `label` as
+ *   `#<id>`) and `isMaster` (whether the user's realm is 1, null without
+ *   one): computed from the user's own columns, which the declaration
+ *   requires, and filterable by the condition on those columns a leaf
+ *   stands for (computed, flat and prefix).
  * - D: the remote keys have no `filter`: a filter on one is refused
  *   with a 400 (`filters:key-resolver`).
- * - E `revision`: the same value on every user, computed from nothing:
- *   its load reads no rows and requires no column.
+ * - E `revision`: the same value on every user, computed from nothing
+ *   by a low-level resolver: its load reads no rows and requires no
+ *   column.
  *
  * {@link customKeyResolverConditionCases} add field conditions, which
  * the post-fetch pass (`applyFieldConditions`) enforces after the keys
@@ -85,6 +92,12 @@ export const contactOf = (email: unknown) => `mailto:${String(email)}`;
 export const labelOf = (id: unknown) => `#${String(id)}`;
 
 export const REVISION = 'r7';
+
+/**
+ * Whether a user of the realm `realmId` is a master user: null without a
+ * realm.
+ */
+export const masterOf = (realmId: unknown) => (realmId === null || typeof realmId === 'undefined' ? null : Number(realmId) === 1);
 
 // -----------------------------------------------------------
 
@@ -136,16 +149,6 @@ export type CustomKeyServing = {
     names: string[],
     prefix?: string,
 };
-
-export const temperatureKeys : CustomKeyServing = { names: ['temperature'] };
-
-export const weatherKeys : CustomKeyServing = { names: ['temperature', 'humidity'], prefix: 'weather' };
-
-export const contactKeys : CustomKeyServing = { names: ['contact'] };
-
-export const displayKeys : CustomKeyServing = { names: ['contact', 'label'], prefix: 'display' };
-
-export const revisionKeys : CustomKeyServing = { names: ['revision'] };
 
 /**
  * The stored name a requested name reads: the flat name, a name below the
@@ -273,17 +276,105 @@ export class SeamKeys {
 }
 
 /**
- * A and C: values of the remote `service`, read by the load's `fetch` in
- * one batched call per relation path for the ids of its records (the
- * `reference`, selected for the read and dropped again). A remote value
- * is only known after the records were read, so no filter reads it (D).
+ * A and C: values of the remote `service`, read by one `fetch` per
+ * relation path for the ids of its records (the primary key, selected
+ * for the read and dropped again), a map of a user's weather for C. A
+ * remote value is only known after the records were read, so no filter
+ * reads it (D).
  */
-export function createRemoteKeys(serving: CustomKeyServing, service: WeatherService) : SeamKeys {
-    return new SeamKeys(
-        serving,
-        { reference: 'id', fetch: (ids) => service.read(ids) },
-        (entity, { rows, referenceOf }) => rows.find((row) => row.user_id === referenceOf(entity)),
-    );
+export function createRemoteKeys(service: WeatherService) : RemoteKey[] {
+    return [
+        remoteKey({
+            name: 'temperature',
+            fetch: async (ids) => new Map((await service.read(ids)).map((row) => [row.user_id, row.temperature])),
+        }),
+        remoteKey({
+            name: 'weather.*',
+            fetch: async (ids) => new Map((await service.read(ids)).map((row) => [
+                row.user_id,
+                { temperature: row.temperature, humidity: row.humidity },
+            ])),
+        }),
+    ];
+}
+
+/**
+ * The condition a filter leaf on a contact (`mailto:<email>`) stands
+ * for: the email it names, compared like a filter on it, no record for
+ * an operand naming none. Every other leaf is unsupported.
+ */
+function filterContact(plan: ConditionPlan) : ICondition | undefined {
+    if (plan.kind !== 'compare' || plan.op !== 'eq' || typeof plan.value !== 'string') {
+        return undefined;
+    }
+
+    const head = plan.value.substring(0, 'mailto:'.length);
+    const named = plan.caseFold ? head.toLowerCase() === 'mailto:' : head === 'mailto:';
+
+    return named ? eq('email', plan.value.substring(head.length)) : or();
+}
+
+/**
+ * B `contact`: the user's email as a `mailto:` link.
+ */
+export const contactKey = computedKey({
+    name: 'contact',
+    requires: ['email'],
+    compute: (record) => contactOf(record.email),
+    filter: filterContact,
+});
+
+/**
+ * B `display.*`: the user's contact and label, a map.
+ */
+export const displayKey = computedKey({
+    name: 'display.*',
+    requires: ['email', 'id'],
+    compute: (record) => computeContactValues(record),
+    filter: (plan) => ('field' in plan && plan.field === 'display.contact' ? filterContact(plan) : undefined),
+});
+
+/**
+ * B `isMaster`: whether the user's realm is the realm 1, null without a
+ * realm; a filter on it stands for a condition on `realm_id`.
+ */
+export const masterKey = computedKey({
+    name: 'isMaster',
+    requires: ['realm_id'],
+    compute: (record) => masterOf(record.realm_id),
+    filter: (plan) => {
+        if (plan.kind === 'null-check') {
+            return eq('realm_id', null);
+        }
+
+        if (plan.kind !== 'compare' || plan.op !== 'eq' || typeof plan.value !== 'boolean') {
+            return undefined;
+        }
+
+        return plan.value ?
+            eq('realm_id', 1) :
+            and(ne('realm_id', 1), ne('realm_id', null));
+    },
+});
+
+/**
+ * E `revision`: a low-level resolver of a constant.
+ */
+export const createRevisionKeys = () => new SeamKeys({ names: ['revision'] }, {}, () => ({ revision: REVISION }));
+
+/**
+ * The keys of every user record, the same map on all five adapters.
+ */
+export function createCustomKeyResolvers(service: WeatherService) {
+    return defineKeyResolvers({
+        user: [
+            ...createRemoteKeys(service),
+            contactKey,
+            displayKey,
+            masterKey,
+            createRevisionKeys(),
+        ],
+    });
 }
 
 /**
@@ -291,42 +382,6 @@ export function createRemoteKeys(serving: CustomKeyServing, service: WeatherServ
  */
 export function computeContactValues(record: ObjectLiteral) : ObjectLiteral {
     return { contact: contactOf(record.email), label: labelOf(record.id) };
-}
-
-/**
- * The columns of the user record the computed names read.
- */
-export function requireContactColumns(names: string[]) : string[] {
-    return [...new Set(names.map((name) => (name === 'label' ? 'id' : 'email')))];
-}
-
-/**
- * The equality a filter leaf on a computed `contact` key renders: on the
- * email the operand names (`mailto:<email>`), compared case-insensitively
- * with `caseFold`, and its negation; `email` is `undefined` for an
- * operand naming none (a leaf no record matches). Every other operator,
- * and a leaf on `label`, is refused.
- */
-export function planContactLeaf(key: SchemaKey, plan: ConditionPlan) : {
-    email: string | undefined,
-    caseFold: boolean,
-    negated: boolean,
-} {
-    const contact = key.name === 'contact' || key.name === 'display.contact';
-
-    if (!contact || plan.kind !== 'compare' || plan.op !== 'eq') {
-        throw AdapterError.operatorUnsupported(plan.kind === 'compare' ? plan.op : plan.kind, key.name);
-    }
-
-    const value = typeof plan.value === 'string' ? plan.value : '';
-    const head = value.substring(0, 'mailto:'.length);
-    const named = plan.caseFold ? head.toLowerCase() === 'mailto:' : head === 'mailto:';
-
-    return {
-        email: named ? value.substring(head.length) : undefined,
-        caseFold: plan.caseFold,
-        negated: plan.negated,
-    };
 }
 
 // -----------------------------------------------------------
@@ -375,6 +430,7 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
             ...user,
             temperature: temperatureOf(user.id),
             contact: contactOf(user.email),
+            isMaster: masterOf(user.realm_id),
             revision: REVISION,
         })),
         calls: ALL_USERS,
@@ -390,6 +446,7 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
                 ...userOf(item),
                 temperature: temperatureOf(item.user_id),
                 contact: contactOf(userOf(item).email),
+                isMaster: masterOf(userOf(item).realm_id),
                 revision: REVISION,
             },
         })),
@@ -515,6 +572,55 @@ export const customKeyResolverCases : CustomKeyResolverCase[] = [
         // the email itself in its stored case: sqlite cannot fold an equality.
         input: { fields: ['id'], filters: eq('contact', 'MAILTO:3@example.com') },
         expected: [{ id: 3 }],
+    },
+    {
+        id: 'B13',
+        label: 'B computed boolean key read on the root, null without the column it derives from',
+        root: 'users',
+        input: { fields: ['id', 'isMaster'] },
+        expected: users.map((user) => ({ id: user.id, isMaster: masterOf(user.realm_id) })),
+    },
+    {
+        id: 'B14',
+        label: 'B computed boolean key on the root, filtered by the condition it stands for',
+        root: 'users',
+        input: { fields: ['id'], filters: eq('isMaster', true) },
+        expected: [{ id: 1 }, { id: 4 }],
+    },
+    {
+        id: 'B15',
+        label: 'B computed boolean key on the root, filtered by a negated equality: a null value matches',
+        root: 'users',
+        input: { fields: ['id'], filters: ne('isMaster', true) },
+        expected: [{ id: 2 }, { id: 3 }],
+    },
+    {
+        id: 'B16',
+        label: 'B computed boolean key on the root, filtered by a not() around an equality',
+        root: 'users',
+        input: { fields: ['id'], filters: not(eq('isMaster', false)) },
+        expected: [{ id: 1 }, { id: 2 }, { id: 4 }],
+    },
+    {
+        id: 'B17',
+        label: 'B computed boolean key on the root, filtered by a null check',
+        root: 'users',
+        input: { fields: ['id'], filters: eq('isMaster', null) },
+        expected: [{ id: 2 }],
+    },
+    {
+        id: 'B18',
+        label: 'B computed boolean key of a joined relation, filtered by the condition it stands for',
+        root: 'items',
+        input: { fields: ['id'], filters: eq('user.isMaster', true) },
+        expected: [{ id: 1 }, { id: 2 }, { id: 4 }],
+    },
+    {
+        id: 'B19',
+        label: 'B computed boolean key of a joined relation, filtered by a negated equality',
+        root: 'items',
+        input: { fields: ['id'], filters: ne('user.isMaster', true) },
+        expected: [{ id: 3 }, { id: 5 }],
     },
     {
         id: 'X1',
@@ -690,7 +796,7 @@ const COLUMNS : Record<CustomKeyResolverCase['root'], string[]> = {
     items: ['id', 'title', 'user_id'],
 };
 
-const SERVED = ['temperature', 'weather', 'contact', 'display', 'revision', 'handle', 'locale', 'theme'];
+const SERVED = ['temperature', 'weather', 'contact', 'display', 'isMaster', 'revision', 'handle', 'locale', 'theme'];
 
 const RELATIONS = ['realm', 'items', 'users'];
 
