@@ -445,7 +445,7 @@ export class ResolutionScope<
             // leaf that is itself a relation (an array operator's target). This
             // is the single choke point — every dialect resolves through here, so
             // no join source can silently escape the relations gate.
-            this.recordObligations(mapped);
+            this.recordObligations(mapped, !!options.relationTarget);
 
             return {
                 success: true,
@@ -1191,7 +1191,7 @@ export class ResolutionScope<
      * no relation, even when a schema of the registry carries its name:
      * only the relations it was entered through are recorded.
      */
-    protected recordObligations(name: string) : void {
+    protected recordObligations(name: string, relationTarget: boolean = false) : void {
         if (!this.obligationSink) {
             return;
         }
@@ -1199,7 +1199,7 @@ export class ResolutionScope<
         this.obligationSink.push(...this.relationObligations([]));
 
         if (!this.isParameterWildcardPrefix(name)) {
-            this.obligationSink.push(...this.relationObligationForTerminal(name));
+            this.obligationSink.push(...this.relationObligationForTerminal(name, relationTarget));
         }
     }
 
@@ -1255,11 +1255,14 @@ export class ResolutionScope<
      * (`$size`/`$all`/`$elemMatch`) that the backends join; unlike a dotted path,
      * {@link resolveKey} classifies such a leaf as the terminal `name` (empty
      * `path`), so {@link relationObligations} would miss it. Returns `[]` for a
-     * scalar / JSON-array leaf (no join). A pure registry lookup — no relation
-     * gating, never throws (so it is safe on every resolved leaf, including
-     * scalars, regardless of the failure policy).
+     * scalar / JSON-array leaf (no join). An undeclared name stays a column
+     * unless an array operator targets it (`relationTarget`): a registered
+     * schema carrying the name alone does not make a comparison, sort or
+     * field on it a relation traversal (#1091). No relation gating, never
+     * throws (so it is safe on every resolved leaf, including scalars,
+     * regardless of the failure policy).
      */
-    protected relationObligationForTerminal(name: string) : PendingKeyValidation[] {
+    protected relationObligationForTerminal(name: string, relationTarget: boolean = false) : PendingKeyValidation[] {
         const base = this.resolveBase();
 
         if (!base) {
@@ -1286,7 +1289,8 @@ export class ResolutionScope<
             this.parameter !== Parameter.RELATIONS &&
             (
                 this.isArrayColumn(name) ||
-                !this.registry.get(base.mapSchema(name))
+                !this.registry.get(base.mapSchema(name)) ||
+                (!relationTarget && !this.isDeclaredRelation(name))
             )
         ) {
             return [];
@@ -1539,31 +1543,34 @@ export class ResolutionScope<
     /**
      * Whether the governing base schema declares `name` a relation without
      * the registry having to resolve it: a `schemaMapping` entry, or a
-     * listing in `relations.allowed` or in this parameter's own `relations`
-     * option. A relation whose target schema is not registered is still a
-     * relation, so an array operator on it is gated like any other (#1001).
-     * A name declared nowhere and resolvable nowhere is not a relation
-     * (e.g. a JSON array column). A standalone sub-schema has no base, so
-     * only its own `relations` option declares one.
+     * listing in `relations.default`, `relations.allowed` or this
+     * parameter's own `relations` option. A relation whose target schema is
+     * not registered is still a relation, so an array operator on it is
+     * gated like any other (#1001). A name declared nowhere and resolvable
+     * nowhere is not a relation (e.g. a JSON array column). A standalone
+     * sub-schema has no base, so only its own `relations` option declares
+     * one.
+     *
+     * Unlike {@link isRelationLeaf}, a registered schema carrying the name
+     * does not make it a relation: the fields parser picks a relation whole
+     * only when it is declared, so a column named like a schema stays a
+     * column (#1091).
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
      */
-    protected isDeclaredRelation(name: string) : boolean {
+    isDeclaredRelation(name: string) : boolean {
         if (this.isArrayColumn(name)) {
             return false;
         }
 
         const base = this.resolveBase();
 
-        if (base) {
-            if (base.hasSchemaMapping(name)) {
-                return true;
-            }
-
-            if (
-                base.relations.allowed &&
-                base.relations.allowed.includes(name as never)
-            ) {
-                return true;
-            }
+        if (base && base.hasRelationDeclaration(name)) {
+            return true;
         }
 
         if (

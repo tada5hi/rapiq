@@ -670,7 +670,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 if (
                     operator !== FieldOperator.EXCLUDE &&
                     !scope.isWildcardName(resolved.name) &&
-                    scope.isRelationLeaf(resolved.name)
+                    scope.isDeclaredRelation(resolved.name)
                 ) {
                     // a relation named whole projects the related schema's
                     // input-less projection, as its group would (#1075):
@@ -759,7 +759,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 field.operator !== FieldOperator.EXCLUDE &&
                 !requestedNames.has(field.name) &&
                 !scope.isWildcardName(field.name) &&
-                scope.isRelationLeaf(field.name)
+                scope.isDeclaredRelation(field.name)
             ) {
                 const relation = scope.lookupRelation(field.name);
                 const admitted = relation ?
