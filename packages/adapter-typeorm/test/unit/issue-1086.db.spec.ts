@@ -9,6 +9,8 @@ import type { DataSource } from 'typeorm';
 import {
     Field,
     Fields,
+    Filter,
+    Filters,
     Query,
     Relation,
     Relations,
@@ -93,5 +95,28 @@ describe('issue #1086', () => {
         const output = JSON.parse(JSON.stringify(await queryBuilder.getOneOrFail()));
 
         expect(output.role).toEqual(expect.objectContaining({ id: expect.any(Number), name: expect.any(String) }));
+    });
+
+    it('should not select a column twice a hook of the join selected on its own', async () => {
+        const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            relations: {
+                onJoin: (_path, alias, builder) => {
+                    builder.addSelect(`${alias}.name`);
+                },
+            },
+        });
+
+        // a filter join with the hook's column, then an include without a
+        // fieldset: the select list is never rebuilt.
+        adapter.execute(new Query({ filters: new Filters('and', [new Filter('eq', 'role.name', 'admin')]) }));
+        adapter.execute(new Query({ relations: new Relations([new Relation('role')]) }), { clear: false });
+
+        const alias = adapter.relations.buildAlias('role');
+        const selections = queryBuilder.expressionMap.selects.map((select) => select.selection);
+
+        expect(selections).toContain(alias);
+        expect(selections).not.toContain(`${alias}.name`);
     });
 });
