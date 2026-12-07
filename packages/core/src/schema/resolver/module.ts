@@ -22,7 +22,6 @@ import {
     isFreeFormKeyValid,
     isPathAllowed,
     isPropertyNameValid,
-    isRelationNameValid,
     isReservedPropertyName,
     isUnsafeKey,
     isWildcardPrefixOf,
@@ -1343,88 +1342,14 @@ export class ResolutionScope<
             return KeyResolutionErrorCode.KEY_INVALID;
         }
 
-        switch (this.parameter as `${Parameter}`) {
-            case Parameter.FIELDS: {
-                const schema = this.schema as FieldsSchema<RECORD>;
-
-                if (schema.allowedIsUndefined && schema.defaultIsUndefined) {
-                    if (this.strict) {
-                        return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-                    }
-
-                    return isPropertyNameValid(name) ?
-                        undefined :
-                        KeyResolutionErrorCode.KEY_INVALID;
-                }
-
-                return schema.isValid(name) ?
-                    undefined :
-                    KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-            }
-            case Parameter.FILTERS: {
-                const schema = this.schema as FiltersSchema<RECORD>;
-
-                if (schema.allowedIsUndefined) {
-                    if (this.strict) {
-                        return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-                    }
-
-                    return isPropertyNameValid(name) ?
-                        undefined :
-                        KeyResolutionErrorCode.KEY_INVALID;
-                }
-
-                return schema.allowed.includes(name) ?
-                    undefined :
-                    KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-            }
-            case Parameter.SORTS:
-            case Parameter.SORT: {
-                const schema = this.schema as SortsSchema<RECORD>;
-
-                if (schema.allowedIsUndefined) {
-                    if (this.strict) {
-                        return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-                    }
-
-                    return isPropertyNameValid(name) ?
-                        undefined :
-                        KeyResolutionErrorCode.KEY_INVALID;
-                }
-
-                return schema.allowed.includes(name) ?
-                    undefined :
-                    KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-            }
-            case Parameter.RELATIONS: {
-                const schema = this.schema as RelationsSchema<RECORD>;
-
-                if (this.isRecordWildcardPrefix(name)) {
-                    return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-                }
-
-                if (typeof schema.allowed === 'undefined') {
-                    if (this.strict) {
-                        return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-                    }
-
-                    return isRelationNameValid(name) ?
-                        undefined :
-                        KeyResolutionErrorCode.KEY_INVALID;
-                }
-
-                return isPathAllowed(name, schema.allowed) ?
-                    undefined :
-                    KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-            }
-            case Parameter.GROUPS:
-            case Parameter.AGGREGATES:
-                // resolved term by term through resolveCallTerm, never by key:
-                // refusing here keeps these parameters off the fail-open default.
-                return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
-            default:
-                return undefined;
+        if (
+            this.parameter === Parameter.RELATIONS &&
+            this.isRecordWildcardPrefix(name)
+        ) {
+            return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
         }
+
+        return this.schema.checkName(name, { strict: this.strict });
     }
 
     /**

@@ -8,8 +8,9 @@
 import { Parameter } from '../../../constants';
 import { SchemaError } from '../../../errors';
 import type { ObjectLiteral, SimpleResourceKeys } from '../../../types';
-import { assertKnownInputKeys, isRelationNameValid } from '../../../utils';
+import { assertKnownInputKeys, isPathAllowed, isRelationNameValid } from '../../../utils';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
+import { KeyResolutionErrorCode } from '../../resolver/constants';
 import type { RelationsOptions, RelationsSchemaDescription } from './types';
 
 const RELATIONS_INPUT_KEYS = [
@@ -136,6 +137,29 @@ export class RelationsSchema<
         }
 
         return output;
+    }
+
+    // ---------------------------------------------------------
+
+    /**
+     * @internal
+     */
+    override checkName(name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+        const { allowed } = this;
+
+        if (typeof allowed === 'undefined') {
+            if (options.strict) {
+                return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
+            }
+
+            return isRelationNameValid(name) ?
+                undefined :
+                KeyResolutionErrorCode.KEY_INVALID;
+        }
+
+        return isPathAllowed(name, allowed) ?
+            undefined :
+            KeyResolutionErrorCode.KEY_NOT_PERMITTED;
     }
 
     // ---------------------------------------------------------

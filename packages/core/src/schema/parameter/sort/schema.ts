@@ -7,11 +7,13 @@
 
 import { Parameter } from '../../../constants';
 import type { ObjectLiteral } from '../../../types';
+import { isPropertyNameValid } from '../../../utils';
 import type {
     SortsOptions,
     SortsSchemaDescription,
 } from './types';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
+import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { assertWildcardEntries } from '../../wildcard';
 
 export class SortsSchema<
@@ -83,6 +85,25 @@ export class SortsSchema<
             indexed: this.indexed,
             relations: this.relations ? [...this.relations] : null,
         };
+    }
+
+    /**
+     * @internal
+     */
+    override checkName(name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+        if (this.allowedIsUndefined) {
+            if (options.strict) {
+                return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
+            }
+
+            return isPropertyNameValid(name) ?
+                undefined :
+                KeyResolutionErrorCode.KEY_INVALID;
+        }
+
+        return this.allowed.includes(name) ?
+            undefined :
+            KeyResolutionErrorCode.KEY_NOT_PERMITTED;
     }
 
     // ---------------------------------------------------------

@@ -13,6 +13,7 @@ import {
 } from '../../../utils';
 import type { FieldsOptions, FieldsSchemaDescription } from './types';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
+import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { assertWildcardEntries } from '../../wildcard';
 
 export class FieldsSchema<
@@ -156,6 +157,25 @@ export class FieldsSchema<
         }
 
         return false;
+    }
+
+    /**
+     * @internal
+     */
+    override checkName(name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+        if (this.allowedIsUndefined && this.defaultIsUndefined) {
+            if (options.strict) {
+                return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
+            }
+
+            return isPropertyNameValid(name) ?
+                undefined :
+                KeyResolutionErrorCode.KEY_INVALID;
+        }
+
+        return this.isValid(name) ?
+            undefined :
+            KeyResolutionErrorCode.KEY_NOT_PERMITTED;
     }
 
     // ---------------------------------------------------------

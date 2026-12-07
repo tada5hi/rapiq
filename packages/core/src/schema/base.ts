@@ -5,6 +5,7 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
+import type { KeyResolutionErrorCode } from './resolver/constants';
 import type { BaseSchemaOptions } from './types';
 
 export class BaseSchema<OPTIONS extends BaseSchemaOptions = BaseSchemaOptions> {
@@ -64,5 +65,18 @@ export class BaseSchema<OPTIONS extends BaseSchemaOptions = BaseSchemaOptions> {
         }
 
         return input;
+    }
+
+    // ---------------------------------------------------------
+
+    /**
+     * Allow-list verdict for a local (alias-resolved, non-reserved) name;
+     * `undefined` permits it. A parameter without keys of its own
+     * (pagination) has no verdict.
+     *
+     * @internal
+     */
+    checkName(_name: string, _options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+        return undefined;
     }
 }

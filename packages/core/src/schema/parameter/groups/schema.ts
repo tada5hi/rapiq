@@ -12,6 +12,7 @@ import type { MaybeAsync, ObjectLiteral } from '../../../types';
 import type { KeyValidationVerdict } from '../../types';
 import { assertKnownInputKeys, isCallIdentifierValid } from '../../../utils';
 import { BaseSchema } from '../../base';
+import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { describeCallFunctions, normalizeCallFunctions } from '../call';
 import type { CallFunctionNormalized } from '../call';
 import type { GroupsOptions, GroupsSchemaDescription } from './types';
@@ -58,6 +59,17 @@ export class GroupsSchema<
 
         this.functionsIsUndefined = typeof options.functions === 'undefined';
         this.functions = normalizeCallFunctions(GROUP_FUNCTION_SLOTS, options.functions, this.allowed);
+    }
+
+    // ---------------------------------------------------------
+
+    /**
+     * @internal
+     */
+    override checkName() : KeyResolutionErrorCode | undefined {
+        // resolved term by term through resolveCallTerm, never by key:
+        // refusing here keeps this parameter off the fail-open default.
+        return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
     }
 
     // ---------------------------------------------------------
