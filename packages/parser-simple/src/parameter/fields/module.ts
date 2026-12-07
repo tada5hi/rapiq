@@ -28,6 +28,7 @@ import {
 } from '@rapiq/core';
 import type {
     ICondition,
+    IField,
     IFields,
     IIssueCollector,
     IRelations,
@@ -59,6 +60,17 @@ type FieldObligation = PendingKeyValidation & {
  */
 function wholePrefixObligation(prefix: string) : Pick<FieldObligation, 'key' | 'wholePrefix'> {
     return { key: `${prefix}.*`, wholePrefix: true };
+}
+
+/**
+ * Whether the fields schema of `scope` declares an `allowed` or a
+ * `default` list: a projection of its own, which a pick of its relation
+ * expands to instead of the whole record.
+ */
+function hasFieldsPolicy(scope: ResolutionScope<`${Parameter.FIELDS}`, any>) : boolean {
+    const { schema } = scope;
+
+    return !schema.allowedIsUndefined || !schema.defaultIsUndefined;
 }
 
 /**
@@ -627,6 +639,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         const fields = new Fields();
         const levelExcluded : string[] = [];
+        const picks = new Set<string>();
 
         if (data.length > 0) {
             for (const datum of data) {
@@ -649,6 +662,30 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     list.push(`${operator ?? ''}${resolved.name}`);
 
                     continue;
+                }
+
+                if (
+                    operator !== FieldOperator.EXCLUDE &&
+                    !scope.isWildcardName(resolved.name) &&
+                    scope.isRelationLeaf(resolved.name)
+                ) {
+                    // a relation named whole projects the related schema's
+                    // input-less projection, as its group would (#1075):
+                    // the related schema's policy governs the columns, the
+                    // relations hook the traversal.
+                    if (scope.lookupRelation(resolved.name)) {
+                        normalized[resolved.name] = normalized[resolved.name] ?? [];
+                        picks.add(resolved.name);
+
+                        continue;
+                    }
+
+                    // a relation the includes or the relation policy leave
+                    // out is refused like a key below it; one without a
+                    // registered schema stays a bare pick.
+                    if (scope.checkRelationTarget(resolved.name)) {
+                        continue;
+                    }
                 }
 
                 fields.value.push(new Field(resolved.name, operator));
@@ -686,6 +723,34 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         if (emitted) {
             this.refillSelfEmptied(output, schema.default, schema.allowed, levelExcluded, scope);
+        }
+
+        const requestedNames = new Set(fields.value.map((field) => field.name));
+
+        // the `default` / `allowed` expansion projects the columns of its
+        // level: a relation it lists would hydrate whole, past the related
+        // schema's fields policy, or past the includes, so it is left out
+        // (#1075). An include hydrates it with its own projection. A
+        // relation whose schema declares no fields policy, or none is
+        // registered for, stays a bare pick when the includes admit it.
+        for (let i = output.value.length - 1; i >= 0; i--) {
+            const field = output.value[i] as IField;
+
+            if (
+                field.operator !== FieldOperator.EXCLUDE &&
+                !requestedNames.has(field.name) &&
+                !scope.isWildcardName(field.name) &&
+                scope.isRelationLeaf(field.name)
+            ) {
+                const relation = scope.lookupRelation(field.name);
+                const admitted = relation ?
+                    !hasFieldsPolicy(relation) :
+                    !scope.relations;
+
+                if (!admitted) {
+                    output.value.splice(i, 1);
+                }
+            }
         }
 
         // the schema expands `default` (or `allowed`) into the projection when
@@ -777,6 +842,12 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded, included);
 
             excluded.push(...childExcluded.map((name) => `${child.segment}.${name}`));
+
+            // a related schema without a fields policy projects nothing
+            // without input: the pick stays a pick of the whole relation.
+            if (picks.has(key) && !hasFieldsPolicy(child)) {
+                output.value.push(new Field(key));
+            }
 
             output.value.push(...relationOutput.value.map(
                 (element) => new Field(`${child.segment}.${element.name}`, element.operator),

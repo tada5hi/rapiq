@@ -38,6 +38,10 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
          */
         projected?: boolean,
         /**
+         * A field names the relation itself. See {@link RelationAddOptions}.
+         */
+        whole?: boolean,
+        /**
          * Registered by condition operands only. See
          * {@link RelationAddOptions}.
          */
@@ -90,6 +94,17 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
         return true;
     }
 
+    /**
+     * Whether the field path `path` names a relation itself
+     * (`fields: ['user']`) rather than a column: such a field hydrates
+     * the whole relation, as every adapter reads it (#1075). The default
+     * knows no relation by an undotted name; backends with metadata or a
+     * schema override it.
+     */
+    isRelationName(_path: string) : boolean {
+        return false;
+    }
+
     // -----------------------------------------------------------
 
     clear() {
@@ -135,6 +150,7 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
             // the terminal path — never to the traversed prefixes: a
             // `role.realm.name` pick narrows `role.realm`, not `role`.
             const projected = !last && (options.projected ?? false);
+            const whole = !last && (options.whole ?? false);
 
             const existing = this.value.find((join) => join.path === path);
 
@@ -150,6 +166,11 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
                     existing.projected = true;
                 }
 
+                if (whole) {
+                    existing.include = true;
+                    existing.whole = true;
+                }
+
                 if (!options.operand) {
                     existing.operand = false;
                 }
@@ -160,8 +181,9 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
             this.value.push({
                 path,
                 name: relationName,
-                include,
+                include: include || whole,
                 projected,
+                ...(whole ? { whole } : {}),
                 operand: options.operand === true,
             });
         }
@@ -202,5 +224,15 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
         return this.value
             .filter((join) => join.include)
             .map((join) => join.path);
+    }
+
+    /**
+     * Whether a field names the relation at `path` itself, so it is
+     * hydrated whole (#1075).
+     *
+     * @internal
+     */
+    isWhole(path: string) : boolean {
+        return this.value.some((join) => join.path === path && !!join.whole);
     }
 }

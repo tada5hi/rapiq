@@ -106,6 +106,8 @@ Pick one:
 - **A non-grouping pagination strategy**: a distinct-root subquery or a two-phase *ids-then-load* when you genuinely need the full include alongside pagination.
 
 `include` remains the right tool when you are **not** grouping the root: the full subtree hydrates without conflict.
+
+A field naming a relation itself (`fields: ['id', 'role']`, the entity metadata tells it from a column) reads like an include without a fieldset: the relation is join-and-selected whole, whatever else the fieldset picks of it (`role.name`), as in every other adapter.
 :::
 
 ## Filters across to-many relations

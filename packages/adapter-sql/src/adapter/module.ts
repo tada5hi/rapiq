@@ -18,7 +18,12 @@ import type {
     MaybeAsync,
     ObjectLiteral,
 } from '@rapiq/core';
-import { AdapterError, assertKeyUsage, isGroupedQuery } from '@rapiq/core';
+import {
+    AdapterError,
+    assertKeyUsage,
+    isGroupedQuery,
+    toIssuePath,
+} from '@rapiq/core';
 import { QueryVisitor } from '../visitor';
 
 
@@ -71,6 +76,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         this.relations = new RelationsAdapter({
             join: () => true,
             relationAlias: options.relationAlias,
+            isRelationName: (path) => this.isSchemaRelation(path),
         });
         this.fields = new FieldsAdapter(this.relations, {
             escapeField: options.escapeField,
@@ -99,6 +105,28 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         // a resolver checks its declaration against the others of its
         // schema once: two key table resolvers serving one name, say.
         this.keyResolverRegistry.validate();
+    }
+
+    /**
+     * Whether the field path `path` names a relation the schema of its
+     * records declares (`relations`, `schemaMapping`), through the
+     * `schema` and `registry` options: plain SQL knows no columns, so
+     * without them a field is always a column.
+     *
+     * @internal
+     */
+    protected isSchemaRelation(path: string) : boolean {
+        const { schema, registry } = this.options;
+        const segments = toIssuePath(path);
+        const name = segments.pop();
+
+        let current = typeof schema === 'string' ? registry?.get(schema) : schema;
+
+        for (const segment of segments) {
+            current = current && registry ? registry.get(current.mapSchema(segment)) : undefined;
+        }
+
+        return !!current && typeof name === 'string' && current.declaresRelation(name);
     }
 
     /**
@@ -185,6 +213,23 @@ export class Adapter implements IRootAdapter<SqlFragments> {
 
         const [where, params] = this.filters.getQueryAndParameters();
         const columns = this.fields.getColumns();
+        const includes = this.relations.getIncludedPaths();
+
+        // a relation a field names itself is read whole (#1075): a column
+        // of it the fieldset picks besides would narrow it.
+        for (const path of includes) {
+            if (!this.relations.isWhole(path)) {
+                continue;
+            }
+
+            const prefix = `${this.fields.escapeField(this.relations.buildAlias(path))}.`;
+
+            for (let i = columns.length - 1; i >= 0; i--) {
+                if ((columns[i] as string).startsWith(prefix)) {
+                    columns.splice(i, 1);
+                }
+            }
+        }
 
         // before the relations are read: a reference appended for a
         // relation's load registers that relation's join.
@@ -198,6 +243,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             limit: this.pagination.limit,
             offset: this.pagination.offset,
             relations: this.relations.getPaths(),
+            includes,
             ...(loads ? { loads } : {}),
         };
     }
@@ -286,6 +332,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             limit: this.pagination.limit,
             offset: this.pagination.offset,
             relations: this.relations.getPaths(),
+            // a grouped read hydrates no relation.
+            includes: [],
         };
     }
 }

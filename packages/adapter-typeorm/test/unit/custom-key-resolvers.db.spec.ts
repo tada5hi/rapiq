@@ -279,13 +279,7 @@ describe('custom key resolvers (typeorm)', () => {
         // a narrowed include keeps its primary key in typeorm (the
         // documented include projection).
         return dropIncludeKeys(projectCustomKeyRecords(records, shape.root), input);
-    }, [
-        {
-            shape: 'whole-relation',
-            reason: 'a bare relation pick (`user`) without an include selects the join column and never hydrates ' +
-                'the relation, without any key resolver as well (#1075)',
-        },
-    ]);
+    });
 
     describe('projection matrix: an embedded primary key', () => {
         // a badge's primary key `identity.id` lives inside an embedded.

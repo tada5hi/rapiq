@@ -50,6 +50,7 @@ const presets : [string, DialectOptions, GroupedSqlFragments][] = [
         limit: 100,
         offset: 0,
         relations: [],
+        includes: [],
     }],
     ['mysql', mysql, {
         columns: [
@@ -65,6 +66,7 @@ const presets : [string, DialectOptions, GroupedSqlFragments][] = [
         limit: 100,
         offset: 0,
         relations: [],
+        includes: [],
     }],
     ['sqlite', sqlite, {
         columns: [
@@ -80,6 +82,7 @@ const presets : [string, DialectOptions, GroupedSqlFragments][] = [
         limit: 100,
         offset: 0,
         relations: [],
+        includes: [],
     }],
 ];
 

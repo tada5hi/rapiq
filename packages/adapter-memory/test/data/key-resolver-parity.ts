@@ -91,7 +91,9 @@ export function createKeyResolverParitySchema(root: 'users' | 'items') : { schem
 
     registry.add(defineSchema({ name: 'user' }));
     registry.add(defineSchema({ name: 'realm', schemaMapping: { users: 'user' } }));
-    registry.add(defineSchema({ name: 'item' }));
+    // `user` declared a relation: plain SQL knows a relation a field
+    // names whole by its schema only.
+    registry.add(defineSchema({ name: 'item', schemaMapping: { user: 'user' } }));
 
     return { schema: root === 'users' ? 'user' : 'item', registry };
 }

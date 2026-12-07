@@ -70,6 +70,8 @@ Fields of a relation use the relation name as key (or a `relation.field` path) a
 
 A per-relation fieldset governs the projection of an included relation: the backends hydrate `items` with exactly the listed columns (`@rapiq/adapter-typeorm` additionally selects the relation's primary key, so the relation object hydrates reliably even when every listed column is NULL). When the related schema declares `fields.default` (or an `allowed` list), those apply to the include the same way. Only an include without any fieldset, against a schema without a `fields` block, hydrates the whole record.
 
+A relation named as a field (`fields=id,items`) reads like its group without names: it projects the related schema's `default` (or its `allowed` list), and the related schema's hooks judge those names, so `fields=id,items` and `fields[items]=` with `fields=id` select the same. The parent's allow-list must still admit the name, and a relation the request does not include is refused like any key below it. A relation listed in the parent's `default` or `allowed` list is left out of the input-less projection; [include](/guide/relations) it to hydrate it. Only a relation whose schema declares no `fields` block, or that has no registered schema, stays a pick of the whole relation: every adapter then hydrates it whole, as an include without a fieldset (`@rapiq/adapter-sql` when its `schema` option declares the relation).
+
 ## Schema options
 
 ```typescript

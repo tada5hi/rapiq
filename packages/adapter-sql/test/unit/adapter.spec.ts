@@ -95,6 +95,7 @@ describe('src/adapter/module.ts', () => {
             limit: 25,
             offset: 50,
             relations: ['realm'],
+            includes: ['realm'],
         });
     });
 
