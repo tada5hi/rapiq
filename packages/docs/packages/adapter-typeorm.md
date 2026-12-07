@@ -63,6 +63,8 @@ By default each call clears the adapter's own accumulated state. The bound `quer
 adapter.execute(query, { clear: false });
 ```
 
+The continuation keeps the relations of the earlier read hydrated: each joined relation is selected again by what the accumulated query hydrates now (whole, by its primary key, or not at all), so an include of the first read survives the select list the second one rebuilds, and an include or a whole pick of the second one hydrates a relation the first joined for a filter only.
+
 ## Options
 
 ```typescript
