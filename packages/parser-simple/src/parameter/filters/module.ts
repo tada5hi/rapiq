@@ -300,6 +300,16 @@ export class SimpleFiltersParser extends BaseParser<
         };
 
         for (const [path, value] of this.flattenInput(input)) {
+            // a key with an empty segment (`realm..name`, `.id`) or an
+            // escaped dot (`realm\.x`) would be expanded into another key: the
+            // resolver judges it (`keyInvalid` under the failure policy)
+            // and it is dropped, as the other dialects drop or refuse it.
+            if (path.includes('\\') || path.split('.').includes('')) {
+                scope.resolveKey(path);
+
+                continue;
+            }
+
             if (this.hasReservedSegment(path)) {
                 // a key, not hostile structure: the resolver judges it (and
                 // refuses it as `keyInvalid` under the failure policy, like in

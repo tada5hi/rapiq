@@ -1081,17 +1081,12 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.KEY_INVALID, input, segment, raw);
         }
 
-        // an empty segment (`.a`, `a..b`) names no relation: without an
-        // allow-list nothing else would refuse it, and a backend would
-        // join a relation that does not exist.
-        if (segment.length === 0) {
-            return this.fail(KeyResolutionErrorCode.KEY_INVALID, input, segment, raw);
-        }
-
         const code = this.checkSegment(segment);
 
         if (code) {
-            return this.fail(code, input, segment, raw);
+            // an empty segment (`.a`, `a..b`) names nothing: the issue
+            // names the whole key instead.
+            return this.fail(code, input, segment.length > 0 ? segment : undefined, raw);
         }
 
         const base = this.resolveBase();
@@ -1616,9 +1611,11 @@ export class ResolutionScope<
             const schema = this.schema as RelationsSchema<RECORD>;
 
             if (typeof schema.allowed === 'undefined') {
-                return this.strict ?
-                    KeyResolutionErrorCode.PATH_NOT_PERMITTED :
-                    undefined;
+                if (this.strict) {
+                    return KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+                }
+
+                return this.checkSegmentName(segment);
             }
 
             if (!isPathAllowed(segment, schema.allowed)) {
@@ -1628,9 +1625,24 @@ export class ResolutionScope<
             return undefined;
         }
 
+        if (typeof this.relations === 'undefined') {
+            return this.checkSegmentName(segment);
+        }
+
         return isPathAllowed(segment, this.relations) ?
             undefined :
             KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+    }
+
+    /**
+     * A segment no allow-list governs must still be a relation name: an
+     * empty (`a..b`, `.a`) or malformed (`re alm`, an escaped dot) segment
+     * would otherwise reach a backend as a relation to join.
+     */
+    protected checkSegmentName(segment: string) : KeyResolutionErrorCode | undefined {
+        return isRelationNameValid(segment) ?
+            undefined :
+            KeyResolutionErrorCode.KEY_INVALID;
     }
 
     /**

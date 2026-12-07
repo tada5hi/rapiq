@@ -7,6 +7,7 @@
 
 import type { FiltersParseOptions } from '@rapiq/core';
 import {
+    ErrorCode,
     Filter,
     FilterCompoundOperator,
     FilterFieldOperator,
@@ -531,6 +532,23 @@ describe('src/filter/index.ts', () => {
         const error = FiltersParseError.keyInvalid('1foo');
 
         expectRejected(() => parseFlat({ '1foo': 1 }, { schema }), error);
+    });
+
+    it('should drop a key with an empty segment or an escaped dot instead of rewriting it', async () => {
+        const output = parser.parse({
+            '.id': 1,
+            'realm..name': 'x',
+            'realm.': 'x',
+            'realm\\.x': 1,
+            name: 'a',
+        });
+
+        expect(output.value.map((leaf) => (leaf as unknown as { field: string }).field)).toEqual(['name']);
+
+        expectRejected(
+            () => parseFlat({ 'realm..name': 'x' }, { throwOnFailure: true }),
+            { code: ErrorCode.KEY_INVALID },
+        );
     });
 
     it('should throw on non allowed relation', async () => {

@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     ParseError,
     RelationsParseError,
     defineRelationsSchema,
@@ -54,6 +55,14 @@ describe('src/relations/index.ts', () => {
         const output = parser.parse(['realm..owner', 'realm.', '.realm', 'items']);
 
         expect(interpreter.interpret(output)).toEqual(['realm', 'items']);
+
+        const issues = expectRejected(
+            () => parser.parse(['realm..owner'], { throwOnFailure: true }),
+            { code: ErrorCode.KEY_INVALID },
+        );
+
+        // one issue for the input, none for a synthesized `realm.` parent.
+        expect(issues).toHaveLength(1);
     });
 
     it('should parse ignore path pattern, if permitted by allowed key', async () => {

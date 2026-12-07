@@ -375,7 +375,9 @@ export class SimpleRelationsParser extends BaseParser<
             while (parts.length > 0) {
                 parts.pop();
 
-                if (parts.length > 0) {
+                // a malformed path (`realm..owner`) adds no parent ending
+                // in an empty segment: the path itself is refused once.
+                if (parts.length > 0 && parts[parts.length - 1] !== '') {
                     const value = parts.join('.');
 
                     if (!output.includes(value)) {

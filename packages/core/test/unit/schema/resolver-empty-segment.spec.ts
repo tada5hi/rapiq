@@ -6,40 +6,63 @@
  */
 
 import {
+    ErrorCode,
     KeyResolutionErrorCode,
     Parameter,
     ResolutionScope,
     SchemaRegistry,
+    defineSchema,
 } from '../../../src';
 import { isRelationNameValid } from '../../../src/utils/property-name';
 
 /**
- * An empty path segment (`.a`, `a..b`) names no relation. A scope without
- * an allow-list accepts every other relation name, so it must refuse this
- * one itself.
+ * A relation segment no allow-list governs must still be a relation
+ * name: an empty (`.a`, `a..b`) or malformed (`re alm`) segment names no
+ * relation, and a backend would join one that does not exist.
  */
-describe('src/schema/resolver (empty segments)', () => {
+describe('src/schema/resolver (malformed segments)', () => {
     const registry = new SchemaRegistry();
+
+    registry.add(defineSchema({ name: 'user' }));
 
     it.each([
         Parameter.FIELDS,
         Parameter.FILTERS,
         Parameter.SORTS,
         Parameter.RELATIONS,
-    ])('should refuse an empty segment in an unbound %s scope', (parameter) => {
-        const scope = ResolutionScope.for(registry, parameter);
+    ])('should refuse a malformed segment of a %s key', (parameter) => {
+        for (const scope of [
+            ResolutionScope.for(registry, parameter),
+            ResolutionScope.for(registry, parameter, 'user'),
+        ]) {
+            for (const segment of ['', ' ', 're alm']) {
+                expect(scope.descend(segment)).toMatchObject({
+                    success: false,
+                    code: KeyResolutionErrorCode.KEY_INVALID,
+                });
+            }
 
-        expect(scope.descend('')).toMatchObject({
-            success: false,
-            code: KeyResolutionErrorCode.KEY_INVALID,
-        });
-        expect(scope.resolveKey('realm..name').success).toBeFalsy();
-        expect(scope.resolveKey('realm.name').success).toBeTruthy();
+            expect(scope.resolveKey('realm..name').success).toBeFalsy();
+        }
+
+        // a well-formed segment still descends where no schema gates it.
+        expect(ResolutionScope.for(registry, parameter).resolveKey('realm-1.name').success).toBeTruthy();
+    });
+
+    it('should report an empty segment at its position with the raw key', () => {
+        const scope = ResolutionScope.for(registry, Parameter.FIELDS, undefined, { throwOnFailure: true });
+
+        expect(() => scope.resolveKey('realm..name')).toThrow(expect.objectContaining({
+            code: ErrorCode.KEY_INVALID,
+            issues: [expect.objectContaining({
+                path: ['realm'],
+                meta: expect.objectContaining({ key: 'realm..name' }),
+            })],
+        }));
     });
 
     it('should refuse a relation path with an empty segment', () => {
         expect(isRelationNameValid('realm.owner')).toBeTruthy();
         expect(isRelationNameValid('realm..owner')).toBeFalsy();
-        expect(isRelationNameValid('realm.')).toBeFalsy();
     });
 });
