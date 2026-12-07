@@ -22,6 +22,7 @@ import {
     isFreeFormKeyValid,
     isPathAllowed,
     isPropertyNameValid,
+    isRelationNameValid,
     isReservedPropertyName,
     isUnsafeKey,
     isWildcardPrefixOf,
