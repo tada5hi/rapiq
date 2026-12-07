@@ -138,10 +138,11 @@ export class RelationsAdapter extends RelationsBaseAdapter {
 
     /**
      * Select a joined relation: the whole relation (`'full'`), replacing
-     * a primary key select of it left by an earlier `'key'` hydration,
-     * which would repeat an output alias (a `select: false` column a key
-     * load added stays: the whole select does not cover it); or its
-     * primary key (`'key'`).
+     * every select of one of its columns the whole select covers (a
+     * primary key of an earlier `'key'` hydration, a column an `onJoin`
+     * hook selected), which would repeat an output alias (#831); a
+     * `select: false` column (one a key load added) stays, since the
+     * whole select does not cover it. Or its primary key (`'key'`).
      *
      * @internal
      */
@@ -155,9 +156,11 @@ export class RelationsAdapter extends RelationsBaseAdapter {
                 return;
             }
 
-            const keys = new Set(target.primaryColumns.map((column) => `${alias}.${column.propertyPath}`));
+            const covered = new Set(target.columns
+                .filter((column) => column.isSelect)
+                .map((column) => `${alias}.${column.propertyPath}`));
 
-            expressionMap.selects = expressionMap.selects.filter((select) => !keys.has(select.selection));
+            expressionMap.selects = expressionMap.selects.filter((select) => !covered.has(select.selection));
             this.queryBuilder.addSelect(alias);
 
             return;
