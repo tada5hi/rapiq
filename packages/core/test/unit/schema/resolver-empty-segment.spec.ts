@@ -68,6 +68,22 @@ describe('src/schema/resolver (malformed segments)', () => {
         }
     });
 
+    it('should judge like its scope and record nothing when silent', () => {
+        const strict = ResolutionScope.for(registry, Parameter.FIELDS, 'user', {
+            throwOnFailure: true,
+            strict: true,
+        });
+
+        // the strict verdict carries over, the throw does not.
+        expect(() => strict.resolveKey('realm.name')).toThrow();
+        expect(strict.silent().resolveKey('realm.name')).toMatchObject({ success: false });
+
+        const loose = ResolutionScope.for(registry, Parameter.FIELDS);
+
+        expect(loose.silent().resolveKey('realm-1.name').success).toBeTruthy();
+        expect(loose.silent().resolveKey('realm..name').success).toBeFalsy();
+    });
+
     it('should report an empty segment at its position with the raw key', () => {
         const scope = ResolutionScope.for(registry, Parameter.FIELDS, undefined, { throwOnFailure: true });
 

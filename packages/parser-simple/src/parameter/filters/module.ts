@@ -307,14 +307,9 @@ export class SimpleFiltersParser extends BaseParser<
             // (`keyInvalid` under the failure policy) and dropped, as the
             // other dialects drop or refuse such a key.
             if (this.isUnsplittableKey(path)) {
-                // a probe first: an alias the resolver accepts must record
-                // no relation obligation for a key that is dropped anyway.
-                const probe = ResolutionScope.for(this.registry, Parameter.FILTERS, scope.schema, {
-                    throwOnFailure: false,
-                    obligationSink: [],
-                });
-
-                if (!probe.resolveKey(path).success) {
+                // the verdict first: a key the resolver accepts must record
+                // no relation obligation, since it is dropped anyway.
+                if (!scope.silent().resolveKey(path).success) {
                     scope.resolveKey(path);
                 } else {
                     scope.refuse({

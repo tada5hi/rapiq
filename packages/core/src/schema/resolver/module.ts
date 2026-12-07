@@ -481,6 +481,32 @@ export class ResolutionScope<
     }
 
     /**
+     * A copy of this scope that judges a key exactly like it (same schema,
+     * relation path, `relations` narrowing and strictness) but records
+     * nothing: no relation obligation, no issue, no throw. For a caller
+     * that needs the verdict before deciding whether to act on the key.
+     */
+    silent() : ResolutionScope<P, RECORD> {
+        return new ResolutionScope<P, RECORD>({
+            registry: this.registry,
+            parameter: this.parameter,
+            schema: this.schema,
+            rootSchema: this.rootSchema,
+            bound: this.bound,
+            base: this.base,
+            rootBase: this.rootBase,
+            relations: this.relations,
+            segment: this.segment,
+            path: [...this.path],
+            depth: this.depth,
+            throwOnFailure: false,
+            resolutionThrowOnFailure: false,
+            strict: this.strictContext,
+            element: this.element,
+        });
+    }
+
+    /**
      * Report a violation this scope's parameter found on its own (an input of
      * the wrong shape, an unparseable value, a limit above the maximum)
      * rather than one key resolution decided.

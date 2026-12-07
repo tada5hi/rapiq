@@ -68,6 +68,10 @@ describe('src/relations/index.ts', () => {
         expect(interpreter.interpret(parser.parse(['realm..owner.name', '.items.realm'])))
             .toEqual(['realm']);
 
+        // a parent keeps the client's spelling, numeric segments included.
+        expect(interpreter.interpret(parser.parse(['realm.0.bad!'])))
+            .toEqual(['realm', 'realm.0']);
+
         for (const input of ['realm..owner.name', '.items.realm']) {
             expect(expectRejected(
                 () => parser.parse([input], { throwOnFailure: true }),
