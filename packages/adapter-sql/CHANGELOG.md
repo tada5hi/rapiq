@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.8.0](https://github.com/tada5hi/rapiq/compare/adapter-sql-v2.7.0...adapter-sql-v2.8.0) (2026-12-07)
+
+
+### Bug Fixes
+
+* read a relation a field names whole alike in every adapter ([#1084](https://github.com/tada5hi/rapiq/issues/1084)) ([16b312a](https://github.com/tada5hi/rapiq/commit/16b312a0e96efaaed53f6e198fd7494faa076e03))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.7.0 to ^2.8.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.7.0 to ^2.8.0
+    * @rapiq/adapter-kit bumped from ^0.1.0 to ^0.1.1
+    * @rapiq/adapter-memory bumped from ^2.7.0 to ^2.8.0
+
 ## [2.7.0](https://github.com/tada5hi/rapiq/compare/adapter-sql-v2.6.0...adapter-sql-v2.7.0) (2026-12-06)
 
 
