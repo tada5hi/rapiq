@@ -551,6 +551,21 @@ describe('src/filter/index.ts', () => {
         );
     });
 
+    it('should keep a backslash alias without a dot and refuse an alias it cannot split', async () => {
+        const schema = defineFiltersSchema({
+            allowed: ['name'],
+            mapping: { 'display\\name': 'name', 'realm..name': 'name' },
+        });
+
+        expect(parseFlat({ 'display\\name': 'a', 'realm..name': 'b' }, { schema }))
+            .toEqual(new Filter(FilterFieldOperator.EQUAL, 'name', 'a'));
+
+        expectRejected(
+            () => parseFlat({ 'realm..name': 'b' }, { schema, throwOnFailure: true }),
+            { code: ErrorCode.KEY_INVALID },
+        );
+    });
+
     it('should throw on non allowed relation', async () => {
         const schema = defineFiltersSchema({
             throwOnFailure: true,

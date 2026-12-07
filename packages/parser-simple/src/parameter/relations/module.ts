@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { arrayToPath } from 'pathtrace';
 import {
     BaseParser,
     DEFAULT_ID,
@@ -370,19 +371,21 @@ export class SimpleRelationsParser extends BaseParser<
         const output : string[] = [...data].reverse();
 
         for (const datum of data) {
-            const parts: string[] = datum.split('.');
+            const parts = toIssuePath(datum);
 
-            while (parts.length > 0) {
-                parts.pop();
+            for (let index = parts.length - 1; index > 0; index--) {
+                const value = arrayToPath(parts.slice(0, index));
 
-                // a malformed path (`realm..owner`) adds no parent ending
-                // in an empty segment: the path itself is refused once.
-                if (parts.length > 0 && parts[parts.length - 1] !== '') {
-                    const value = parts.join('.');
+                // only a parent the client spelled out: a malformed path
+                // (`realm..owner.name`, `.realm`) adds none past its first
+                // empty segment, and an escaped dot stays in its segment.
+                // The path itself is refused once.
+                if (!datum.startsWith(`${value}.`)) {
+                    continue;
+                }
 
-                    if (!output.includes(value)) {
-                        output.push(value);
-                    }
+                if (!output.includes(value)) {
+                    output.push(value);
                 }
             }
         }

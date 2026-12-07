@@ -63,6 +63,17 @@ describe('src/relations/index.ts', () => {
 
         // one issue for the input, none for a synthesized `realm.` parent.
         expect(issues).toHaveLength(1);
+
+        // a parent is synthesized only up to the first empty segment.
+        expect(interpreter.interpret(parser.parse(['realm..owner.name', '.items.realm'])))
+            .toEqual(['realm']);
+
+        for (const input of ['realm..owner.name', '.items.realm']) {
+            expect(expectRejected(
+                () => parser.parse([input], { throwOnFailure: true }),
+                { code: ErrorCode.KEY_INVALID },
+            )).toHaveLength(1);
+        }
     });
 
     it('should parse ignore path pattern, if permitted by allowed key', async () => {

@@ -49,6 +49,28 @@ describe('src/schema/resolver (malformed segments)', () => {
         expect(ResolutionScope.for(registry, parameter).resolveKey('realm-1.name').success).toBeTruthy();
     });
 
+    it('should judge a hop a relation list governs by that list alone', () => {
+        const local = new SchemaRegistry();
+
+        local.add(defineSchema({
+            name: 'user',
+            relations: { allowed: ['re alm'] },
+            fields: { allowed: ['re alm.name'] },
+            filters: { allowed: ['re alm.name'] },
+            sorts: { allowed: ['re alm.name'] },
+        }));
+        local.add(defineSchema({ name: 're alm' }));
+
+        for (const parameter of [Parameter.FIELDS, Parameter.FILTERS, Parameter.SORTS]) {
+            const scope = ResolutionScope.for(local, parameter, 'user');
+
+            expect(scope.descend('re alm')).toBeInstanceOf(ResolutionScope);
+            // the list refuses it, or no schema answers to it.
+            expect(scope.descend('')).toMatchObject({ success: false });
+            expect(scope.resolveKey('realm..name').success).toBeFalsy();
+        }
+    });
+
     it('should report an empty segment at its position with the raw key', () => {
         const scope = ResolutionScope.for(registry, Parameter.FIELDS, undefined, { throwOnFailure: true });
 

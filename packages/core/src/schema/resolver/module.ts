@@ -1380,29 +1380,11 @@ export class ResolutionScope<
      * explicitly passed `relations` option on top.
      */
     protected checkRelationPolicy(segment: string) : KeyResolutionErrorCode | undefined {
-        if (this.isUnbound()) {
+        if (!this.hasRelationPolicy()) {
             return undefined;
         }
 
-        let list : string[] | undefined;
-
-        switch (this.parameter as `${Parameter}`) {
-            case Parameter.FILTERS:
-            case Parameter.SORTS:
-            case Parameter.SORT: {
-                const schema = this.schema as FiltersSchema<RECORD> | SortsSchema<RECORD>;
-
-                list = schema.relations ?? this.resolveBase()?.relations.allowed;
-
-                break;
-            }
-            case Parameter.FIELDS:
-                list = this.resolveBase()?.relations.allowed;
-
-                break;
-            default:
-                return undefined;
-        }
+        const list = this.getRelationPolicyList();
 
         if (typeof list === 'undefined') {
             return this.strict ?
@@ -1562,12 +1544,66 @@ export class ResolutionScope<
         }
 
         if (typeof this.relations === 'undefined') {
+            // a hop a schema relation list governs is judged by that list
+            // (checkRelationPolicy), as the relations parameter judges it.
+            if (
+                this.hasRelationPolicy() &&
+                typeof this.getRelationPolicyList() !== 'undefined'
+            ) {
+                return undefined;
+            }
+
             return this.checkSegmentName(segment);
         }
 
         return isPathAllowed(segment, this.relations) ?
             undefined :
             KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+    }
+
+    /**
+     * Whether the hops of this scope answer to a schema relation list
+     * ({@link checkRelationPolicy}): a bound fields, filters or sorts scope.
+     *
+     * @internal
+     */
+    protected hasRelationPolicy() : boolean {
+        if (this.isUnbound()) {
+            return false;
+        }
+
+        switch (this.parameter as `${Parameter}`) {
+            case Parameter.FILTERS:
+            case Parameter.SORTS:
+            case Parameter.SORT:
+            case Parameter.FIELDS:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * The schema relation list governing the hops of this scope, when one
+     * is declared: filters and sorts read their own `relations` list,
+     * falling back to `relations.allowed`; fields read `relations.allowed`.
+     *
+     * @internal
+     */
+    protected getRelationPolicyList() : string[] | undefined {
+        switch (this.parameter as `${Parameter}`) {
+            case Parameter.FILTERS:
+            case Parameter.SORTS:
+            case Parameter.SORT: {
+                const schema = this.schema as FiltersSchema<RECORD> | SortsSchema<RECORD>;
+
+                return schema.relations ?? this.resolveBase()?.relations.allowed;
+            }
+            case Parameter.FIELDS:
+                return this.resolveBase()?.relations.allowed;
+            default:
+                return undefined;
+        }
     }
 
     /**
