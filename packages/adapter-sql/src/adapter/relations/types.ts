@@ -28,6 +28,14 @@ export type RelationAddOptions = {
     projected?: boolean,
 
     /**
+     * A field names the relation itself (`fields: ['user']`): the
+     * relation is hydrated whole, as a pick-free include is, whatever
+     * columns of it the fieldset picks besides (#1075). Implies
+     * `include`.
+     */
+    whole?: boolean,
+
+    /**
      * Registered by a field condition operand (rapiq#830). A relation
      * only condition operands traverse is fetch plumbing; a runner
      * removes it from the records again.
@@ -43,6 +51,13 @@ export interface IRelationsAdapter extends ISubAdapter {
     buildAlias(path: string): string;
 
     isRelationPath(path: string): boolean;
+
+    /**
+     * Whether the field path `path` names a relation itself rather than
+     * a column (#1075). Optional: an adapter without it reads every
+     * undotted field as a column.
+     */
+    isRelationName?(path: string): boolean;
 }
 
 export type JoinRelationFn = (
@@ -68,5 +83,11 @@ export type RelationsAdapterBaseOptions = {
 
 export type RelationsAdapterOptions = RelationsAdapterBaseOptions & {
     join?: JoinRelationFn,
+
+    /**
+     * Whether a field path names a relation itself (`fields: ['user']`)
+     * rather than a column. See `RelationsBaseAdapter.isRelationName`.
+     */
+    isRelationName?: (path: string) => boolean,
 
 };

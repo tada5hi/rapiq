@@ -28,6 +28,7 @@ import {
 } from '@rapiq/core';
 import type {
     ICondition,
+    IField,
     IFields,
     IIssueCollector,
     IRelations,
@@ -59,6 +60,17 @@ type FieldObligation = PendingKeyValidation & {
  */
 function wholePrefixObligation(prefix: string) : Pick<FieldObligation, 'key' | 'wholePrefix'> {
     return { key: `${prefix}.*`, wholePrefix: true };
+}
+
+/**
+ * Whether the fields schema of `scope` declares an `allowed` or a
+ * `default` list: a projection of its own, which a pick of its relation
+ * expands to instead of the whole record.
+ */
+function hasFieldsPolicy(scope: ResolutionScope<`${Parameter.FIELDS}`, any>) : boolean {
+    const { schema } = scope;
+
+    return !schema.allowedIsUndefined || !schema.defaultIsUndefined;
 }
 
 /**
@@ -627,6 +639,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         const fields = new Fields();
         const levelExcluded : string[] = [];
+        // the relations the client names whole, canonical name to the
+        // client's own key: the group descends through the key, which maps
+        // to the canonical name once (a chained alias would map twice).
+        const picks = new Map<string, string>();
 
         if (data.length > 0) {
             for (const datum of data) {
@@ -649,6 +665,30 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     list.push(`${operator ?? ''}${resolved.name}`);
 
                     continue;
+                }
+
+                if (
+                    operator !== FieldOperator.EXCLUDE &&
+                    !scope.isWildcardName(resolved.name) &&
+                    scope.isRelationLeaf(resolved.name)
+                ) {
+                    // a relation named whole projects the related schema's
+                    // input-less projection, as its group would (#1075):
+                    // the related schema's policy governs the columns, the
+                    // relations hook the traversal.
+                    if (scope.lookupRelation(resolved.name)) {
+                        normalized[value] = normalized[value] ?? [];
+                        picks.set(resolved.name, value);
+
+                        continue;
+                    }
+
+                    // a relation the includes or the relation policy leave
+                    // out is refused like a key below it; one without a
+                    // registered schema stays a bare pick.
+                    if (scope.checkRelationTarget(resolved.name)) {
+                        continue;
+                    }
                 }
 
                 fields.value.push(new Field(resolved.name, operator));
@@ -679,6 +719,21 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             }
         }
 
+        // an exclusion of the relation (`user,-user`) takes its pick back.
+        for (const name of levelExcluded) {
+            const key = picks.get(name);
+
+            if (typeof key === 'undefined') {
+                continue;
+            }
+
+            picks.delete(name);
+
+            if ((normalized[key] ?? []).length === 0) {
+                delete normalized[key];
+            }
+        }
+
         const output = fields.execute({
             default: schema.default,
             allowed: schema.allowed,
@@ -686,6 +741,57 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         if (emitted) {
             this.refillSelfEmptied(output, schema.default, schema.allowed, levelExcluded, scope);
+        }
+
+        const requestedNames = new Set(fields.value.map((field) => field.name));
+        const left : string[] = [];
+
+        // the `default` / `allowed` expansion projects the columns of its
+        // level: a relation it lists would hydrate whole, past the related
+        // schema's fields policy, or past the includes, so it is left out
+        // (#1075). An include hydrates it with its own projection. A
+        // relation whose schema declares no fields policy, or none is
+        // registered for, stays a bare pick when the includes admit it.
+        for (let i = output.value.length - 1; i >= 0; i--) {
+            const field = output.value[i] as IField;
+
+            if (
+                field.operator !== FieldOperator.EXCLUDE &&
+                !requestedNames.has(field.name) &&
+                !scope.isWildcardName(field.name) &&
+                scope.isRelationLeaf(field.name)
+            ) {
+                const relation = scope.lookupRelation(field.name);
+                const admitted = relation ?
+                    !hasFieldsPolicy(relation) :
+                    !scope.relations;
+
+                if (!admitted) {
+                    output.value.splice(i, 1);
+                    left.push(field.name);
+                }
+            }
+        }
+
+        // an emitted level the expansion projected relations only for is
+        // left without a key of its own, which every backend reads as
+        // "every column": fail closed, whatever the failure policy.
+        const keepsOwnKey = output.value.some(
+            (field) => field.operator !== FieldOperator.EXCLUDE && toIssuePath(field.name).length === 1,
+        );
+
+        if (emitted && left.length > 0 && !keepsOwnKey) {
+            for (const name of left) {
+                const path = arrayToPath([...scope.path, name]);
+
+                scope.refuse({
+                    code: ErrorCode.KEY_VALIDATE_REJECTED,
+                    message: ErrorMessage.keyRelationLevelEmpty(path),
+                    path: toIssuePath(path),
+                    key: name,
+                    throwOnFailure: true,
+                });
+            }
         }
 
         // the schema expands `default` (or `allowed`) into the projection when
@@ -749,6 +855,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         const groupedKeys = Object.keys(grouped);
+        const pickKeys = new Set(picks.values());
 
         for (const key of groupedKeys) {
             const child = scope.descend(key);
@@ -777,6 +884,12 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             const relationOutput = this.parseWithScope(grouped[key], child, childPending, childExcluded, included);
 
             excluded.push(...childExcluded.map((name) => `${child.segment}.${name}`));
+
+            // a related schema without a fields policy projects nothing
+            // without input: the pick stays a pick of the whole relation.
+            if (pickKeys.has(key) && !hasFieldsPolicy(child)) {
+                output.value.push(new Field(key));
+            }
 
             output.value.push(...relationOutput.value.map(
                 (element) => new Field(`${child.segment}.${element.name}`, element.operator),

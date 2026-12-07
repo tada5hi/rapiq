@@ -332,6 +332,15 @@ export class Schema<
     }
 
     /**
+     * Whether this schema declares `name` a relation of its records:
+     * listed in `relations.default` or `relations.allowed`, or mapped by
+     * `schemaMapping`.
+     */
+    hasRelationDeclaration(name: string) : boolean {
+        return typeof this.findRelationDeclaration(name) !== 'undefined';
+    }
+
+    /**
      * The declaration naming `name` a relation of this schema, if any.
      */
     private findRelationDeclaration(name: string) : string | undefined {

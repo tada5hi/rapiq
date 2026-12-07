@@ -171,6 +171,11 @@ export abstract class FieldsBaseAdapter<
                 return rootIncluded || included.size > 0 || columns.length > 0;
             }
 
+            // a relation a field names itself is read whole (#1075).
+            if (this.readsWhole(path)) {
+                return false;
+            }
+
             const prefix = `${this.escapeField(this.relations.buildAlias(path))}.`;
 
             return included.has(path) || columns.some((column) => column.startsWith(prefix));
@@ -223,8 +228,10 @@ export abstract class FieldsBaseAdapter<
             appended.push({ path, key });
         };
 
+        // a relation read whole (a field naming it, #1075) selects every
+        // column a load reads already.
         for (const { load, path } of items) {
-            if (path.length > 0 && included.has(path)) {
+            if (path.length > 0 && included.has(path) && !this.readsWhole(path)) {
                 for (const key of collectLoadKeys(load)) {
                     append(path, key, this.buildField(`${path}.${key}`, { projected: true }));
                 }
@@ -265,7 +272,7 @@ export abstract class FieldsBaseAdapter<
         // column is never joined, a root without one reads every column,
         // or none of its own next to the columns of a relation.
         for (const path of included) {
-            if (!selectsColumnOf(path)) {
+            if (!this.readsWhole(path) && !selectsColumnOf(path)) {
                 for (const key of this.primaryKeyOf(path)) {
                     append(path, key, this.buildField(`${path}.${key}`, { projected: true }));
                 }
@@ -306,6 +313,66 @@ export abstract class FieldsBaseAdapter<
      */
     protected readsRelationWhole() : boolean {
         return true;
+    }
+
+    /**
+     * Whether the relation at `path` is read whole because a field names
+     * it itself (#1075), and the backend reads such a relation whole.
+     *
+     * @internal
+     */
+    protected readsWhole(path: string) : boolean {
+        return this.relations.isWhole(path) && this.readsRelationWhole();
+    }
+
+    /**
+     * A fieldset naming relations only, whole (`fields: ['realm']`),
+     * leaves the root without a column of its own, which reads every
+     * column. Narrow the root to the key `rootKeyForRelationPicks()`
+     * answers instead, as the fieldset of another adapter narrows it.
+     * A fieldset touching a root column (an exclusion too) or a claimed
+     * root key keeps its own narrowing.
+     *
+     * @experimental
+     */
+    narrowRootForRelationPicks(columns: string[]) : void {
+        if (!this.relations.hasWhole()) {
+            return;
+        }
+
+        const alias = this.rootAlias();
+        const prefixes = this.relations.getPaths()
+            .map((path) => `${this.escapeField(this.relations.buildAlias(path))}.`);
+        const isRootColumn = (column: string) => (alias ?
+            column.startsWith(`${this.escapeField(alias)}.`) :
+            prefixes.every((prefix) => !column.startsWith(prefix)));
+
+        const touchesRoot = this.value.some((element) => isRootColumn(element.name));
+        const claimsRoot = this.getKeyClaims().some((claim) => claim.path.length === 0);
+
+        if (touchesRoot || claimsRoot) {
+            return;
+        }
+
+        for (const key of this.rootKeyForRelationPicks()) {
+            columns.push(this.buildField(key));
+        }
+    }
+
+    /**
+     * The primary key of the root a fieldset naming relations only
+     * narrows the root to. Plain SQL knows none, so it refuses the
+     * fieldset (`fields:relation-only`); backends with metadata
+     * override it.
+     *
+     * @experimental
+     */
+    protected rootKeyForRelationPicks() : string[] {
+        throw AdapterError.featureUnsupported(
+            'fields:relation-only',
+            'The fieldset names relations only, which leaves the root without a column of its own, ' +
+            'and plain SQL knows no primary key to narrow it to: pick a column of the root.',
+        );
     }
 
     /**
@@ -380,6 +447,22 @@ export abstract class FieldsBaseAdapter<
                 },
                 path: resolved.path,
             });
+
+            return;
+        }
+
+        // a field naming a relation itself hydrates the whole relation,
+        // as a pick-free include does, whatever else the fieldset picks of
+        // it (#1075): no column of its own.
+        if (
+            operator !== FieldOperator.EXCLUDE &&
+            !options.operand &&
+            this.relations.isRelationName(input)
+        ) {
+            // registers the relation it belongs to (below the root),
+            // narrowed by it as by a column.
+            this.buildField(input, { projected: true });
+            this.relations.add(input, { whole: true });
 
             return;
         }

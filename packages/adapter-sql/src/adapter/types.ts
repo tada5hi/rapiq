@@ -127,6 +127,14 @@ export type SqlFragments = {
      */
     relations: string[],
     /**
+     * Canonical relation paths the records hydrate (a subset of
+     * `relations`): the query's includes, and every relation a field
+     * names itself (`fields: ['user']`, read whole whatever else the
+     * fieldset picks of it). A path without a column of its own in
+     * `columns` reads every column.
+     */
+    includes: string[],
+    /**
      * Follow-up reads the key resolvers need for the selected keys;
      * present only when the adapter or the read has `keyResolvers`. The
      * caller runs each `fetch(referenceIds(records))`, else runs its

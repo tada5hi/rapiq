@@ -18,4 +18,8 @@ export class RelationsAdapter extends RelationsBaseAdapter {
 
         this.options = options;
     }
+
+    override isRelationName(path: string) : boolean {
+        return this.options.isRelationName ? this.options.isRelationName(path) : false;
+    }
 }

@@ -79,6 +79,7 @@ const fragments = adapter.execute(query);
 //     limit: 25,
 //     offset: 50,
 //     relations: ['realm'],   // canonical paths, parents included
+//     includes: ['realm'],    // the paths the records hydrate
 // }
 ```
 
@@ -93,6 +94,8 @@ Fragments reference joined columns through the exported `buildRelationAlias(path
 ### Dotted paths & relations
 
 A dotted field path (`realm.name`) references a joined relation by default: the prefix registers with the relations adapter and the fragment renders against the derived join alias. Backends where a dotted prefix is not necessarily a relation override `isRelationPath(path)` on the relations adapter (default: `true`); segments only count as a relation path while the hook confirms them, and the remainder stays part of the column name, rendered against the parent alias (the root alias, or the last confirmed relation's join alias). The [TypeORM adapter](/packages/adapter-typeorm) implements the hook via entity metadata so [embedded column paths](/packages/adapter-typeorm#embedded-columns) such as `profile.firstName` don't produce a bogus join.
+
+A field naming a relation itself (`fields: ['realm']`) reads the whole relation, as in every other adapter: plain SQL knows no columns, so it tells such a field from a column through the `schema` and `registry` options (a relation the schema of its records declares in `relations` or `schemaMapping`); without them every undotted field is a column. The relation is joined, listed in `includes` and no column of it stays in `columns`, even one the fieldset picks besides. `includes` holds the query's includes and those relations: read every column of a path in it that has no column of its own in `columns`. A fieldset naming relations only (`fields: ['realm']`) would leave the root without a column, which reads every column, and plain SQL knows no primary key to narrow it to, so it is refused with `featureUnsupported('fields:relation-only')`: pick a column of the root next to it.
 
 ## Rendering filters standalone
 

@@ -45,6 +45,21 @@ export class RelationsAdapter extends RelationsBaseAdapter {
     }
 
     /**
+     * A field names a relation itself when every segment of its path is
+     * a relation of the entity metadata (`fields: ['user']`): it
+     * hydrates the whole relation (#1075).
+     */
+    override isRelationName(path: string) : boolean {
+        const { mainAlias } = this.queryBuilder.expressionMap;
+
+        if (!mainAlias || !mainAlias.hasMetadata || path.length === 0) {
+            return false;
+        }
+
+        return !!findRelationPathMetadata(mainAlias.metadata, path);
+    }
+
+    /**
      * Whether `execute()` would join a to-many relation (one-to-many or
      * many-to-many) on any registered path, answered from the metadata
      * alone, so a caller can refuse before the builder is touched.
@@ -214,7 +229,14 @@ export class RelationsAdapter extends RelationsBaseAdapter {
 
         const entry = this.value.find((join) => join.path === path);
 
-        return !!entry && !!entry.include;
+        if (entry && entry.include) {
+            return true;
+        }
+
+        // a relation below which a field names a relation whole is
+        // hydrated as well, by its primary key: TypeORM attaches a joined
+        // relation through its selected parent only (#1075).
+        return this.value.some((join) => !!join.whole && join.path.startsWith(`${path}.`));
     }
 
     /**
@@ -244,7 +266,9 @@ export class RelationsAdapter extends RelationsBaseAdapter {
 
         const entry = this.value.find((join) => join.path === path);
 
-        if (entry && entry.projected) {
+        // a relation a field names itself is read whole, whatever the
+        // fieldset picks of it besides (#1075).
+        if (entry && entry.projected && !entry.whole) {
             return 'key';
         }
 

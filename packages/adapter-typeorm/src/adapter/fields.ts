@@ -158,6 +158,8 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
             return !selected.has(column.substring(0, index));
         });
 
+        this.narrowRootForRelationPicks(columns);
+
         this.selectedColumns = [...columns];
 
         // an entry added by an earlier execute that the caller replaced
@@ -448,6 +450,10 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      * relation read whole: it loads only the keys the fieldset names,
      * never every name its resolvers serve.
      */
+    protected override rootKeyForRelationPicks() : string[] {
+        return this.primaryKeyOf('');
+    }
+
     protected override readsRelationWhole() : boolean {
         return !this.relations.hydratesKeysOnly();
     }

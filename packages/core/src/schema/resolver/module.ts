@@ -652,9 +652,14 @@ export class ResolutionScope<
      * recorded or thrown.
      *
      * Called by the filters validation driver (core's
-     * `applyFiltersSchemaValidation`) to find the schema owning a leaf.
+     * `applyFiltersSchemaValidation`) to find the schema owning a leaf,
+     * and by the fields parser to tell a relation pick from a column.
      *
-     * @internal
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
      */
     lookupRelation(name: string) : ResolutionScope<P, RECORD> | undefined {
         if (
@@ -1498,10 +1503,17 @@ export class ResolutionScope<
 
     /**
      * Whether the leaf `name` is itself a relation of this scope's record
-     * (an array operator's target, e.g. `$size` on a relation array). Same
-     * registry lookup as {@link relationObligationForTerminal}.
+     * (an array operator's target, e.g. `$size` on a relation array, or a
+     * relation a fieldset names whole). Same registry lookup as
+     * {@link relationObligationForTerminal}: nothing is recorded or thrown.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
      */
-    protected isRelationLeaf(name: string) : boolean {
+    isRelationLeaf(name: string) : boolean {
         if (this.isArrayColumn(name)) {
             return false;
         }

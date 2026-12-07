@@ -129,7 +129,7 @@ async function execute(
         return { path: pathOf(alias), column: name };
     });
 
-    for (const path of ['', ...query.relations.value.map((relation) => relation.name)]) {
+    for (const path of ['', ...fragments.includes]) {
         const picked = path === '' ? fragments.columns.length > 0 : select.some((item) => item.path === path);
 
         if (!picked) {
@@ -371,10 +371,6 @@ describe('custom key resolvers (sql)', () => {
         {
             shape: 'base',
             reason: 'the caller assembles the select from the fragments: there is no selection of its own to narrow',
-        },
-        {
-            shape: 'whole-relation',
-            reason: 'plain SQL knows a relation by a dotted field or an include only: a bare `user` is a column of the root',
         },
         {
             shape: 'key',
