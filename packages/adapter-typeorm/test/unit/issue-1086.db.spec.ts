@@ -119,4 +119,29 @@ describe('issue #1086', () => {
         expect(selections).toContain(alias);
         expect(selections).not.toContain(`${alias}.name`);
     });
+
+    it('should keep a column a hook of the join selected under an alias of its own', async () => {
+        const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            relations: {
+                onJoin: (_path, alias, builder) => {
+                    builder.addSelect(`${alias}.name`, 'role_label');
+                },
+            },
+        });
+
+        adapter.execute(new Query({ filters: new Filters('and', [new Filter('eq', 'role.name', 'admin')]) }));
+        adapter.execute(new Query({ relations: new Relations([new Relation('role')]) }), { clear: false });
+
+        const alias = adapter.relations.buildAlias('role');
+        const { selects } = queryBuilder.expressionMap;
+
+        expect(selects.map((select) => select.selection)).toContain(alias);
+        expect(selects).toContainEqual(expect.objectContaining({ selection: `${alias}.name`, aliasName: 'role_label' }));
+
+        const [row] = await queryBuilder.getRawMany();
+
+        expect(row).toHaveProperty('role_label');
+    });
 });
