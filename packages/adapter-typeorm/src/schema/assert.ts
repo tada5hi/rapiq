@@ -253,7 +253,7 @@ export function assertSchemaMatchesEntity<
             return typeof mount.prefix !== 'undefined' && key === wildcardOf(mount.prefix);
         }
 
-        return typeof mount.prefix === 'undefined' && mount.resolve(key) !== undefined;
+        return mount.resolve(key) !== undefined;
     });
     const servedIndexes : { index: string[], table: TypeormKeyTableResolver | undefined }[] = [];
     const columnIndexes : string[][] = [];
@@ -415,9 +415,10 @@ export function assertSchemaMatchesEntity<
     );
 
     // a served key is backed by an index of the side table leading with
-    // the key column, the value column and the columns the resolver's
-    // `condition` fixes, in any order: a filter on the key reads the
-    // rows of one name and value.
+    // the key column, the value column and every column the resolver's
+    // `condition` reads, in any order: a filter on the key reads the
+    // rows of one name and value. A partial index (`where`) is left
+    // out: its predicate need not hold for the resolver's rows.
     for (const { index, table } of servedIndexes) {
         if (!table) {
             indexes.push(index);
@@ -434,12 +435,16 @@ export function assertSchemaMatchesEntity<
         const targetSequences : string[][] = [
             target.primaryColumns.map((column) => column.propertyPath),
             ...target.uniques.map((unique) => unique.columns.map((column) => column.propertyPath)),
-            ...target.indices.map((item) => item.columns.map((column) => column.propertyPath)),
+            ...target.indices
+                .filter((item) => !item.where)
+                .map((item) => item.columns.map((column) => column.propertyPath)),
         ];
-        const backed = targetSequences.some(
-            (sequence) => sequence.length >= required.size &&
-                sequence.slice(0, required.size).every((column) => required.has(column)),
-        );
+        const backed = targetSequences.some((sequence) => {
+            const leading = new Set(sequence.slice(0, required.size));
+
+            return leading.size === required.size &&
+                required.isSubsetOf(leading);
+        });
 
         if (!backed) {
             indexes.push(index);

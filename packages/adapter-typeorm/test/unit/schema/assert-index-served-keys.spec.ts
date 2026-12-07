@@ -11,13 +11,7 @@ import {
     eq,
 } from '@rapiq/core';
 import type { SchemaOptions } from '@rapiq/core';
-import {
-    Column,
-    DataSource,
-    Entity,
-    Index,
-    PrimaryGeneratedColumn,
-} from 'typeorm';
+import { DataSource } from 'typeorm';
 import type { TypeormKeyResolver, TypeormKeyTableResolverOptions } from '../../../src';
 import {
     SchemaEntityIndexMismatchError,
@@ -31,30 +25,7 @@ import { Role } from '../../data/entity/role';
 import { RoleDetail } from '../../data/entity/role-detail';
 import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
-
-/** A side table indexed for a filter on a stored value: `(kind, name, value)`. */
-@Index(['kind', 'name', 'value'])
-@Entity()
-class UserSetting {
-    @PrimaryGeneratedColumn()
-    id!: number;
-
-    @Column({ type: 'varchar', length: 64 })
-    kind!: string;
-
-    @Column({ type: 'varchar', length: 128 })
-    name!: string;
-
-    @Column({
-        type: 'varchar', 
-        length: 255, 
-        nullable: true, 
-    })
-    value!: string | null;
-
-    @Column({ type: 'int' })
-    userId!: number;
-}
+import { DuplicateUserSetting, PartialUserSetting, UserSetting } from '../../data/entity/user-setting';
 
 function settings(overrides: Partial<TypeormKeyTableResolverOptions<any>> = {}) : TypeormKeyTableResolverOptions<any> {
     return {
@@ -73,7 +44,7 @@ describe('src/schema/assert.ts (an index entry naming a served key, #1085)', () 
         dataSource = new DataSource({
             type: 'better-sqlite3',
             database: ':memory:',
-            entities: [Role, RoleDetail, User, UserAttribute, Realm, Activity, ActivityTag, UserSetting],
+            entities: [Role, RoleDetail, User, UserAttribute, Realm, Activity, ActivityTag, UserSetting, PartialUserSetting, DuplicateUserSetting],
         });
 
         await (dataSource as unknown as { buildMetadatas: () => Promise<void> }).buildMetadatas();
@@ -105,6 +76,22 @@ describe('src/schema/assert.ts (an index entry naming a served key, #1085)', () 
             indexes: [['locale']],
         }, [keyTableResolver(settings({ target: UserAttribute, condition: eq('kind', 'internal') }))]))
             .toThrow(SchemaEntityIndexMismatchError);
+    });
+
+    it('should accept a key below a served prefix as an entry of its own', () => {
+        expect(run({
+            filters: { allowed: ['email', 'attributes.*'] },
+            indexes: [['attributes.locale']],
+        }, [keyTableResolver(settings({ keys: undefined, prefix: 'attributes' }))])).not.toThrow();
+    });
+
+    it('should not count a partial index or one missing the value column', () => {
+        for (const target of [PartialUserSetting, DuplicateUserSetting]) {
+            expect(run({
+                filters: { allowed: ['email', 'locale'] },
+                indexes: [['locale']],
+            }, [keyTableResolver(settings({ target }))])).toThrow(SchemaEntityIndexMismatchError);
+        }
     });
 
     it('should refuse a served key next to a column in one index', () => {

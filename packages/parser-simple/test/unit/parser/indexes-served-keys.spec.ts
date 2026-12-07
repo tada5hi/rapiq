@@ -76,6 +76,31 @@ describe('src/parameter/filters (an index entry naming a served key)', () => {
             .toEqual(['owner.attributes.department']);
     });
 
+    it('should anchor and cover a deeper key below a served prefix of a relation', () => {
+        expect(fieldsOf(buildParser(), { 'owner.attributes.app.theme': 'dark' }, 'item'))
+            .toEqual(['owner.attributes.app.theme']);
+
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'user',
+            indexes: [['attributes.*']],
+            filters: { allowed: ['attributes.*'], indexed: 'cover' },
+        }));
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'item',
+            indexes: [['id']],
+            filters: { indexed: 'cover' },
+            relations: { allowed: ['owner'] },
+            schemaMapping: { owner: 'user' },
+        }));
+
+        const parser = new SimpleParser(registry);
+
+        expect(fieldsOf(parser, { 'owner.attributes.app.theme': 'dark' }, 'item'))
+            .toEqual(['owner.attributes.app.theme']);
+    });
+
     it('should refuse a served key without an entry', () => {
         const parser = buildParser(true, [['realm_id']]);
 

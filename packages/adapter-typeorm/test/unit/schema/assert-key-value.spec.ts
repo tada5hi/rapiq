@@ -181,17 +181,19 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             .toContain('UserAttribute.mount:id');
     });
 
-    it('should report a key below a served prefix in sorts and indexes', () => {
+    it('should report a key below a served prefix in sorts, and in indexes when no index of its table backs it', () => {
         const prefix = createTable({ keys: undefined, prefix: 'extras' });
 
         expect(grabKeys(run({
             fields: { allowed: ['id', 'extras.*'] },
             sorts: { allowed: ['id', 'extras.department'] },
         }, [prefix]))).toEqual(['extras.department']);
-        expect(grabKeys(run({
+        // the table's unique (kind, name, userId) leads with no value
+        // column (#1085).
+        expect(run({
             fields: { allowed: ['id', 'extras.*'] },
             indexes: [['extras.department']],
-        }, [prefix]))).toEqual(['extras.department']);
+        }, [prefix])).toThrow(SchemaEntityIndexMismatchError);
     });
 
     it('should report a served name that is also a column or relation', () => {
