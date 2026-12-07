@@ -16,7 +16,7 @@ import { assertKeyLoad, collectLoadKeys } from '@rapiq/adapter-kit';
 import type { IKeyResolver, KeyClaim, KeyLoad } from '@rapiq/core';
 import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
 import type { ColumnBuildContext } from '../column';
-import { buildColumn } from '../column';
+import { buildColumn, resolveColumn } from '../column';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 
@@ -44,6 +44,14 @@ export abstract class FieldsBaseAdapter<
 
     protected keyResolverRegistry : KeyResolverRegistry<any, any> | undefined;
 
+    /**
+     * The escaped property name each aliased selection column (a column
+     * `resolveFieldName` maps) is aliased to.
+     *
+     * @internal
+     */
+    protected columnAliases : Map<string, string>;
+
     // -----------------------------------------------------------
 
     protected constructor(
@@ -52,6 +60,7 @@ export abstract class FieldsBaseAdapter<
         this.relations = relations;
         this.value = [];
         this.keyClaims = [];
+        this.columnAliases = new Map();
     }
 
     // -----------------------------------------------------------
@@ -59,6 +68,7 @@ export abstract class FieldsBaseAdapter<
     clear() {
         this.value = [];
         this.keyClaims = [];
+        this.columnAliases = new Map();
     }
 
     // -----------------------------------------------------------
@@ -200,6 +210,26 @@ export abstract class FieldsBaseAdapter<
             whole,
             (load, path) => assertKeyLoad(load, this.readsRows(load), path, (key) => this.selectsLoadPath(path, key)),
         );
+
+        // a level read without a fieldset reads the caller's own columns,
+        // under their physical names: a load reading a column the name
+        // maps would read nothing there.
+        for (const { load, path } of items) {
+            if (!whole.includes(path)) {
+                continue;
+            }
+
+            for (const key of collectLoadKeys(load)) {
+                if (this.resolveFieldName(key, path.length > 0 ? path : undefined) !== key) {
+                    throw AdapterError.featureUnsupported(
+                        'key-load:mapped-column',
+                        `The records at "${path}" are read without a fieldset, so their columns keep the names ` +
+                        `of the database, and a load reads "${key}", a name mapped to another column: ` +
+                        'pick the columns of the records with a fieldset.',
+                    );
+                }
+            }
+        }
 
         // a path selects a key on its own when it is read without a
         // fieldset or picks the key's column, judged before the appends.
@@ -509,7 +539,9 @@ export abstract class FieldsBaseAdapter<
      * to column names (e.g. `realmId` -> `realm_id`); the default is the
      * identity, matching schemaless SQL usage.
      *
-     * @param name last path segment (property name)
+     * @param name the property path after the relation path: the last
+     *   segment, or a dotted path when its prefix is no relation (an
+     *   embedded column such as `profile.firstName`)
      * @param relationPath dotted relation prefix, if any
      */
     resolveFieldName(name: string, _relationPath?: string) : string {
@@ -535,9 +567,25 @@ export abstract class FieldsBaseAdapter<
      * (`resolveFieldName`) is aliased to its property name.
      */
     buildField(input: string, options: { projected?: boolean, operand?: boolean } = {}) {
-        return buildColumn(input, this.columnContext(), {
+        const { column, alias } = resolveColumn(input, this.columnContext(), {
             relation: { projected: options.projected, operand: options.operand },
             alias: true,
         });
+
+        if (alias) {
+            this.columnAliases.set(column, alias);
+        }
+
+        return column;
+    }
+
+    /**
+     * The escaped property name the selection column `column` is
+     * aliased to, if `resolveFieldName` maps it.
+     *
+     * @internal
+     */
+    getColumnAlias(column: string) : string | undefined {
+        return this.columnAliases.get(column);
     }
 }

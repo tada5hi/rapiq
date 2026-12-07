@@ -6,4 +6,4 @@
  */
 
 export * from './module';
-export type { ColumnBuildContext, ColumnBuildOptions } from './types';
+export type { ColumnBuildContext, ColumnBuildOptions, ResolvedColumn } from './types';

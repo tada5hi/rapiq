@@ -47,7 +47,9 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      * to column names (e.g. `realmId` -> `realm_id`); the default is the
      * identity, matching schemaless SQL usage.
      *
-     * @param name last path segment (property name)
+     * @param name the property path after the relation path: the last
+     *   segment, or a dotted path when its prefix is no relation (an
+     *   embedded column such as `profile.firstName`)
      * @param relationPath dotted relation prefix, if any
      */
     resolveFieldName(name: string, _relationPath?: string) : string {
@@ -114,6 +116,15 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
         }
 
         return output;
+    }
+
+    /**
+     * The escaped ORDER BY columns, without their directions.
+     *
+     * @internal
+     */
+    getOrderByColumns() : string[] {
+        return Object.keys(this.value);
     }
 
     protected normalizeField(input: string) {

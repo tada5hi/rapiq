@@ -36,3 +36,15 @@ export type ColumnBuildOptions = {
      */
     alias?: boolean,
 };
+
+export type ResolvedColumn = {
+    /**
+     * The escaped column, with its alias when it has one.
+     */
+    column: string,
+
+    /**
+     * The escaped property name a mapped selection column is aliased to.
+     */
+    alias?: string,
+};

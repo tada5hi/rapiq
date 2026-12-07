@@ -16,6 +16,7 @@ import {
 } from '@rapiq/core';
 import Database from 'better-sqlite3';
 import type {
+    AdapterOptions,
     FieldsContainerOptions,
     FiltersContainerOptions,
     RelationsAdapter,
@@ -31,36 +32,44 @@ import {
 
 const toSnakeCase = (name: string) => name.replace(/[A-Z]/g, (char) => `_${char.toLowerCase()}`);
 
-class SnakeFieldsAdapter extends FieldsAdapter {
-    override resolveFieldName(name: string) : string {
-        return toSnakeCase(name);
-    }
-}
-
-class SnakeFiltersAdapter extends FiltersAdapter {
-    override resolveFieldName(name: string) : string {
-        return toSnakeCase(name);
-    }
-}
-
-class SnakeSortsAdapter extends SortsAdapter {
-    override resolveFieldName(name: string) : string {
-        return toSnakeCase(name);
-    }
-}
-
-class SnakeAdapter extends Adapter {
-    protected override createFieldsAdapter(relations: RelationsAdapter, options: FieldsContainerOptions) {
-        return new SnakeFieldsAdapter(relations, options);
+/**
+ * A root adapter whose fields, filters and sorts adapters map every
+ * property name through `map`, wired the way the docs show it.
+ */
+function createMappingAdapter(map: (name: string) => string, options: AdapterOptions) : Adapter {
+    class MappingFieldsAdapter extends FieldsAdapter {
+        override resolveFieldName(name: string) : string {
+            return map(name);
+        }
     }
 
-    protected override createFiltersAdapter(relations: RelationsAdapter, options: FiltersContainerOptions) {
-        return new SnakeFiltersAdapter(relations, options);
+    class MappingFiltersAdapter extends FiltersAdapter {
+        override resolveFieldName(name: string) : string {
+            return map(name);
+        }
     }
 
-    protected override createSortsAdapter(relations: RelationsAdapter, options: SortsContainerOptions) {
-        return new SnakeSortsAdapter(relations, options);
+    class MappingSortsAdapter extends SortsAdapter {
+        override resolveFieldName(name: string) : string {
+            return map(name);
+        }
     }
+
+    class MappingAdapter extends Adapter {
+        protected override createFieldsAdapter(relations: RelationsAdapter, options: FieldsContainerOptions) {
+            return new MappingFieldsAdapter(relations, options);
+        }
+
+        protected override createFiltersAdapter(relations: RelationsAdapter, options: FiltersContainerOptions) {
+            return new MappingFiltersAdapter(relations, options);
+        }
+
+        protected override createSortsAdapter(relations: RelationsAdapter, options: SortsContainerOptions) {
+            return new MappingSortsAdapter(relations, options);
+        }
+    }
+
+    return new MappingAdapter(options);
 }
 
 function createAdapter() {
@@ -73,7 +82,7 @@ function createAdapter() {
 
     registry.add(defineSchema({ name: 'user', keyResolvers: [realmLabel] }));
 
-    return new SnakeAdapter({
+    return createMappingAdapter(toSnakeCase, {
         ...sqlite,
         rootAlias: 'users',
         schema: 'user',
@@ -156,9 +165,33 @@ describe('src/adapter (resolveFieldName hook)', () => {
             '`users`.`realm_id` as `realmId`',
         ]);
         expect(await execute(db, picked)).toEqual([{
-            id: 1, 
-            realmId: 1, 
-            realmLabel: 'realm-1', 
+            id: 1,
+            realmId: 1,
+            realmLabel: 'realm-1',
         }]);
+    });
+
+    it('should refuse a key load needing a mapped column of a level read without a fieldset', () => {
+        expect(() => createAdapter().execute(defineQuery({})))
+            .toThrow(expect.objectContaining({ feature: 'key-load:mapped-column' }));
+    });
+
+    it('should refuse an unqualified sort an alias of a selected column would shadow', () => {
+        const swap = (name: string) => ({ first: 'second', second: 'first' } as Record<string, string>)[name] ?? name;
+        const query = defineQuery({ fields: ['first', 'second'], sorts: { first: 'ASC' } });
+
+        expect(() => createMappingAdapter(swap, sqlite).execute(query))
+            .toThrow(expect.objectContaining({ feature: 'sorts:alias-shadow' }));
+
+        // qualified columns, or no alias of that name: no shadowing.
+        expect(createMappingAdapter(swap, { ...sqlite, rootAlias: 'users' }).execute(query).orderBy)
+            .toEqual(['`users`.`second` ASC']);
+        expect(createMappingAdapter(toSnakeCase, sqlite).execute(defineQuery({
+            fields: ['id', 'createdAt'],
+            sorts: { createdAt: 'DESC' },
+        }))).toMatchObject({
+            columns: ['`id`', '`created_at` as `createdAt`'],
+            orderBy: ['`created_at` DESC'],
+        });
     });
 });

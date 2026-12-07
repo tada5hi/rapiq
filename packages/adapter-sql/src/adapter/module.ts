@@ -264,6 +264,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         // relation's load registers that relation's join.
         const loads = keyResolverRegistry ? this.buildLoadStatements(columns) : undefined;
 
+        this.assertNoAliasShadow(columns);
+
         return {
             columns,
             where,
@@ -275,6 +277,37 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             includes,
             ...(loads ? { loads } : {}),
         };
+    }
+
+    /**
+     * An unqualified ORDER BY name resolves to an output alias first, so
+     * a sort column named like the alias of another selected column (a
+     * mapped column without `rootAlias`) would order by that column.
+     * Without a qualifier to tell them apart, it is refused
+     * (`featureUnsupported('sorts:alias-shadow')`).
+     *
+     * @internal
+     */
+    protected assertNoAliasShadow(columns: string[]) : void {
+        const aliases = new Set<string>();
+
+        for (const column of columns) {
+            const alias = this.fields.getColumnAlias(column);
+
+            if (alias) {
+                aliases.add(alias);
+            }
+        }
+
+        for (const column of this.sorts.getOrderByColumns()) {
+            if (aliases.has(column)) {
+                throw AdapterError.featureUnsupported(
+                    'sorts:alias-shadow',
+                    `The sort column ${column} is unqualified and names the alias of another selected column, ` +
+                    'which the database would order by instead: set the rootAlias option.',
+                );
+            }
+        }
     }
 
     /**
