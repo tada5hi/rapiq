@@ -12,7 +12,6 @@ import type { MaybeAsync, ObjectLiteral } from '../../../types';
 import type { KeyValidationVerdict } from '../../types';
 import { assertKnownInputKeys } from '../../../utils';
 import { BaseSchema } from '../../base';
-import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { describeCallFunctions, normalizeCallFunctions } from '../call';
 import type { CallFunctionNormalized } from '../call';
 import type { AggregatesOptions, AggregatesSchemaDescription } from './types';
@@ -40,17 +39,6 @@ export class AggregatesSchema<
 
         this.functionsIsUndefined = typeof options.functions === 'undefined';
         this.functions = normalizeCallFunctions(AGGREGATE_FUNCTION_SLOTS, options.functions);
-    }
-
-    // ---------------------------------------------------------
-
-    /**
-     * @internal
-     */
-    override checkName() : KeyResolutionErrorCode | undefined {
-        // resolved term by term through resolveCallTerm, never by key:
-        // refusing here keeps this parameter off the fail-open default.
-        return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
     }
 
     // ---------------------------------------------------------

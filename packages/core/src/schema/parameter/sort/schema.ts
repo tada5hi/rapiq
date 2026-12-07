@@ -14,6 +14,7 @@ import type {
 } from './types';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
+import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
 
 export class SortsSchema<
@@ -90,7 +91,7 @@ export class SortsSchema<
     /**
      * @internal
      */
-    override checkName(name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+    override [NAME_VERDICT](name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
         if (this.allowedIsUndefined) {
             if (options.strict) {
                 return KeyResolutionErrorCode.KEY_NOT_PERMITTED;

@@ -7,6 +7,8 @@
 
 import type { PaginationOptions, PaginationSchemaDescription } from './types';
 import { BaseSchema } from '../../base';
+import type { KeyResolutionErrorCode } from '../../resolver/constants';
+import { NAME_VERDICT } from '../../resolver/verdict';
 
 export class PaginationSchema extends BaseSchema<PaginationOptions> {
     get maxLimit() {
@@ -20,5 +22,14 @@ export class PaginationSchema extends BaseSchema<PaginationOptions> {
      */
     describe() : PaginationSchemaDescription {
         return { maxLimit: this.options.maxLimit ?? null };
+    }
+
+    /**
+     * Pagination has no keys of its own to judge.
+     *
+     * @internal
+     */
+    override [NAME_VERDICT]() : KeyResolutionErrorCode | undefined {
+        return undefined;
     }
 }

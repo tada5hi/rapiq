@@ -11,6 +11,7 @@ import type { ObjectLiteral, SimpleResourceKeys } from '../../../types';
 import { assertKnownInputKeys, isPathAllowed, isRelationNameValid } from '../../../utils';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
+import { NAME_VERDICT } from '../../resolver/verdict';
 import type { RelationsOptions, RelationsSchemaDescription } from './types';
 
 const RELATIONS_INPUT_KEYS = [
@@ -144,7 +145,7 @@ export class RelationsSchema<
     /**
      * @internal
      */
-    override checkName(name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+    override [NAME_VERDICT](name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
         const { allowed } = this;
 
         if (typeof allowed === 'undefined') {

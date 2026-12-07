@@ -14,6 +14,7 @@ import {
 import type { FieldsOptions, FieldsSchemaDescription } from './types';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
+import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
 
 export class FieldsSchema<
@@ -162,7 +163,7 @@ export class FieldsSchema<
     /**
      * @internal
      */
-    override checkName(name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+    override [NAME_VERDICT](name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
         if (this.allowedIsUndefined && this.defaultIsUndefined) {
             if (options.strict) {
                 return KeyResolutionErrorCode.KEY_NOT_PERMITTED;

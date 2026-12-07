@@ -28,6 +28,7 @@ import {
     matchWildcard,
     toIssuePath,
 } from '../../utils';
+import type { BaseSchema } from '../base';
 import { Schema } from '../module';
 import {
     AggregatesSchema,
@@ -40,6 +41,7 @@ import {
 } from '../parameter';
 import type { SchemaRegistry } from '../registry';
 import { KeyResolutionErrorCode } from './constants';
+import { NAME_VERDICT } from './verdict';
 import type {
     ElementScopeMode,
     KeyResolution,
@@ -1349,7 +1351,15 @@ export class ResolutionScope<
             return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
         }
 
-        return this.schema.checkName(name, { strict: this.strict });
+        // a schema of an older copy of this package carries no verdict:
+        // refuse rather than permit what it cannot judge.
+        const verdict = (this.schema as Partial<Pick<BaseSchema, typeof NAME_VERDICT>>)[NAME_VERDICT];
+
+        if (typeof verdict !== 'function') {
+            return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
+        }
+
+        return verdict.call(this.schema, name, { strict: this.strict });
     }
 
     /**

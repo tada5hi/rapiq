@@ -6,104 +6,47 @@
  */
 
 import {
-    AggregatesSchema,
-    FieldsSchema,
     FiltersSchema,
-    GroupsSchema,
     KeyResolutionErrorCode,
-    PaginationSchema,
-    RelationsSchema,
-    SortsSchema,
+    Parameter,
+    ResolutionScope,
+    SchemaRegistry,
 } from '../../../src';
 
-const LAX = { strict: false };
-const STRICT = { strict: true };
-
 /**
- * Each sub-schema judges a local (alias-resolved) name of its own
- * parameter: `undefined` permits it, a code refuses it.
+ * The resolver asks the sub-schema for its name verdict under a global
+ * symbol. Groups and aggregates refusing every key is covered in
+ * call-wiring.spec.ts.
  */
-describe('src/schema/parameter/*/schema.ts (checkName)', () => {
-    describe('FieldsSchema', () => {
-        it('should judge a declared allow-list or default', () => {
-            const schema = new FieldsSchema({ allowed: ['id'], default: ['name'] });
+describe('src/schema/resolver (name verdicts)', () => {
+    const registry = new SchemaRegistry();
 
-            expect(schema.checkName('id', LAX)).toBeUndefined();
-            expect(schema.checkName('name', LAX)).toBeUndefined();
-            expect(schema.checkName('email', LAX)).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
+    it('should permit a pagination key', () => {
+        const output = ResolutionScope.for(registry, Parameter.PAGINATION).resolveKey('limit');
 
-        it('should judge an undeclared allow-list by strictness and name grammar', () => {
-            const schema = new FieldsSchema();
-
-            expect(schema.checkName('id', LAX)).toBeUndefined();
-            expect(schema.checkName('1id', LAX)).toEqual(KeyResolutionErrorCode.KEY_INVALID);
-            expect(schema.checkName('id', STRICT)).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
+        expect(output.success).toBe(true);
     });
 
-    describe('FiltersSchema', () => {
-        it('should judge a declared allow-list', () => {
-            const schema = new FiltersSchema({ allowed: ['id'] });
+    it('should keep the verdict when a subclass declares its own checkName', () => {
+        class Filters extends FiltersSchema {
+            checkName() {
+                return undefined;
+            }
+        }
 
-            expect(schema.checkName('id', STRICT)).toBeUndefined();
-            expect(schema.checkName('name', LAX)).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
+        const schema = new Filters({ allowed: ['id'] });
+        const output = ResolutionScope.for(registry, Parameter.FILTERS, schema).resolveKey('name');
 
-        it('should judge an undeclared allow-list by strictness and name grammar', () => {
-            const schema = new FiltersSchema();
-
-            expect(schema.checkName('id', LAX)).toBeUndefined();
-            expect(schema.checkName('1id', LAX)).toEqual(KeyResolutionErrorCode.KEY_INVALID);
-            expect(schema.checkName('id', STRICT)).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
+        expect(output).toMatchObject({ success: false, code: KeyResolutionErrorCode.KEY_NOT_PERMITTED });
     });
 
-    describe('SortsSchema', () => {
-        it('should judge an allow-list derived from the default', () => {
-            const schema = new SortsSchema({ default: { id: 'DESC' } });
+    it('should refuse a key when the schema carries no verdict (older copy)', () => {
+        const schema = new FiltersSchema({ allowed: ['id'] });
 
-            expect(schema.checkName('id', STRICT)).toBeUndefined();
-            expect(schema.checkName('name', LAX)).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
+        Object.defineProperty(schema, Symbol.for('rapiq.schema.checkName'), { value: undefined });
 
-        it('should judge an undeclared allow-list by strictness and name grammar', () => {
-            const schema = new SortsSchema();
+        const output = ResolutionScope.for(registry, Parameter.FILTERS, schema).resolveKey('id');
 
-            expect(schema.checkName('id', LAX)).toBeUndefined();
-            expect(schema.checkName('1id', LAX)).toEqual(KeyResolutionErrorCode.KEY_INVALID);
-            expect(schema.checkName('id', STRICT)).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
-    });
-
-    describe('RelationsSchema', () => {
-        it('should judge a declared allow-list or default', () => {
-            const schema = new RelationsSchema({ allowed: ['realm.owner'], default: ['items'] });
-
-            expect(schema.checkName('realm.owner', STRICT)).toBeUndefined();
-            expect(schema.checkName('items', STRICT)).toBeUndefined();
-            expect(schema.checkName('realm', LAX)).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
-
-        it('should judge an undeclared allow-list by strictness and relation grammar', () => {
-            const schema = new RelationsSchema();
-
-            expect(schema.checkName('user-roles', LAX)).toBeUndefined();
-            expect(schema.checkName('realm!', LAX)).toEqual(KeyResolutionErrorCode.KEY_INVALID);
-            expect(schema.checkName('realm', STRICT)).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
-    });
-
-    describe('GroupsSchema / AggregatesSchema', () => {
-        it('should refuse every name: terms resolve through resolveCallTerm', () => {
-            expect(new GroupsSchema().checkName()).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-            expect(new AggregatesSchema().checkName()).toEqual(KeyResolutionErrorCode.KEY_NOT_PERMITTED);
-        });
-    });
-
-    describe('PaginationSchema', () => {
-        it('should have no verdict', () => {
-            expect(new PaginationSchema({}).checkName('limit', STRICT)).toBeUndefined();
-        });
+        expect(output).toMatchObject({ success: false, code: KeyResolutionErrorCode.KEY_NOT_PERMITTED });
     });
 });
