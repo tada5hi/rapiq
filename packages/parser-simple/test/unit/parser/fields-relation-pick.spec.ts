@@ -208,3 +208,53 @@ describe('src/parameter/fields/module.ts (a relation named in the fieldset)', ()
         expect(() => parser.parse(['user'], { schema: 'item' })).toThrow();
     });
 });
+
+// A field is a relation pick only when its schema declares the relation:
+// a column whose name a registered schema carries stays a column (#1091).
+describe('src/parameter/fields/module.ts (a column named like a registered schema)', () => {
+    function buildColumnParser(relations?: { allowed: string[] }) : SimpleFieldsParser {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({ name: 'scope', fields: { allowed: ['id', 'name'] } }));
+        registry.add(defineSchema({
+            name: 'event',
+            fields: { allowed: ['id', 'scope', 'name'] },
+            ...(relations ? { relations } : {}),
+        }));
+
+        return new SimpleFieldsParser(registry);
+    }
+
+    it('should keep the column the client names', async () => {
+        const parser = buildColumnParser({ allowed: ['references'] });
+
+        expect(names(parser.parse(['id', 'scope', 'name'], { schema: 'event' }))).toEqual(['id', 'scope', 'name']);
+        expect(names(await parser.parseAsync(['id', 'scope', 'name'], { schema: 'event' }))).toEqual(['id', 'scope', 'name']);
+    });
+
+    it('should keep the column in the default projection', () => {
+        const parser = buildColumnParser({ allowed: ['references'] });
+
+        expect(names(parser.parse(undefined, { schema: 'event' }))).toEqual(['id', 'scope', 'name']);
+    });
+
+    it('should keep the column when the schema declares no relations', () => {
+        const parser = buildColumnParser();
+
+        expect(names(parser.parse(['scope'], { schema: 'event' }))).toEqual(['scope']);
+        expect(names(parser.parse(undefined, { schema: 'event' }))).toEqual(['id', 'scope', 'name']);
+    });
+
+    it('should keep a bare name for a relation the schema reaches by registry name only', () => {
+        // the contract: a relation named in a fieldset is declared, so an
+        // undeclared one is no pick, whatever the registry holds.
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({ name: 'item', fields: { allowed: ['id', 'user'] } }));
+        registry.add(defineSchema({ name: 'user', fields: { allowed: ['id', 'name', 'password'], default: ['id', 'name'] } }));
+
+        const parser = new SimpleFieldsParser(registry);
+
+        expect(names(parser.parse(['id', 'user'], { schema: 'item' }))).toEqual(['id', 'user']);
+    });
+});

@@ -1537,6 +1537,30 @@ export class ResolutionScope<
     }
 
     /**
+     * Whether a field naming the leaf `name` picks that relation whole:
+     * the governing base schema declares `name` a relation
+     * (`relations.default`, `relations.allowed` or `schemaMapping`). A
+     * registered schema carrying the name alone does not make it one, so
+     * a column named like a schema stays a column (#1091). A standalone
+     * sub-schema declares no relation: its field stays a bare name.
+     *
+     * For the dialect parsers only, not a stable API. It stays in the
+     * declarations because the parser packages consume it across the
+     * package boundary.
+     *
+     * @experimental
+     */
+    isRelationPick(name: string) : boolean {
+        if (this.isArrayColumn(name)) {
+            return false;
+        }
+
+        const base = this.resolveBase();
+
+        return !!base && base.hasRelationDeclaration(name);
+    }
+
+    /**
      * Whether the governing base schema declares `name` a relation without
      * the registry having to resolve it: a `schemaMapping` entry, or a
      * listing in `relations.allowed` or in this parameter's own `relations`
