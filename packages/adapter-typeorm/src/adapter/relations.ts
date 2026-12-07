@@ -100,11 +100,91 @@ export class RelationsAdapter extends RelationsBaseAdapter {
     override execute() : void {
         for (const relation of this.value) {
             if (relation.executed) {
+                // a `clear: false` continuation: the fields adapter rebuilt
+                // the select list, dropping what the join selected (#1086).
+                this.reselect(relation.path);
+
                 continue;
             }
 
             if (this.join(relation.path)) {
                 relation.executed = true;
+            }
+        }
+    }
+
+    /**
+     * Select again what a relation joined by an earlier execute() hydrates
+     * now: the whole relation, its primary key, or nothing. The join stays
+     * as it is; only the selection is applied, without repeating a column
+     * the select list holds already.
+     *
+     * @internal
+     */
+    protected reselect(path: string) : void {
+        const mode = this.selectMode(path);
+        const { mainAlias } = this.queryBuilder.expressionMap;
+
+        if (mode === 'none' || !mainAlias || !mainAlias.hasMetadata) {
+            return;
+        }
+
+        const target = findRelationPathMetadata(mainAlias.metadata, path);
+
+        if (target) {
+            this.applySelection(this.buildAlias(path), mode, target);
+        }
+    }
+
+    /**
+     * Select a joined relation: the whole relation (`'full'`), replacing
+     * every select of one of its columns the whole select covers (a
+     * primary key of an earlier `'key'` hydration, a column an `onJoin`
+     * hook selected), which would repeat an output alias (#831); a
+     * `select: false` column (one a key load added) stays, since the
+     * whole select does not cover it, and so does a select with an
+     * output alias of its own. Or its primary key (`'key'`).
+     *
+     * @internal
+     */
+    protected applySelection(alias: string, mode: 'full' | 'key', target: EntityMetadata) : void {
+        const { expressionMap } = this.queryBuilder;
+
+        if (mode === 'full') {
+            const selected = expressionMap.selects.some((select) => select.selection === alias);
+
+            if (selected) {
+                return;
+            }
+
+            const covered = new Set(target.columns
+                .filter((column) => column.isSelect)
+                .map((column) => `${alias}.${column.propertyPath}`));
+
+            // a select with an output alias of its own (`role_label`) is
+            // the caller's, and the whole select does not repeat it.
+            expressionMap.selects = expressionMap.selects.filter(
+                (select) => !!select.aliasName || !covered.has(select.selection),
+            );
+            this.queryBuilder.addSelect(alias);
+
+            return;
+        }
+
+        // Selecting the primary key alone hydrates the relation object
+        // id-only (TypeORM's JoinAttribute.isSelected matches any selected
+        // `<alias>.<column>`), which strict dialects accept under GROUP BY.
+        // Guarded because relations run after fields: a `<relation>.<pk>`
+        // field path (or a full `<alias>` select) already covers the key,
+        // and re-adding it multiplies duplicate SELECT columns.
+        for (const column of target.primaryColumns) {
+            const selection = `${alias}.${column.propertyPath}`;
+            const selected = expressionMap.selects.some(
+                (select) => select.selection === selection || select.selection === alias,
+            );
+
+            if (!selected) {
+                this.queryBuilder.addSelect(selection);
             }
         }
     }
@@ -300,27 +380,8 @@ export class RelationsAdapter extends RelationsBaseAdapter {
             this.queryBuilder.leftJoin(property, alias);
         }
 
-        if (!(mode === 'key')) {
-            return;
-        }
-
-        // Selecting the primary key alone hydrates the relation object
-        // id-only (TypeORM's JoinAttribute.isSelected matches any selected
-        // `<alias>.<column>`), which strict dialects accept under GROUP BY.
-        // Guarded because relations run after fields: a `<relation>.<pk>`
-        // field path (or a full `<alias>` select) already covers the key,
-        // and re-adding it multiplies duplicate SELECT columns.
-        const { selects } = this.queryBuilder.expressionMap;
-
-        for (const column of target.primaryColumns) {
-            const selection = `${alias}.${column.propertyPath}`;
-            const selected = selects.some(
-                (select) => select.selection === selection || select.selection === alias,
-            );
-
-            if (!selected) {
-                this.queryBuilder.addSelect(selection);
-            }
+        if (mode === 'key') {
+            this.applySelection(alias, mode, target);
         }
     }
 }
