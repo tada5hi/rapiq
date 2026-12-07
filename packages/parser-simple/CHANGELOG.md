@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.8.1](https://github.com/tada5hi/rapiq/compare/parser-simple-v2.8.0...parser-simple-v2.8.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* read a field as a relation pick only when the schema declares it ([#1092](https://github.com/tada5hi/rapiq/issues/1092)) ([568efc3](https://github.com/tada5hi/rapiq/commit/568efc37af3817c4b925566c7535afa3b75089c2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.8.0 to ^2.8.1
+  * peerDependencies
+    * @rapiq/core bumped from ^2.8.0 to ^2.8.1
+
 ## [2.8.0](https://github.com/tada5hi/rapiq/compare/parser-simple-v2.7.0...parser-simple-v2.8.0) (2026-12-07)
 
 
