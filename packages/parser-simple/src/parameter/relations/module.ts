@@ -44,7 +44,7 @@ export class SimpleRelationsParser extends BaseParser<
     >(
         input: unknown,
         options: RelationsParseOptions<RECORD> = {},
-    ) : Relations {
+    ) : IRelations {
         const ledger : RelationLedger = [];
 
         return this.withTrace({ parameter: Parameter.RELATIONS }, (issueCollector) => {
