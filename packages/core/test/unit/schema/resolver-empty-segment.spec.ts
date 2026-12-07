@@ -52,12 +52,9 @@ describe('src/schema/resolver (malformed segments)', () => {
     it('should judge a hop a relation list governs by that list alone', () => {
         const local = new SchemaRegistry();
 
-        local.add(defineSchema({
+        local.add(defineSchema<{ 're alm': { name: string } }>({
             name: 'user',
             relations: { allowed: ['re alm'] },
-            fields: { allowed: ['re alm.name'] },
-            filters: { allowed: ['re alm.name'] },
-            sorts: { allowed: ['re alm.name'] },
         }));
         local.add(defineSchema({ name: 're alm' }));
 
