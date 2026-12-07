@@ -142,7 +142,8 @@ export class RelationsAdapter extends RelationsBaseAdapter {
      * primary key of an earlier `'key'` hydration, a column an `onJoin`
      * hook selected), which would repeat an output alias (#831); a
      * `select: false` column (one a key load added) stays, since the
-     * whole select does not cover it. Or its primary key (`'key'`).
+     * whole select does not cover it, and so does a select with an
+     * output alias of its own. Or its primary key (`'key'`).
      *
      * @internal
      */
@@ -160,7 +161,11 @@ export class RelationsAdapter extends RelationsBaseAdapter {
                 .filter((column) => column.isSelect)
                 .map((column) => `${alias}.${column.propertyPath}`));
 
-            expressionMap.selects = expressionMap.selects.filter((select) => !covered.has(select.selection));
+            // a select with an output alias of its own (`role_label`) is
+            // the caller's, and the whole select does not repeat it.
+            expressionMap.selects = expressionMap.selects.filter(
+                (select) => !!select.aliasName || !covered.has(select.selection),
+            );
             this.queryBuilder.addSelect(alias);
 
             return;
