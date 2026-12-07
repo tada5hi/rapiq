@@ -84,4 +84,32 @@ describe('src/schema/resolver obligation recording', () => {
 
         expect(() => scope.resolveKey('items.id')).not.toThrow();
     });
+
+    // `event` declares no `scope` relation, though a schema of that name is
+    // registered: its `scope` is a column unless an array operator targets it (#1091).
+    describe('a leaf named like a registered schema the parent does not declare', () => {
+        function buildScoped(sink: PendingKeyValidation[]) {
+            const scoped = new SchemaRegistry();
+
+            scoped.add(defineSchema({ name: 'scope', filters: { allowed: ['id'] } }));
+            scoped.add(defineSchema({ name: 'event', filters: { allowed: ['id', 'scope'] } }));
+
+            return ResolutionScope.for(scoped, Parameter.FILTERS, 'event', { obligationSink: sink });
+        }
+
+        it('records nothing for a comparison on it', () => {
+            const sink : PendingKeyValidation[] = [];
+
+            expect(buildScoped(sink).resolveKey('scope').success).toBeTruthy();
+            expect(sink).toEqual([]);
+        });
+
+        it('records it as a relation when an array operator targets it', () => {
+            const sink : PendingKeyValidation[] = [];
+
+            buildScoped(sink).resolveKey('scope', 'scope', { relationTarget: true });
+
+            expect(keyed(sink)).toEqual([{ key: 'scope', path: 'scope' }]);
+        });
+    });
 });
