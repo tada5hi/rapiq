@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.8.0](https://github.com/tada5hi/rapiq/compare/adapter-typeorm-v2.7.0...adapter-typeorm-v2.8.0) (2026-12-07)
+
+
+### Features
+
+* let an index entry name a key a key resolver serves ([#1087](https://github.com/tada5hi/rapiq/issues/1087)) ([06db1dc](https://github.com/tada5hi/rapiq/commit/06db1dc1c1c7a8e888e0e943f32838b44a34fc85))
+
+
+### Bug Fixes
+
+* **adapter-typeorm:** drop a paging projection a continued whole select repeats ([a0f8a28](https://github.com/tada5hi/rapiq/commit/a0f8a2858c5346ea0e0590f79057cefd55fcc25c))
+* **adapter-typeorm:** keep the relations of a continued read hydrated ([#1090](https://github.com/tada5hi/rapiq/issues/1090)) ([5bde92f](https://github.com/tada5hi/rapiq/commit/5bde92f9733f7c75ddd6677b5910abcf9903e67f))
+* read a relation a field names whole alike in every adapter ([#1084](https://github.com/tada5hi/rapiq/issues/1084)) ([16b312a](https://github.com/tada5hi/rapiq/commit/16b312a0e96efaaed53f6e198fd7494faa076e03))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.7.0 to ^2.8.0
+    * @rapiq/parser-simple bumped from ^2.7.0 to ^2.8.0
+    * @rapiq/adapter-sql bumped from ^2.7.0 to ^2.8.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.7.0 to ^2.8.0
+    * @rapiq/adapter-kit bumped from ^0.1.0 to ^0.1.1
+    * @rapiq/adapter-memory bumped from ^2.7.0 to ^2.8.0
+    * @rapiq/adapter-sql bumped from ^2.7.0 to ^2.8.0
+
 ## [2.7.0](https://github.com/tada5hi/rapiq/compare/adapter-typeorm-v2.6.0...adapter-typeorm-v2.7.0) (2026-12-06)
 
 

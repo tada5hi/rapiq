@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.8.0](https://github.com/tada5hi/rapiq/compare/core-v2.7.0...core-v2.8.0) (2026-12-07)
+
+
+### Features
+
+* let an index entry name a key a key resolver serves ([#1087](https://github.com/tada5hi/rapiq/issues/1087)) ([06db1dc](https://github.com/tada5hi/rapiq/commit/06db1dc1c1c7a8e888e0e943f32838b44a34fc85))
+
+
+### Bug Fixes
+
+* read a relation a field names whole alike in every adapter ([#1084](https://github.com/tada5hi/rapiq/issues/1084)) ([16b312a](https://github.com/tada5hi/rapiq/commit/16b312a0e96efaaed53f6e198fd7494faa076e03))
+
 ## [2.7.0](https://github.com/tada5hi/rapiq/compare/core-v2.6.0...core-v2.7.0) (2026-12-06)
 
 
