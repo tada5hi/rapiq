@@ -141,6 +141,61 @@ const sqlOutput = computed(() => {
         <div class="rq-hero-inner">
             <div class="rq-hero-text">
                 <h1 class="rq-hero-title">
+                    <!-- public/logo.svg in the theme color: keep the shapes in sync with it -->
+                    <svg
+                        class="rq-hero-title-logo"
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 120 120"
+                        fill="none"
+                        aria-hidden="true"
+                    >
+                        <path
+                            d="M58 31V18"
+                            stroke="currentColor"
+                            stroke-width="6"
+                            stroke-linecap="round"
+                        />
+                        <circle
+                            cx="58"
+                            cy="12"
+                            r="7"
+                            fill="currentColor"
+                        />
+                        <path
+                            d="M18 70A40 40 0 0 1 98 70V100a10 10 0 0 1-20 0a10 10 0 0 1-20 0a10 10 0 0 1-20 0a10 10 0 0 1-20 0Z"
+                            fill="currentColor"
+                        />
+                        <path
+                            d="M94 102c4 10 12 16 20 10"
+                            stroke="currentColor"
+                            stroke-width="10"
+                            stroke-linecap="round"
+                        />
+                        <circle
+                            cx="45"
+                            cy="66"
+                            r="8"
+                            fill="#ffffff"
+                        />
+                        <circle
+                            cx="71"
+                            cy="66"
+                            r="8"
+                            fill="#ffffff"
+                        />
+                        <circle
+                            cx="46"
+                            cy="62"
+                            r="3.6"
+                            fill="#14141f"
+                        />
+                        <circle
+                            cx="72"
+                            cy="62"
+                            r="3.6"
+                            fill="#14141f"
+                        />
+                    </svg>
                     <span class="rq-hero-title-grad">rapiq</span>
                 </h1>
                 <p class="rq-hero-tagline">
@@ -296,6 +351,15 @@ const sqlOutput = computed(() => {
     line-height: 1.05;
     letter-spacing: -0.02em;
     margin: 0 0 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 0.25em;
+}
+.rq-hero-title-logo {
+    height: 0.9em;
+    width: 0.9em;
+    flex-shrink: 0;
+    color: var(--rq-color-primary);
 }
 .rq-hero-title-grad {
     background: linear-gradient(120deg, var(--rq-color-primary), var(--rq-color-accent));
