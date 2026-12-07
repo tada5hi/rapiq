@@ -11,6 +11,11 @@ import type { SelectQueryBuilder } from 'typeorm';
 import { assertNoMapKey } from './metadata';
 import type { RelationsAdapter } from './relations';
 
+/**
+ * Keeps `resolveFieldName` the identity: TypeORM maps `alias.property`
+ * to its column itself, and a column name passed instead no longer
+ * resolves. Only the filters adapter (raw WHERE SQL) maps names.
+ */
 export class SortsAdapter extends SortsBaseAdapter {
     protected queryBuilder : SelectQueryBuilder<any>;
 

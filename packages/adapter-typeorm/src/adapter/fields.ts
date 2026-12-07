@@ -21,6 +21,11 @@ import type { RelationsAdapter } from './relations';
  */
 type SelectEntry = SelectQueryBuilder<any>['expressionMap']['selects'][number];
 
+/**
+ * Keeps `resolveFieldName` the identity: TypeORM maps `alias.property`
+ * to its column itself, and a column name passed instead no longer
+ * resolves. Only the filters adapter (raw WHERE SQL) maps names.
+ */
 export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
     protected queryBuilder : SelectQueryBuilder<any>;
 

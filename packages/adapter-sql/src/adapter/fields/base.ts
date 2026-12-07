@@ -15,7 +15,8 @@ import type {
 import { assertKeyLoad, collectLoadKeys } from '@rapiq/adapter-kit';
 import type { IKeyResolver, KeyClaim, KeyLoad } from '@rapiq/core';
 import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
-import { parseField } from '../../helpers';
+import type { ColumnBuildContext } from '../column';
+import { buildColumn, resolveColumn } from '../column';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 
@@ -43,6 +44,14 @@ export abstract class FieldsBaseAdapter<
 
     protected keyResolverRegistry : KeyResolverRegistry<any, any> | undefined;
 
+    /**
+     * The escaped property name each aliased selection column (a column
+     * `resolveFieldName` maps) is aliased to.
+     *
+     * @internal
+     */
+    protected columnAliases : Map<string, string>;
+
     // -----------------------------------------------------------
 
     protected constructor(
@@ -51,6 +60,7 @@ export abstract class FieldsBaseAdapter<
         this.relations = relations;
         this.value = [];
         this.keyClaims = [];
+        this.columnAliases = new Map();
     }
 
     // -----------------------------------------------------------
@@ -58,6 +68,7 @@ export abstract class FieldsBaseAdapter<
     clear() {
         this.value = [];
         this.keyClaims = [];
+        this.columnAliases = new Map();
     }
 
     // -----------------------------------------------------------
@@ -200,20 +211,41 @@ export abstract class FieldsBaseAdapter<
             (load, path) => assertKeyLoad(load, this.readsRows(load), path, (key) => this.selectsLoadPath(path, key)),
         );
 
+        // a level read without a fieldset reads the caller's own columns,
+        // under their physical names: a load reading a column the name
+        // maps would read nothing there.
+        for (const { load, path } of items) {
+            if (!whole.includes(path)) {
+                continue;
+            }
+
+            for (const key of collectLoadKeys(load)) {
+                if (this.resolveFieldName(key, path.length > 0 ? path : undefined) !== key) {
+                    throw AdapterError.featureUnsupported(
+                        'key-load:mapped-column',
+                        `The records at "${path}" are read without a fieldset, so their columns keep the names ` +
+                        `of the database, and a load reads "${key}", a name mapped to another column: ` +
+                        'pick the columns of the records with a fieldset.',
+                    );
+                }
+            }
+        }
+
         // a path selects a key on its own when it is read without a
         // fieldset or picks the key's column, judged before the appends.
-        // The column is built without buildField(), which would register
-        // the relation as projected and change how it is hydrated.
+        // The column is rendered as buildField() renders a pick, but
+        // registers no relation: buildField() would register it as
+        // projected and change how it is hydrated.
         const picked = [...columns];
         const selects = (path: string, key: string) => {
             if (whole.includes(path)) {
                 return true;
             }
 
-            const alias = path.length > 0 ? this.relations.buildAlias(path) : this.rootAlias();
-            const column = alias ?
-                `${this.escapeField(alias)}.${this.escapeField(key)}` :
-                this.escapeField(key);
+            const column = buildColumn(path.length > 0 ? `${path}.${key}` : key, this.columnContext(), {
+                register: false,
+                alias: true,
+            });
 
             return picked.includes(column);
         };
@@ -501,24 +533,59 @@ export abstract class FieldsBaseAdapter<
         return output;
     }
 
+    /**
+     * Resolve a parsed field name to the identifier the database knows.
+     * Backends with column metadata override this to map property names
+     * to column names (e.g. `realmId` -> `realm_id`); the default is the
+     * identity, matching schemaless SQL usage.
+     *
+     * @param name the property path after the relation path: the last
+     *   segment, or a dotted path when its prefix is no relation (an
+     *   embedded column such as `profile.firstName`)
+     * @param relationPath dotted relation prefix, if any
+     */
+    resolveFieldName(name: string, _relationPath?: string) : string {
+        return name;
+    }
+
+    /**
+     * What `buildColumn()` reads of this adapter.
+     *
+     * @internal
+     */
+    protected columnContext() : ColumnBuildContext {
+        return {
+            rootAlias: this.rootAlias(),
+            relations: this.relations,
+            escapeField: (field) => this.escapeField(field),
+            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
+        };
+    }
+
+    /**
+     * The escaped selection column of `input`; a column the name maps
+     * (`resolveFieldName`) is aliased to its property name.
+     */
     buildField(input: string, options: { projected?: boolean, operand?: boolean } = {}) {
-        const rootAlias = this.rootAlias();
+        const { column, alias } = resolveColumn(input, this.columnContext(), {
+            relation: { projected: options.projected, operand: options.operand },
+            alias: true,
+        });
 
-        const output = parseField(
-            input,
-            rootAlias,
-            (path) => this.relations.buildAlias(path),
-            (path) => this.relations.isRelationPath(path),
-        );
-
-        if (output.relation) {
-            this.relations.add(output.relation, { projected: options.projected, operand: options.operand });
+        if (alias) {
+            this.columnAliases.set(column, alias);
         }
 
-        if (output.prefix) {
-            return `${this.escapeField(output.prefix)}.${this.escapeField(output.name)}`;
-        }
+        return column;
+    }
 
-        return this.escapeField(output.name);
+    /**
+     * The escaped property name the selection column `column` is
+     * aliased to, if `resolveFieldName` maps it.
+     *
+     * @internal
+     */
+    getColumnAlias(column: string) : string | undefined {
+        return this.columnAliases.get(column);
     }
 }
