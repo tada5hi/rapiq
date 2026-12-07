@@ -213,7 +213,11 @@ export class KeyRowsResolver<
      */
     protected exists(stored: string, context: MemoryKeyContext, operands?: OperandTest[]) : Predicate {
         const admits = this.admits(context);
-        const { keyColumn, valueColumn } = this.source;
+        const {
+            keyColumn, 
+            valueColumn, 
+            filterColumn, 
+        } = this.source;
         const token = {};
         const index = () => context.memo(token, () => {
             const output = new Map<unknown, ObjectLiteral[]>();
@@ -243,12 +247,14 @@ export class KeyRowsResolver<
             return output;
         });
 
+        // an operand compares the filter column; the null check reads
+        // the value column, as a load does.
         const matches = (row: ObjectLiteral) : boolean => {
-            const value = normalizeValue(row[valueColumn]);
-
             if (!operands) {
-                return value !== null;
+                return normalizeValue(row[valueColumn]) !== null;
             }
+
+            const value = normalizeValue(row[filterColumn]);
 
             return operands.some((operand) => isStoredEqual(value, operand) && (!operand.admits || operand.admits(row)));
         };

@@ -42,6 +42,32 @@ export class UserSetting {
 }
 
 /** Indexed for other rows only (`where`). */
+@Index(['kind', 'name', 'valueHash'])
+@Entity()
+export class HashedUserSetting {
+    @PrimaryGeneratedColumn()
+    id!: number;
+
+    @Column({ type: 'varchar', length: 64 })
+    kind!: string;
+
+    @Column({ type: 'varchar', length: 128 })
+    name!: string;
+
+    @Column({ type: 'text', nullable: true })
+    value!: string | null;
+
+    @Column({
+        type: 'varchar',
+        length: 64,
+        nullable: true,
+    })
+    valueHash!: string | null;
+
+    @Column({ type: 'int' })
+    userId!: number;
+}
+
 @Index(['kind', 'name', 'value'], { where: "kind = 'public'" })
 @Entity()
 export class PartialUserSetting {

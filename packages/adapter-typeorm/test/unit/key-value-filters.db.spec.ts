@@ -130,6 +130,7 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
             await attributes.save(rows.map((row) => attributes.create({
                 ...row,
                 valueType: 'string',
+                valueHash: `h:${row.value.toLowerCase()}`,
                 userId: user.id,
             })));
         }
@@ -259,6 +260,29 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
 
         // every seeded row is typed `string`, so none satisfies the operand.
         expect(await queryBuilder.getMany()).toEqual([]);
+    });
+
+    it('should compare a filter column exactly, the value column staying the null check', async () => {
+        const hashed = keyTableResolver({
+            ...table,
+            filterColumn: 'valueHash',
+            encode: (operand) => ({
+                value: `h:${String(operand).toLowerCase()}`, 
+                fold: false, 
+                condition: eq('valueType', 'string'), 
+            }),
+        });
+        const queryBuilder = build();
+
+        new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [hashed]) })
+            .execute(defineQuery<ObjectLiteral>({ filters: eq('clientId', 'ABC') }));
+
+        expect(queryBuilder.getQuery()).toContain('value_hash');
+        expect(queryBuilder.getQuery()).not.toMatch(/lower\(/i);
+
+        const entities = await queryBuilder.orderBy('user.first_name', 'ASC').getMany();
+
+        expect(entities.map((entity) => entity.first_name)).toEqual(['both', 'client']);
     });
 
     it('should refuse a sort on a served key', () => {

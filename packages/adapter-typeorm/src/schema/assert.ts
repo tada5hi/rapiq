@@ -337,6 +337,7 @@ export function assertSchemaMatchesEntity<
                 table.foreignKey,
                 table.source.keyColumn,
                 table.source.valueColumn,
+                table.source.filterColumn,
                 ...collectConditionFields(table.source.condition),
             ];
 
@@ -415,9 +416,9 @@ export function assertSchemaMatchesEntity<
     );
 
     // a served key is backed by an index of the side table leading with
-    // the key column, the value column and every column the resolver's
-    // `condition` reads, in any order: a filter on the key reads the
-    // rows of one name and value. A partial index (`where`) is left
+    // the key column, the filter column (by default the value column) and
+    // every column the resolver's `condition` reads, in any order: a
+    // filter on the key reads the rows of one name and value. A partial index (`where`) is left
     // out: its predicate need not hold for the resolver's rows.
     for (const { index, table } of servedIndexes) {
         if (!table) {
@@ -429,7 +430,7 @@ export function assertSchemaMatchesEntity<
         const target = connection.getMetadata(table.target);
         const required = new Set([
             table.source.keyColumn,
-            table.source.valueColumn,
+            table.source.filterColumn,
             ...collectConditionFields(table.source.condition),
         ]);
         const targetSequences : string[][] = [

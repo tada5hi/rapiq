@@ -55,7 +55,8 @@ export function encodeKeyValueOperand(operand: unknown) : KeyValueOperand | unde
 /**
  * Apply the defaults of a key-value source declaration: the mount of
  * `keys` (`flatKeyMount()`) or of `prefix`
- * (`prefixKeyMount()`), the `name` / `value` columns, `decode`
+ * (`prefixKeyMount()`), the `name` / `value` columns, the filter
+ * column defaulting to the value column, `decode`
  * reading the value column and `encode` by
  * {@link encodeKeyValueOperand}. Declaring both `keys` and `prefix`, or
  * neither, is a configuration fault
@@ -100,6 +101,7 @@ export function defineKeyValueSource<ROW extends ObjectLiteral = ObjectLiteral>(
             prefixKeyMount(options.prefix as string),
         keyColumn: options.keyColumn || 'name',
         valueColumn,
+        filterColumn: options.filterColumn || valueColumn,
         condition: options.condition,
         decode: options.decode ?? ((row) => row[valueColumn]),
         encode: options.encode ?? ((operand) => encodeKeyValueOperand(operand)),

@@ -66,6 +66,26 @@ describe('src/key-value/leaf', () => {
         ]);
     });
 
+    it('never folds an operand encode marks fold: false, nor one it marks fold: true beyond the policy', () => {
+        const exact = defineKeyValueSource({
+            keys: ['locale'],
+            encode: (value) => ({ value: `h:${String(value).toLowerCase()}`, fold: false }),
+        });
+        const eager = defineKeyValueSource({
+            keys: ['locale'],
+            encode: (value) => ({ value: String(value), fold: true }),
+        });
+
+        expect(planKeyValueLeaf(exact, { schema: 'user', name: 'locale' }, plan(inArray('locale', ['DE', 30]))).operands).toEqual([
+            { value: 'h:de', fold: false },
+            { value: 'h:30', fold: false },
+        ]);
+        expect(planKeyValueLeaf(eager, { schema: 'user', name: 'locale' }, plan(inArray('locale', ['de', 30]))).operands).toEqual([
+            { value: 'de', fold: true },
+            { value: '30', fold: false },
+        ]);
+    });
+
     it('reads the stored name of a key below a prefix, dots kept', () => {
         expect(planKeyValueLeaf(attributes, { schema: 'user', name: 'attributes.app.theme' }, plan(eq('attributes.app.theme', 'x'))).stored)
             .toEqual('app.theme');

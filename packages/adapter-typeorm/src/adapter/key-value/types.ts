@@ -12,9 +12,9 @@ import type { EntityTarget } from 'typeorm';
 /**
  * A table of `(name, value)` rows of an entity serving keys of the
  * records they hang off (see `keyTableResolver()`), registered under the
- * schema of those records. `foreignKey`, `keyColumn`, `valueColumn` and
- * the fields of `condition` (also of the condition an `encode` returns)
- * are property names of `target`; `reference` is a property of the
+ * schema of those records. `foreignKey`, `keyColumn`, `valueColumn`,
+ * `filterColumn` and the fields of `condition` (also of the condition an
+ * `encode` returns) are property names of `target`; `reference` is a property of the
  * records and defaults to the single primary column of their entity.
  */
 export type TypeormKeyTableResolverOptions<ROW extends ObjectLiteral = ObjectLiteral> = KeyValueSourceOptions<ROW> & {
