@@ -336,7 +336,7 @@ export class Schema<
      * listed in `relations.default` or `relations.allowed`, or mapped by
      * `schemaMapping`.
      */
-    declaresRelation(name: string) : boolean {
+    hasRelationDeclaration(name: string) : boolean {
         return typeof this.findRelationDeclaration(name) !== 'undefined';
     }
 

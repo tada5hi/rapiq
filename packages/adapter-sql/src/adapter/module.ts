@@ -126,7 +126,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             current = current && registry ? registry.get(current.mapSchema(segment)) : undefined;
         }
 
-        return !!current && typeof name === 'string' && current.declaresRelation(name);
+        return !!current && typeof name === 'string' && current.hasRelationDeclaration(name);
     }
 
     /**
