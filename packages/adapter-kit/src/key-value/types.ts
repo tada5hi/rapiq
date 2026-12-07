@@ -83,12 +83,14 @@ export type KeyValueSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> = {
      */
     decode?: (row: ROW) => unknown,
     /**
-     * Turn a filter operand into the stored form it is compared in,
-     * `undefined` refusing it (`keyValueInvalid`, a client error).
-     * Default: a string as it is, a finite number, a bigint or a boolean
-     * as its string form, anything else refused.
+     * Turn a filter operand into the stored form it is compared in, or
+     * into several (a value stored in two encodings): a row matching any
+     * of them matches the operand. `undefined` or an empty list refuses
+     * it (`keyValueInvalid`, a client error). Default: a string as it
+     * is, a finite number, a bigint or a boolean as its string form,
+     * anything else refused.
      */
-    encode?: (operand: unknown, name: string) => KeyValueOperand | undefined,
+    encode?: (operand: unknown, name: string) => KeyValueOperand | KeyValueOperand[] | undefined,
 };
 
 /**
@@ -101,7 +103,7 @@ export type KeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = {
     filterColumn: string,
     condition: ICondition | undefined,
     decode: (row: ROW) => unknown,
-    encode: (operand: unknown, name: string) => KeyValueOperand | undefined,
+    encode: (operand: unknown, name: string) => KeyValueOperand | KeyValueOperand[] | undefined,
 };
 
 /**

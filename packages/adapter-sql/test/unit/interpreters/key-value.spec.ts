@@ -317,6 +317,29 @@ describe('key-value table filters', () => {
         expect(renderFresh(eq('clientId', 'a'), true)).not.toContain('lower(');
     });
 
+    it('ors the stored forms of one operand inside one exists', () => {
+        adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), {
+            ...pg,
+            rootAlias: 'user',
+        }), [{
+            ...table,
+            condition: undefined,
+            encode: (v: unknown) => [
+                { value: String(v), condition: inArray('value_type', ['string', 'legacy']) },
+                { value: JSON.stringify(v), condition: eq('value_type', 'legacy') },
+            ],
+        }].map((item) => keyTableResolver(item)));
+
+        expect(render(ne('clientId', 'a'), true)).toEqual([
+            'not exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."name" = $1 ' +
+            'and (("user_kv1"."value" = $2 and "user_kv1"."value_type" in($3, $4)) ' +
+            'or ("user_kv1"."value" = $5 and "user_kv1"."value_type" = $6)))',
+            ['clientId', 'a', 'string', 'legacy', '"a"', 'legacy'],
+        ]);
+    });
+
     it('refuses a served key without a root alias', () => {
         adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), { ...pg }), [table].map((item) => keyTableResolver(item)));
 

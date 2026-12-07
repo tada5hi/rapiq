@@ -285,6 +285,31 @@ describe('src/adapter/module.ts (key-value table filters, rapiq#917)', () => {
         expect(entities.map((entity) => entity.first_name)).toEqual(['both', 'client']);
     });
 
+    it('should match a row holding any stored form of an operand', async () => {
+        const twice = keyTableResolver({
+            ...table,
+            encode: (operand) => [
+                { value: String(operand), condition: eq('valueType', 'string') },
+                { value: String(operand).split('').reverse().join(''), condition: eq('valueType', 'string') },
+            ],
+        });
+        const read = async (filters: ICondition) => {
+            const queryBuilder = build();
+
+            new TypeormAdapter({ queryBuilder, ...serveKeys(queryBuilder, [twice]) })
+                .execute(defineQuery<ObjectLiteral>({ filters }));
+
+            const entities = await queryBuilder.orderBy('user.first_name', 'ASC').getMany();
+
+            return entities.map((entity) => entity.first_name);
+        };
+
+        // `zyx` reads as `xyz` backwards: the internal row of `other`.
+        expect(await read(eq('clientId', 'abc'))).toEqual(['both', 'client']);
+        expect(await read(eq('clientId', 'zyx'))).toEqual(['other']);
+        expect(await read(ne('clientId', 'zyx'))).toEqual(['both', 'client', 'none']);
+    });
+
     it('should refuse a sort on a served key', () => {
         expectAdapterError(() => apply(defineQuery<ObjectLiteral>({ sorts: ['clientId'] })), ErrorCode.FEATURE_UNSUPPORTED);
     });

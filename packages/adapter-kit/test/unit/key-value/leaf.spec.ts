@@ -86,6 +86,35 @@ describe('src/key-value/leaf', () => {
         ]);
     });
 
+    it('contributes every stored form of an operand, refusing an empty list', () => {
+        const twice = defineKeyValueSource({
+            keys: ['locale'],
+            encode: (value) => (typeof value === 'string' ?
+                [{ value }, { value: JSON.stringify(value), condition: eq('type', 'legacy') }] :
+                []),
+        });
+
+        expect(show(planKeyValueLeaf(twice, { schema: 'user', name: 'locale' }, plan(eq('locale', 'de'))))).toEqual('E(de~,"de"~)');
+        expect(show(planKeyValueLeaf(twice, { schema: 'user', name: 'locale' }, plan(not(inArray('locale', ['de', 'en'])))))).toEqual('!E(de~,"de"~,en~,"en"~)');
+
+        expect(planKeyValueLeaf(twice, { schema: 'user', name: 'locale' }, plan(eq('locale', 'de'))).operands![1])
+            .toEqual({
+                value: '"de"', 
+                condition: eq('type', 'legacy'), 
+                fold: true, 
+            });
+
+        let error : unknown;
+
+        try {
+            planKeyValueLeaf(twice, { schema: 'user', name: 'locale' }, plan(eq('locale', 30)));
+        } catch (e) {
+            error = e;
+        }
+
+        expect(isBaseError(error) && error.code).toEqual(ErrorCode.KEY_VALUE_INVALID);
+    });
+
     it('reads the stored name of a key below a prefix, dots kept', () => {
         expect(planKeyValueLeaf(attributes, { schema: 'user', name: 'attributes.app.theme' }, plan(eq('attributes.app.theme', 'x'))).stored)
             .toEqual('app.theme');
