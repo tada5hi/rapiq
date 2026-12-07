@@ -7,6 +7,7 @@
 
 import { RelationsBaseAdapter, splitFirst } from '@rapiq/adapter-sql';
 import type { EntityMetadata, SelectQueryBuilder } from 'typeorm';
+import { DriverUtils } from 'typeorm/driver/DriverUtils.js';
 import { findRelationPathMetadata } from './metadata';
 import type { RelationsAdapterOptions } from './types';
 
@@ -157,15 +158,22 @@ export class RelationsAdapter extends RelationsBaseAdapter {
                 return;
             }
 
-            const covered = new Set(target.columns
-                .filter((column) => column.isSelect)
-                .map((column) => `${alias}.${column.propertyPath}`));
+            const columns = target.columns.filter((column) => column.isSelect);
+            const covered = new Set(columns.map((column) => `${alias}.${column.propertyPath}`));
+            // the output aliases the whole select emits: a raw projection
+            // under one of them (a paging column, rapiq#1038) repeats it.
+            const emitted = new Set(columns.map((column) => DriverUtils.buildAlias(
+                this.queryBuilder.connection.driver,
+                undefined,
+                alias,
+                column.databaseName,
+            )));
 
             // a select with an output alias of its own (`role_label`) is
             // the caller's, and the whole select does not repeat it.
-            expressionMap.selects = expressionMap.selects.filter(
-                (select) => !!select.aliasName || !covered.has(select.selection),
-            );
+            expressionMap.selects = expressionMap.selects.filter((select) => (select.aliasName ?
+                !emitted.has(select.aliasName) :
+                !covered.has(select.selection)));
             this.queryBuilder.addSelect(alias);
 
             return;

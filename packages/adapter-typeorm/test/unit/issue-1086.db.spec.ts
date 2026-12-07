@@ -11,9 +11,12 @@ import {
     Fields,
     Filter,
     Filters,
+    Pagination,
     Query,
     Relation,
     Relations,
+    Sort,
+    Sorts,
 } from '@rapiq/core';
 import { TypeormAdapter } from '../../src';
 import { Role } from '../data/entity/role';
@@ -143,5 +146,28 @@ describe('issue #1086', () => {
         const [row] = await queryBuilder.getRawMany();
 
         expect(row).toHaveProperty('role_label');
+    });
+
+    it('should not keep the paging projection of a relation it selects whole', async () => {
+        const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+        const adapter = new TypeormAdapter({ queryBuilder });
+
+        // a paginated read sorting on a joined column projects it raw for
+        // TypeORM's paging query (rapiq#1038).
+        adapter.execute(new Query({
+            sorts: new Sorts([new Sort('role.name', 'ASC')]),
+            pagination: new Pagination(10, 0),
+        }));
+        adapter.execute(new Query({ relations: new Relations([new Relation('role')]) }), { clear: false });
+
+        const alias = adapter.relations.buildAlias('role');
+        const { selects } = queryBuilder.expressionMap;
+
+        expect(selects.map((select) => select.selection)).toContain(alias);
+        expect(selects.filter((select) => (select.aliasName ?? '').startsWith(`${alias}_`))).toEqual([]);
+
+        const entities = await queryBuilder.getMany();
+
+        expect(entities.length).toBeGreaterThan(0);
     });
 });
