@@ -7,7 +7,8 @@
 
 import { AdapterError, ITSELF } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
-import { ParamPlaceholderIndexer, parseField } from '../../helpers';
+import { ParamPlaceholderIndexer } from '../../helpers';
+import { buildColumn } from '../column';
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { ResolvedKey } from '@rapiq/core';
 import type { SqlKeyContext, SqlKeyResolver } from '../keys';
@@ -262,24 +263,12 @@ export abstract class FiltersBaseAdapter<
             return this.foreign.build(inputNormalized);
         }
 
-        const output = parseField(
-            inputNormalized,
-            this.rootAlias(),
-            (path) => this.relations.buildAlias(path),
-            (path) => this.relations.isRelationPath(path),
-        );
-
-        if (output.relation) {
-            this.relations.add(output.relation);
-        }
-
-        const name = this.resolveFieldName(output.name, output.relation);
-
-        if (output.prefix) {
-            return `${this.escapeField(output.prefix)}.${this.escapeField(name)}`;
-        }
-
-        return this.escapeField(name);
+        return buildColumn(inputNormalized, {
+            rootAlias: this.rootAlias(),
+            relations: this.relations,
+            escapeField: (field) => this.escapeField(field),
+            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
+        });
     }
 
     // -----------------------------------------------------------

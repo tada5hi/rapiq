@@ -15,7 +15,7 @@ import type {
 import { assertKeyLoad, collectLoadKeys } from '@rapiq/adapter-kit';
 import type { IKeyResolver, KeyClaim, KeyLoad } from '@rapiq/core';
 import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
-import { parseField } from '../../helpers';
+import { buildColumn } from '../column';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
 
@@ -203,7 +203,8 @@ export abstract class FieldsBaseAdapter<
         // a path selects a key on its own when it is read without a
         // fieldset or picks the key's column, judged before the appends.
         // The column is built without buildField(), which would register
-        // the relation as projected and change how it is hydrated.
+        // the relation as projected and change how it is hydrated, but
+        // maps the name as buildField() does, as the picks were.
         const picked = [...columns];
         const selects = (path: string, key: string) => {
             if (whole.includes(path)) {
@@ -211,9 +212,10 @@ export abstract class FieldsBaseAdapter<
             }
 
             const alias = path.length > 0 ? this.relations.buildAlias(path) : this.rootAlias();
+            const name = this.escapeField(this.resolveFieldName(key, path.length > 0 ? path : undefined));
             const column = alias ?
-                `${this.escapeField(alias)}.${this.escapeField(key)}` :
-                this.escapeField(key);
+                `${this.escapeField(alias)}.${name}` :
+                name;
 
             return picked.includes(column);
         };
@@ -501,24 +503,25 @@ export abstract class FieldsBaseAdapter<
         return output;
     }
 
+    /**
+     * Resolve a parsed field name to the identifier the database knows.
+     * Backends with column metadata override this to map property names
+     * to column names (e.g. `realmId` -> `realm_id`); the default is the
+     * identity, matching schemaless SQL usage.
+     *
+     * @param name last path segment (property name)
+     * @param relationPath dotted relation prefix, if any
+     */
+    resolveFieldName(name: string, _relationPath?: string) : string {
+        return name;
+    }
+
     buildField(input: string, options: { projected?: boolean, operand?: boolean } = {}) {
-        const rootAlias = this.rootAlias();
-
-        const output = parseField(
-            input,
-            rootAlias,
-            (path) => this.relations.buildAlias(path),
-            (path) => this.relations.isRelationPath(path),
-        );
-
-        if (output.relation) {
-            this.relations.add(output.relation, { projected: options.projected, operand: options.operand });
-        }
-
-        if (output.prefix) {
-            return `${this.escapeField(output.prefix)}.${this.escapeField(output.name)}`;
-        }
-
-        return this.escapeField(output.name);
+        return buildColumn(input, {
+            rootAlias: this.rootAlias(),
+            relations: this.relations,
+            escapeField: (field) => this.escapeField(field),
+            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
+        }, { projected: options.projected, operand: options.operand });
     }
 }

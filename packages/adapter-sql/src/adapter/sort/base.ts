@@ -9,7 +9,7 @@ import type { ISortsAdapter } from './types';
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { SortDirection } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
-import { parseField } from '../../helpers';
+import { buildColumn } from '../column';
 import type { RelationsBaseAdapter } from '../relations';
 
 export abstract class SortsBaseAdapter implements ISortsAdapter {
@@ -102,24 +102,12 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
     }
 
     protected normalizeField(input: string) {
-        const output = parseField(
-            input,
-            this.rootAlias(),
-            (path) => this.relations.buildAlias(path),
-            (path) => this.relations.isRelationPath(path),
-        );
-
-        if (output.relation) {
-            this.relations.add(output.relation);
-        }
-
-        const name = this.resolveFieldName(output.name, output.relation);
-
-        if (output.prefix) {
-            return `${this.escapeField(output.prefix)}.${this.escapeField(name)}`;
-        }
-
-        return this.escapeField(name);
+        return buildColumn(input, {
+            rootAlias: this.rootAlias(),
+            relations: this.relations,
+            escapeField: (field) => this.escapeField(field),
+            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
+        });
     }
 }
 
