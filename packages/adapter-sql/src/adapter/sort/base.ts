@@ -9,7 +9,8 @@ import type { ISortsAdapter } from './types';
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { SortDirection } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
-import { parseField } from '../../helpers';
+import type { ColumnBuildContext } from '../column';
+import { buildColumn } from '../column';
 import type { RelationsBaseAdapter } from '../relations';
 
 export abstract class SortsBaseAdapter implements ISortsAdapter {
@@ -46,7 +47,9 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      * to column names (e.g. `realmId` -> `realm_id`); the default is the
      * identity, matching schemaless SQL usage.
      *
-     * @param name last path segment (property name)
+     * @param name the property path after the relation path: the last
+     *   segment, or a dotted path when its prefix is no relation (an
+     *   embedded column such as `profile.firstName`)
      * @param relationPath dotted relation prefix, if any
      */
     resolveFieldName(name: string, _relationPath?: string) : string {
@@ -58,6 +61,20 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      * Fragment-emitting backends have nothing to apply.
      */
     execute() : void {}
+
+    /**
+     * What `buildColumn()` reads of this adapter.
+     *
+     * @internal
+     */
+    protected columnContext() : ColumnBuildContext {
+        return {
+            rootAlias: this.rootAlias(),
+            relations: this.relations,
+            escapeField: (field) => this.escapeField(field),
+            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
+        };
+    }
 
     // -----------------------------------------------------------
 
@@ -101,25 +118,17 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
         return output;
     }
 
+    /**
+     * The escaped ORDER BY columns, without their directions.
+     *
+     * @internal
+     */
+    getOrderByColumns() : string[] {
+        return Object.keys(this.value);
+    }
+
     protected normalizeField(input: string) {
-        const output = parseField(
-            input,
-            this.rootAlias(),
-            (path) => this.relations.buildAlias(path),
-            (path) => this.relations.isRelationPath(path),
-        );
-
-        if (output.relation) {
-            this.relations.add(output.relation);
-        }
-
-        const name = this.resolveFieldName(output.name, output.relation);
-
-        if (output.prefix) {
-            return `${this.escapeField(output.prefix)}.${this.escapeField(name)}`;
-        }
-
-        return this.escapeField(name);
+        return buildColumn(input, this.columnContext());
     }
 }
 

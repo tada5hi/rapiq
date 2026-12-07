@@ -27,7 +27,9 @@ import {
 import { QueryVisitor } from '../visitor';
 
 
+import type { FieldsContainerOptions } from './fields';
 import { FieldsAdapter } from './fields';
+import type { FiltersContainerOptions } from './filters';
 import { FiltersAdapter } from './filters';
 import { buildGroupedClauses } from './grouped';
 import type {
@@ -38,6 +40,7 @@ import type {
 } from './keys';
 import { PaginationAdapter } from './pagination';
 import { RelationsAdapter } from './relations';
+import type { SortsContainerOptions } from './sort';
 import { SortsAdapter } from './sort';
 
 export class Adapter implements IRootAdapter<SqlFragments> {
@@ -78,7 +81,7 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             relationAlias: options.relationAlias,
             isRelationName: (path) => this.isSchemaRelation(path),
         });
-        this.fields = new FieldsAdapter(this.relations, {
+        this.fields = this.createFieldsAdapter(this.relations, {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
@@ -88,11 +91,11 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         // so a hand-picked subset silently drops any option added later
         // (this is how `mod` went missing here while `FiltersAdapter`
         // itself supported it all along).
-        this.filters = new FiltersAdapter(this.relations, options);
+        this.filters = this.createFiltersAdapter(this.relations, options);
 
         this.pagination = new PaginationAdapter();
 
-        this.sorts = new SortsAdapter(this.relations, {
+        this.sorts = this.createSortsAdapter(this.relations, {
             escapeField: options.escapeField,
             rootAlias: options.rootAlias,
         });
@@ -105,6 +108,30 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         // a resolver checks its declaration against the others of its
         // schema once: two key table resolvers serving one name, say.
         this.keyResolverRegistry.validate();
+    }
+
+    /**
+     * The fields adapter of the root adapter. Override it (and its
+     * filters/sorts siblings) to swap in a subclass, one mapping
+     * property names to columns through `resolveFieldName`, say. Called
+     * from the constructor: read nothing but the arguments.
+     */
+    protected createFieldsAdapter(relations: RelationsAdapter, options: FieldsContainerOptions) : FieldsAdapter {
+        return new FieldsAdapter(relations, options);
+    }
+
+    /**
+     * The filters adapter of the root adapter (see `createFieldsAdapter()`).
+     */
+    protected createFiltersAdapter(relations: RelationsAdapter, options: FiltersContainerOptions) : FiltersAdapter {
+        return new FiltersAdapter(relations, options);
+    }
+
+    /**
+     * The sorts adapter of the root adapter (see `createFieldsAdapter()`).
+     */
+    protected createSortsAdapter(relations: RelationsAdapter, options: SortsContainerOptions) : SortsAdapter {
+        return new SortsAdapter(relations, options);
     }
 
     /**
@@ -237,6 +264,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
         // relation's load registers that relation's join.
         const loads = keyResolverRegistry ? this.buildLoadStatements(columns) : undefined;
 
+        this.assertNoAliasShadow(columns);
+
         return {
             columns,
             where,
@@ -248,6 +277,37 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             includes,
             ...(loads ? { loads } : {}),
         };
+    }
+
+    /**
+     * An unqualified ORDER BY name resolves to an output alias first, so
+     * a sort column named like the alias of another selected column (a
+     * mapped column without `rootAlias`) would order by that column.
+     * Without a qualifier to tell them apart, it is refused
+     * (`featureUnsupported('sorts:alias-shadow')`).
+     *
+     * @internal
+     */
+    protected assertNoAliasShadow(columns: string[]) : void {
+        const aliases = new Set<string>();
+
+        for (const column of columns) {
+            const alias = this.fields.getColumnAlias(column);
+
+            if (alias) {
+                aliases.add(alias);
+            }
+        }
+
+        for (const column of this.sorts.getOrderByColumns()) {
+            if (aliases.has(column)) {
+                throw AdapterError.featureUnsupported(
+                    'sorts:alias-shadow',
+                    `The sort column ${column} is unqualified and names the alias of another selected column, ` +
+                    'which the database would order by instead: set the rootAlias option.',
+                );
+            }
+        }
     }
 
     /**

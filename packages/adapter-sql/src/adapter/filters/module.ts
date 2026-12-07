@@ -11,6 +11,8 @@ import { AdapterError } from '@rapiq/core';
 import type { RelationsAdapter } from '../relations';
 import { FiltersBaseAdapter } from './base';
 
+type FiltersAdapterConstructor<T> = new (relations: RelationsAdapter, options: FiltersContainerOptions) => T;
+
 export class FiltersAdapter extends FiltersBaseAdapter {
     protected options: FiltersContainerOptions;
 
@@ -84,24 +86,30 @@ export class FiltersAdapter extends FiltersBaseAdapter {
 
     // -----------------------------------------------------------
 
+    /**
+     * A child of the same class: a subclass (one mapping names through
+     * `resolveFieldName`, say) renders its children too. A subclass
+     * changing the constructor's signature overrides `child()` and
+     * `createDetached()`.
+     */
     child() : this {
         // the resolvers arrive through setChildAttributes.
-        const child = new FiltersAdapter(
+        const child = new (this.constructor as FiltersAdapterConstructor<this>)(
             this.relations as unknown as RelationsAdapter,
             this.options,
         );
 
         this.setChildAttributes(child);
 
-        return child as this;
+        return child;
     }
 
     /**
-     * A fresh adapter of the dialect without a root alias, numbering its
-     * placeholders from 1.
+     * A fresh adapter of the same class and dialect without a root
+     * alias, numbering its placeholders from 1.
      */
     protected override createDetached() : FiltersAdapter {
-        return new FiltersAdapter(
+        return new (this.constructor as FiltersAdapterConstructor<FiltersAdapter>)(
             this.relations as unknown as RelationsAdapter,
             { ...this.options, rootAlias: undefined },
         );

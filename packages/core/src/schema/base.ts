@@ -5,6 +5,8 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
+import { KeyResolutionErrorCode } from './resolver/constants';
+import { NAME_VERDICT } from './resolver/verdict';
 import type { BaseSchemaOptions } from './types';
 
 export class BaseSchema<OPTIONS extends BaseSchemaOptions = BaseSchemaOptions> {
@@ -64,5 +66,19 @@ export class BaseSchema<OPTIONS extends BaseSchemaOptions = BaseSchemaOptions> {
         }
 
         return input;
+    }
+
+    // ---------------------------------------------------------
+
+    /**
+     * Allow-list verdict for a local (alias-resolved, non-reserved) name;
+     * `undefined` permits it. Refuses by default, so a sub-schema that
+     * does not judge names stays closed: groups and aggregates resolve
+     * term by term through resolveCallTerm, never by key.
+     *
+     * @internal
+     */
+    [NAME_VERDICT](_name: string, _options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+        return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
     }
 }

@@ -18,8 +18,10 @@ import type {
     FiltersSchemaDescription,
 } from './types';
 import { SchemaError } from '../../../errors';
-import { isPathDeclared } from '../../../utils';
+import { isPathDeclared, isPropertyNameValid } from '../../../utils';
 import { BaseSchema } from '../../base';
+import { KeyResolutionErrorCode } from '../../resolver/constants';
+import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
 
 export class FiltersSchema<
@@ -117,6 +119,25 @@ export class FiltersSchema<
 
     hasDefaults() {
         return !this.defaultIsUndefined;
+    }
+
+    /**
+     * @internal
+     */
+    override [NAME_VERDICT](name: string, options: { strict: boolean }) : KeyResolutionErrorCode | undefined {
+        if (this.allowedIsUndefined) {
+            if (options.strict) {
+                return KeyResolutionErrorCode.KEY_NOT_PERMITTED;
+            }
+
+            return isPropertyNameValid(name) ?
+                undefined :
+                KeyResolutionErrorCode.KEY_INVALID;
+        }
+
+        return this.allowed.includes(name) ?
+            undefined :
+            KeyResolutionErrorCode.KEY_NOT_PERMITTED;
     }
 
     // ---------------------------------------------------------

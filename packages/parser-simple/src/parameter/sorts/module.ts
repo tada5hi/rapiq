@@ -39,7 +39,7 @@ import type {
 export class SimpleSortsParser extends BaseParser<SortsParseOptions, ISorts> {
     parse<
         RECORD extends ObjectLiteral = ObjectLiteral,
-    >(input: unknown, options: SortsParseOptions<RECORD> = {}) : Sorts {
+    >(input: unknown, options: SortsParseOptions<RECORD> = {}) : ISorts {
         const ledger : RelationLedger = [];
 
         return this.withTrace({ parameter: Parameter.SORTS }, (issueCollector) => {

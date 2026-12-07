@@ -7,7 +7,9 @@
 
 import { AdapterError, ITSELF } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
-import { ParamPlaceholderIndexer, parseField } from '../../helpers';
+import { ParamPlaceholderIndexer } from '../../helpers';
+import type { ColumnBuildContext } from '../column';
+import { buildColumn } from '../column';
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { ResolvedKey } from '@rapiq/core';
 import type { SqlKeyContext, SqlKeyResolver } from '../keys';
@@ -200,11 +202,27 @@ export abstract class FiltersBaseAdapter<
      * to column names (e.g. `realmId` -> `realm_id`); the default is the
      * identity, matching schemaless SQL usage.
      *
-     * @param name last path segment (property name)
+     * @param name the property path after the relation path: the last
+     *   segment, or a dotted path when its prefix is no relation (an
+     *   embedded column such as `profile.firstName`)
      * @param relationPath dotted relation prefix, if any
      */
     resolveFieldName(name: string, _relationPath?: string) : string {
         return name;
+    }
+
+    /**
+     * What `buildColumn()` reads of this adapter.
+     *
+     * @internal
+     */
+    protected columnContext() : ColumnBuildContext {
+        return {
+            rootAlias: this.rootAlias(),
+            relations: this.relations,
+            escapeField: (field) => this.escapeField(field),
+            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
+        };
     }
 
     // -----------------------------------------------------------
@@ -262,24 +280,7 @@ export abstract class FiltersBaseAdapter<
             return this.foreign.build(inputNormalized);
         }
 
-        const output = parseField(
-            inputNormalized,
-            this.rootAlias(),
-            (path) => this.relations.buildAlias(path),
-            (path) => this.relations.isRelationPath(path),
-        );
-
-        if (output.relation) {
-            this.relations.add(output.relation);
-        }
-
-        const name = this.resolveFieldName(output.name, output.relation);
-
-        if (output.prefix) {
-            return `${this.escapeField(output.prefix)}.${this.escapeField(name)}`;
-        }
-
-        return this.escapeField(name);
+        return buildColumn(inputNormalized, this.columnContext());
     }
 
     // -----------------------------------------------------------
