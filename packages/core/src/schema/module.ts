@@ -36,11 +36,13 @@ import {
     assertKnownInputKeys,
     getWildcardPrefix,
     isPathDeclared,
+    isWildcardKey,
     isWildcardPrefixOf,
     normalizeParameter,
     resolveAliasedKey,
 } from '../utils';
 import { BaseSchema } from './base';
+import { assertWildcardEntries } from './wildcard';
 
 const SCHEMA_INPUT_KEYS : string[] = [
     'name',
@@ -168,6 +170,7 @@ export class Schema<
 
         this.assertArrays();
         this.assertWildcards();
+        this.assertIndexes();
     }
 
     // ---------------------------------------------------------
@@ -313,6 +316,36 @@ export class Schema<
      * an include of its prefix is refused all the same
      * ({@link isWildcardPrefix} reads the current lists).
      */
+    /**
+     * A wildcard index entry (`'attributes.*'`, the keys below a served
+     * prefix) backs those keys alone: an index naming it holds no other
+     * key, since no index spans the record and its side table.
+     */
+    private assertIndexes() {
+        for (const index of this.indexes) {
+            assertWildcardEntries(index);
+
+            const wildcard = index.find((key) => isWildcardKey(key));
+
+            if (typeof wildcard === 'undefined') {
+                continue;
+            }
+
+            if (index.length > 1) {
+                throw SchemaError.wildcardInvalid(
+                    wildcard,
+                    'an index naming a wildcard entry holds that entry alone: no index spans the record and the keys below its prefix',
+                );
+            }
+
+            const declaration = this.findRelationDeclaration(getWildcardPrefix(wildcard) as string);
+
+            if (declaration) {
+                throw SchemaError.wildcardInvalid(wildcard, `the prefix is declared a relation by ${declaration}`);
+            }
+        }
+    }
+
     private assertWildcards() {
         for (const list of this.getWildcardLists()) {
             for (const entry of list) {

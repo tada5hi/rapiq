@@ -17,6 +17,7 @@ import {
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
 import type { TypeormKeyResolver } from '../adapter';
+import type { TypeormKeyTableResolver } from '../adapter/key-value/module';
 import { isTypeormKeyTableResolver } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
 import { isMapColumn } from '../adapter/metadata';
@@ -117,6 +118,7 @@ export function assertSchemaMatchesEntity<
             [],
     ];
     const tables = registered.filter(isTypeormKeyTableResolver);
+    const wildcardOf = (prefix: string) => `${prefix}.*`;
     // the names every resolver naming them serves.
     const mounts = registered.flatMap((resolver) => (resolver.keyMount ? [resolver.keyMount] : []));
     // a prefix resolver serves its prefix as a whole (`<prefix>.<key>`
@@ -238,9 +240,37 @@ export function assertSchemaMatchesEntity<
     checkPlainKeys(schema.sorts.allowed);
     checkPlainKeys(schema.sorts.defaultKeys);
 
-    // an index key is a column of the entity's own table: a drifted
-    // one is reported as such rather than as an unbacked sequence.
-    checkPlainKeys(schema.indexes);
+    // an index entry naming a key a key table resolver serves
+    // (`locale`), or the wildcard entry of a served prefix
+    // (`attributes.*`), is backed by the side table: it is verified
+    // against the target below (#1085). Every other index key is a
+    // column of the entity's own table: a drifted one is reported as
+    // such rather than as an unbacked sequence.
+    const tableOf = (key: string) => tables.find((table) => {
+        const { mount } = table.source;
+
+        if (isWildcardKey(key)) {
+            return typeof mount.prefix !== 'undefined' && key === wildcardOf(mount.prefix);
+        }
+
+        return typeof mount.prefix === 'undefined' && mount.resolve(key) !== undefined;
+    });
+    const servedIndexes : { index: string[], table: TypeormKeyTableResolver | undefined }[] = [];
+    const columnIndexes : string[][] = [];
+
+    for (const index of schema.indexes) {
+        const served = index.map(tableOf);
+        const table = served.find((item) => typeof item !== 'undefined');
+
+        if (table) {
+            // no index spans the record and a side table: one key only.
+            servedIndexes.push({ index, table: index.length === 1 ? table : undefined });
+        } else {
+            columnIndexes.push(index);
+        }
+    }
+
+    checkPlainKeys(columnIndexes);
 
     // relation keys resolve against relations only (the allow-list
     // getter folds in every `relations.default` entry): the first
@@ -380,9 +410,41 @@ export function assertSchemaMatchesEntity<
     ) : boolean => index.length <= sequence.length &&
         index.every((key, position) => sequence[position] === key);
 
-    const indexes = schema.indexes.filter(
+    const indexes = columnIndexes.filter(
         (index) => sequences.every((sequence) => !isServedBy(index, sequence)),
     );
+
+    // a served key is backed by an index of the side table leading with
+    // the key column, the value column and the columns the resolver's
+    // `condition` fixes, in any order: a filter on the key reads the
+    // rows of one name and value.
+    for (const { index, table } of servedIndexes) {
+        if (!table) {
+            indexes.push(index);
+
+            continue;
+        }
+
+        const target = connection.getMetadata(table.target);
+        const required = new Set([
+            table.source.keyColumn,
+            table.source.valueColumn,
+            ...collectConditionFields(table.source.condition),
+        ]);
+        const targetSequences : string[][] = [
+            target.primaryColumns.map((column) => column.propertyPath),
+            ...target.uniques.map((unique) => unique.columns.map((column) => column.propertyPath)),
+            ...target.indices.map((item) => item.columns.map((column) => column.propertyPath)),
+        ];
+        const backed = targetSequences.some(
+            (sequence) => sequence.length >= required.size &&
+                sequence.slice(0, required.size).every((column) => required.has(column)),
+        );
+
+        if (!backed) {
+            indexes.push(index);
+        }
+    }
 
     if (indexes.length > 0) {
         throw new SchemaEntityIndexMismatchError({

@@ -17,6 +17,7 @@ import type { ObjectLiteral, SchemaOptions } from '@rapiq/core';
 import type { DataSource } from 'typeorm';
 import type { TypeormKeyTableResolverOptions } from '../../../src';
 import {
+    SchemaEntityIndexMismatchError,
     SchemaEntityMismatchError,
     assertSchemaMatchesEntity,
     defineSchemaWithEntity,
@@ -139,11 +140,13 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             .not.toThrow();
     });
 
-    it('should report a served name in sorts and indexes', () => {
+    it('should report a served name in sorts, and in indexes when no index of its table backs it', () => {
         expect(grabKeys(run({ sorts: { allowed: ['clientId'] } }, [createTable()])))
             .toEqual(['clientId']);
-        expect(grabKeys(run({ indexes: [['clientId']] }, [createTable()])))
-            .toEqual(['clientId']);
+        // the table's unique (kind, name, userId) leads with no value
+        // column: a filter on the value is no index read (#1085).
+        expect(run({ indexes: [['clientId']] }, [createTable()]))
+            .toThrow(SchemaEntityIndexMismatchError);
     });
 
     it('should report a served name missing from both allow-lists', () => {
