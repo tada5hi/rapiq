@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { ObjectLiteral } from '../../../src';
 import {
     ErrorCode,
     KeyResolutionErrorCode,
@@ -52,7 +53,7 @@ describe('src/schema/resolver (malformed segments)', () => {
     it('should judge a hop a relation list governs by that list alone', () => {
         const local = new SchemaRegistry();
 
-        local.add(defineSchema({
+        local.add(defineSchema<ObjectLiteral>({
             name: 'user',
             relations: { allowed: ['re alm'] },
             fields: { allowed: ['re alm.name'] },
