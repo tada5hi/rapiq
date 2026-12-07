@@ -9,6 +9,7 @@ import type { ISortsAdapter } from './types';
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { SortDirection } from '@rapiq/core';
 import { AdapterError } from '@rapiq/core';
+import type { ColumnBuildContext } from '../column';
 import { buildColumn } from '../column';
 import type { RelationsBaseAdapter } from '../relations';
 
@@ -59,6 +60,20 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
      */
     execute() : void {}
 
+    /**
+     * What `buildColumn()` reads of this adapter.
+     *
+     * @internal
+     */
+    protected columnContext() : ColumnBuildContext {
+        return {
+            rootAlias: this.rootAlias(),
+            relations: this.relations,
+            escapeField: (field) => this.escapeField(field),
+            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
+        };
+    }
+
     // -----------------------------------------------------------
 
     /**
@@ -102,12 +117,7 @@ export abstract class SortsBaseAdapter implements ISortsAdapter {
     }
 
     protected normalizeField(input: string) {
-        return buildColumn(input, {
-            rootAlias: this.rootAlias(),
-            relations: this.relations,
-            escapeField: (field) => this.escapeField(field),
-            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
-        });
+        return buildColumn(input, this.columnContext());
     }
 }
 

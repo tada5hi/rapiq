@@ -8,6 +8,7 @@
 import { AdapterError, ITSELF } from '@rapiq/core';
 import type { TemporalKind } from '../../dialect';
 import { ParamPlaceholderIndexer } from '../../helpers';
+import type { ColumnBuildContext } from '../column';
 import { buildColumn } from '../column';
 import type { KeyResolverRegistry } from '@rapiq/adapter-kit';
 import type { ResolvedKey } from '@rapiq/core';
@@ -208,6 +209,20 @@ export abstract class FiltersBaseAdapter<
         return name;
     }
 
+    /**
+     * What `buildColumn()` reads of this adapter.
+     *
+     * @internal
+     */
+    protected columnContext() : ColumnBuildContext {
+        return {
+            rootAlias: this.rootAlias(),
+            relations: this.relations,
+            escapeField: (field) => this.escapeField(field),
+            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
+        };
+    }
+
     // -----------------------------------------------------------
 
     where(field: string, operator: string, value?: unknown) {
@@ -263,12 +278,7 @@ export abstract class FiltersBaseAdapter<
             return this.foreign.build(inputNormalized);
         }
 
-        return buildColumn(inputNormalized, {
-            rootAlias: this.rootAlias(),
-            relations: this.relations,
-            escapeField: (field) => this.escapeField(field),
-            resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
-        });
+        return buildColumn(inputNormalized, this.columnContext());
     }
 
     // -----------------------------------------------------------

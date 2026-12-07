@@ -15,6 +15,7 @@ import type {
 import { assertKeyLoad, collectLoadKeys } from '@rapiq/adapter-kit';
 import type { IKeyResolver, KeyClaim, KeyLoad } from '@rapiq/core';
 import { AdapterError, FieldOperator, resolveKey } from '@rapiq/core';
+import type { ColumnBuildContext } from '../column';
 import { buildColumn } from '../column';
 import type { RelationsBaseAdapter } from '../relations';
 import type { FieldAddOptions, IFieldsAdapter } from './types';
@@ -202,20 +203,19 @@ export abstract class FieldsBaseAdapter<
 
         // a path selects a key on its own when it is read without a
         // fieldset or picks the key's column, judged before the appends.
-        // The column is built without buildField(), which would register
-        // the relation as projected and change how it is hydrated, but
-        // maps the name as buildField() does, as the picks were.
+        // The column is rendered as buildField() renders a pick, but
+        // registers no relation: buildField() would register it as
+        // projected and change how it is hydrated.
         const picked = [...columns];
         const selects = (path: string, key: string) => {
             if (whole.includes(path)) {
                 return true;
             }
 
-            const alias = path.length > 0 ? this.relations.buildAlias(path) : this.rootAlias();
-            const name = this.escapeField(this.resolveFieldName(key, path.length > 0 ? path : undefined));
-            const column = alias ?
-                `${this.escapeField(alias)}.${name}` :
-                name;
+            const column = buildColumn(path.length > 0 ? `${path}.${key}` : key, this.columnContext(), {
+                register: false,
+                alias: true,
+            });
 
             return picked.includes(column);
         };
@@ -516,12 +516,28 @@ export abstract class FieldsBaseAdapter<
         return name;
     }
 
-    buildField(input: string, options: { projected?: boolean, operand?: boolean } = {}) {
-        return buildColumn(input, {
+    /**
+     * What `buildColumn()` reads of this adapter.
+     *
+     * @internal
+     */
+    protected columnContext() : ColumnBuildContext {
+        return {
             rootAlias: this.rootAlias(),
             relations: this.relations,
             escapeField: (field) => this.escapeField(field),
             resolveFieldName: (name, relationPath) => this.resolveFieldName(name, relationPath),
-        }, { projected: options.projected, operand: options.operand });
+        };
+    }
+
+    /**
+     * The escaped selection column of `input`; a column the name maps
+     * (`resolveFieldName`) is aliased to its property name.
+     */
+    buildField(input: string, options: { projected?: boolean, operand?: boolean } = {}) {
+        return buildColumn(input, this.columnContext(), {
+            relation: { projected: options.projected, operand: options.operand },
+            alias: true,
+        });
     }
 }
