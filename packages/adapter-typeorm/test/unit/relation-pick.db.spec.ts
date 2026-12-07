@@ -94,4 +94,18 @@ describe('a relation a field names itself (#1075)', () => {
     it('should read the same as a pick-free include', async () => {
         expect(await read(['id', 'role'])).toEqual(await read(['id'], ['role']));
     });
+
+    it('should hydrate a relation of a relation whole without a column of the relation', async () => {
+        const output = await read(['id', 'role.realm']);
+
+        expect(output.role.realm).toEqual(expect.objectContaining({ id: expect.any(Number), name: 'master' }));
+        expect(output.role).not.toHaveProperty('name');
+    });
+
+    it('should narrow the root to its primary key for a fieldset of relations only', async () => {
+        const output = await read(['role']);
+
+        expect(Object.keys(output).sort()).toEqual(['id', 'role']);
+        expect(output.role).toEqual(expect.objectContaining({ name: expect.any(String) }));
+    });
 });

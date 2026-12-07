@@ -51,4 +51,9 @@ describe('src/adapter/module.ts (a field naming a relation, #1075)', () => {
         expect(fragments.columns).toEqual(['"user"."id"', '"user"."realm"']);
         expect(fragments.includes).toEqual([]);
     });
+
+    it('should refuse a fieldset of relations only', () => {
+        expect(() => execute(['realm'])).toThrow();
+        expect(() => execute(['-name', 'realm'])).not.toThrow();
+    });
 });

@@ -107,7 +107,7 @@ Pick one:
 
 `include` remains the right tool when you are **not** grouping the root: the full subtree hydrates without conflict.
 
-A field naming a relation itself (`fields: ['id', 'role']`, the entity metadata tells it from a column) reads like an include without a fieldset: the relation is join-and-selected whole, whatever else the fieldset picks of it (`role.name`), as in every other adapter.
+A field naming a relation itself (`fields: ['id', 'role']`, the entity metadata tells it from a column) reads like an include without a fieldset: the relation is join-and-selected whole, whatever else the fieldset picks of it (`role.name`), as in every other adapter. A relation above it (`role` for `fields: ['id', 'role.realm']`) is hydrated by its primary key, and a fieldset naming relations only (`fields: ['role']`) narrows the root to its primary key. With `relations.hydrationMode: 'key'` such a relation hydrates its primary key only, like any other.
 :::
 
 ## Filters across to-many relations

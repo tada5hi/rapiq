@@ -231,6 +231,8 @@ export class Adapter implements IRootAdapter<SqlFragments> {
             }
         }
 
+        this.fields.narrowRootForRelationPicks(columns);
+
         // before the relations are read: a reference appended for a
         // relation's load registers that relation's join.
         const loads = keyResolverRegistry ? this.buildLoadStatements(columns) : undefined;

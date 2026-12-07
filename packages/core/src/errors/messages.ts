@@ -38,6 +38,7 @@ export const ErrorMessage = {
     keyValidateRejected: (key: string) => `The key ${key} was rejected by the schema validator.`,
 
     keyExcludedLevelEmpty: (key: string) => `The key ${key} was excluded along with every other key of its level.`,
+    keyRelationLevelEmpty: (key: string) => `The relation ${key} is read through an include, which leaves its level without a key of its own.`,
 
     keyCombinationNotIndexed: (keys: string[]) => `The key combination ${keys.join(', ')} is not indexed.`,
 

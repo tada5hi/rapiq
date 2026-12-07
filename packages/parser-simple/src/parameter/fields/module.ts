@@ -639,7 +639,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         const fields = new Fields();
         const levelExcluded : string[] = [];
-        const picks = new Set<string>();
+        // the relations the client names whole, canonical name to the
+        // client's own key: the group descends through the key, which maps
+        // to the canonical name once (a chained alias would map twice).
+        const picks = new Map<string, string>();
 
         if (data.length > 0) {
             for (const datum of data) {
@@ -674,8 +677,8 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     // the related schema's policy governs the columns, the
                     // relations hook the traversal.
                     if (scope.lookupRelation(resolved.name)) {
-                        normalized[resolved.name] = normalized[resolved.name] ?? [];
-                        picks.add(resolved.name);
+                        normalized[value] = normalized[value] ?? [];
+                        picks.set(resolved.name, value);
 
                         continue;
                     }
@@ -716,6 +719,21 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             }
         }
 
+        // an exclusion of the relation (`user,-user`) takes its pick back.
+        for (const name of levelExcluded) {
+            const key = picks.get(name);
+
+            if (typeof key === 'undefined') {
+                continue;
+            }
+
+            picks.delete(name);
+
+            if ((normalized[key] ?? []).length === 0) {
+                delete normalized[key];
+            }
+        }
+
         const output = fields.execute({
             default: schema.default,
             allowed: schema.allowed,
@@ -726,6 +744,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         const requestedNames = new Set(fields.value.map((field) => field.name));
+        const left : string[] = [];
 
         // the `default` / `allowed` expansion projects the columns of its
         // level: a relation it lists would hydrate whole, past the related
@@ -749,7 +768,29 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
                 if (!admitted) {
                     output.value.splice(i, 1);
+                    left.push(field.name);
                 }
+            }
+        }
+
+        // an emitted level the expansion projected relations only for is
+        // left without a key of its own, which every backend reads as
+        // "every column": fail closed, whatever the failure policy.
+        const keepsOwnKey = output.value.some(
+            (field) => field.operator !== FieldOperator.EXCLUDE && toIssuePath(field.name).length === 1,
+        );
+
+        if (emitted && left.length > 0 && !keepsOwnKey) {
+            for (const name of left) {
+                const path = arrayToPath([...scope.path, name]);
+
+                scope.refuse({
+                    code: ErrorCode.KEY_VALIDATE_REJECTED,
+                    message: ErrorMessage.keyRelationLevelEmpty(path),
+                    path: toIssuePath(path),
+                    key: name,
+                    throwOnFailure: true,
+                });
             }
         }
 
@@ -814,6 +855,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         const groupedKeys = Object.keys(grouped);
+        const pickKeys = new Set(picks.values());
 
         for (const key of groupedKeys) {
             const child = scope.descend(key);
@@ -845,7 +887,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
             // a related schema without a fields policy projects nothing
             // without input: the pick stays a pick of the whole relation.
-            if (picks.has(key) && !hasFieldsPolicy(child)) {
+            if (pickKeys.has(key) && !hasFieldsPolicy(child)) {
                 output.value.push(new Field(key));
             }
 

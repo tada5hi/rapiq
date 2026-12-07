@@ -235,4 +235,13 @@ export abstract class RelationsBaseAdapter implements IRelationsAdapter {
     isWhole(path: string) : boolean {
         return this.value.some((join) => join.path === path && !!join.whole);
     }
+
+    /**
+     * Whether a field names any relation itself (#1075).
+     *
+     * @internal
+     */
+    hasWhole() : boolean {
+        return this.value.some((join) => !!join.whole);
+    }
 }

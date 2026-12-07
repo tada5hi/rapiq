@@ -229,7 +229,14 @@ export class RelationsAdapter extends RelationsBaseAdapter {
 
         const entry = this.value.find((join) => join.path === path);
 
-        return !!entry && !!entry.include;
+        if (entry && entry.include) {
+            return true;
+        }
+
+        // a relation below which a field names a relation whole is
+        // hydrated as well, by its primary key: TypeORM attaches a joined
+        // relation through its selected parent only (#1075).
+        return this.value.some((join) => !!join.whole && join.path.startsWith(`${path}.`));
     }
 
     /**

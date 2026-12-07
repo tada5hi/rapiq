@@ -341,6 +341,13 @@ describe('custom key resolvers (typeorm)', () => {
         });
     });
 
+    it('selects the columns a load requires on a relation picked whole but hydrated by its key', async () => {
+        const service = createWeatherService();
+        const records = await execute('items', defineQuery({ fields: ['id', 'user', 'user.contact'] }), createCustomKeyResolvers(service), { hydrationMode: 'key' });
+
+        expect(records[0]).toEqual({ id: 1, user: { id: 1, contact: 'mailto:1@example.com' } });
+    });
+
     it('loads the keys a fieldset names on a relation hydrated by its key, never its closed set', async () => {
         const service = createWeatherService();
         const named = await execute('items', defineQuery({

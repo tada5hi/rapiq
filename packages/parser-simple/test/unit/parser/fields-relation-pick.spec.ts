@@ -178,4 +178,33 @@ describe('src/parameter/fields/module.ts (a relation named in the fieldset)', ()
         expect(names(parser.parse(['id', 'user.id', 'user.realm'], { schema: 'item' })))
             .toEqual(['id', 'user.id', 'user.realm.id']);
     });
+    it('should descend into the relation an alias names, once', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'item',
+            fields: { mapping: { actor: 'user', user: 'realm' } },
+            relations: { allowed: ['user', 'realm'] },
+            schemaMapping: { user: 'user', realm: 'realm' },
+        }));
+        registry.add(defineSchema({ name: 'user', fields: { allowed: ['id', 'name'] } }));
+        registry.add(defineSchema({ name: 'realm', fields: { allowed: ['id', 'secret'] } }));
+
+        const parser = new SimpleFieldsParser(registry);
+
+        expect(names(parser.parse(['id', 'actor'], { schema: 'item' }))).toEqual(['id', 'user.id', 'user.name']);
+    });
+
+    it('should take a pick back on an exclusion of the relation', () => {
+        const parser = buildParser({ itemFields: { allowed: ['id', 'user'] } });
+
+        expect(names(parser.parse(['id', 'user', '-user'], { schema: 'item' }))).toEqual(['id']);
+    });
+
+    it('should fail closed when the expansion projects relations only', () => {
+        const parser = buildParser({ itemFields: { allowed: ['user'] } });
+
+        expect(() => parser.parse(undefined, { schema: 'item' })).toThrow();
+        expect(() => parser.parse(['user'], { schema: 'item' })).toThrow();
+    });
 });
