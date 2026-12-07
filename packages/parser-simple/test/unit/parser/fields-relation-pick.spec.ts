@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IFields } from '@rapiq/core';
+import type { IFields, ObjectLiteral } from '@rapiq/core';
 import {
     Relation,
     Relations,
@@ -212,34 +212,34 @@ describe('src/parameter/fields/module.ts (a relation named in the fieldset)', ()
 // A field is a relation pick only when its schema declares the relation:
 // a column whose name a registered schema carries stays a column (#1091).
 describe('src/parameter/fields/module.ts (a column named like a registered schema)', () => {
-    function buildColumnParser(relations?: { allowed: string[] }) : SimpleFieldsParser {
+    function buildColumnParser(declaresRelations = true) : SimpleFieldsParser {
         const registry = new SchemaRegistry();
 
         registry.add(defineSchema({ name: 'scope', fields: { allowed: ['id', 'name'] } }));
-        registry.add(defineSchema({
+        registry.add(defineSchema<ObjectLiteral>({
             name: 'event',
             fields: { allowed: ['id', 'scope', 'name'] },
-            ...(relations ? { relations } : {}),
+            ...(declaresRelations ? { relations: { allowed: ['references'] } } : {}),
         }));
 
         return new SimpleFieldsParser(registry);
     }
 
     it('should keep the column the client names', async () => {
-        const parser = buildColumnParser({ allowed: ['references'] });
+        const parser = buildColumnParser();
 
         expect(names(parser.parse(['id', 'scope', 'name'], { schema: 'event' }))).toEqual(['id', 'scope', 'name']);
         expect(names(await parser.parseAsync(['id', 'scope', 'name'], { schema: 'event' }))).toEqual(['id', 'scope', 'name']);
     });
 
     it('should keep the column in the default projection', () => {
-        const parser = buildColumnParser({ allowed: ['references'] });
+        const parser = buildColumnParser();
 
         expect(names(parser.parse(undefined, { schema: 'event' }))).toEqual(['id', 'scope', 'name']);
     });
 
     it('should keep the column when the schema declares no relations', () => {
-        const parser = buildColumnParser();
+        const parser = buildColumnParser(false);
 
         expect(names(parser.parse(['scope'], { schema: 'event' }))).toEqual(['scope']);
         expect(names(parser.parse(undefined, { schema: 'event' }))).toEqual(['id', 'scope', 'name']);
