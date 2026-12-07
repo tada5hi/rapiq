@@ -5,16 +5,20 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ObjectLiteral, SimpleKeys } from '../../types';
+import type { ObjectLiteral, SimpleKeys, WildcardKeys } from '../../types';
 
 /**
  * Ordered column lists of the indexes a record's storage declares:
  * own-table flat keys only (a composite index never spans tables),
- * resolved names (after mapping). The declaration is structural: rapiq
- * does not model operator servability (sargability differs per engine),
- * it trusts the author and enforces combinations only.
+ * resolved names (after mapping). A key a key resolver serves from a
+ * side table (`'locale'`), or a wildcard entry for every key below a
+ * served prefix (`'attributes.*'`), is an entry of its own: the side
+ * table's index backs it, and no index spans both tables. The
+ * declaration is structural: rapiq does not model operator servability
+ * (sargability differs per engine), it trusts the author and enforces
+ * combinations only.
  */
-export type IndexesOption<T extends ObjectLiteral = ObjectLiteral> = SimpleKeys<T>[][];
+export type IndexesOption<T extends ObjectLiteral = ObjectLiteral> = (SimpleKeys<T>[] | [WildcardKeys<T>])[];
 
 /**
  * How the filters parameter is checked against the declared indexes:

@@ -7,7 +7,7 @@
 
 import { isFilter, isFilters } from '../../parameter';
 import type { ICondition, IFilter } from '../../parameter';
-import { parseKey } from '../../utils';
+import { getWildcardPrefix, parseKey, toIssuePath } from '../../utils';
 import { FilterCompoundOperator } from '../parameter/filters/constants';
 import type {
     IndexCheckResult,
@@ -37,15 +37,55 @@ function leafTarget(field: string) : { path: string, name: string } {
     return { path: details.path ?? '', name: details.name };
 }
 
+/**
+ * Whether the index key `key` is `name`, or the wildcard entry of a
+ * prefix `name` lies below (`'attributes.*'` for `attributes.app.theme`).
+ */
+function matchesIndexKey(key: string | undefined, name: string) : boolean {
+    if (key === name) {
+        return true;
+    }
+
+    const prefix = typeof key === 'string' ? getWildcardPrefix(key) : undefined;
+
+    return typeof prefix !== 'undefined' && name.startsWith(`${prefix}.`);
+}
+
+/**
+ * The records a filter leaf reads and its name there. A key below a
+ * wildcard prefix (`attributes.app.theme`) holds dots of its own: it
+ * belongs to the deepest relation path whose schema declares a wildcard
+ * index entry for it, else the leaf splits at its last dot.
+ */
+function filterTarget(field: string, resolve: IndexesResolver) : { path: string, name: string } {
+    const segments = toIssuePath(field);
+
+    for (let index = segments.length - 2; index >= 0; index--) {
+        const path = segments.slice(0, index).join('.');
+        const name = segments.slice(index).join('.');
+        const indexes = resolve(path);
+
+        const matchesWildcard = !!indexes && indexes.some(
+            (entry) => entry.length === 1 && name.includes('.') && matchesIndexKey(entry[0], name),
+        );
+
+        if (matchesWildcard) {
+            return { path, name };
+        }
+    }
+
+    return leafTarget(field);
+}
+
 function leafAnchors(leaf: IFilter, resolve: IndexesResolver) : boolean {
-    const { path, name } = leafTarget(leaf.field);
+    const { path, name } = filterTarget(leaf.field, resolve);
     const indexes = resolve(path);
 
     if (!indexes) {
         return false;
     }
 
-    return indexes.some((index) => index[0] === name);
+    return indexes.some((index) => matchesIndexKey(index[0], name));
 }
 
 function coversGroup(keys: string[], indexes: string[][] | null) : boolean {
@@ -58,6 +98,14 @@ function coversGroup(keys: string[], indexes: string[][] | null) : boolean {
     return indexes.some((index) => {
         if (set.size > index.length) {
             return false;
+        }
+
+        // a wildcard entry is an index of its own: it covers the keys
+        // below its prefix, one at a time.
+        const [first] = index;
+
+        if (typeof first === 'string' && typeof getWildcardPrefix(first) !== 'undefined') {
+            return set.size === 1 && matchesIndexKey(first, keys[0] as string);
         }
 
         for (let i = 0; i < set.size; i++) {
@@ -126,7 +174,7 @@ function checkGroup(
         const groups = new Map<string, string[]>();
 
         for (const leaf of leaves) {
-            const { path, name } = leafTarget(leaf.field);
+            const { path, name } = filterTarget(leaf.field, resolve);
             const group = groups.get(path);
 
             if (group) {

@@ -257,7 +257,7 @@ A filter on a served key renders as a correlated `EXISTS` over the side table, c
 | An include naming a served key, of the root or below a relation (`include=attributes`, `user.attributes`; a prefix being no relation; read it with `fields=+attributes`) | `featureUnsupported('relations:key-resolver')`, with an issue trace (a 400) |
 | A served key inside an `elemMatch` interior | `featureUnsupported('filters:key-resolver-elem-match')`, with an issue trace (a 400) |
 | A filter on a served prefix itself (`filter[attributes]=x`, the whole map being no single row) | `featureUnsupported('filters:key-resolver-prefix')`, with an issue trace (a 400) |
-| A served filter under `filters.indexed: 'cover'` | refused: served names cannot be declared in `indexes`, so an AND group containing a served filter never covers an index |
+| A served filter under `filters.indexed` | in anchor mode (`true`), refused (`keyCombinationNotIndexed`) only when no conjunct of its AND group anchors it: an indexed column next to it (`realm_id`) anchors the group, and so does an index entry of the served key itself (the key, or the wildcard entry of its prefix; see [served keys in indexes](#served-keys-in-indexes)). In cover mode (`'cover'`), an AND group mixing it with a column is always refused, since no single index spans the entity and the side table; a served key alone is covered by its own entry |
 | An operator outside the table above, or an array operator on a prefix | `operatorUnsupported` |
 
 ### A served prefix is no relation {#key-value-relations}
@@ -368,7 +368,7 @@ assertSchemaMatchesEntity(userSchema, User, dataSource, {
 
 Only the resolvers the schema declares and those registered under its name are considered, the names each serves (`keyMount`) and the entity checks of a key table; other resolvers are not inspected. Served names are accepted as `fields` and `filters` keys; sorting by one is a mismatch. A wildcard entry must name a map column of the entity (`json`, `jsonb`, `simple-json` or `hstore`; `'id.*'` over a numeric `id` is reported) or the `prefix` of a resolver, and a `prefix` the schema admits by no wildcard entry, or that names a column of the entity (the map would replace it), is reported as `<TargetName>.mount:<prefix>`. A problem with a resolver is reported on the same `SchemaEntityMismatchError` as `<TargetName>.<property>` (for example a `foreignKey` the target lacks, one that is a relation rather than a column property, or a dotted `foreignKey`, `keyColumn` or `valueColumn`), or `<EntityName>.<reference>` for the reference (`<EntityName>.reference` when it sits inside an embedded, which the adapter refuses). A served name is a single segment: a `keys` entry containing a dot is refused when the resolver is created.
 
-A served prefix is no relation: `relations.allowed` and `relations.default` entries must be entity relations. Keys of a prefix in `sorts` or `indexes` are mismatches.
+A served prefix is no relation: `relations.allowed` and `relations.default` entries must be entity relations. Keys of a prefix in `sorts` are mismatches, and so are served keys in `indexes` unless they are verified as [served keys in indexes](#served-keys-in-indexes).
 
 ### Declared indexes
 
@@ -398,6 +398,33 @@ try {
 ```
 
 A schema without an `indexes` declaration skips the check entirely.
+
+#### Served keys in indexes {#served-keys-in-indexes}
+
+A key a key table resolver serves (`locale`, or `attributes.locale` below a served prefix), or the wildcard entry of a served prefix (`attributes.*`), may be an index entry of its own: a filter on it renders as a correlated `EXISTS` on the side table, which an index of the side table backs. Such an entry holds that key alone (no index spans the entity and its side table), and with `keyResolvers` passed, `assertSchemaMatchesEntity` verifies it against the resolver's `target`: an index, a unique constraint or the primary key must lead with the `keyColumn`, the `valueColumn` and every column the resolver's `condition` reads (`kind` for `eq('kind', 'setting')` and for `ne('kind', 'system')` alike), in any order, each at least once. A partial index (`@Index(..., { where })`) does not count, since its predicate need not hold for the resolver's rows. An index on `(name, foreignKey)` does not count: a filter on a value alone gives the database no record to start from, so it would still read one row per record.
+
+```typescript
+@Index(['kind', 'name', 'value'])
+@Entity()
+class UserSetting { /* kind, name, value, userId */ }
+
+const userSchema = defineSchema({
+    name: 'user',
+    indexes: [['realm_id'], ['locale'], ['attributes.*']],
+    filters: { allowed: ['realm_id', 'locale', 'attributes.*'], indexed: true },
+});
+
+assertSchemaMatchesEntity(userSchema, User, dataSource, {
+    keyResolvers: defineKeyResolvers({
+        user: [
+            keyTableResolver({ target: UserSetting, foreignKey: 'userId', condition: eq('kind', 'setting'), keys: ['locale'] }),
+            keyTableResolver({ target: UserSetting, foreignKey: 'userId', condition: eq('kind', 'attribute'), prefix: 'attributes' }),
+        ],
+    }),
+});
+```
+
+An entry naming a served key next to another key, or one whose side table lacks such an index, throws `SchemaEntityIndexMismatchError`; without `keyResolvers`, or for a key a generic resolver (`defineComputedKey()`, `defineRemoteKey()`) serves, the key is a mismatch (`SchemaEntityMismatchError`), since nothing backs it.
 
 ## Grouped queries {#grouped-queries}
 

@@ -34,7 +34,7 @@ import type {
     SortsSchema,
 } from '../schema';
 import type { ObjectLiteral } from '../types';
-import { parseKey } from '../utils';
+import { parseKey, toIssuePath } from '../utils';
 import type { IIssueCollector } from './issue';
 import { FiltersParseError } from './parameter/filters/error';
 import { SortsParseError } from './parameter/sort/error';
@@ -62,7 +62,10 @@ function hasIssueForParameter(
  * Indexes are read from the schema governing each relation path, so a
  * dotted leaf checks the target schema's declaration. The scope walk
  * mirrors allow-list resolution (registry + schemaMapping), without
- * relation gating: the tree only carries already-resolved paths.
+ * relation gating: the tree only carries already-resolved paths. It
+ * records and throws nothing: the index check probes candidate paths
+ * that may run into a wildcard prefix (`owner.attributes` for the key
+ * `owner.attributes.app.theme`), which is no relation and answers none.
  */
 function indexesResolverFor(scope: ResolutionScope<any, any>) : IndexesResolver {
     const cache = new Map<string, string[][] | null>();
@@ -76,10 +79,10 @@ function indexesResolverFor(scope: ResolutionScope<any, any>) : IndexesResolver 
 
         let target = scope;
 
-        if (path !== '') {
-            const child = scope.descend(path, { gated: false });
+        for (const segment of path === '' ? [] : toIssuePath(path)) {
+            const child = target.lookupRelation(segment);
 
-            if (!(child instanceof ResolutionScope)) {
+            if (!child) {
                 cache.set(path, null);
 
                 return null;
