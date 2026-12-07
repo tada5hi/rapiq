@@ -325,7 +325,13 @@ export abstract class BaseKeyRelationResolver<
                 this.renderValueEquals(filterColumn, filterPath, context.bindValue(filterPath, operand.value), operand.fold, context),
                 operand.condition ? context.renderCondition(operand.condition, base) : true,
             ]))));
-        } else if (context.isNullable(path) !== false) {
+        }
+
+        // a row whose value is null reads as null: no operand matches it,
+        // whatever a separate filter field holds.
+        const present = !operands || filterColumn !== valueColumn;
+
+        if (present && context.isNullable(path) !== false) {
             parts.push(this.renderValuePresent(valueColumn));
         }
 

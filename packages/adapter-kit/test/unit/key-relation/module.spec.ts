@@ -172,7 +172,7 @@ describe('src/key-relation', () => {
         }).resolvers.User!;
 
         expect(resolver!.filter({ schema: 'User', name: 'locale' }, planCondition(eq('locale', 'de'))!, context))
-            .toEqual({ settings: { some: { AND: [{ name: 'locale' }, { hash: { equals: 'h:de' } }] } } });
+            .toEqual({ settings: { some: { AND: [{ name: 'locale' }, { hash: { equals: 'h:de' } }, { value: { not: null } }] } } });
         expect(resolver!.filter({ schema: 'User', name: 'locale' }, planCondition(eq('locale', null))!, context))
             .toEqual({ settings: { none: { AND: [{ name: 'locale' }, { value: { not: null } }] } } });
     });

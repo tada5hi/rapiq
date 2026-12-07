@@ -215,6 +215,12 @@ export abstract class BaseKeyTableResolver<
             });
 
             rows.merge(groups, 'or');
+
+            // a row whose value is null reads as null, whatever its
+            // filter column holds (a stale or derived digest).
+            if (this.source.filterColumn !== this.source.valueColumn) {
+                rows.whereRaw(`${rows.buildField(this.source.valueColumn)} is not null`);
+            }
         } else {
             rows.whereRaw(`${rows.buildField(this.source.valueColumn)} is not null`);
         }

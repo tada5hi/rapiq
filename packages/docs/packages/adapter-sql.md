@@ -321,7 +321,7 @@ const adapter = new Adapter({
 | `keys` / `prefix` | exactly one: the flat names served (each one undotted free-form key), or the wildcard prefix whose keys are served (dots included: `attributes.app.theme` is the key `app.theme`); anything else is refused when the resolver is created (`key-value:key`, `key-value:prefix`) |
 | `reference` | the property of the records the foreign key references; default `id` |
 | `condition` | the condition every row satisfies (`eq('kind', 'ui')`), its fields columns of the side table |
-| `filterColumn` | the column a filter compares an operand with; default the value column. Loads, and the null check of a filter, keep reading the value column, so it can be a column derived from the value (a hash an index serves) that `encode` matches |
+| `filterColumn` | the column a filter compares an operand with; default the value column. Loads, and the null check of a filter, keep reading the value column, so it can be a column derived from the value (a hash an index serves) that `encode` matches. A row whose value is null never matches an operand, whatever its filter column holds. |
 | `decode(row)` | the mounted value; default the value column |
 | `encode(operand, name)` | the stored form of a filter operand, `{ value, condition?, fold? }`, or `undefined` to refuse it (`keyValueInvalid`); default a string as it is, a finite number, a bigint or a boolean as its string form. `fold: false` compares the operand exactly (otherwise it folds when it was a string, unless the key is `caseSensitive`) |
 

@@ -290,7 +290,7 @@ describe('key-value table filters', () => {
             '(exists (select 1 from "user_attributes" "user_kv1" ' +
             'where "user_kv1"."user_id" = "user"."id" ' +
             'and "user_kv1"."name" = $1 ' +
-            'and "user_kv1"."value_hash" = $2) or not exists (select 1 from "user_attributes" "user_kv2" ' +
+            'and "user_kv1"."value_hash" = $2 and "user_kv1"."value" is not null) or not exists (select 1 from "user_attributes" "user_kv2" ' +
             'where "user_kv2"."user_id" = "user"."id" ' +
             'and "user_kv2"."name" = $3 ' +
             'and "user_kv2"."value" is not null))',

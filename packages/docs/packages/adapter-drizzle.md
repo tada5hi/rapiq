@@ -262,7 +262,7 @@ After an `execute()` of your own, call `hydrate(users)` of its output on the rec
 | `relation` | The `many` relation of the records holding the rows. |
 | `keys` / `prefix` | Exactly one: the flat names served (a requested name without a row mounts `null`), or the wildcard prefix whose keys are served as a map (`attributes.app.theme` is the key `app.theme`; a key without a row is absent, a record without rows gets `{}`). Anything else is refused when the resolver is created (`key-value:keys-or-prefix`, `key-value:key`, `key-value:prefix`). |
 | `keyField`, `valueField` | Columns of the rows holding the stored name (default `name`) and value (default `value`). |
-| `filterField` | The column of the rows a filter compares an operand with; default the value column. Loads, and the null check of a filter, keep reading the value column. |
+| `filterField` | The column of the rows a filter compares an operand with; default the value column. Loads, and the null check of a filter, keep reading the value column. A row whose value is null never matches an operand. |
 | `condition` | A condition every row satisfies, its fields columns of the rows, compared case-sensitively; rows outside it are invisible. |
 | `decode` / `encode` | The mounted value of a row (default: the value column), and the stored form of a filter operand (`{ value, condition?, fold? }`, `undefined` refusing it with `keyValueInvalid`; default: a string as it is, a finite number, a bigint or a boolean as its string form; `fold: false` compares the operand exactly). |
 

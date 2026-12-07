@@ -217,7 +217,7 @@ describe('src/key-value (keyRelationResolver)', () => {
 
             expect(args.where).toEqual({
                 OR: [
-                    { settings: { some: { AND: [kind, { name: 'locale' }, { hash: { equals: 'h:de' } }] } } },
+                    { settings: { some: { AND: [kind, { name: 'locale' }, { hash: { equals: 'h:de' } }, { value: { not: null } }] } } },
                     { settings: { none: { AND: [kind, { name: 'locale' }, { value: { not: null } }] } } },
                 ],
             });

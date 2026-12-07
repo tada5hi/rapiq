@@ -250,8 +250,14 @@ export class KeyRowsResolver<
         // an operand compares the filter column; the null check reads
         // the value column, as a load does.
         const matches = (row: ObjectLiteral) : boolean => {
+            // a row whose value is null reads as null, whatever its
+            // filter column holds.
+            if (normalizeValue(row[valueColumn]) === null) {
+                return false;
+            }
+
             if (!operands) {
-                return normalizeValue(row[valueColumn]) !== null;
+                return true;
             }
 
             const value = normalizeValue(row[filterColumn]);

@@ -183,7 +183,7 @@ describe('src/key-value (keyRelationResolver)', () => {
             expect(createAdapter('users', hashed).execute(buildQuery({ fields: ['id'], filters: inArray('locale', ['DE', null]) })).config.where)
                 .toEqual({
                     OR: [
-                        { settings: { AND: [kind, { name: { eq: 'locale' } }, { hash: { eq: 'h:de' } }] } },
+                        { settings: { AND: [kind, { name: { eq: 'locale' } }, { hash: { eq: 'h:de' } }, { value: { isNotNull: true } }] } },
                         { NOT: { settings: row('locale', { isNotNull: true }) } },
                     ],
                 });

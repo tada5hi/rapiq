@@ -636,9 +636,11 @@ describe('src/key-value (keyRowsResolver)', () => {
             // the hash is compared exactly: `H:LOW` matches no `h:low`.
             expect(titles(applyQuery(buildQuery([], [], eq('priority', 'HIGH')), buildTickets(), options()).data)).toEqual(['one']);
             expect(titles(applyQuery(buildQuery([], [], eq('priority', 'low')), buildTickets(), options()).data)).toEqual([]);
-            // a null value is missing, whatever its hash holds.
+            // a null value is missing, whatever its hash holds: `h:` is
+            // the digest of '' and still matches no operand.
             expect(titles(applyQuery(buildQuery([], [], eq('priority', null)), buildTickets(), options()).data))
                 .toEqual(['three', 'four']);
+            expect(titles(applyQuery(buildQuery([], [], eq('priority', '')), buildTickets(), options()).data)).toEqual([]);
 
             const loaded = applyQuery<ObjectLiteral>(buildQuery([]), buildTickets(), options());
 
