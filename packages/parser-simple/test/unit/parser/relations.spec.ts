@@ -50,6 +50,12 @@ describe('src/relations/index.ts', () => {
         expect(interpreter.interpret(output)).toEqual([]);
     });
 
+    it('should drop a path with an empty segment', async () => {
+        const output = parser.parse(['realm..owner', 'realm.', '.realm', 'items']);
+
+        expect(interpreter.interpret(output)).toEqual(['realm', 'items']);
+    });
+
     it('should parse ignore path pattern, if permitted by allowed key', async () => {
         const schema = defineSchema({ relations: { allowed: ['profile!'] } });
 

@@ -1081,6 +1081,13 @@ export class ResolutionScope<
             return this.fail(KeyResolutionErrorCode.KEY_INVALID, input, segment, raw);
         }
 
+        // an empty segment (`.a`, `a..b`) names no relation: without an
+        // allow-list nothing else would refuse it, and a backend would
+        // join a relation that does not exist.
+        if (segment.length === 0) {
+            return this.fail(KeyResolutionErrorCode.KEY_INVALID, input, segment, raw);
+        }
+
         const code = this.checkSegment(segment);
 
         if (code) {

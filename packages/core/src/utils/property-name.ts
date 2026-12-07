@@ -31,7 +31,7 @@ export function isFreeFormKeySegmentValid(input: string): boolean {
 /**
  * Relation names may contain digits and dashes (unlike attribute names).
  */
-const RELATION_NAME_REGEX = /^[a-zA-Z0-9_-]+([.]*[a-zA-Z0-9_-])*$/u;
+const RELATION_NAME_REGEX = /^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*$/u;
 
 /**
  * Whether `input` follows the relation name grammar: letters, digits,
