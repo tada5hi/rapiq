@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.8.1](https://github.com/tada5hi/rapiq/compare/codec-url-v2.8.0...codec-url-v2.8.1) (2026-12-07)
+
+
+### Miscellaneous Chores
+
+* **codec-url:** Synchronize rapiq versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.8.0 to ^2.8.1
+    * @rapiq/parser-expression bumped from ^2.8.0 to ^2.8.1
+    * @rapiq/parser-simple bumped from ^2.8.0 to ^2.8.1
+  * peerDependencies
+    * @rapiq/core bumped from ^2.8.0 to ^2.8.1
+    * @rapiq/parser-expression bumped from ^2.8.0 to ^2.8.1
+    * @rapiq/parser-simple bumped from ^2.8.0 to ^2.8.1
+
 ## [2.8.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.7.0...codec-url-v2.8.0) (2026-12-07)
 
 

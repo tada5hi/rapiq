@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.8.1](https://github.com/tada5hi/rapiq/compare/parser-expression-v2.8.0...parser-expression-v2.8.1) (2026-12-07)
+
+
+### Miscellaneous Chores
+
+* **parser-expression:** Synchronize rapiq versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.8.0 to ^2.8.1
+    * @rapiq/parser-simple bumped from ^2.8.0 to ^2.8.1
+  * peerDependencies
+    * @rapiq/core bumped from ^2.8.0 to ^2.8.1
+    * @rapiq/parser-simple bumped from ^2.8.0 to ^2.8.1
+
 ## [2.8.0](https://github.com/tada5hi/rapiq/compare/parser-expression-v2.7.0...parser-expression-v2.8.0) (2026-12-07)
 
 

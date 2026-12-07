@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.5](https://github.com/tada5hi/rapiq/compare/cache-v0.2.4...cache-v0.2.5) (2026-12-07)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.8.0 to ^2.8.1
+  * peerDependencies
+    * @rapiq/core bumped from ^2.8.0 to ^2.8.1
+
 ## [0.2.4](https://github.com/tada5hi/rapiq/compare/cache-v0.2.3...cache-v0.2.4) (2026-12-07)
 
 
