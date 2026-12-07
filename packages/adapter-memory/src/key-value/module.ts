@@ -262,6 +262,12 @@ export class KeyRowsResolver<
 
             const value = normalizeValue(row[filterColumn]);
 
+            // `= null` matches nothing in SQL: a null filter column
+            // matches no operand, not even one encoded as null.
+            if (value === null) {
+                return false;
+            }
+
             return operands.some((operand) => isStoredEqual(value, operand) && (!operand.admits || operand.admits(row)));
         };
 

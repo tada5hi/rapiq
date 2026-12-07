@@ -29,8 +29,9 @@ export type KeyValueOperand = {
      */
     condition?: ICondition,
     /**
-     * `false` compares this operand exactly, e.g. a hash that is
-     * case-insensitive by construction. Otherwise the comparison folds
+     * `false` compares this operand without a case fold, e.g. a hash
+     * that is case-insensitive by construction (a case-insensitive
+     * column collation still compares case-insensitively). Otherwise the comparison folds
      * the case when the filter operand was a string and the schema does
      * not compare the key case-sensitively (`filters.caseSensitive`):
      * `fold` never turns folding on.

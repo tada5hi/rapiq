@@ -642,6 +642,28 @@ describe('src/key-value (keyRowsResolver)', () => {
                 .toEqual(['three', 'four']);
             expect(titles(applyQuery(buildQuery([], [], eq('priority', '')), buildTickets(), options()).data)).toEqual([]);
 
+            // a null filter column matches no operand, one encoded as null
+            // included: `= NULL` matches nothing in SQL.
+            const nullHash = () => ({
+                keyResolvers: {
+                    ticket: [keyRowsResolver({
+                        rows: [{
+                            ticketId: 1,
+                            name: 'priority',
+                            value: 'high',
+                            hash: null,
+                        }],
+                        foreignKey: 'ticketId',
+                        keys: ['priority'],
+                        filterColumn: 'hash',
+                        encode: () => ({ value: null }),
+                    })],
+                },
+                ...schemaOptions('ticket'),
+            });
+
+            expect(titles(applyQuery(buildQuery([], [], eq('priority', 'high')), buildTickets(), nullHash()).data)).toEqual([]);
+
             const loaded = applyQuery<ObjectLiteral>(buildQuery([]), buildTickets(), options());
 
             expect(loaded.data.map((item) => item.priority)).toEqual(['High', 'low', null, null]);
