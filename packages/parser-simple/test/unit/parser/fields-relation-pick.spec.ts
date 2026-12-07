@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IFields } from '@rapiq/core';
+import type { IFields, ObjectLiteral } from '@rapiq/core';
 import {
     Relation,
     Relations,
@@ -216,7 +216,7 @@ describe('src/parameter/fields/module.ts (a column named like a registered schem
         const registry = new SchemaRegistry();
 
         registry.add(defineSchema({ name: 'scope', fields: { allowed: ['id', 'name'] } }));
-        registry.add(defineSchema({
+        registry.add(defineSchema<ObjectLiteral>({
             name: 'event',
             fields: { allowed: ['id', 'scope', 'name'] },
             ...(relations ? { relations } : {}),
