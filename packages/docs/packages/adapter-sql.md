@@ -97,6 +97,53 @@ A dotted field path (`realm.name`) references a joined relation by default: the 
 
 A field naming a relation itself (`fields: ['realm']`) reads the whole relation, as in every other adapter: plain SQL knows no columns, so it tells such a field from a column through the `schema` and `registry` options (a relation the schema of its records declares in `relations` or `schemaMapping`); without them every undotted field is a column. The relation is joined, listed in `includes` and no column of it stays in `columns`, even one the fieldset picks besides. `includes` holds the query's includes and those relations: read every column of a path in it that has no column of its own in `columns`. A fieldset naming relations only (`fields: ['realm']`) would leave the root without a column, which reads every column, and plain SQL knows no primary key to narrow it to, so it is refused with `featureUnsupported('fields:relation-only')`: pick a column of the root next to it.
 
+### Column names
+
+Fragments name a column by its property name. When the database names it differently (`createdAt` stored as `created_at`), override `resolveFieldName(name, relationPath?)` on the fields, filters and sorts adapters: it receives the last path segment and the relation path before it, if any, and returns the column. The default is the identity. A mapped selection column is aliased to its property name (`"user"."created_at" as "createdAt"`), so rows keep the shape an unmapped column gives them and [key resolvers](#key-value-tables) read their columns by property name; `WHERE` and `ORDER BY` reference the column itself.
+
+Wire the subclasses into the root adapter by subclassing `Adapter` and overriding its factories:
+
+```typescript
+import type {
+    FieldsContainerOptions, FiltersContainerOptions, RelationsAdapter, SortsContainerOptions,
+} from '@rapiq/adapter-sql';
+import {
+    Adapter, FieldsAdapter, FiltersAdapter, SortsAdapter, pg,
+} from '@rapiq/adapter-sql';
+
+const toColumn = (name: string) => name.replace(/[A-Z]/g, (char) => `_${char.toLowerCase()}`);
+
+class SnakeFieldsAdapter extends FieldsAdapter {
+    override resolveFieldName(name: string) { return toColumn(name); }
+}
+
+class SnakeFiltersAdapter extends FiltersAdapter {
+    override resolveFieldName(name: string) { return toColumn(name); }
+}
+
+class SnakeSortsAdapter extends SortsAdapter {
+    override resolveFieldName(name: string) { return toColumn(name); }
+}
+
+class SnakeAdapter extends Adapter {
+    protected override createFieldsAdapter(relations: RelationsAdapter, options: FieldsContainerOptions) {
+        return new SnakeFieldsAdapter(relations, options);
+    }
+
+    protected override createFiltersAdapter(relations: RelationsAdapter, options: FiltersContainerOptions) {
+        return new SnakeFiltersAdapter(relations, options);
+    }
+
+    protected override createSortsAdapter(relations: RelationsAdapter, options: SortsContainerOptions) {
+        return new SnakeSortsAdapter(relations, options);
+    }
+}
+
+const adapter = new SnakeAdapter({ ...pg, rootAlias: 'user' });
+```
+
+The filters adapter builds its nested groups through `child()`, which constructs the subclass with the `(relations, options)` arguments; a subclass with another constructor overrides `child()` and `createDetached()` too. The [TypeORM adapter](/packages/adapter-typeorm) maps names in its filters adapter only: TypeORM resolves the property paths of its selection and ordering itself.
+
 ## Rendering filters standalone
 
 The filters adapter accumulates conditions while a visitor walks the tree, then hands back SQL plus bound parameters:
