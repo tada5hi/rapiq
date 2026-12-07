@@ -300,6 +300,29 @@ export class SimpleFiltersParser extends BaseParser<
         };
 
         for (const [path, value] of this.flattenInput(input)) {
+            // a key with an empty segment (`realm..name`, `.id`) or an
+            // escaped dot (`realm\.x`) would be expanded into another key.
+            // Simple filters split a key at its segments, so a dotted alias
+            // never applies as a whole here: the key is refused
+            // (`keyInvalid` under the failure policy) and dropped, as the
+            // other dialects drop or refuse such a key.
+            if (this.isUnsplittableKey(path)) {
+                // the verdict first: a key the resolver accepts must record
+                // no relation obligation, since it is dropped anyway.
+                if (!scope.silent().resolveKey(path).success) {
+                    scope.resolveKey(path);
+                } else {
+                    scope.refuse({
+                        code: ErrorCode.KEY_INVALID,
+                        message: ErrorMessage.keyInvalid(path),
+                        key: path,
+                        input: path,
+                    });
+                }
+
+                continue;
+            }
+
             if (this.hasReservedSegment(path)) {
                 // a key, not hostile structure: the resolver judges it (and
                 // refuses it as `keyInvalid` under the failure policy, like in
@@ -331,6 +354,23 @@ export class SimpleFiltersParser extends BaseParser<
         }
 
         return output;
+    }
+
+    /**
+     * Whether expanding `path` along its dots would read another key: an
+     * empty segment, or a backslash in a dotted key (an escaped dot). A
+     * backslash in a key without a dot is kept like any other character.
+     *
+     * @internal
+     */
+    protected isUnsplittableKey(path: string) : boolean {
+        const segments = path.split('.');
+
+        if (segments.length === 1) {
+            return false;
+        }
+
+        return segments.includes('') || path.includes('\\');
     }
 
     /**

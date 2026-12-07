@@ -22,6 +22,7 @@ import {
     isFreeFormKeyValid,
     isPathAllowed,
     isPropertyNameValid,
+    isRelationNameValid,
     isReservedPropertyName,
     isUnsafeKey,
     isWildcardPrefixOf,
@@ -477,6 +478,32 @@ export class ResolutionScope<
             path: [segment, ...resolved.path],
             scope: resolved.scope,
         };
+    }
+
+    /**
+     * A copy of this scope that judges a key exactly like it (same schema,
+     * relation path, `relations` narrowing and strictness) but records
+     * nothing: no relation obligation, no issue, no throw. For a caller
+     * that needs the verdict before deciding whether to act on the key.
+     */
+    silent() : ResolutionScope<P, RECORD> {
+        return new ResolutionScope<P, RECORD>({
+            registry: this.registry,
+            parameter: this.parameter,
+            schema: this.schema,
+            rootSchema: this.rootSchema,
+            bound: this.bound,
+            base: this.base,
+            rootBase: this.rootBase,
+            relations: this.relations,
+            segment: this.segment,
+            path: [...this.path],
+            depth: this.depth,
+            throwOnFailure: false,
+            resolutionThrowOnFailure: false,
+            strict: this.strictContext,
+            element: this.element,
+        });
     }
 
     /**
@@ -1085,7 +1112,9 @@ export class ResolutionScope<
         const code = this.checkSegment(segment);
 
         if (code) {
-            return this.fail(code, input, segment, raw);
+            // an empty segment (`.a`, `a..b`) names nothing: the issue
+            // names the whole key instead.
+            return this.fail(code, input, segment.length > 0 ? segment : undefined, raw);
         }
 
         const base = this.resolveBase();
@@ -1377,29 +1406,11 @@ export class ResolutionScope<
      * explicitly passed `relations` option on top.
      */
     protected checkRelationPolicy(segment: string) : KeyResolutionErrorCode | undefined {
-        if (this.isUnbound()) {
+        if (!this.hasRelationPolicy()) {
             return undefined;
         }
 
-        let list : string[] | undefined;
-
-        switch (this.parameter as `${Parameter}`) {
-            case Parameter.FILTERS:
-            case Parameter.SORTS:
-            case Parameter.SORT: {
-                const schema = this.schema as FiltersSchema<RECORD> | SortsSchema<RECORD>;
-
-                list = schema.relations ?? this.resolveBase()?.relations.allowed;
-
-                break;
-            }
-            case Parameter.FIELDS:
-                list = this.resolveBase()?.relations.allowed;
-
-                break;
-            default:
-                return undefined;
-        }
+        const list = this.getRelationPolicyList();
 
         if (typeof list === 'undefined') {
             return this.strict ?
@@ -1544,9 +1555,11 @@ export class ResolutionScope<
             const schema = this.schema as RelationsSchema<RECORD>;
 
             if (typeof schema.allowed === 'undefined') {
-                return this.strict ?
-                    KeyResolutionErrorCode.PATH_NOT_PERMITTED :
-                    undefined;
+                if (this.strict) {
+                    return KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+                }
+
+                return this.checkSegmentName(segment);
             }
 
             if (!isPathAllowed(segment, schema.allowed)) {
@@ -1556,9 +1569,78 @@ export class ResolutionScope<
             return undefined;
         }
 
+        if (typeof this.relations === 'undefined') {
+            // a hop a schema relation list governs is judged by that list
+            // (checkRelationPolicy), as the relations parameter judges it.
+            if (
+                this.hasRelationPolicy() &&
+                typeof this.getRelationPolicyList() !== 'undefined'
+            ) {
+                return undefined;
+            }
+
+            return this.checkSegmentName(segment);
+        }
+
         return isPathAllowed(segment, this.relations) ?
             undefined :
             KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+    }
+
+    /**
+     * Whether the hops of this scope answer to a schema relation list
+     * ({@link checkRelationPolicy}): a bound fields, filters or sorts scope.
+     *
+     * @internal
+     */
+    protected hasRelationPolicy() : boolean {
+        if (this.isUnbound()) {
+            return false;
+        }
+
+        switch (this.parameter as `${Parameter}`) {
+            case Parameter.FILTERS:
+            case Parameter.SORTS:
+            case Parameter.SORT:
+            case Parameter.FIELDS:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * The schema relation list governing the hops of this scope, when one
+     * is declared: filters and sorts read their own `relations` list,
+     * falling back to `relations.allowed`; fields read `relations.allowed`.
+     *
+     * @internal
+     */
+    protected getRelationPolicyList() : string[] | undefined {
+        switch (this.parameter as `${Parameter}`) {
+            case Parameter.FILTERS:
+            case Parameter.SORTS:
+            case Parameter.SORT: {
+                const schema = this.schema as FiltersSchema<RECORD> | SortsSchema<RECORD>;
+
+                return schema.relations ?? this.resolveBase()?.relations.allowed;
+            }
+            case Parameter.FIELDS:
+                return this.resolveBase()?.relations.allowed;
+            default:
+                return undefined;
+        }
+    }
+
+    /**
+     * A segment no allow-list governs must still be a relation name: an
+     * empty (`a..b`, `.a`) or malformed (`re alm`, an escaped dot) segment
+     * would otherwise reach a backend as a relation to join.
+     */
+    protected checkSegmentName(segment: string) : KeyResolutionErrorCode | undefined {
+        return isRelationNameValid(segment) ?
+            undefined :
+            KeyResolutionErrorCode.KEY_INVALID;
     }
 
     /**

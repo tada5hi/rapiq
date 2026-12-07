@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     ParseError,
     RelationsParseError,
     defineRelationsSchema,
@@ -48,6 +49,35 @@ describe('src/relations/index.ts', () => {
         const output = parser.parse(['profile!']);
 
         expect(interpreter.interpret(output)).toEqual([]);
+    });
+
+    it('should drop a path with an empty segment', async () => {
+        const output = parser.parse(['realm..owner', 'realm.', '.realm', 'items']);
+
+        expect(interpreter.interpret(output)).toEqual(['realm', 'items']);
+
+        const issues = expectRejected(
+            () => parser.parse(['realm..owner'], { throwOnFailure: true }),
+            { code: ErrorCode.KEY_INVALID },
+        );
+
+        // one issue for the input, none for a synthesized `realm.` parent.
+        expect(issues).toHaveLength(1);
+
+        // a parent is synthesized only up to the first empty segment.
+        expect(interpreter.interpret(parser.parse(['realm..owner.name', '.items.realm'])))
+            .toEqual(['realm']);
+
+        // a parent keeps the client's spelling, numeric segments included.
+        expect(interpreter.interpret(parser.parse(['realm.0.bad!'])))
+            .toEqual(['realm', 'realm.0']);
+
+        for (const input of ['realm..owner.name', '.items.realm']) {
+            expect(expectRejected(
+                () => parser.parse([input], { throwOnFailure: true }),
+                { code: ErrorCode.KEY_INVALID },
+            )).toHaveLength(1);
+        }
     });
 
     it('should parse ignore path pattern, if permitted by allowed key', async () => {

@@ -436,12 +436,17 @@ describe('src/fields/index.ts', () => {
     it('should throw on unresolvable relation path', async () => {
         const schema = defineSchema({ throwOnFailure: true });
 
-        // '!' is treated as a relation segment; a bound schema
-        // without a resolvable child schema rejects the path.
-        const error = FieldsParseError.keyPathInvalid('!');
+        // a bound schema without a resolvable child schema rejects the path.
+        const error = FieldsParseError.keyPathInvalid('missing');
 
-        expectRejected(() => parser.parse(['!.bar'], { schema }), error);
-        expect(() => parser.parse(['!.bar'], { schema })).toThrow(ParseError);
+        expectRejected(() => parser.parse(['missing.bar'], { schema }), error);
+        expect(() => parser.parse(['missing.bar'], { schema })).toThrow(ParseError);
+    });
+
+    it('should throw on a relation segment that is no relation name', async () => {
+        const schema = defineSchema({ throwOnFailure: true });
+
+        expectRejected(() => parser.parse(['!.bar'], { schema }), FieldsParseError.keyInvalid('!'));
     });
 
     it('should throw on invalid key pattern (open schema)', async () => {

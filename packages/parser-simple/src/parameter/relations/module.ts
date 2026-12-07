@@ -370,21 +370,40 @@ export class SimpleRelationsParser extends BaseParser<
         const output : string[] = [...data].reverse();
 
         for (const datum of data) {
-            const parts: string[] = datum.split('.');
-
-            while (parts.length > 0) {
-                parts.pop();
-
-                if (parts.length > 0) {
-                    const value = parts.join('.');
-
-                    if (!output.includes(value)) {
-                        output.push(value);
-                    }
+            // each parent in the client's own spelling (`realm.0` stays
+            // `realm.0`), cut at an unescaped dot: an escaped dot stays in
+            // its segment. A malformed path (`realm..owner.name`, `.realm`)
+            // adds no parent with an empty segment; the path itself is
+            // refused once.
+            for (let index = datum.length - 1; index > 0; index--) {
+                if (datum[index] !== '.' || isEscapedAt(datum, index)) {
+                    continue;
                 }
+
+                const value = datum.substring(0, index);
+
+                if (value.split('.').includes('') || output.includes(value)) {
+                    continue;
+                }
+
+                output.push(value);
             }
         }
 
         return output.reverse();
     }
+}
+
+/**
+ * Whether the character at `index` is escaped: an odd run of backslashes
+ * precedes it.
+ */
+function isEscapedAt(input: string, index: number) : boolean {
+    let count = 0;
+
+    for (let cursor = index - 1; cursor >= 0 && input[cursor] === '\\'; cursor--) {
+        count++;
+    }
+
+    return count % 2 === 1;
 }
