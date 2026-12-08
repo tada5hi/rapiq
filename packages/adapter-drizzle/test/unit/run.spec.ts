@@ -93,6 +93,26 @@ describe('src/adapter/module.ts (runners)', () => {
         expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'ashton.nel@gmail.com' }]);
     });
 
+    it('should fetch a hidden field and remove it from the result', async () => {
+        // #1105: a required column the fields policy keeps from the client
+        const query = new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, eq('age', 60)),
+                new Field('age', undefined, undefined, undefined, true),
+            ]),
+            sorts: new Sorts([new Sort('id')]),
+            pagination: new Pagination(2),
+        });
+
+        expect(adapter.execute(query).config.columns).toMatchObject({
+            id: true, 
+            email: true, 
+            age: true, 
+        });
+        expect(await adapter.findMany(query)).toEqual([{ id: 1 }, { id: 2, email: 'ashton.nel@gmail.com' }]);
+    });
+
     it('should keep a requested column a condition reads', async () => {
         const rows = await adapter.findMany(new Query({
             fields: new Fields([new Field('age'), new Field('email', undefined, eq('age', 60))]),

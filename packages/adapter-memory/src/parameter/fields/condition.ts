@@ -79,6 +79,7 @@ function redactKeys(map: Record<string, any>, keep: (key: string) => boolean) : 
  */
 type ConditionDraft = {
     conditions: Map<string, ICondition[]>,
+    hidden: Set<string>,
     nameSuffixConditions: Map<string, ICondition[]>,
     entries: Map<string, Map<string, ICondition[]>>,
 };
@@ -255,6 +256,7 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
         if (!draft) {
             draft = {
                 conditions: new Map(),
+                hidden: new Set(),
                 nameSuffixConditions: new Map(),
                 entries: new Map(),
             };
@@ -271,15 +273,25 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
     const nameSuffixVisitor = new FiltersVisitor({ ...options, caseSensitive: true });
 
     for (const field of fields) {
-        const { condition, nameSuffixCondition } = field;
+        const {
+            condition,
+            nameSuffixCondition,
+            hidden,
+        } = field;
 
-        if (!condition && !nameSuffixCondition) {
+        if (!condition && !nameSuffixCondition && !hidden) {
             continue;
         }
 
         const segments = field.name.split('.');
         const name = segments.pop() as string;
         const draft = draftOf(descend(root, segments));
+
+        // a required column the client must not see (#1105): removed from
+        // every row, like a condition no row passes.
+        if (hidden) {
+            draft.hidden.add(name);
+        }
 
         if (condition) {
             pushCondition(draft.conditions, name, condition);
@@ -315,6 +327,10 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
     drafts.forEach((draft, node) => {
         draft.conditions.forEach((conditions, name) => {
             node.conditions.set(name, visitor.compile(conjoin(conditions)));
+        });
+
+        draft.hidden.forEach((name) => {
+            node.conditions.set(name, () => false);
         });
 
         draft.nameSuffixConditions.forEach((conditions, name) => {

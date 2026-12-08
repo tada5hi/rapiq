@@ -9,7 +9,8 @@ import type { IFields, IQuery } from '@rapiq/core';
 import { Field, Fields, Query } from '@rapiq/core';
 
 /**
- * Drop the per-row and name suffix conditions of a decoded field set.
+ * Drop the per-row and name suffix conditions of a decoded field set,
+ * and its hidden fields.
  *
  * The schema-aware encode pass runs its own output through the
  * schema-bound decoder, which re-invokes the schema's `fields.validate`
@@ -30,17 +31,25 @@ import { Field, Fields, Query } from '@rapiq/core';
 export function stripFieldConditions(input: IFields) : IFields {
     let conditioned = false;
 
-    const value = input.value.map((field) => {
+    const value = input.value.flatMap((field) => {
+        // a hidden field is a required column the client must not see:
+        // the server adds it on its own, so the wire never names it.
+        if (field.hidden) {
+            conditioned = true;
+
+            return [];
+        }
+
         if (
             typeof field.condition === 'undefined' &&
             typeof field.nameSuffixCondition === 'undefined'
         ) {
-            return field;
+            return [field];
         }
 
         conditioned = true;
 
-        return new Field(field.name, field.operator);
+        return [new Field(field.name, field.operator)];
     });
 
     if (!conditioned) {

@@ -62,6 +62,13 @@ IFieldVisitor<RecordArraySerializer> {
             throw AdapterError.featureUnsupported('fields:name-suffix-condition');
         }
 
+        // a hidden field (a required column the client must not see) is
+        // fetched for the server only: emitting it would ask the next hop
+        // to show it.
+        if (expr.hidden) {
+            throw AdapterError.featureUnsupported('fields:hidden');
+        }
+
         const key = parseKey(expr.name);
 
         this.serializer.add(

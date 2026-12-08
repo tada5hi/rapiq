@@ -25,14 +25,15 @@ type FieldsExecuteOptions = {
 
 /**
  * Refuse a collision of two occurrences of one name whose `survivor`
- * would discard the condition of `item`: a condition is a server-authored
- * authorization decision, and dropping it silently would widen
- * disclosure. The identical condition instance on both is fine.
+ * would discard the condition of `item`, or show a field `item` hides: a
+ * condition is a server-authored authorization decision, and dropping it
+ * silently would widen disclosure. The identical condition instance on
+ * both is fine.
  */
 function assertConditionKept(survivor: IField, item: IField) : void {
     if (
-        typeof item.condition !== 'undefined' &&
-        item.condition !== survivor.condition
+        (typeof item.condition !== 'undefined' && item.condition !== survivor.condition) ||
+        (item.hidden && !survivor.hidden)
     ) {
         throw MergeError.fieldsConditionDiscarded(item.name);
     }
@@ -107,6 +108,7 @@ export class Fields implements IFields {
                             survivor.nameSuffixCondition,
                             item.nameSuffixCondition,
                         ),
+                        survivor.hidden,
                     );
                 }
 
@@ -228,7 +230,7 @@ export class Fields implements IFields {
             );
         }
 
-        return new Field(name, undefined, source.condition, nameSuffixCondition);
+        return new Field(name, undefined, source.condition, nameSuffixCondition, source.hidden);
     }
 
     protected toUnique(input: string[]) : string[] {

@@ -172,6 +172,21 @@ describe('src/adapter/module.ts (runners)', () => {
         expect(rows).toEqual([{ age: 17 }]);
     });
 
+    it('should fetch a hidden field and remove it from the rows', async () => {
+        // #1105: a required column the fields policy keeps from the client
+        const { client, calls } = createRecordingClient([{ id: 1, age: 17 }]);
+
+        const rows = await new PrismaAdapter({ model: client.user }).findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('age', undefined, undefined, undefined, true),
+            ]),
+        }));
+
+        expect(calls.findMany[0].select).toEqual({ id: true, age: true });
+        expect(rows).toEqual([{ id: 1 }]);
+    });
+
     it('should apply the field conditions to the counted rows', async () => {
         const { client } = createRecordingClient([{
             id: 1, 

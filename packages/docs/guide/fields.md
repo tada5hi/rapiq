@@ -6,7 +6,7 @@ Select which resource fields are returned, or extend/shrink the server's default
 |---|---|
 | URL key | `fields` |
 | AST nodes | `Fields` / `Field { name, operator?, condition? }` |
-| Schema options | `allowed`, `default`, `mapping`, `validate` / `validateMany` |
+| Schema options | `allowed`, `default`, `required`, `mapping`, `validate` / `validateMany` |
 
 ## On the wire
 
@@ -88,12 +88,42 @@ defineSchema<User>({
 |---|---|
 | `allowed` | Selectable field names. Omit to allow all; `[]` blocks the parameter. |
 | `default` | Selection when the client sends nothing (or only `+`/`-` modifiers). |
+| `required` | Columns every read fetches, whatever the client asked for. See [Required columns](#required-columns). |
 | `mapping` | Alias → field translation applied before validation. |
 | `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): accept or reject a field per actor, or hide its value on some rows. |
 
 The hooks judge every field the response will contain: the names a client sends, and the names the schema adds itself (a request without a `fields` parameter expands `default`, or without one `allowed`; `+`/`-` modifiers start from the same set). A check such as `validateMany: (keys, actor) => keys.filter((key) => key !== 'secret' || actor.canReadSecret)` therefore also holds for a plain `GET /users`. A name the schema added that a hook rejects is dropped silently, even under `throwOnFailure`, since the client never asked for it; a condition verdict hides its value on some rows, as for a requested field. Excluded (`-name`) fields are never judged.
 
 An empty fieldset reads as *every column* to every backend, and an include without a fieldset hydrates the whole record. So when the hooks deny every field of the root or of an included relation, the parse fails closed with `KEY_VALIDATE_REJECTED` for the denied names, whatever `throwOnFailure` says, rather than widening the projection to the names it denied. The same holds when the client input empties the root or an included relation by itself (`fields=id,-id`, or a `-` on every name the level would project): the level falls back to its input-less projection (`default`, or the `allowed` expansion) minus the excluded names, which the hooks judge like any name the schema adds, and the parse fails closed with `KEY_VALIDATE_REJECTED` when the excludes leave nothing. A relation the query does not include projects nothing once the client excluded all of its names (`fields[items]=-id` without `include=items`), so that request succeeds unchanged. A schema without `default` and `allowed` has no projection to fall back to, so excluding its names still yields the empty (every column) fieldset. Keep at least one field the actor may read in `default` (or `allowed`).
+
+## Required columns {#required-columns}
+
+Some columns are needed on every read, whatever the client asked for: the columns a per-row authorization check reads, say. `required` names them, each one column of the record (never a dotted name, a wildcard or a relation; `defineSchema()` throws a `SchemaError` with `ErrorCode.KEY_INVALID` otherwise).
+
+```typescript
+defineSchema<Client>({
+    name: 'client',
+    fields: {
+        allowed: ['id', 'name', 'realmId'],
+        default: ['id', 'name'],
+        required: ['realmId', 'ownerId'],
+    },
+});
+```
+
+The parser adds the required columns a projection misses, on the root and on every relation the query includes whose schema declares them: `fields=name` reads `name`, `realmId` and `ownerId`. An exclusion (`fields=-realmId`) does not remove one. A level that names no column reads as every column already (no `fields` input and no `default` or `allowed` list, or only keys below a [wildcard](#wildcards)), so it is left whole.
+
+The fields policy still decides what the client sees:
+
+| The policy | The required column |
+|---|---|
+| admits it (the allow-list, and the hooks accept it) | is returned like any selected field, requested or not. |
+| answers with a condition | hides its value on the rows failing it, like any [row-scoped field](#row-scoped-fields). |
+| leaves it out of `allowed`, or a hook rejects it | is fetched hidden (`Field.hidden`): no row returns it. |
+
+A hook judges a required column the client did not ask for like a name the schema adds: a rejection never fails the parse, whatever `throwOnFailure` says. With the schema above, `ownerId` (outside `allowed`) is fetched hidden.
+
+A hidden column is selected like any field and removed by the post-fetch pass of the field conditions: `@rapiq/adapter-memory` applies it while projecting, and the `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run `applyFieldConditions` for you, so their result never holds it. A check that must read a hidden column runs its own fetch: `execute()`, the fetch, and `hydrate()`, then the check, and `applyFieldConditions(query.fields, rows)` before the rows leave the server (`hasFieldConditions(query)` is `true` whenever a field is hidden). A hidden field is never encoded onto the wire, a query carrying one is not [cacheable](/guide/cache), and a [merge](/guide/merging-queries) refuses to let a field the other side hides survive visible (`FIELDS_CONDITION_DISCARDED`).
 
 ## Row-scoped fields
 

@@ -54,5 +54,16 @@ export interface IField {
      */
     readonly nameSuffixCondition?: ICondition | undefined;
 
+    /**
+     * A column the schema requires (`fields.required`) that the fields
+     * policy keeps from the client: the backends fetch it like any field,
+     * so a caller running its own fetch (`execute()` and `hydrate()`) can
+     * read it, and the post-fetch pass of the field conditions
+     * (`@rapiq/adapter-memory`'s `applyFieldConditions`, run by every
+     * `findMany()`) removes it from every row. Set by the parser only;
+     * never client-supplied, and never encoded onto the wire.
+     */
+    readonly hidden?: boolean;
+
     accept<R>(visitor: IFieldVisitor<R>): R;
 }

@@ -190,6 +190,38 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
         expect(keysOf(users[0]!.profile)).toEqual(['lastName']);
     });
 
+    // #1105: a required column the fields policy keeps from the client
+    const hidden = (name: string) => new Field(name, undefined, undefined, undefined, true);
+
+    it('should fetch a hidden field and remove it from the result', async () => {
+        const query = new Query({
+            fields: new Fields([new Field('id'), hidden('age')]),
+            sorts: new Sorts([new Sort('age')]),
+        });
+
+        const users = await createAdapter().findMany<User>(query);
+
+        expect(users.map(keysOf)).toEqual([['id'], ['id']]);
+
+        // a fetch of the caller's own reads it
+        const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+        const output = new TypeormAdapter({ queryBuilder }).execute(query);
+        const entities = await queryBuilder.getMany();
+
+        await output.hydrate(entities);
+
+        expect(entities.map((user) => user.age)).toEqual([18, 60]);
+    });
+
+    it('should let a hidden field drive a field condition', async () => {
+        const [users] = await createAdapter().findManyAndCount<User>(new Query({
+            fields: new Fields([new Field('id'), new Field('email', undefined, eq('age', 60)), hidden('age')]),
+            sorts: new Sorts([new Sort('age')]),
+        }));
+
+        expect(users.map(keysOf)).toEqual([['id'], ['email', 'id']]);
+    });
+
     it('should refuse a grouped query', async () => {
         const query = defineQuery({ groups: ['age'] });
 

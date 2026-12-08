@@ -237,3 +237,34 @@ describe('fields condition', () => {
         return fields.value.find((field) => field.name === name)?.condition;
     }
 });
+
+// #1105: a required column the fields policy keeps from the client is a
+// server-side artifact like a condition: never on the wire.
+describe('fields hidden', () => {
+    it('should refuse to encode a hidden field', () => {
+        const query = new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('realmId', undefined, undefined, undefined, true),
+            ]),
+        });
+
+        for (const encoder of [new SimpleURLEncoder(registry), new ExpressionURLEncoder(registry)]) {
+            expect(() => encoder.encode(query)).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
+        }
+    });
+
+    it('should keep a hidden required column off the schema-aware wire', () => {
+        const schema = defineSchema<ObjectLiteral>({
+            fields: {
+                allowed: ['id', 'name'],
+                required: ['realmId'],
+            },
+        });
+        const query = defineQuery({ fields: ['id'] });
+
+        for (const encoder of [new SimpleURLEncoder(registry), new ExpressionURLEncoder(registry)]) {
+            expect(decodeURIComponent(encoder.encode(query, { schema })!)).toEqual('fields=id');
+        }
+    });
+});

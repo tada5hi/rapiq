@@ -84,6 +84,8 @@ export const ErrorMessage = {
         `is no relation. List '${name}.*' in the fields and filters allow-lists, and serve the keys through a key ` +
         `resolver of the adapter with prefix: '${name}'.`,
 
+    fieldRequiredInvalid: (name: string, reason: string) => `The required field ${name} is invalid: ${reason}.`,
+
     wildcardInvalid: (entry: string, reason: string) => `The wildcard entry ${entry} is invalid: ${reason}.`,
 
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +

@@ -41,6 +41,16 @@ import type { SimpleFieldsParseOptions } from './types';
 type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FIELDS}`, RECORD>;
 
 /**
+ * The required columns a projection misses (full paths, in order), those
+ * the client must not see, and the hook obligations of the others.
+ */
+type RequiredPlan = {
+    names: string[],
+    hidden: Set<string>,
+    pending: FieldObligation[],
+};
+
+/**
  * A key validation obligation of the fields parameter. `implicit` marks a
  * name the schema added to the projection (its `default` or `allowed`
  * expansion) rather than one the client requested. `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
@@ -219,6 +229,20 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         );
 
+        const required = this.planRequired(result, rejected, options);
+
+        if (required) {
+            const requiredConditions = new Map<string, ICondition>();
+            const requiredRejected = applyKeySchemaValidation(required.pending, options.context, {
+                throwOnFailure: false,
+                errors: FieldsParseError,
+                conditions: requiredConditions,
+                issueCollector,
+            });
+
+            result = this.appendRequired(result, required, requiredRejected, requiredConditions);
+        }
+
         return { output: result, scope };
     }
 
@@ -278,7 +302,158 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         );
 
+        const required = this.planRequired(result, rejected, options);
+
+        if (required) {
+            const requiredConditions = new Map<string, ICondition>();
+            const requiredRejected = await applyKeySchemaValidationAsync(required.pending, options.context, {
+                throwOnFailure: false,
+                errors: FieldsParseError,
+                conditions: requiredConditions,
+                issueCollector,
+            });
+
+            result = this.appendRequired(result, required, requiredRejected, requiredConditions);
+        }
+
         return { output: result, scope };
+    }
+
+    /**
+     * The required columns (`fields.required`) missing from a projection
+     * level that names columns: the root, or a relation the query
+     * includes. A level naming none reads as every column, the required
+     * ones included, so it is left whole. A column the allow-list leaves
+     * out, or a hook denied when the client asked for it, is hidden; every
+     * other one is judged by the hooks like an implicit name, silently,
+     * whatever the failure policy (`pending`): the client never asked for
+     * it. Returns `undefined` when nothing is missing.
+     *
+     * @internal
+     */
+    protected planRequired<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        fields: IFields,
+        rejected: string[],
+        options: SimpleFieldsParseOptions<RECORD>,
+    ) : RequiredPlan | undefined {
+        // a silent probe: the names are server-authored.
+        const probe = ResolutionScope.for(this.registry, Parameter.FIELDS, options.schema, {
+            throwOnFailure: false,
+            strict: options.strict,
+            obligationSink: [],
+        });
+
+        // without an include only the root is emitted: nothing to add
+        // unless its schema requires a column.
+        const included = !!options.relations && options.relations.value.length > 0;
+
+        if (!included && probe.schema.required.length === 0) {
+            return undefined;
+        }
+
+        const present = new Set(fields.value.map((field) => field.name));
+        // the emitted levels, by path segments, with the names they hold
+        const levels = new Map<string, { segments: string[], names: string[] }>();
+
+        for (const field of fields.value) {
+            if (field.operator === FieldOperator.EXCLUDE) {
+                continue;
+            }
+
+            const segments = this.levelOf(probe, field.name);
+
+            if (!isEmittedLevel(segments, options.relations)) {
+                continue;
+            }
+
+            const key = JSON.stringify(segments);
+            const level = levels.get(key) ?? { segments, names: [] };
+
+            levels.set(key, level);
+            level.names.push(arrayToPath(toIssuePath(field.name).slice(segments.length)));
+        }
+
+        const plan : RequiredPlan = {
+            names: [],
+            hidden: new Set(),
+            pending: [],
+        };
+
+        for (const { segments, names } of levels.values()) {
+            let scope : FieldsScope<RECORD> | undefined = probe;
+
+            for (const segment of segments) {
+                const child : unknown = scope.descend(segment, { optional: true, gated: false });
+
+                scope = child instanceof ResolutionScope ? child as FieldsScope<RECORD> : undefined;
+
+                if (!scope) {
+                    break;
+                }
+            }
+
+            // a level naming no column of its own (only keys below a
+            // wildcard prefix, or a whole-prefix read) reads as every
+            // column: a required one added would narrow it.
+            const level = scope;
+            const namesColumn = !!level &&
+                names.some((name) => toIssuePath(name).length === 1 && !level.isWildcardName(name));
+
+            if (!level || !namesColumn) {
+                continue;
+            }
+
+            for (const name of level.schema.required) {
+                const path = arrayToPath([...segments, name]);
+
+                if (present.has(path)) {
+                    continue;
+                }
+
+                plan.names.push(path);
+
+                if (!level.resolveKey(name).success || rejected.includes(path)) {
+                    plan.hidden.add(path);
+
+                    continue;
+                }
+
+                plan.pending.push({
+                    ...this.implicitObligationTarget(probe, path),
+                    path,
+                    throwOnFailure: false,
+                    implicit: true,
+                });
+            }
+        }
+
+        return plan.names.length > 0 ? plan : undefined;
+    }
+
+    /**
+     * Append the planned required columns: hidden when the plan or a hook
+     * denied one, with the condition a hook answered, plain otherwise.
+     *
+     * @internal
+     */
+    protected appendRequired(
+        fields: IFields,
+        plan: RequiredPlan,
+        rejected: string[],
+        conditions: Map<string, ICondition>,
+    ) : IFields {
+        return new Fields([
+            ...fields.value,
+            ...plan.names.map((name) => new Field(
+                name,
+                undefined,
+                conditions.get(name),
+                undefined,
+                plan.hidden.has(name) || rejected.includes(name),
+            )),
+        ]);
     }
 
     /**
@@ -607,6 +782,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     field.operator,
                     condition ?? field.condition,
                     nameSuffixCondition ?? field.nameSuffixCondition,
+                    field.hidden,
                 );
             }));
     }

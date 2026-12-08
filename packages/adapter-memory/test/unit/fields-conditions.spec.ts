@@ -13,11 +13,13 @@ import {
     ITSELF,
     Query,
     and,
+    defineSchema,
     eq,
     not,
     or,
     startsWith,
 } from '@rapiq/core';
+import { SimpleFieldsParser } from '@rapiq/parser-simple';
 import {
     applyFieldConditions,
     applyQuery,
@@ -400,6 +402,67 @@ describe('applyFieldConditions', () => {
         expect(redacted).toBeInstanceOf(UserEntity);
         expect(redacted).not.toHaveProperty('email');
         expect((redacted as UserEntity).display).toEqual('#1');
+    });
+});
+
+describe('hidden fields', () => {
+    // #1105: a required column the fields policy keeps from the client
+    const hidden = (name: string) => new Field(name, undefined, undefined, undefined, true);
+
+    it('should remove a hidden field from every row', () => {
+        const fields = new Fields([new Field('id'), hidden('kind')]);
+
+        expect(applyFieldConditions(fields, records)).toEqual([
+            {
+                id: 1, 
+                name: 'first', 
+                secret: 'visible', 
+            },
+            {
+                id: 2, 
+                name: 'second', 
+                secret: 'hidden', 
+            },
+        ]);
+        expect(applyQuery(new Query({ fields }), records).data).toEqual([{ id: 1 }, { id: 2 }]);
+    });
+
+    it('should let a hidden field still drive a field condition', () => {
+        const fields = new Fields([
+            new Field('id'),
+            new Field('secret', undefined, eq('kind', 'public')),
+            hidden('kind'),
+        ]);
+
+        expect(applyQuery(new Query({ fields }), records).data).toEqual([
+            { id: 1, secret: 'visible' },
+            { id: 2 },
+        ]);
+    });
+
+    it('should serve the required columns a parse adds', () => {
+        const schema = defineSchema({
+            fields: {
+                allowed: ['id', 'name', 'secret'],
+                required: ['kind', 'secret'],
+                validate: (name: string) => (name === 'secret' ? eq('kind', 'public') : true),
+            },
+        });
+        const fields = new SimpleFieldsParser().parse(['name'], { schema });
+
+        // `kind` is fetched for the condition but never shown, `secret`
+        // follows its condition
+        expect(applyQuery(new Query({ fields }), records).data).toEqual([
+            { name: 'first', secret: 'visible' },
+            { name: 'second' },
+        ]);
+    });
+
+    it('should remove a hidden field of a relation', () => {
+        const user = { id: 1, realm: { id: 5, ownerId: 7 } };
+
+        expect(applyFieldConditions(new Fields([new Field('id'), hidden('realm.ownerId')]), [user]))
+            .toEqual([{ id: 1, realm: { id: 5 } }]);
     });
 });
 

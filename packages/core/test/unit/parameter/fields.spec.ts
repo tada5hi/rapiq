@@ -147,6 +147,13 @@ describe('src/parameter/fields/*.ts', () => {
             expect(hasFieldConditions(restricted)).toBe(true);
         });
 
+        it('should detect a hidden field', () => {
+            const hidden = new Fields([new Field('id'), new Field('realmId', undefined, undefined, undefined, true)]);
+
+            expect(hasFieldConditions(hidden)).toBe(true);
+            expect(hasFieldConditions(hidden.execute({ default: [], allowed: ['id', 'realmId'] }))).toBe(true);
+        });
+
         it('should survive the projection resolver and relation pruning helpers', () => {
             const conditioned = new Fields([
                 new Field('secret', undefined, eq('visible', true)),
@@ -208,6 +215,14 @@ describe('src/parameter/fields/*.ts', () => {
                 expect(e).toBeInstanceOf(MergeError);
                 expect((e as MergeError).code).toBe(ErrorCode.FIELDS_CONDITION_DISCARDED);
             }
+        });
+
+        it('should refuse to show a field the other side hides', () => {
+            const hidden = new Fields([new Field('realmId', undefined, undefined, undefined, true)]);
+            const shown = new Fields([new Field('realmId')]);
+
+            expect(() => shown.merge(hidden)).toThrow(expect.objectContaining({ code: ErrorCode.FIELDS_CONDITION_DISCARDED }));
+            expect(hidden.merge(shown).value[0]?.hidden).toBe(true);
         });
 
         it('should refuse when both sides carry different conditions on the same field', () => {

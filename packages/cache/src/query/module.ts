@@ -37,16 +37,18 @@ import type { QueryCaseSensitive, QueryTagsInput, RememberQueryInput } from './t
 /**
  * Whether a result of the query may be shared between callers.
  *
- * A `Field` carrying a `condition` (hiding its value on some rows), or a
+ * A `Field` carrying a `condition` (hiding its value on some rows), a
  * whole-prefix read carrying a `nameSuffixCondition` (hiding some keys
- * below the prefix), is a per-actor visibility verdict: the projection
- * depends on who asked, which the cache key cannot carry.
+ * below the prefix), or a hidden `Field` (a required column kept from the
+ * client) is a per-actor visibility verdict: the projection depends on
+ * who asked, which the cache key cannot carry.
  */
 export function isCacheable(query: IQuery) : boolean {
     for (const field of query.fields.value) {
         if (
             typeof field.condition !== 'undefined' ||
-            typeof field.nameSuffixCondition !== 'undefined'
+            typeof field.nameSuffixCondition !== 'undefined' ||
+            field.hidden
         ) {
             return false;
         }

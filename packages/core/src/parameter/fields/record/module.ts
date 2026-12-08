@@ -17,16 +17,20 @@ export class Field implements IField {
 
     readonly nameSuffixCondition: ICondition | undefined;
 
+    readonly hidden: boolean;
+
     constructor(
         name: string,
         operator?: string,
         condition?: ICondition,
         nameSuffixCondition?: ICondition,
+        hidden?: boolean,
     ) {
         this.name = name;
         this.operator = operator;
         this.condition = condition;
         this.nameSuffixCondition = nameSuffixCondition;
+        this.hidden = !!hidden;
     }
 
     accept<R>(visitor: IFieldVisitor<R>): R {

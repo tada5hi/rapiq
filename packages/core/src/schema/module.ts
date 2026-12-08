@@ -169,6 +169,7 @@ export class Schema<
         this.extendSchemasOptions();
 
         this.assertArrays();
+        this.assertRequired();
         this.assertWildcards();
         this.assertIndexes();
     }
@@ -302,6 +303,27 @@ export class Schema<
 
             if (declaration) {
                 throw SchemaError.arrayColumnRelation(name, declaration);
+            }
+        }
+    }
+
+    /**
+     * A `fields.required` entry is a column of the record: one this
+     * schema also declares a relation would hydrate the relation whole on
+     * every read, past its own fields policy, and a wildcard prefix
+     * (`'attributes.*'` allowed) holds keys, not a column. Refused at
+     * definition time.
+     */
+    private assertRequired() {
+        for (const name of this.fields.required) {
+            const declaration = this.findRelationDeclaration(name);
+
+            if (declaration) {
+                throw SchemaError.fieldRequiredInvalid(name, `it is declared a relation by ${declaration}`);
+            }
+
+            if (this.isWildcardPrefix(name)) {
+                throw SchemaError.fieldRequiredInvalid(name, 'it is a wildcard prefix, whose keys are no columns');
             }
         }
     }

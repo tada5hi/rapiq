@@ -85,6 +85,17 @@ describe('src/query/module.ts', () => {
             expect(isCacheable(query)).toBeFalsy();
         });
 
+        it('should refuse a query holding a hidden field', () => {
+            const query = new Query({
+                fields: new Fields([
+                    new Field('id'),
+                    new Field('ownerId', undefined, undefined, undefined, true),
+                ]),
+            });
+
+            expect(isCacheable(query)).toBeFalsy();
+        });
+
         it('should refuse a query whose relation field carries a condition', () => {
             const query = new Query({
                 fields: new Fields([
