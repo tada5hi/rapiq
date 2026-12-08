@@ -16,7 +16,9 @@ import type { ReadCompletion, ReadCompletionInput } from './types';
  * the server alone (after the pass, which reads those operands). A
  * record a `hydrate` of the same read mounted is not loaded again, and
  * one a `complete` finished is left as it is: a second pass would judge
- * it without the operands the first one stripped.
+ * it without the operands the first one stripped. Overlapping calls run
+ * one after the other, for the same reason; a rejected one leaves its
+ * records unfinished, so a later call can retry them.
  * `hydrate` is the adapter's hydrator as it always was.
  */
 export function createReadCompletion(input: ReadCompletionInput) : ReadCompletion {
@@ -33,30 +35,42 @@ export function createReadCompletion(input: ReadCompletionInput) : ReadCompletio
         }
     };
 
+    const finish = async (records: ObjectLiteral[]) : Promise<void> => {
+        const fresh = records.filter((record) => !completed.has(record));
+
+        if (fresh.length === 0) {
+            return;
+        }
+
+        const pending = fresh.filter((record) => !hydrated.has(record));
+
+        if (pending.length > 0) {
+            await hydrate(pending);
+        }
+
+        if (input.redact) {
+            input.redact(fresh);
+        }
+
+        removePathKeys(fresh, input.strip);
+
+        for (const record of fresh) {
+            completed.add(record);
+        }
+    };
+
+    // the calls of this read, chained: a call starts once the previous one
+    // settled, so it sees the records that one finished.
+    let queue : Promise<void> = Promise.resolve();
+
     return {
         hydrate,
-        complete: async (records: ObjectLiteral[]) : Promise<void> => {
-            const fresh = records.filter((record) => !completed.has(record));
+        complete: (records: ObjectLiteral[]) : Promise<void> => {
+            const run = queue.then(() => finish(records));
 
-            if (fresh.length === 0) {
-                return;
-            }
+            queue = run.catch(() => undefined);
 
-            const pending = fresh.filter((record) => !hydrated.has(record));
-
-            if (pending.length > 0) {
-                await hydrate(pending);
-            }
-
-            if (input.redact) {
-                input.redact(fresh);
-            }
-
-            removePathKeys(fresh, input.strip);
-
-            for (const record of fresh) {
-                completed.add(record);
-            }
+            return run;
         },
     };
 }
