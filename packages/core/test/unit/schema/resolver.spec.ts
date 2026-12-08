@@ -276,6 +276,15 @@ describe('src/schema/resolver/*.ts', () => {
 
             expect(ResolutionScope.for(nested, Parameter.FILTERS, 'post').resolveKey('author.cover.id').success).toBeTruthy();
             expect(ResolutionScope.for(nested, Parameter.FILTERS, 'post').resolveKey('author.tags.id').success).toBeFalsy();
+
+            // an entry of a schema a hop reached names the hops below it too
+            const intermediate = buildGateRegistry({ relations: {}, schemaMapping: { author: 'author' } });
+
+            intermediate.add(defineSchema({ name: 'author', filters: { allowed: ['id', 'cover.tags.id'] } }));
+            intermediate.add(defineSchema({ name: 'cover', filters: { allowed: ['id'] } }));
+
+            expect(ResolutionScope.for(intermediate, Parameter.FILTERS, 'post').resolveKey('author.cover.tags.id').success).toBeTruthy();
+            expect(ResolutionScope.for(intermediate, Parameter.FILTERS, 'post').resolveKey('author.cover.author.id').success).toBeFalsy();
         });
 
         it('should answer an optional descent into a non-relation with a bare verdict', () => {

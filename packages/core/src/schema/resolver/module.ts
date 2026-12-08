@@ -99,6 +99,19 @@ const KEY_RESOLUTION_FAILURES : Record<KeyResolutionErrorCode, {
  */
 const MAX_DEPTH = MAX_TRAVERSAL_DEPTH;
 
+/**
+ * A scope a relation hop left: its parameter schema and the length of
+ * the relation path at it, so an allow-list entry of that schema can be
+ * read relative to its record.
+ */
+type ScopeAncestor<
+    P extends `${Parameter}`,
+    RECORD extends ObjectLiteral = ObjectLiteral,
+> = {
+    schema: ParameterSchema<P, RECORD>,
+    depth: number,
+};
+
 type ResolutionScopeOptions<
     P extends `${Parameter}`,
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -110,6 +123,7 @@ type ResolutionScopeOptions<
     base?: Schema<RECORD>,
     rootBase?: Schema<RECORD>,
     rootSchema?: ParameterSchema<P, RECORD>,
+    ancestors?: ScopeAncestor<P, RECORD>[],
     relations?: IRelations,
     segment?: string,
     path?: string[],
@@ -149,6 +163,11 @@ export class ResolutionScope<
      * every hop rather than the first one alone.
      */
     protected rootSchema: ParameterSchema<P, RECORD>;
+
+    /**
+     * The scopes the relation hops of {@link path} left, outermost first.
+     */
+    protected ancestors: ScopeAncestor<P, RECORD>[];
 
     /**
      * Parsed relations governing which relation segments may be entered.
@@ -228,6 +247,7 @@ export class ResolutionScope<
         this.parameter = options.parameter;
         this.schema = options.schema;
         this.rootSchema = options.rootSchema ?? options.schema;
+        this.ancestors = options.ancestors ?? [];
         this.bound = options.bound;
         this.base = options.base;
         this.rootBase = options.rootBase;
@@ -493,6 +513,7 @@ export class ResolutionScope<
             parameter: this.parameter,
             schema: this.schema,
             rootSchema: this.rootSchema,
+            ancestors: this.ancestors,
             bound: this.bound,
             base: this.base,
             rootBase: this.rootBase,
@@ -1195,6 +1216,7 @@ export class ResolutionScope<
             parameter: this.parameter,
             schema,
             rootSchema: this.rootSchema,
+            ancestors: [...this.ancestors, { schema: this.schema, depth: this.path.length }],
             bound: !!childBase,
             base: childBase,
             rootBase: this.rootBase,
@@ -1609,9 +1631,9 @@ export class ResolutionScope<
     /**
      * Whether a filters or sorts allow-list names a path through the
      * relation `segment` (`allowed: ['realm.name']` for `realm`): the
-     * scope's own list relative to its record, or the root list by the
-     * full path. A wildcard entry (`'attributes.*'`) names keys, never a
-     * relation.
+     * scope's own list, or the list of a scope a hop left (the root's
+     * included), each relative to its own record. A wildcard entry
+     * (`'attributes.*'`) names keys, never a relation.
      *
      * @internal
      */
@@ -1632,7 +1654,10 @@ export class ResolutionScope<
         };
 
         return names(this.schema, `${segment}.`) ||
-            (this.path.length > 0 && names(this.rootSchema, `${[...this.path, segment].join('.')}.`));
+            this.ancestors.some((ancestor) => names(
+                ancestor.schema,
+                `${[...this.path.slice(ancestor.depth), segment].join('.')}.`,
+            ));
     }
 
     /**
@@ -1734,6 +1759,7 @@ export class ResolutionScope<
             parameter: this.parameter,
             schema: this.schema,
             rootSchema: this.rootSchema,
+            ancestors: this.ancestors,
             bound: this.bound,
             base: this.base,
             rootBase: this.rootBase,
