@@ -240,17 +240,17 @@ describe('fields condition', () => {
 
 // #1105: a required column the fields policy keeps from the client has
 // no wire form: the server adds it again on decode.
-describe('fields hidden', () => {
-    const hidden = (name: string) => new Field(name, undefined, undefined, undefined, true);
+describe('fields internal', () => {
+    const internal = (name: string) => new Field(name, undefined, undefined, undefined, true);
     const encoders = () => [new SimpleURLEncoder(registry), new ExpressionURLEncoder(registry)];
 
-    it('should leave a hidden field off the wire', () => {
+    it('should leave an internal field off the wire', () => {
         const query = new Query({
             fields: new Fields([
                 new Field('id'),
                 new Field('realm.name'),
-                hidden('realmId'),
-                hidden('realm.ownerId'),
+                internal('realmId'),
+                internal('realm.ownerId'),
             ]),
         });
 
@@ -261,22 +261,22 @@ describe('fields hidden', () => {
         }
     });
 
-    it('should refuse a hidden field whose level holds no field the client sees', () => {
+    it('should refuse an internal field whose level holds no field the client sees', () => {
         // dropped, the wire would read the level whole
         for (const fields of [
-            new Fields([hidden('realmId')]),
-            new Fields([new Field('id'), hidden('realm.ownerId')]),
+            new Fields([internal('realmId')]),
+            new Fields([new Field('id'), internal('realm.ownerId')]),
         ]) {
             for (const encoder of encoders()) {
                 expect(() => encoder.encode(new Query({ fields }))).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
             }
         }
 
-        expect(() => new SimpleURLEncoder(registry).encodeField(hidden('realmId')))
+        expect(() => new SimpleURLEncoder(registry).encodeField(internal('realmId')))
             .toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
     });
 
-    it('should keep a hidden required column off the schema-aware wire', () => {
+    it('should keep an internal required column off the schema-aware wire', () => {
         const schema = defineSchema<ObjectLiteral>({
             fields: {
                 allowed: ['id', 'name'],

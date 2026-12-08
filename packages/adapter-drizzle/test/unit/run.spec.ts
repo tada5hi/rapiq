@@ -93,7 +93,7 @@ describe('src/adapter/module.ts (runners)', () => {
         expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'ashton.nel@gmail.com' }]);
     });
 
-    it('should fetch a hidden field and remove it from the result', async () => {
+    it('should fetch an internal field and remove it from the result', async () => {
         // #1105: a required column the fields policy keeps from the client
         const query = new Query({
             fields: new Fields([

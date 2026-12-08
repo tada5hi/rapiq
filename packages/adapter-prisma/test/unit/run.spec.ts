@@ -172,7 +172,7 @@ describe('src/adapter/module.ts (runners)', () => {
         expect(rows).toEqual([{ age: 17 }]);
     });
 
-    it('should fetch a hidden field and remove it from the rows', async () => {
+    it('should fetch an internal field and remove it from the rows', async () => {
         // #1105: a required column the fields policy keeps from the client
         const { client, calls } = createRecordingClient([{ id: 1, age: 17 }]);
 

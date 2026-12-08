@@ -31,8 +31,8 @@ export type FieldsOptions<
      * They are added to every level the projection narrows (one holding a
      * field at or below it); a level read whole holds them already. A
      * client exclusion does not remove one. The fields policy still decides what the client sees: one the
-     * allow-list leaves out, or a hook denies, is fetched hidden
-     * (`IField.hidden`) and removed by the post-fetch pass of the field
+     * allow-list leaves out, or a hook denies, is fetched as an internal field
+     * (`IField.internal`) and removed by the post-fetch pass of the field
      * conditions; a condition a hook answers applies as for any field.
      */
     required?: SimpleKeys<T>[],

@@ -71,11 +71,11 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
         const hasPicks = expr.fields.value.some(
             (field) => field.operator !== FieldOperator.EXCLUDE,
         );
-        // a field with a condition, or a hidden one, needs the projector
+        // a field with a condition, or an internal one, needs the projector
         // even without a pick, to redact it out of the otherwise
         // untouched record.
         const hasConditions = expr.fields.value.some(
-            (field) => !!field.condition || !!field.hidden,
+            (field) => !!field.condition || !!field.internal,
         );
 
         if (hasPicks || hasConditions) {

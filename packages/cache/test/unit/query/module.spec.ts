@@ -85,8 +85,8 @@ describe('src/query/module.ts', () => {
             expect(isCacheable(query)).toBeFalsy();
         });
 
-        it('should accept a query holding a hidden field', () => {
-            // a hidden field is part of the query, like a name a hook
+        it('should accept a query holding an internal field', () => {
+            // an internal field is part of the query, like a name a hook
             // dropped: it never differs between callers of one query.
             const query = new Query({
                 fields: new Fields([

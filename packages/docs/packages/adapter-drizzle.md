@@ -55,7 +55,7 @@ The relational queries have no count, so `findManyAndCount` counts with a second
 The binding is typed structurally (`DrizzleTableQuery`: an object with `findMany`). An adapter constructed without it rejects the runners with a typed `AdapterError` (`FEATURE_UNSUPPORTED`); `execute()` works either way.
 
 ::: warning
-After `execute()` and a `findMany(config)` of your own, the field conditions are yours to apply: run the records through `applyFieldConditions(query.fields, records)` whenever `hasFieldConditions(query)` is true, or the hidden values ship unredacted, a hidden [required column](/guide/fields#required-columns) included. Until then the records hold every required column: the place for a per-row check that reads a hidden one.
+After `execute()` and a `findMany(config)` of your own, the field conditions are yours to apply: run the records through `applyFieldConditions(query.fields, records)` whenever `hasFieldConditions(query)` is true, or the values they hide ship unredacted, an internal [required column](/guide/fields#required-columns) included. Until then the records hold every required column: the place for a per-row check that reads an internal one.
 :::
 
 ## Table metadata

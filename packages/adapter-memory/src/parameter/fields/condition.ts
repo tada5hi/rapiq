@@ -79,7 +79,7 @@ function redactKeys(map: Record<string, any>, keep: (key: string) => boolean) : 
  */
 type ConditionDraft = {
     conditions: Map<string, ICondition[]>,
-    hidden: Set<string>,
+    internal: Set<string>,
     nameSuffixConditions: Map<string, ICondition[]>,
     entries: Map<string, Map<string, ICondition[]>>,
 };
@@ -256,7 +256,7 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
         if (!draft) {
             draft = {
                 conditions: new Map(),
-                hidden: new Set(),
+                internal: new Set(),
                 nameSuffixConditions: new Map(),
                 entries: new Map(),
             };
@@ -276,10 +276,10 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
         const {
             condition,
             nameSuffixCondition,
-            hidden,
+            internal,
         } = field;
 
-        if (!condition && !nameSuffixCondition && !hidden) {
+        if (!condition && !nameSuffixCondition && !internal) {
             continue;
         }
 
@@ -289,8 +289,8 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
 
         // a required column the client must not see (#1105): removed from
         // every row, like a condition no row passes.
-        if (hidden) {
-            draft.hidden.add(name);
+        if (internal) {
+            draft.internal.add(name);
         }
 
         if (condition) {
@@ -329,7 +329,7 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
             node.conditions.set(name, visitor.compile(conjoin(conditions)));
         });
 
-        draft.hidden.forEach((name) => {
+        draft.internal.forEach((name) => {
             node.conditions.set(name, () => false);
         });
 

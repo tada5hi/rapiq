@@ -47,7 +47,7 @@ type FieldsScope<RECORD extends ObjectLiteral> = ResolutionScope<`${Parameter.FI
  */
 type RequiredPlan = {
     names: string[],
-    hidden: Set<string>,
+    internal: Set<string>,
     pending: FieldObligation[],
 };
 
@@ -329,7 +329,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * read whole, the required columns included, and is left alone. A
      * column the allow-list leaves out (judged on its own name, never
      * through an alias), or one a hook denied when the client asked for
-     * it, is hidden; every other one is judged by the hooks like an
+     * it, is internal; every other one is judged by the hooks like an
      * implicit name, silently, whatever the failure policy (`pending`):
      * the client never asked for it. Returns `undefined` when nothing is
      * missing.
@@ -357,7 +357,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const present = new Set(fields.value.map((field) => field.name));
         const plan : RequiredPlan = {
             names: [],
-            hidden: new Set(),
+            internal: new Set(),
             pending: [],
         };
 
@@ -391,7 +391,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     schema.isValid(name);
 
                 if (!permitted || rejected.includes(path)) {
-                    plan.hidden.add(path);
+                    plan.internal.add(path);
 
                     continue;
                 }
@@ -437,7 +437,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
     }
 
     /**
-     * Append the planned required columns: hidden when the plan or a hook
+     * Append the planned required columns: internal when the plan or a hook
      * denied one, with the condition a hook answered, plain otherwise.
      *
      * @internal
@@ -455,7 +455,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 undefined,
                 conditions.get(name),
                 undefined,
-                plan.hidden.has(name) || rejected.includes(name),
+                plan.internal.has(name) || rejected.includes(name),
             )),
         ]);
     }
@@ -786,7 +786,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     field.operator,
                     condition ?? field.condition,
                     nameSuffixCondition ?? field.nameSuffixCondition,
-                    field.hidden,
+                    field.internal,
                 );
             }));
     }

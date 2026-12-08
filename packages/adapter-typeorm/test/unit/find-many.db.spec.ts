@@ -195,11 +195,11 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
     });
 
     // #1105: a required column the fields policy keeps from the client
-    const hidden = (name: string) => new Field(name, undefined, undefined, undefined, true);
+    const internal = (name: string) => new Field(name, undefined, undefined, undefined, true);
 
-    it('should fetch a hidden field and remove it from the result', async () => {
+    it('should fetch an internal field and remove it from the result', async () => {
         const query = new Query({
-            fields: new Fields([new Field('id'), hidden('age')]),
+            fields: new Fields([new Field('id'), internal('age')]),
             sorts: new Sorts([new Sort('age')]),
         });
 
@@ -217,9 +217,9 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
         expect(entities.map((user) => user.age)).toEqual([18, 60]);
     });
 
-    it('should let a hidden field drive a field condition', async () => {
+    it('should let an internal field drive a field condition', async () => {
         const [users] = await createAdapter().findManyAndCount<User>(new Query({
-            fields: new Fields([new Field('id'), new Field('email', undefined, eq('age', 60)), hidden('age')]),
+            fields: new Fields([new Field('id'), new Field('email', undefined, eq('age', 60)), internal('age')]),
             sorts: new Sorts([new Sort('age')]),
         }));
 
@@ -247,7 +247,7 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
 
         const parse = (input: Record<string, any>) => new SimpleParser(registry).parse({ ...input, sort: 'age' }, { schema: 'user' });
 
-        it('should return the required columns the policy admits and fetch the others hidden', async () => {
+        it('should return the required columns the policy admits and fetch the others as internal fields', async () => {
             const query = parse({ fields: ['first_name', 'realm.id'], relations: ['realm'] });
             const users = await createAdapter().findMany<User>(query);
 

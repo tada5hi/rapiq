@@ -406,12 +406,12 @@ describe('applyFieldConditions', () => {
     });
 });
 
-describe('hidden fields', () => {
+describe('internal fields', () => {
     // #1105: a required column the fields policy keeps from the client
-    const hidden = (name: string) => new Field(name, undefined, undefined, undefined, true);
+    const internal = (name: string) => new Field(name, undefined, undefined, undefined, true);
 
-    it('should remove a hidden field from every row', () => {
-        const fields = new Fields([new Field('id'), hidden('kind')]);
+    it('should remove an internal field from every row', () => {
+        const fields = new Fields([new Field('id'), internal('kind')]);
 
         expect(applyFieldConditions(fields, records)).toEqual([
             {
@@ -428,11 +428,11 @@ describe('hidden fields', () => {
         expect(applyQuery(new Query({ fields }), records).data).toEqual([{ id: 1 }, { id: 2 }]);
     });
 
-    it('should let a hidden field still drive a field condition', () => {
+    it('should let an internal field still drive a field condition', () => {
         const fields = new Fields([
             new Field('id'),
             new Field('secret', undefined, eq('kind', 'public')),
-            hidden('kind'),
+            internal('kind'),
         ]);
 
         expect(applyQuery(new Query({ fields }), records).data).toEqual([
@@ -489,10 +489,10 @@ describe('hidden fields', () => {
         expect(applyQuery(query, [user]).data).toEqual([{ realmId: 5, realm: { name: 'master' } }]);
     });
 
-    it('should remove a hidden field of a relation', () => {
+    it('should remove an internal field of a relation', () => {
         const user = { id: 1, realm: { id: 5, ownerId: 7 } };
 
-        expect(applyFieldConditions(new Fields([new Field('id'), hidden('realm.ownerId')]), [user]))
+        expect(applyFieldConditions(new Fields([new Field('id'), internal('realm.ownerId')]), [user]))
             .toEqual([{ id: 1, realm: { id: 5 } }]);
     });
 });

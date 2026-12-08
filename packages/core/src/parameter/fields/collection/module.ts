@@ -33,7 +33,7 @@ type FieldsExecuteOptions = {
 function assertConditionKept(survivor: IField, item: IField) : void {
     if (
         (typeof item.condition !== 'undefined' && item.condition !== survivor.condition) ||
-        (item.hidden && !survivor.hidden)
+        (item.internal && !survivor.internal)
     ) {
         throw MergeError.fieldsConditionDiscarded(item.name);
     }
@@ -108,7 +108,7 @@ export class Fields implements IFields {
                             survivor.nameSuffixCondition,
                             item.nameSuffixCondition,
                         ),
-                        survivor.hidden,
+                        survivor.internal,
                     );
                 }
 
@@ -230,7 +230,7 @@ export class Fields implements IFields {
             );
         }
 
-        return new Field(name, undefined, source.condition, nameSuffixCondition, source.hidden);
+        return new Field(name, undefined, source.condition, nameSuffixCondition, source.internal);
     }
 
     protected toUnique(input: string[]) : string[] {

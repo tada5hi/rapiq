@@ -60,7 +60,7 @@ const count = await adapter.count(query);
 `count` sees the query's filters (and any baseline `where`) but never the page window: the pre-pagination total a response meta block reports. `findManyAndCount` serializes once and runs both calls one after the other (prisma advises against parallel queries inside an interactive transaction); they are two statements, so bind the adapter to the model of an interactive transaction (`tx.user`) when the page and the total must come from one snapshot. On an adapter constructed with explicit `{ provider, metadata }` the runners reject with a typed error, since there is nothing to run against; `execute()` stays the pure serializer either way.
 
 ::: warning
-After `execute()` and a `findMany(args)` of your own, the field conditions are yours to apply: run the rows through `applyFieldConditions(query.fields, rows)` whenever `hasFieldConditions(query)` is true, or the hidden values ship unredacted, a hidden [required column](/guide/fields#required-columns) included. Until then the rows hold every required column: the place for a per-row check that reads a hidden one.
+After `execute()` and a `findMany(args)` of your own, the field conditions are yours to apply: run the rows through `applyFieldConditions(query.fields, rows)` whenever `hasFieldConditions(query)` is true, or the values they hide ship unredacted, an internal [required column](/guide/fields#required-columns) included. Until then the rows hold every required column: the place for a per-row check that reads an internal one.
 :::
 
 ## Merging arguments

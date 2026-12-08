@@ -25,7 +25,7 @@ describe('fields.required', () => {
 
         const query = new MongoParser(registry).parse({ fields: ['name'] }, { schema: 'user' });
 
-        expect(query.fields.value.map((field) => [field.name, field.hidden])).toEqual([
+        expect(query.fields.value.map((field) => [field.name, field.internal])).toEqual([
             ['name', false],
             ['clientId', false],
             ['realmId', true],

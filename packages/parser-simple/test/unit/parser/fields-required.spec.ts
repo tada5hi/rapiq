@@ -19,8 +19,8 @@ function summarize(input: IFields) : string[] {
     return input.value.map((field) => {
         let output = `${field.operator ?? ''}${field.name}`;
 
-        if (field.hidden) {
-            output += ' (hidden)';
+        if (field.internal) {
+            output += ' (internal)';
         }
 
         if (field.condition) {
@@ -73,13 +73,13 @@ describe('src/parameter/fields/module.ts (required)', () => {
             },
         });
 
-        expect(summarize(parser.parse(['name'], { schema }))).toEqual(['name', 'realmId (hidden)']);
+        expect(summarize(parser.parse(['name'], { schema }))).toEqual(['name', 'realmId (internal)']);
         expect(summarize(parser.parse(['name'], {
             schema, 
             throwOnFailure: true, 
             strict: true, 
         })))
-            .toEqual(['name', 'realmId (hidden)']);
+            .toEqual(['name', 'realmId (internal)']);
     });
 
     it('should hide a required column the hook denies, without failing the parse', () => {
@@ -94,7 +94,7 @@ describe('src/parameter/fields/module.ts (required)', () => {
         });
 
         expect(summarize(parser.parse(undefined, { schema, throwOnFailure: true })))
-            .toEqual(['id', 'realmId (hidden)']);
+            .toEqual(['id', 'realmId (internal)']);
         expect(validate.mock.calls.map((call) => call[0])).toEqual(['id', 'realmId']);
     });
 
@@ -108,7 +108,7 @@ describe('src/parameter/fields/module.ts (required)', () => {
             },
         });
 
-        expect(summarize(await parser.parseAsync(undefined, { schema }))).toEqual(['id', 'realmId (hidden)']);
+        expect(summarize(await parser.parseAsync(undefined, { schema }))).toEqual(['id', 'realmId (internal)']);
     });
 
     it('should keep the condition a hook answers for a required column', () => {
@@ -153,7 +153,7 @@ describe('src/parameter/fields/module.ts (required)', () => {
             },
         });
 
-        expect(summarize(parser.parse(['id', 'realmId'], { schema }))).toEqual(['id', 'realmId (hidden)']);
+        expect(summarize(parser.parse(['id', 'realmId'], { schema }))).toEqual(['id', 'realmId (internal)']);
         // the client asked for it: the usual failure policy applies
         expect(() => parser.parse(['id', 'realmId'], { schema, throwOnFailure: true })).toThrow();
     });
@@ -186,19 +186,19 @@ describe('src/parameter/fields/module.ts (required)', () => {
 
         it('should add the required columns of an included relation', () => {
             expect(fieldsOf({ fields: ['id'], relations: ['realm'] }))
-                .toEqual(['id', 'realm.id', 'realmId', 'realm.ownerId (hidden)']);
+                .toEqual(['id', 'realm.id', 'realmId', 'realm.ownerId (internal)']);
             // a relation read whole holds its required columns already
             expect(fieldsOf({ fields: ['id'], relations: ['items'] })).toEqual(['id', 'realmId']);
         });
 
         it('should narrow a level holding only fields of a relation', () => {
             expect(fieldsOf({ fields: ['realm.name'], relations: ['realm'] }))
-                .toEqual(['realm.name', 'realmId', 'realm.ownerId (hidden)']);
+                .toEqual(['realm.name', 'realmId', 'realm.ownerId (internal)']);
         });
 
         it('should narrow a relation holding only fields of a deeper one', () => {
             expect(fieldsOf({ fields: ['id', 'items.realm.name'], relations: ['items', 'items.realm'] }))
-                .toEqual(['id', 'items.realm.name', 'realmId', 'items.ownerId', 'items.realm.ownerId (hidden)']);
+                .toEqual(['id', 'items.realm.name', 'realmId', 'items.ownerId', 'items.realm.ownerId (internal)']);
         });
     });
 

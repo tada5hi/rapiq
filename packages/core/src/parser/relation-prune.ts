@@ -98,7 +98,7 @@ export function pruneFieldsByRelations(
     return new Fields(
         fields.value
             // the nodes are kept as they are: rebuilding one could drop
-            // a condition or the hidden flag, exposing what they hide.
+            // a condition or the internal flag, exposing what they hide.
             .filter((field) => !isRelationRejected(field.name, rejected)),
     );
 }

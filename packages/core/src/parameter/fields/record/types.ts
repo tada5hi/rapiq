@@ -63,7 +63,7 @@ export interface IField {
      * `findMany()`) removes it from every row. Set by the parser only;
      * never client-supplied, and never encoded onto the wire.
      */
-    readonly hidden?: boolean;
+    readonly internal?: boolean;
 
     accept<R>(visitor: IFieldVisitor<R>): R;
 }

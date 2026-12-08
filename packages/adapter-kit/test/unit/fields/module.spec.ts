@@ -26,10 +26,10 @@ describe('src/fields/module.ts', () => {
         ]);
     });
 
-    it('should keep a hidden field hidden', () => {
+    it('should keep an internal field internal', () => {
         const fields = stripFieldConditions(new Fields([new Field('realmId', undefined, undefined, undefined, true)]));
 
-        expect(fields.value[0]!.hidden).toBe(true);
+        expect(fields.value[0]!.internal).toBe(true);
     });
 
     it('should drop the condition and the name suffix condition of a single field', () => {

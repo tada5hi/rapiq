@@ -12,14 +12,14 @@ import { Field, Fields, isField } from '@rapiq/core';
  * A field, or every field of a selection, without its conditions (the
  * per-row `condition` and the `nameSuffixCondition` of a whole-prefix
  * read): what a query selects when no field condition operand is
- * force-projected. A hidden field stays hidden: it is selected either
+ * force-projected. An internal field stays internal: it is selected either
  * way, and only the flag keeps it from the client.
  */
 export function stripFieldConditions(input: IField) : IField;
 export function stripFieldConditions(input: IFields) : IFields;
 export function stripFieldConditions(input: IField | IFields) : IField | IFields {
     if (isField(input)) {
-        return new Field(input.name, input.operator, undefined, undefined, input.hidden);
+        return new Field(input.name, input.operator, undefined, undefined, input.internal);
     }
 
     return new Fields(input.value.map((field) => stripFieldConditions(field)));
