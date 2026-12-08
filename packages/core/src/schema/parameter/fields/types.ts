@@ -6,7 +6,14 @@
  */
 
 import type { KeyValidatableSchemaOptions, KeyValidator, KeyValidatorMany } from '../../types';
-import type { FieldKeys, SimpleKeys, WildcardKeys } from '../../../types';
+import type { FieldKeys, WildcardKeys } from '../../../types';
+
+/**
+ * The top-level column keys of a record: the keys `allowed` takes,
+ * without the dotted ones. A column of any type qualifies, a JSON one
+ * included.
+ */
+export type FieldsRequiredKeys<T extends Record<string, any>> = Exclude<FieldKeys<T>, `${string}.${string}`>;
 
 export type FieldsOptions<
     T extends Record<string, any> = Record<string, any>,
@@ -35,7 +42,7 @@ export type FieldsOptions<
      * (`IField.internal`) and removed by the post-fetch pass of the field
      * conditions; a condition a hook answers applies as for any field.
      */
-    required?: SimpleKeys<T>[],
+    required?: FieldsRequiredKeys<T>[],
     /**
      * Dynamic per-field gate, e.g. an actor permission check.
      * Runs once per field against the schema that governs it (the

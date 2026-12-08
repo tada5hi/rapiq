@@ -6,19 +6,14 @@
  */
 
 import { Parameter } from '../../../constants';
-import type {
-    FieldKeys,
-    ObjectLiteral,
-    SimpleKeys,
-    WildcardKeys,
-} from '../../../types';
+import type { FieldKeys, ObjectLiteral, WildcardKeys } from '../../../types';
 import {
     isPropertyNameValid,
     isReservedPropertyName,
     isWildcardPrefixOf,
 } from '../../../utils';
 import { SchemaError } from '../../../errors';
-import type { FieldsOptions, FieldsSchemaDescription } from './types';
+import type { FieldsOptions, FieldsRequiredKeys, FieldsSchemaDescription } from './types';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
@@ -113,12 +108,13 @@ export class FieldsSchema<
 
     /**
      * Each entry must be one column name of the record: a dotted name,
-     * a wildcard, a reserved name or a `mapping` alias (which would read
-     * another column than the one judged) is refused at definition time.
-     * That none names a relation is checked by the schema, which knows
-     * them.
+     * a wildcard, a reserved name, a wildcard prefix of `allowed` or a
+     * `mapping` alias (which would read another column than the one
+     * judged) is refused. That none names a relation is checked by the
+     * schema, which knows them, and again by the parser when it appends
+     * the column, so a list set here later cannot slip one through.
      */
-    setRequired(input?: SimpleKeys<RECORD>[]) {
+    setRequired(input?: FieldsRequiredKeys<RECORD>[]) {
         if (typeof input === 'undefined') {
             this.required = [];
             this.requiredIsUndefined = true;
@@ -133,6 +129,10 @@ export class FieldsSchema<
 
             if (this.options.mapping && Object.hasOwn(this.options.mapping, name)) {
                 throw SchemaError.fieldRequiredInvalid(name, 'it is a mapping alias, name the column itself');
+            }
+
+            if (this.isWildcardPrefix(name)) {
+                throw SchemaError.fieldRequiredInvalid(name, 'it is a wildcard prefix, whose keys are no columns');
             }
         }
 
