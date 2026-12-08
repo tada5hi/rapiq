@@ -202,6 +202,85 @@ describe('src/parameter/fields/module.ts (required)', () => {
         });
     });
 
+    it('should read the required columns of the relation a canonical path names, not of an alias', () => {
+        // `user` is the canonical relation and the alias of `realm`: the
+        // required columns and the hooks are those of the user schema.
+        const realmValidate = vi.fn(() => true);
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'item',
+            fields: { mapping: { actor: 'user', user: 'realm' } },
+            relations: { allowed: ['user', 'realm'] },
+            schemaMapping: { user: 'user', realm: 'realm' },
+        }));
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'user',
+            fields: {
+                allowed: ['id', 'tenantId'],
+                required: ['tenantId'],
+                validate: (name: string) => name !== 'tenantId',
+            },
+        }));
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'realm',
+            fields: {
+                allowed: ['id', 'salary'],
+                required: ['salary'],
+                validate: realmValidate,
+            },
+        }));
+
+        const query = new SimpleParser(registry).parse({ fields: ['actor.id'], relations: ['user'] }, { schema: 'item' });
+
+        expect(summarize(query.fields)).toEqual(['user.id', 'user.tenantId (internal)']);
+        expect(realmValidate).not.toHaveBeenCalled();
+    });
+
+    it('should judge the required columns in the batch of their position', () => {
+        const validateMany = vi.fn((names: string[]) => Object.fromEntries(names.map((name) => [name, name !== 'realmId'])));
+        const schema = defineSchema<ObjectLiteral>({
+            fields: {
+                allowed: ['id', 'name', 'realmId'],
+                required: ['realmId'],
+                validateMany,
+            },
+        });
+
+        expect(summarize(parser.parse(['name'], { schema }))).toEqual(['name', 'realmId (internal)']);
+        expect(validateMany).toHaveBeenCalledTimes(1);
+        expect(validateMany.mock.calls[0]![0]).toEqual(['name', 'realmId']);
+    });
+
+    it('should refuse a required relation, wildcard or alias set after the definition', () => {
+        const relation = defineSchema<ObjectLiteral>({
+            fields: { allowed: ['id'] },
+            relations: { allowed: ['realm'] },
+        });
+        const alias = defineSchema<ObjectLiteral>({
+            fields: {
+                allowed: ['id', 'tenant'],
+                mapping: { realmId: 'tenant' },
+            },
+        });
+
+        // the sub-schema setter cannot see the relation declarations
+        relation.fields.setRequired(['realm']);
+        (alias.fields as unknown as { required: string[] }).required = ['realmId'];
+
+        for (const schema of [relation, alias]) {
+            let error : unknown;
+
+            try {
+                parser.parse(['id'], { schema });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(isBaseError(error) && error.code).toEqual(ErrorCode.KEY_INVALID);
+        }
+    });
+
     describe('definition', () => {
         const refused = (fn: () => unknown) => {
             let error : unknown;

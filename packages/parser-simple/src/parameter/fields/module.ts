@@ -18,6 +18,7 @@ import {
     Parameter,
     RelationsParseError,
     ResolutionScope,
+    SchemaError,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
     hasVisibleFieldBelow,
@@ -54,7 +55,9 @@ type RequiredPlan = {
 /**
  * A key validation obligation of the fields parameter. `implicit` marks a
  * name the schema added to the projection (its `default` or `allowed`
- * expansion) rather than one the client requested. `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
+ * expansion) rather than one the client requested; `required` one of its
+ * required columns (`fields.required`), which is never part of a level's
+ * projection until the parse appends it. `wholePrefix` marks a whole-prefix read (a wildcard prefix, `attributes`):
  * the hook judges its wildcard entry (`attributes.*`), and a condition it
  * answers is the read's name suffix condition (see
  * `takeNameSuffixConditions`).
@@ -62,6 +65,7 @@ type RequiredPlan = {
 type FieldObligation = PendingKeyValidation & {
     implicit?: boolean,
     wholePrefix?: boolean,
+    required?: boolean,
 };
 
 /**
@@ -190,6 +194,11 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const excluded : string[] = [];
         const output = this.parseWithScope(input, scope, pending, excluded);
         const conditions = new Map<string, ICondition>();
+        // the required columns the projection misses are judged with its
+        // own names: one hook batch per position.
+        const judged = this.planRequired(output, [], options);
+
+        pending.push(...judged.pending);
 
         const rejected = applyKeySchemaValidation(pending, options.context, {
             throwOnFailure: scope.throwOnFailure,
@@ -230,19 +239,17 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         );
 
-        const required = this.planRequired(result, rejected, options);
+        // a fallback may narrow a level the first pass left whole: its
+        // required columns are judged on their own, like the fallback's.
+        const required = this.planRequired(result, rejected, options, judged);
+        const requiredRejected = applyKeySchemaValidation(required.pending, options.context, {
+            throwOnFailure: false,
+            errors: FieldsParseError,
+            conditions,
+            issueCollector,
+        });
 
-        if (required) {
-            const requiredConditions = new Map<string, ICondition>();
-            const requiredRejected = applyKeySchemaValidation(required.pending, options.context, {
-                throwOnFailure: false,
-                errors: FieldsParseError,
-                conditions: requiredConditions,
-                issueCollector,
-            });
-
-            result = this.appendRequired(result, required, requiredRejected, requiredConditions);
-        }
+        result = this.appendRequired(result, required, [...rejected, ...requiredRejected], conditions);
 
         return { output: result, scope };
     }
@@ -263,6 +270,9 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         const excluded : string[] = [];
         const output = this.parseWithScope(input, scope, pending, excluded);
         const conditions = new Map<string, ICondition>();
+        const judged = this.planRequired(output, [], options);
+
+        pending.push(...judged.pending);
 
         const rejected = await applyKeySchemaValidationAsync(pending, options.context, {
             throwOnFailure: scope.throwOnFailure,
@@ -303,19 +313,15 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             issueCollector,
         );
 
-        const required = this.planRequired(result, rejected, options);
+        const required = this.planRequired(result, rejected, options, judged);
+        const requiredRejected = await applyKeySchemaValidationAsync(required.pending, options.context, {
+            throwOnFailure: false,
+            errors: FieldsParseError,
+            conditions,
+            issueCollector,
+        });
 
-        if (required) {
-            const requiredConditions = new Map<string, ICondition>();
-            const requiredRejected = await applyKeySchemaValidationAsync(required.pending, options.context, {
-                throwOnFailure: false,
-                errors: FieldsParseError,
-                conditions: requiredConditions,
-                issueCollector,
-            });
-
-            result = this.appendRequired(result, required, requiredRejected, requiredConditions);
-        }
+        result = this.appendRequired(result, required, [...rejected, ...requiredRejected], conditions);
 
         return { output: result, scope };
     }
@@ -331,8 +337,13 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
      * through an alias), or one a hook denied when the client asked for
      * it, is internal; every other one is judged by the hooks like an
      * implicit name, silently, whatever the failure policy (`pending`):
-     * the client never asked for it. Returns `undefined` when nothing is
-     * missing.
+     * the client never asked for it. A name `judged` holds already has its
+     * verdict and gets no second obligation.
+     *
+     * A required name the definition checks would refuse (a relation, a
+     * wildcard name or a `mapping` alias of its level, set on the
+     * sub-schema after the schema was defined) throws a `SchemaError`:
+     * appended, it would hydrate a relation whole or show another column.
      *
      * @internal
      */
@@ -342,7 +353,14 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         fields: IFields,
         rejected: string[],
         options: SimpleFieldsParseOptions<RECORD>,
-    ) : RequiredPlan | undefined {
+        judged?: RequiredPlan,
+    ) : RequiredPlan {
+        const plan : RequiredPlan = {
+            names: [],
+            internal: new Set(),
+            pending: [],
+        };
+
         // a silent probe: the names are server-authored.
         const probe = ResolutionScope.for(this.registry, Parameter.FIELDS, options.schema, {
             throwOnFailure: false,
@@ -355,18 +373,14 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             ...(options.relations?.value ?? []).map((relation) => toIssuePath(relation.name)),
         ];
         const present = new Set(fields.value.map((field) => field.name));
-        const plan : RequiredPlan = {
-            names: [],
-            internal: new Set(),
-            pending: [],
-        };
+        const judgedPaths = new Set((judged?.pending ?? []).map((entry) => entry.path));
 
         for (const segments of levels) {
             if (!hasVisibleFieldBelow(fields, segments)) {
                 continue;
             }
 
-            const level = this.descendLevel(probe, segments);
+            const level = this.lookupLevel(probe, segments);
 
             if (!level) {
                 continue;
@@ -382,6 +396,15 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                 }
 
                 present.add(path);
+
+                if (
+                    level.isDeclaredRelation(name) ||
+                    level.isWildcardName(name) ||
+                    (!!schema.mapping && Object.hasOwn(schema.mapping, name))
+                ) {
+                    throw SchemaError.fieldRequiredInvalid(name, 'it is a relation, a wildcard name or a mapping alias of its schema');
+                }
+
                 plan.names.push(path);
 
                 // the allow-list verdict on the column's own name: an
@@ -396,26 +419,33 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
                     continue;
                 }
 
+                if (judgedPaths.has(path)) {
+                    continue;
+                }
+
                 plan.pending.push({
                     ...this.implicitObligationTarget(probe, path),
                     path,
                     throwOnFailure: false,
                     implicit: true,
+                    required: true,
                 });
             }
         }
 
-        return plan.names.length > 0 ? plan : undefined;
+        return plan;
     }
 
     /**
-     * The scope of the projection level `segments` (relation path
-     * segments) below `scope`, on a silent descent; `undefined` when a
-     * segment resolves to no schema.
+     * The scope of the projection level `segments`, canonical relation
+     * path segments below `scope`, walked without alias resolution
+     * (`lookupRelation`: a canonical relation name may be another
+     * relation's alias); `undefined` when a segment binds no registered
+     * schema.
      *
      * @internal
      */
-    protected descendLevel<
+    protected lookupLevel<
         RECORD extends ObjectLiteral = ObjectLiteral,
     >(
         scope: FieldsScope<RECORD>,
@@ -424,13 +454,13 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         let output = scope;
 
         for (const segment of segments) {
-            const child : unknown = output.descend(segment, { optional: true, gated: false });
+            const child = output.lookupRelation(segment);
 
-            if (!(child instanceof ResolutionScope)) {
+            if (!child) {
                 return undefined;
             }
 
-            output = child as FieldsScope<RECORD>;
+            output = child;
         }
 
         return output;
@@ -610,6 +640,7 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
         for (const entry of pending) {
             if (
+                entry.required ||
                 recorded.has(entry.path) ||
                 !rejected.includes(entry.path) ||
                 !emptied.has(levelOf(entry.path))
@@ -694,9 +725,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         let offset = 0;
 
         do {
-            const child = target.descend(segments[offset] as string, { optional: true, gated: false });
+            // a canonical name: walked without alias resolution
+            const child = target.lookupRelation(segments[offset] as string);
 
-            if (!(child instanceof ResolutionScope) || !child.schema.name) {
+            if (!child || !child.schema.name) {
                 return { key: name, schema: scope.schema };
             }
 
@@ -740,9 +772,10 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             offset < segments.length - 1 &&
             !target.isWildcardName(arrayToPath(segments.slice(offset)))
         ) {
-            const child = target.descend(segments[offset] as string, { optional: true, gated: false });
+            // a canonical name: walked without alias resolution
+            const child = target.lookupRelation(segments[offset] as string);
 
-            if (!(child instanceof ResolutionScope)) {
+            if (!child) {
                 break;
             }
 
