@@ -25,7 +25,10 @@ const WILDCARD = { s0: { allowed: { fields: ['attributes.*'], filters: ['attribu
 const CASES : [string, GraphOverrides, Check, boolean][] = [
     ['permits a hop through a declared relation', {}, filter('owner.name'), true],
     ['refuses a hop through a column', {}, filter('meta.name'), false],
-    ['binds an undeclared name to the schema registered under it', {}, field('s1.name'), true],
+    ['refuses an undeclared name, even one a schema is registered under (#1106)', {}, field('s1.name'), false],
+    ['refuses it for filters too', {}, filter('s1.name'), false],
+    ['permits it for filters when an allow-list entry names a path through it', { s0: { allowed: { filters: ['s1.name'] } } }, filter('s1.name'), true],
+    ['keeps a strict schema closed to it', { s0: { strict: true, allowed: { filters: ['s1.name'] } } }, filter('s1.name'), false],
     ['refuses that name once the relations are restricted', { s0: { relationsAllowed: ['owner'] } }, field('s1.name'), false],
     ['refuses a relation outside relations.allowed', { s0: { relationsAllowed: ['items'] } }, field('owner.name'), false],
     ['counts relations.default as allowed', { s0: { relationsAllowed: ['owner'], relationsDefault: ['items'] } }, filter('items.name'), true],

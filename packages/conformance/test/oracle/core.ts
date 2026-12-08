@@ -59,9 +59,18 @@ export function toSegments(path: string) : string[] | { permitted: false, reason
     return typeof bad === 'undefined' ? segments : refuse(`'${path}' is malformed or has a reserved segment`);
 }
 
-/** An undeclared list permits everything unless strict; `[]` blocks (schemas.md, Empty vs. absent). */
-function isListed(list: string[] | undefined, name: string, strict: boolean) : boolean {
-    return typeof list === 'undefined' ? !strict : list.includes(name);
+/**
+ * A declared list permits its names, `[]` none. Without one a relation is
+ * permitted only when the schema declares it (`schemaMapping`) or a
+ * filters allow-list entry names a path through it (`pathListed`), never
+ * when the schema is strict (filters.md, Nested fields).
+ */
+function isListed(schema: SchemaModel, list: string[] | undefined, name: string, pathListed: boolean) : boolean {
+    if (typeof list === 'undefined') {
+        return !schema.strict && (Object.hasOwn(schema.relations, name) || pathListed);
+    }
+
+    return list.includes(name);
 }
 
 /**
@@ -71,13 +80,19 @@ function isListed(list: string[] | undefined, name: string, strict: boolean) : b
  * Default includes). The relations hook gates every traversal (schemas.md,
  * Rules that apply to every hook) unless `hooked` is false.
  */
-export function checkRelationGate(schema: SchemaModel, parameter: Parameter, name: string, hooked = true) : Verdict {
+export function checkRelationGate(
+    schema: SchemaModel,
+    parameter: Parameter,
+    name: string,
+    hooked = true,
+    pathListed = false,
+) : Verdict {
     const listed = typeof schema.relationsAllowed === 'undefined' && typeof schema.relationsDefault === 'undefined' ?
         undefined :
         [...(schema.relationsAllowed ?? []), ...(schema.relationsDefault ?? [])];
     const list = parameter === 'filters' && typeof schema.filtersRelations !== 'undefined' ? schema.filtersRelations : listed;
 
-    if (!isListed(list, name, schema.strict)) {
+    if (!isListed(schema, list, name, pathListed)) {
         return refuse(`relation '${name}' of '${schema.name}' is not permitted for ${parameter}`);
     }
 
@@ -104,6 +119,7 @@ export function walk(
     firstHopHooked = true,
 ) : Walk {
     let current = schema;
+    const visited : SchemaModel[] = [];
 
     for (const [index, segment] of segments.entries()) {
         const declared = Object.hasOwn(current.relations, segment);
@@ -113,7 +129,17 @@ export function walk(
             return refuse(`'${segment}' is no relation of '${current.name}'`);
         }
 
-        const gate = checkRelationGate(current, parameter, segment, index > 0 || firstHopHooked);
+        visited.push(current);
+
+        // a filters allow-list entry of this schema, or of one a hop left,
+        // naming a path through the hop, relative to its own record.
+        const pathListed = parameter === 'filters' && visited.some((owner, depth) => {
+            const prefix = `${segments.slice(depth, index + 1).join('.')}.`;
+
+            return (owner.allowed.filters ?? []).some((entry) => !entry.endsWith('.*') && entry.startsWith(prefix));
+        });
+
+        const gate = checkRelationGate(current, parameter, segment, index > 0 || firstHopHooked, pathListed);
 
         if (!gate.permitted) {
             return gate;

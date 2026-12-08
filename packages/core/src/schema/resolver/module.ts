@@ -25,6 +25,7 @@ import {
     isRelationNameValid,
     isReservedPropertyName,
     isUnsafeKey,
+    isWildcardKey,
     isWildcardPrefixOf,
     matchWildcard,
     toIssuePath,
@@ -98,6 +99,19 @@ const KEY_RESOLUTION_FAILURES : Record<KeyResolutionErrorCode, {
  */
 const MAX_DEPTH = MAX_TRAVERSAL_DEPTH;
 
+/**
+ * A scope a relation hop left: its parameter schema and the length of
+ * the relation path at it, so an allow-list entry of that schema can be
+ * read relative to its record.
+ */
+type ScopeAncestor<
+    P extends `${Parameter}`,
+    RECORD extends ObjectLiteral = ObjectLiteral,
+> = {
+    schema: ParameterSchema<P, RECORD>,
+    depth: number,
+};
+
 type ResolutionScopeOptions<
     P extends `${Parameter}`,
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -109,6 +123,7 @@ type ResolutionScopeOptions<
     base?: Schema<RECORD>,
     rootBase?: Schema<RECORD>,
     rootSchema?: ParameterSchema<P, RECORD>,
+    ancestors?: ScopeAncestor<P, RECORD>[],
     relations?: IRelations,
     segment?: string,
     path?: string[],
@@ -148,6 +163,11 @@ export class ResolutionScope<
      * every hop rather than the first one alone.
      */
     protected rootSchema: ParameterSchema<P, RECORD>;
+
+    /**
+     * The scopes the relation hops of {@link path} left, outermost first.
+     */
+    protected ancestors: ScopeAncestor<P, RECORD>[];
 
     /**
      * Parsed relations governing which relation segments may be entered.
@@ -227,6 +247,7 @@ export class ResolutionScope<
         this.parameter = options.parameter;
         this.schema = options.schema;
         this.rootSchema = options.rootSchema ?? options.schema;
+        this.ancestors = options.ancestors ?? [];
         this.bound = options.bound;
         this.base = options.base;
         this.rootBase = options.rootBase;
@@ -492,6 +513,7 @@ export class ResolutionScope<
             parameter: this.parameter,
             schema: this.schema,
             rootSchema: this.rootSchema,
+            ancestors: this.ancestors,
             bound: this.bound,
             base: this.base,
             rootBase: this.rootBase,
@@ -1127,11 +1149,10 @@ export class ResolutionScope<
         } else if (base) {
             childBase = this.registry.get(base.mapSchema(segment));
         } else {
-            // Intentional: a standalone filters/sorts schema with no base
-            // schema has no record identity, so there is no relations list
-            // to gate against. It descends by registry name, and the hop is
-            // permitted unless the scope is strict or the schema's own
-            // `relations` option excludes it (checkRelationPolicy).
+            // a standalone schema with no base schema has no record
+            // identity: it descends by registry name, and the hop answers
+            // to the schema's own `relations` option (checkRelationPolicy;
+            // a filters/sorts schema without one admits none).
             childBase = this.registry.get(segment);
         }
 
@@ -1195,6 +1216,7 @@ export class ResolutionScope<
             parameter: this.parameter,
             schema,
             rootSchema: this.rootSchema,
+            ancestors: [...this.ancestors, { schema: this.schema, depth: this.path.length }],
             bound: !!childBase,
             base: childBase,
             rootBase: this.rootBase,
@@ -1400,7 +1422,12 @@ export class ResolutionScope<
      * - fields: `relations.allowed`;
      * - relations, groups, aggregates: governed elsewhere (no verdict).
      *
-     * An undeclared list permits the segment unless the scope is strict.
+     * Without a list, a strict scope refuses the segment, and a lenient
+     * one admits it only when the schema declares it a relation
+     * ({@link isDeclaredRelation}) or a filters or sorts allow-list names
+     * a path through it ({@link isAllowListedRelation}); a standalone
+     * fields schema, which cannot declare one, leaves its hops to the
+     * includes.
      * An unbound scope describes no record and imposes nothing. The decoded
      * includes are not consulted here: {@link checkSegment} applies an
      * explicitly passed `relations` option on top.
@@ -1413,9 +1440,23 @@ export class ResolutionScope<
         const list = this.getRelationPolicyList();
 
         if (typeof list === 'undefined') {
-            return this.strict ?
-                KeyResolutionErrorCode.PATH_NOT_PERMITTED :
-                undefined;
+            if (this.strict) {
+                return KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+            }
+
+            // a standalone fields schema has no record and no way to
+            // declare a relation: the includes govern its hops
+            // (checkSegment).
+            if (this.parameter === Parameter.FIELDS && !this.resolveBase()) {
+                return undefined;
+            }
+
+            // otherwise a lenient scope admits only a relation the schema
+            // declares (#1106), never any schema the registry holds under
+            // the segment's name.
+            return this.isDeclaredRelation(segment) || this.isAllowListedRelation(segment) ?
+                undefined :
+                KeyResolutionErrorCode.PATH_NOT_PERMITTED;
         }
 
         return isPathAllowed(segment, list) ?
@@ -1588,6 +1629,38 @@ export class ResolutionScope<
     }
 
     /**
+     * Whether a filters or sorts allow-list names a path through the
+     * relation `segment` (`allowed: ['realm.name']` for `realm`): the
+     * scope's own list, or the list of a scope a hop left (the root's
+     * included), each relative to its own record. A wildcard entry
+     * (`'attributes.*'`) names keys, never a relation.
+     *
+     * @internal
+     */
+    protected isAllowListedRelation(segment: string) : boolean {
+        if (
+            this.parameter !== Parameter.FILTERS &&
+            this.parameter !== Parameter.SORTS &&
+            this.parameter !== Parameter.SORT
+        ) {
+            return false;
+        }
+
+        const names = (schema: ParameterSchema<P, RECORD>, prefix: string) => {
+            const { allowed } = schema as FiltersSchema<RECORD> | SortsSchema<RECORD>;
+
+            return Array.isArray(allowed) &&
+                allowed.some((entry) => !isWildcardKey(entry) && entry.startsWith(prefix));
+        };
+
+        return names(this.schema, `${segment}.`) ||
+            this.ancestors.some((ancestor) => names(
+                ancestor.schema,
+                `${[...this.path.slice(ancestor.depth), segment].join('.')}.`,
+            ));
+    }
+
+    /**
      * Whether the hops of this scope answer to a schema relation list
      * ({@link checkRelationPolicy}): a bound fields, filters or sorts scope.
      *
@@ -1686,6 +1759,7 @@ export class ResolutionScope<
             parameter: this.parameter,
             schema: this.schema,
             rootSchema: this.rootSchema,
+            ancestors: this.ancestors,
             bound: this.bound,
             base: this.base,
             rootBase: this.rootBase,

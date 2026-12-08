@@ -506,13 +506,13 @@ describe('src/filter/index.ts', () => {
 
         // deep nested include: the IR keeps the full dotted path;
         // column aliasing is the adapters' concern (buildRelationAlias)
-        output = parseFlat({ id: 1, 'realm.item.id': 4 }, { schema: 'user' });
+        output = parseFlat({ id: 1, 'items.realm.id': 4 }, { schema: 'user' });
         expect(output).toEqual(
             new Filters(
                 FilterCompoundOperator.AND,
                 [
                     new Filter(FilterFieldOperator.EQUAL, 'id', 1),
-                    new Filter(FilterFieldOperator.EQUAL, 'realm.item.id', 4),
+                    new Filter(FilterFieldOperator.EQUAL, 'items.realm.id', 4),
                 ],
             ),
         );
