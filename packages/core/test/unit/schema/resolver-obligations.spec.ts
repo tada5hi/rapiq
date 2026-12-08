@@ -104,12 +104,13 @@ describe('src/schema/resolver obligation recording', () => {
             expect(sink).toEqual([]);
         });
 
-        it('records it as a relation when an array operator targets it', () => {
+        it('refuses it as an undeclared relation when an array operator targets it, recording nothing', () => {
             const sink : PendingKeyValidation[] = [];
 
-            buildScoped(sink).resolveKey('scope', 'scope', { relationTarget: true });
+            const resolved = buildScoped(sink).resolveKey('scope', 'scope', { relationTarget: true });
 
-            expect(keyed(sink)).toEqual([{ key: 'scope', path: 'scope' }]);
+            expect(resolved.success).toBeFalsy();
+            expect(sink).toEqual([]);
         });
     });
 });
