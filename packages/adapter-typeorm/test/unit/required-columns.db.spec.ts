@@ -9,8 +9,8 @@ import type { ObjectLiteral } from '@rapiq/core';
 import { SchemaRegistry, defineSchema } from '@rapiq/core';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource, DataSourceOptions } from 'typeorm';
-import { TypeormAdapter } from '../../src';
-import { Vault, VaultKey } from '../data/entity/account';
+import { TypeormAdapter, keyTableResolver } from '../../src';
+import { AccountSetting, Vault, VaultKey } from '../data/entity/account';
 import { createDataSource, createDataSourceOptions } from '../data/factory';
 
 /**
@@ -38,18 +38,93 @@ describe('src/adapter/module.ts (select: false required columns)', () => {
     beforeAll(async () => {
         dataSource = createDataSource({
             ...createDataSourceOptions(),
-            entities: [Vault, VaultKey],
+            entities: [Vault, VaultKey, AccountSetting],
         } as DataSourceOptions);
         await dataSource.initialize();
         await dataSource.synchronize();
 
         const [vault] = await dataSource.getRepository(Vault).save([{ code: 'acme', label: 'Acme vault' }]);
 
+        await dataSource.getRepository(AccountSetting).save([{
+            accountCode: 'acme',
+            name: 'color',
+            value: 'red',
+        }]);
+
         await dataSource.getRepository(VaultKey).save([{
             label: 'one',
             code: 'zeta',
             vault_id: vault!.id,
         }]);
+    });
+
+    const vaults = (options: { keys?: boolean } = {}) => {
+        const queryBuilder = dataSource.getRepository(Vault).createQueryBuilder('vault');
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            schema: 'vault',
+            registry,
+            ...(options.keys ? {
+                keyResolvers: {
+                    vault: [keyTableResolver<AccountSetting>({
+                        target: AccountSetting,
+                        foreignKey: 'accountCode',
+                        reference: 'code',
+                        keys: ['color'],
+                        decode: (row) => row.value,
+                    })],
+                },
+            } : {}),
+        });
+
+        return { adapter, queryBuilder };
+    };
+
+    it('should keep a required column a key load needs as well until the strip', async () => {
+        // the load keys on the select: false `code`: it selects the
+        // column first, and the loads must leave it for the strip.
+        const { adapter, queryBuilder } = vaults({ keys: true });
+        const output = adapter.execute(parser.parse({}, { schema: 'vault' }));
+        const entities = await queryBuilder.getMany();
+
+        await output.hydrate(entities);
+
+        expect(entities.map((entity) => [entity.code, (entity as ObjectLiteral).color])).toEqual([['acme', 'red']]);
+
+        await output.complete(entities);
+
+        expect(entities).toEqual([{
+            id: expect.anything(),
+            label: 'Acme vault',
+            color: 'red',
+        }]);
+    });
+
+    it('should strip a required column again when the builder is read twice', async () => {
+        const query = parser.parse({}, { schema: 'vault' });
+        const { adapter } = vaults();
+
+        for (const clear of [true, false]) {
+            expect(await adapter.findMany(query, { clear })).toEqual([{ id: expect.anything(), label: 'Acme vault' }]);
+        }
+
+        // execute() of one read, findMany() of the next
+        const second = vaults();
+
+        second.adapter.execute(query);
+        expect(await second.adapter.findMany(query)).toEqual([{ id: expect.anything(), label: 'Acme vault' }]);
+
+        // a builder whose key load added the column on an earlier read
+        const third = vaults({ keys: true });
+
+        await third.adapter.findMany(query);
+
+        const output = third.adapter.execute(query);
+        const entities = await third.queryBuilder.getMany();
+
+        await output.complete(entities);
+
+        expect(entities.every((entity) => !('code' in entity))).toBe(true);
     });
 
     it('should hydrate a relation two rows reach as two objects', async () => {
