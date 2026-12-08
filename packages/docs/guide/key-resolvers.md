@@ -157,9 +157,9 @@ Each adapter ships a factory serving keys stored as `(name, value)` rows, either
 | Adapter | Factory | The rows |
 |---|---|---|
 | [@rapiq/adapter-sql](/packages/adapter-sql#key-value-tables) | `keyTableResolver({ table, foreignKey, ... })` | a table, read by follow-up statements (`fragments.loads`) |
-| [@rapiq/adapter-typeorm](/packages/adapter-typeorm#key-value-table-fields) | `keyTableResolver({ target, foreignKey, ... })` | an entity, read by `hydrate()` |
-| [@rapiq/adapter-prisma](/packages/adapter-prisma#key-resolvers) | `keyRelationResolver({ relation, ... })` | a to-many relation of the model, selected with the records and mounted by `hydrate()` |
-| [@rapiq/adapter-drizzle](/packages/adapter-drizzle#key-resolvers) | `keyRelationResolver({ relation, ... })` | a `many` relation of the table, loaded through `with` and mounted by `hydrate()` |
+| [@rapiq/adapter-typeorm](/packages/adapter-typeorm#key-value-table-fields) | `keyTableResolver({ target, foreignKey, ... })` | an entity, read by `complete()` |
+| [@rapiq/adapter-prisma](/packages/adapter-prisma#key-resolvers) | `keyRelationResolver({ relation, ... })` | a to-many relation of the model, selected with the records and mounted by `complete()` |
+| [@rapiq/adapter-drizzle](/packages/adapter-drizzle#key-resolvers) | `keyRelationResolver({ relation, ... })` | a `many` relation of the table, loaded through `with` and mounted by `complete()` |
 | [@rapiq/adapter-memory](/packages/adapter-memory#key-resolvers) | `keyRowsResolver({ rows, foreignKey, ... })` | an array in memory, mounted onto copies of the records |
 
 On sql, typeorm and memory a row points at its record through `foreignKey`, which holds the record's `reference` (default: the primary key of the entity on typeorm, `id` on sql and memory); on prisma and drizzle the rows are a relation of the record. They agree on the semantics: a filter on a served key is the existence of a matching row (`eq`, `ne`, `in`, `nin`, `null`, `not-null`), its negation the exact complement, and a record without the row, or whose row holds `null`, reads `null`. `@rapiq/adapter-typeorm` builds on the key table resolver of `@rapiq/adapter-sql`, and refuses a key table whose target joins on `foreignKey` to another entity than the one of its schema (`key-value:schema`).
@@ -305,9 +305,9 @@ A claimed key is only known once loaded, after the record was read, so it is ref
 
 A resolver claiming a key its records store themselves (a column, a relation) would serve it in the column's place. `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` look up every key a resolver claims, when the key is read, in the entity, model or table of its records, and refuse a stored one with `key-resolver:overlap` (a 500: a configuration fault); a read without a fieldset is refused the same way when a key-value source or a declared key would mount a name the records store. `@rapiq/adapter-sql` and `@rapiq/adapter-memory` know no columns: keep a custom resolver's keys apart from them.
 
-The `findMany()` and `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run `hydrate` with the semantics below, then the post-fetch pass of the [field conditions](#hidden-keys-are-hidden-after-the-fetch), and return what the fieldset selects: a column selected only for a load or a condition is dropped again. The total counts the records the filters match before pagination. A failing read or mount rejects the call; a second call reads again.
+The `findMany()` and `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters, and the `complete()` of an `execute()` output after a fetch of your own, load the keys with the semantics below, then the post-fetch pass of the [field conditions](#hidden-keys-are-hidden-after-the-fetch), and return what the fieldset selects: a column selected only for a load or a condition is dropped again. The total counts the records the filters match before pagination. A failing read or mount rejects the call; a second call reads again.
 
-The loads of a record read run one after the other in plan order: a load reads for the references its records carry once every earlier load mounted, and its mount sees what the earlier ones mounted; a typeorm `hydrate` holds one connection at a time. A `reference` and a column in `requires` name a stored column on sql, typeorm, prisma and drizzle, since a read the fieldset narrows selects them; only memory, whose records keep every property, lets a load correlate on a property an earlier load mounts. The keys appended to the selection only for the loads are put back for each mount and dropped again after it. A read or a mount failing fails the call and drops them as well (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); a failed prisma or drizzle `hydrate` also drops the relations of rows, and a retry puts both back and mounts only the loads that did not mount yet.
+The loads of a record read run one after the other in plan order: a load reads for the references its records carry once every earlier load mounted, and its mount sees what the earlier ones mounted; a typeorm load holds one connection at a time. A `reference` and a column in `requires` name a stored column on sql, typeorm, prisma and drizzle, since a read the fieldset narrows selects them; only memory, whose records keep every property, lets a load correlate on a property an earlier load mounts. The keys appended to the selection only for the loads are put back for each mount and dropped again after it. A read or a mount failing fails the call and drops them as well (on sql, hand `merge` the Promise of the rows, see [`@rapiq/adapter-sql`](/packages/adapter-sql#key-value-tables)); a failed prisma or drizzle load also drops the relations of rows, and a retry puts both back and mounts only the loads that did not mount yet.
 
 A load reading no rows and requiring no column (a constant, say) still narrows its level when the fieldset names only its keys there (a column of a relation is no column of the root): `@rapiq/adapter-typeorm`, `@rapiq/adapter-prisma` and `@rapiq/adapter-drizzle` select the level's primary key for it and drop it after the loads (prisma and drizzle with a metadata answering `getPrimaryKey`; one naming none refuses the level with `key-load:primary-key`). `@rapiq/adapter-sql` knows no primary key and refuses such a level the same way: let the load require a column.
 
@@ -324,21 +324,16 @@ The adapters agree on what a read loads and which keys it returns, so a query re
 
 ## Hidden keys are hidden after the fetch
 
-A whole-prefix read may carry a [name suffix condition](/guide/fields#wildcards), which hides the keys below the prefix that fail it. A load never narrows by it, and never by an exclusion either: under a case-insensitive collation or `LIKE`, `not like 'app.%'` would drop a key `APP.secret` that the condition `not(startsWith(ITSELF, 'app.'))` keeps. A load narrows only by the names a read requests (`in (<names>)`), and the mount takes only the exact requested names. The keys are hidden by the same post-fetch pass that hides field values, `applyFieldConditions` of `@rapiq/adapter-memory`, which compares them case-sensitively. The `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run it after `hydrate`. After an `execute()` and a fetch of your own, run it whenever `hasFieldConditions(query)` is true, after the resolvers mounted their keys:
+A whole-prefix read may carry a [name suffix condition](/guide/fields#wildcards), which hides the keys below the prefix that fail it. A load never narrows by it, and never by an exclusion either: under a case-insensitive collation or `LIKE`, `not like 'app.%'` would drop a key `APP.secret` that the condition `not(startsWith(ITSELF, 'app.'))` keeps. A load narrows only by the names a read requests (`in (<names>)`), and the mount takes only the exact requested names. The keys are hidden by the same post-fetch pass that hides field values, `applyFieldConditions` of `@rapiq/adapter-memory`, which compares them case-sensitively. The `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run it once the keys are mounted, and so does the `complete()` of an `execute()` output after a fetch of your own:
 
 ```typescript
-import { hasFieldConditions } from '@rapiq/core';
-import { applyFieldConditions } from '@rapiq/adapter-memory';
-
-const { hydrate } = adapter.execute(query);
+const output = adapter.execute(query);
 const entities = await queryBuilder.getMany();
 
-await hydrate(entities);
-
-const data = hasFieldConditions(query) ?
-    applyFieldConditions(query.fields, entities) :
-    entities;
+await output.complete(entities);
 ```
+
+The output's `hydrate()`, which loads the keys alone, is deprecated in favor of `complete()`.
 
 The same pass applies a [field condition](/guide/fields#row-scoped-fields) of a named key below a prefix (`fields=attributes.department` with a condition verdict). A resolver mounts that key as an entry of the map (`attributes['app.theme']` for `attributes.app.theme`), so the condition is judged on the record carrying the map, never on the map: a failing one removes that entry alone, the other entries stay.
 

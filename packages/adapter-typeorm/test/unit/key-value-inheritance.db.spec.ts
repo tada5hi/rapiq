@@ -151,7 +151,7 @@ describe('src/adapter/module.ts (key-value tables of an inheritance hierarchy)',
         const output = adapter.execute(query);
         const entities = await queryBuilder.getMany();
 
-        await output.hydrate(entities);
+        await output.complete(entities);
 
         return entities as ObjectLiteral[];
     }
@@ -260,7 +260,7 @@ describe('src/adapter/key-value/module.ts (a resolver reused across a re-initial
             const output = adapter.execute(buildQuery([], ['name', 'locale'], eq('locale', 'de')));
             const entities = await queryBuilder.getMany();
 
-            await output.hydrate(entities);
+            await output.complete(entities);
 
             return entities.map((entity) => [entity.name, (entity as ObjectLiteral).locale]);
         };

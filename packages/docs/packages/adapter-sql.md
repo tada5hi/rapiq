@@ -282,7 +282,7 @@ const rows = await driver.query(assemble(fragments));
 const output = applyFieldConditions(query.fields, rows);
 ```
 
-`compileFieldConditions(query.fields)` is the single-record form: it compiles the conditions once into a reusable `(record) => redacted` function. Skipping this step fails open: consumers receive the column unredacted on every row.
+`compileFieldConditions(query.fields)` is the single-record form: it compiles the conditions once into a reusable `(record) => redacted` function, and `redactFieldConditions(query.fields, rows)` redacts the rows in place. Skipping this step fails open: consumers receive the column unredacted on every row. The pass needs the columns the conditions read, so `columns` holds them even when the fieldset does not pick them: the records you assemble from the rows carry them too, and since this package neither fetches nor assembles the records (and leaves the loads of `fragments.loads` to you), it has no `complete()` of the ORM adapters; leave those columns out of a response yourself.
 
 ## Key resolvers {#key-value-tables}
 

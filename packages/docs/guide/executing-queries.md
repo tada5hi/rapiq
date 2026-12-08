@@ -12,18 +12,19 @@ A validated `Query` becomes results through an **adapter**. Five ship with rapiq
 
 All five consume the same AST, and they agree on semantics: the records a query selects in memory are the records it selects in the database.
 
-The TypeORM, Prisma and Drizzle adapters each have two runners, `findMany(query)` and `findManyAndCount(query)` (the records plus the number of matches before pagination). A runner is the whole read in one call: it applies the query, fetches, loads the keys of the [key resolvers](/guide/key-resolvers) and hides the values the [field conditions](/guide/fields#row-scoped-fields) deny. Below them, `execute(query)` serializes (or applies) the query and returns `hydrate`, for a fetch of your own: raw rows, a stream, a transaction or more conditions. After such a fetch the last two steps are yours:
+The TypeORM, Prisma and Drizzle adapters each have two runners, `findMany(query)` and `findManyAndCount(query)` (the records plus the number of matches before pagination). A runner is the whole read in one call: it applies the query, fetches, loads the keys of the [key resolvers](/guide/key-resolvers) and hides the values the [field conditions](/guide/fields#row-scoped-fields) deny. Below them, `execute(query)` serializes (or applies) the query and returns `complete`, for a fetch of your own: raw rows, a stream, a transaction or more conditions. After such a fetch, finish the records with it, the step the runners take after theirs:
 
 ```typescript
-import { hasFieldConditions } from '@rapiq/core';
-import { applyFieldConditions } from '@rapiq/adapter-memory';
+const output = adapter.execute(query);
+const records = await fetchYourself(output); // your own fetch
 
-await hydrate(records); // a no-op without key resolvers
+// a check of your own reads the records here
+await output.complete(records);
 
-const output = hasFieldConditions(query) ?
-    applyFieldConditions(query.fields, records) :
-    records;
+respond(records);
 ```
+
+`complete(records)` works in place: it loads the keys of the key resolvers, hides what the field conditions deny and removes the columns the read selected for the server alone, then resolves. The records keep their identity (an entity stays an instance of its class); respond with them. A check between the fetch and `complete` sees every column the read selected, the [required columns](/guide/fields#required-columns) included, but no served key yet: a check on a served key belongs in a field condition or a hook, or reads the result of a runner. The output's `hydrate` (loading the keys alone) is deprecated in favor of `complete`.
 
 ## TypeORM
 
@@ -90,7 +91,7 @@ const [users, total] = await adapter.findManyAndCount(query, {
 });
 ```
 
-The runners need the `model` binding. `adapter.execute(query)` returns the argument object (`args`), the applied pagination and `hydrate` for a `prisma.user.findMany(args)` of your own; `adapter.count(query)` answers the pre-pagination total alone. The [Prisma and Drizzle recipe](/guide/recipes/prisma-drizzle) shows the same setup in a complete endpoint, and [@rapiq/adapter-prisma](/packages/adapter-prisma) covers what each metadata fact decides.
+The runners need the `model` binding. `adapter.execute(query)` returns the argument object (`args`), the applied pagination and `complete` for a `prisma.user.findMany(args)` of your own; `adapter.count(query)` answers the pre-pagination total alone. The [Prisma and Drizzle recipe](/guide/recipes/prisma-drizzle) shows the same setup in a complete endpoint, and [@rapiq/adapter-prisma](/packages/adapter-prisma) covers what each metadata fact decides.
 
 Unlike the builder-bound adapters, one `PrismaAdapter` instance is stateless and safely shared across requests. The [package page](/packages/adapter-prisma) covers the provider presets (`mode: 'insensitive'` support) and how negation is rendered exactly despite Prisma's three-valued `NOT`.
 
@@ -112,7 +113,7 @@ const [users, total] = await adapter.findManyAndCount(query, {
 });
 ```
 
-Without the `model` binding the adapter only serializes: `adapter.execute(query)` returns the `config` for a `db.query.users.findMany(config)` of your own, the applied pagination and `hydrate`.
+Without the `model` binding the adapter only serializes: `adapter.execute(query)` returns the `config` for a `db.query.users.findMany(config)` of your own, the applied pagination and `complete`.
 
 One `DrizzleAdapter` instance is stateless and safely shared across requests. The [package page](/packages/adapter-drizzle) covers the dialect presets, the table metadata and how negation is rendered exactly despite SQL's three-valued `NOT`.
 

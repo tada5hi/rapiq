@@ -123,7 +123,21 @@ The fields policy still decides what the client sees:
 
 A hook judges a required column the client did not ask for like a name the schema adds: a rejection never fails the parse, whatever `throwOnFailure` says. With the schema above, `ownerId` (outside `allowed`) is fetched as an internal field.
 
-An internal column is selected like any field and removed by the post-fetch pass of the field conditions: `@rapiq/adapter-memory` applies it while projecting, and the `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run `applyFieldConditions` for you, so their result never holds it. A check that must read an internal column runs its own fetch: `execute()`, the fetch, and `hydrate()`, then the check, and `applyFieldConditions(query.fields, rows)` before the rows leave the server (`hasFieldConditions(query)` is `true` whenever a field is internal). That pass removes the internal columns, but not what the adapter selected for the server alone: a column selected only because a [row-scoped field](#row-scoped-fields)'s condition reads it (`salary` for a condition on `name` that reads it), and on `@rapiq/adapter-typeorm` a `select: false` required column of a level read whole, which the adapter adds since the entity's whole selection leaves it out. The runners remove those after the pass; after your own fetch they stay on the rows, so leave them out of the response yourself. An internal field has no wire form: the URL encoders leave it out (the server adds it again on decode), and refuse with `FEATURE_UNSUPPORTED` (`fields:internal`) when its level would be left without a field the client sees, since the wire would then read that level whole. A [merge](/guide/merging-queries) refuses to let a field the other side hides survive visible (`FIELDS_CONDITION_DISCARDED`).
+An internal column is selected like any field and removed by the post-fetch pass of the field conditions: `@rapiq/adapter-memory` applies it while projecting, and the `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run that pass for you, so their result never holds it. A check that must read an internal column runs its own fetch, finished with the output's `complete()`:
+
+```typescript
+const output = adapter.execute(query);
+const rows = await queryBuilder.getMany();
+
+// the check: every selected column is on the rows, internal ones included
+assertRealmAccess(rows);
+
+await output.complete(rows);
+
+res.json(rows);
+```
+
+`complete(rows)` is the step the runners take after their fetch, in place: it loads the keys of the [key resolvers](/guide/key-resolvers), applies the field conditions (an internal column goes), and removes what the read selected for the server alone: a column selected only because a [row-scoped field](#row-scoped-fields)'s condition reads it (`salary` for a condition on `name` that reads it), and on `@rapiq/adapter-typeorm` a `select: false` required column of a level read whole, which the adapter adds since the entity's whole selection leaves it out. The rows keep their identity, so an entity stays an instance of its class. The check sees no served key yet: a check on one belongs in a field condition or a hook, or reads the result of `findMany()`. An internal field has no wire form: the URL encoders leave it out (the server adds it again on decode), and refuse with `FEATURE_UNSUPPORTED` (`fields:internal`) when its level would be left without a field the client sees, since the wire would then read that level whole. A [merge](/guide/merging-queries) refuses to let a field the other side hides survive visible (`FIELDS_CONDITION_DISCARDED`).
 
 ## Row-scoped fields
 

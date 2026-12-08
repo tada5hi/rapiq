@@ -117,18 +117,34 @@ export type TypeormAdapterOutput = {
      * rows and a requested key without a row absent. A reference, or a
      * column a load requires, added to the select only for the loads is
      * removed from each entity again, also when a read or a mount fails.
-     * A no-op when nothing claimed was requested. A whole-prefix read
-     * mounts every key its load read: its name suffix condition may
-     * narrow the load, but hiding the keys failing it is the post-fetch
-     * pass, so run `applyFieldConditions` of `@rapiq/adapter-memory`
-     * after `hydrate()` whenever `hasFieldConditions(query)`.
-     * `TypeormAdapter.findMany()` and `findManyAndCount()` run both;
-     * call `hydrate()` yourself only for a fetch of your own.
+     * A no-op when nothing claimed was requested.
+     *
+     * @deprecated use `complete(rows)`: it loads the keys and leaves the
+     * rows as the client may see them; `hydrate` alone leaves field
+     * condition values, internal and operand-only columns on the rows.
+     * Removed in v3.
      */
     hydrate: (entities: ObjectLiteral[]) => Promise<void>,
+    /**
+     * Finish the entities of a fetch of your own in place, as
+     * `TypeormAdapter.findMany()` and `findManyAndCount()` do after
+     * theirs: load and mount the keys of the key resolvers (a record a
+     * `hydrate()` of this output mounted already is not loaded again),
+     * apply the field conditions of the query with the read's
+     * `caseSensitive` (`redactFieldConditions` of `@rapiq/adapter-memory`:
+     * a value a condition denies and every internal field are removed),
+     * then remove what the read selected for the server alone: the
+     * columns and relations only a field condition reads, and a `select: false` required column added to a level read whole.
+     * The entities keep their identity and prototype; respond with them
+     * once it resolves. A check of your own that reads such a column (a
+     * required column the client may not see, say) runs between the
+     * fetch and this call; one on a key a resolver serves belongs in a
+     * field condition or a hook, or reads the result of `findMany()`.
+     */
+    complete: (entities: ObjectLiteral[]) => Promise<void>,
 };
 
-export type TypeormGroupedOutput = Omit<TypeormAdapterOutput, 'hydrate'> & {
+export type TypeormGroupedOutput = Omit<TypeormAdapterOutput, 'hydrate' | 'complete'> & {
     /**
      * Apply to the builder's `getRawMany()` result: keeps only the
      * query's output keys, in query order, and reads `count` and

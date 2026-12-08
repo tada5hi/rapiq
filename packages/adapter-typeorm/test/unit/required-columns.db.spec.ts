@@ -52,6 +52,38 @@ describe('src/adapter/module.ts (select: false required columns)', () => {
         }]);
     });
 
+    it('should hydrate a relation two rows reach as two objects', async () => {
+        // the in-place redaction of complete() relies on no row sharing
+        // a related object with another; an object shared all the same
+        // loses what either row denies.
+        const [vault] = await dataSource.getRepository(Vault).find();
+        const extra = await dataSource.getRepository(VaultKey).save({
+            label: 'two',
+            code: null,
+            vault_id: vault!.id,
+        });
+
+        const queryBuilder = dataSource.getRepository(VaultKey).createQueryBuilder('vaultKey');
+        const output = new TypeormAdapter({
+            queryBuilder,
+            schema: 'vaultKey',
+            registry,
+        }).execute(parser.parse({ relations: ['vault'] }, { schema: 'vaultKey' }));
+        const entities = await queryBuilder.getMany();
+
+        await dataSource.getRepository(VaultKey).delete(extra.id);
+
+        expect(entities).toHaveLength(2);
+        expect(entities[0]!.vault).not.toBe(entities[1]!.vault);
+
+        await output.complete(entities);
+
+        expect(entities.map((entity) => entity.vault)).toEqual([
+            { id: vault!.id, label: 'Acme vault' },
+            { id: vault!.id, label: 'Acme vault' },
+        ]);
+    });
+
     afterAll(async () => {
         await dataSource.destroy();
     });
@@ -67,9 +99,12 @@ describe('src/adapter/module.ts (select: false required columns)', () => {
         }).execute(query);
         const entities = await queryBuilder.getMany();
 
-        await output.hydrate(entities);
-
         expect(entities.map((entity) => entity.code)).toEqual(['acme']);
+
+        await output.complete(entities);
+
+        expect(entities).toEqual([{ id: expect.anything(), label: 'Acme vault' }]);
+        expect(entities[0]).toBeInstanceOf(Vault);
 
         const vaults = await new TypeormAdapter({
             queryBuilder: dataSource.getRepository(Vault).createQueryBuilder('vault'),
@@ -91,9 +126,12 @@ describe('src/adapter/module.ts (select: false required columns)', () => {
         }).execute(query);
         const entities = await queryBuilder.getMany();
 
-        await output.hydrate(entities);
-
         expect(entities.map((entity) => entity.vault?.code)).toEqual(['acme']);
+
+        await output.complete(entities);
+
+        expect(entities[0]!.vault).toEqual({ id: expect.anything(), label: 'Acme vault' });
+        expect(entities[0]!.vault).toBeInstanceOf(Vault);
 
         const keys = await new TypeormAdapter({
             queryBuilder: dataSource.getRepository(VaultKey).createQueryBuilder('vaultKey'),

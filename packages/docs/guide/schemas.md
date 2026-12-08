@@ -318,14 +318,13 @@ Where the condition is actually applied depends on the backend:
 | [`@rapiq/adapter-prisma`](/packages/adapter-prisma), [`@rapiq/adapter-drizzle`](/packages/adapter-drizzle) | Serialize plain argument objects, which cannot hide a value either; the condition is applied **after the fetch**. Their `findMany()` / `findManyAndCount()` runners apply it for you. |
 
 ::: danger The database backends fail open
-On `@rapiq/adapter-sql`, and on the typeorm/prisma/drizzle adapters through `execute()` and a fetch of your own, the column is fetched for every row. Nothing is enforced until you apply the condition to the result; skip that step and the value ships to the client. The runners (`findMany()`, `findManyAndCount()`) of those three adapters take that step; after your own fetch, run the rows through the post-fetch helper before serializing them:
+On `@rapiq/adapter-sql`, and on the typeorm/prisma/drizzle adapters through `execute()` and a fetch of your own, the column is fetched for every row. Nothing is enforced until you apply the condition to the result; skip that step and the value ships to the client. The runners (`findMany()`, `findManyAndCount()`) of those three adapters take that step; after your own fetch, finish the rows with the output's `complete()` before serializing them (on `@rapiq/adapter-sql`, run them through `redactFieldConditions` of `@rapiq/adapter-memory`, which works in place, or the copying `applyFieldConditions`):
 
 ```typescript
-import { hasFieldConditions } from '@rapiq/core';
-import { applyFieldConditions } from '@rapiq/adapter-memory';
-
+const output = adapter.execute(query);
 const rows = await queryBuilder.getMany();
-const guarded = applyFieldConditions(query.fields, rows);
+
+await output.complete(rows);
 ```
 
 `hasFieldConditions(query)` reports whether a decoded query carries any condition, so a response path can assert that no such column ships unredacted. The SQL adapters and the prisma/drizzle serializers force-project every column a condition reads, so the post-fetch pass always has its operands even under a sparse fieldset or a fieldset-narrowed include.

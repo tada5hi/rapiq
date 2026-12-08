@@ -24,6 +24,7 @@ import type { ObjectLiteral } from '@rapiq/core';
 import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource } from 'typeorm';
 import { TypeormAdapter, keyTableResolver } from '../../src';
+import { Realm } from '../data/entity/realm';
 import { User } from '../data/entity/user';
 import { UserAttribute } from '../data/entity/user-attribute';
 import { createDataSource } from '../data/factory';
@@ -212,9 +213,103 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
         const output = new TypeormAdapter({ queryBuilder }).execute(query);
         const entities = await queryBuilder.getMany();
 
+        expect(entities.map((user) => user.age)).toEqual([18, 60]);
+
+        await output.complete(entities);
+
+        expect(entities.map(keysOf)).toEqual([['id'], ['id']]);
+    });
+
+    it('should finish a fetch of your own with complete() as findMany does', async () => {
+        const query = new Query({
+            fields: new Fields([
+                new Field('first_name'),
+                new Field('clientId'),
+                new Field('email', undefined, eq('age', 60)),
+                internal('realm_id'),
+            ]),
+            sorts: new Sorts([new Sort('age')]),
+        });
+
+        const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+        const adapter = new TypeormAdapter({
+            queryBuilder,
+            keyResolvers: {
+                user: [keyTableResolver<UserAttribute>({
+                    target: UserAttribute,
+                    foreignKey: 'userId',
+                    condition: eq('kind', 'internal'),
+                    keys: ['clientId'],
+                    decode: (row) => row.value,
+                })],
+            },
+            schema: 'user',
+        });
+        const output = adapter.execute(query);
+        const entities = await queryBuilder.getMany();
+
+
+        // a check of the caller's own sees the internal and operand columns
+        expect(entities.map((user) => [user.realm_id, user.age])).toEqual([[expect.anything(), 18], [null, 60]]);
+
+        // a manual hydrate first: complete() does not load the keys again
         await output.hydrate(entities);
 
-        expect(entities.map((user) => user.age)).toEqual([18, 60]);
+        const loaded = entities.map((user) => (user as ObjectLiteral).clientId);
+
+        (entities[0] as ObjectLiteral).clientId = 'kept';
+
+        await output.complete(entities);
+
+        const users = entities;
+
+        expect(users[0]).toBeInstanceOf(User);
+        expect(loaded).toEqual(['c1', null]);
+        expect(users.map((user) => (user as ObjectLiteral).clientId)).toEqual(['kept', null]);
+        expect(users.map(keysOf)).toEqual([['clientId', 'first_name'], ['clientId', 'email', 'first_name']]);
+        expect((await createAdapter().findMany(query)).map(keysOf)).toEqual(users.map(keysOf));
+    });
+
+    it('should complete a single entity, an empty read and a counted page', async () => {
+        const query = new Query({
+            fields: new Fields([
+                new Field('first_name'),
+                new Field('email', undefined, eq('age', 60)),
+                internal('realm_id'),
+            ]),
+            sorts: new Sorts([new Sort('age')]),
+        });
+
+        // getOne(), finished as a one-element array
+        let queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+        let output = new TypeormAdapter({ queryBuilder }).execute(query);
+        const one = await queryBuilder.getOne();
+
+        await output.complete([one!]);
+
+        expect(one).toBeInstanceOf(User);
+        expect(keysOf(one!)).toEqual(['first_name']);
+
+        // an empty read
+        queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+        output = new TypeormAdapter({ queryBuilder }).execute(query);
+        queryBuilder.andWhere('user.id < 0');
+
+        const none = await queryBuilder.getMany();
+
+        await expect(output.complete(none)).resolves.toBeUndefined();
+        expect(none).toEqual([]);
+
+        // getManyAndCount()
+        queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+        output = new TypeormAdapter({ queryBuilder }).execute(query);
+
+        const [page, total] = await queryBuilder.getManyAndCount();
+
+        await output.complete(page);
+
+        expect(total).toBe(2);
+        expect(page.map(keysOf)).toEqual([['first_name'], ['email', 'first_name']]);
     });
 
     it('should let an internal field drive a field condition', async () => {
@@ -260,10 +355,17 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
             const output = new TypeormAdapter({ queryBuilder }).execute(query);
             const entities = await queryBuilder.getMany();
 
-            await output.hydrate(entities);
-
             expect(entities[0]!.realm_id).toBeDefined();
             expect(entities[0]!.realm.name).toBe('master');
+
+            // complete() redacts them in place: the entities stay instances
+            await output.complete(entities);
+
+            expect(entities.map(keysOf)).toEqual(users.map(keysOf));
+            expect(entities[0]).toBeInstanceOf(User);
+            expect(entities[0]!.realm).toBeInstanceOf(Realm);
+            expect(users[0]).toBeInstanceOf(User);
+            expect(users[0]!.realm).toBeInstanceOf(Realm);
         });
 
         it('should select the required columns of a key-hydrated relation the fieldset narrows', async () => {
@@ -272,8 +374,7 @@ describe('src/adapter/module.ts (findMany, findManyAndCount)', () => {
             const output = adapter.execute(parse({ fields: ['first_name', 'realm.id'], relations: ['realm'] }));
             const entities = await queryBuilder.getMany();
 
-            await output.hydrate(entities);
-
+            expect(output.hydrate).toBeDefined();
             expect(entities[0]!.realm).toEqual({ id: expect.anything(), name: 'master' });
         });
     });
