@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.9.0](https://github.com/tada5hi/rapiq/compare/core-v2.8.1...core-v2.9.0) (2026-12-08)
+
+
+### Features
+
+* **core:** let a schema name the columns every read fetches ([#1108](https://github.com/tada5hi/rapiq/issues/1108)) ([3d012c8](https://github.com/tada5hi/rapiq/commit/3d012c836f0d946888ebf87f3cf5b1917c61d54c))
+
+
+### Bug Fixes
+
+* **core:** admit only declared relations on a schema without a relation list ([#1107](https://github.com/tada5hi/rapiq/issues/1107)) ([5131fd5](https://github.com/tada5hi/rapiq/commit/5131fd5f21a8ecef28b09066054a9954cf31c923))
+* **core:** refuse a malformed relation segment no allow-list governs ([#1098](https://github.com/tada5hi/rapiq/issues/1098)) ([067f5d2](https://github.com/tada5hi/rapiq/commit/067f5d244a35c6b9188b0b1b3728f915e33e0369))
+
 ## [2.8.1](https://github.com/tada5hi/rapiq/compare/core-v2.8.0...core-v2.8.1) (2026-12-07)
 
 

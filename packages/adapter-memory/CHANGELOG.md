@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.9.0](https://github.com/tada5hi/rapiq/compare/adapter-memory-v2.8.1...adapter-memory-v2.9.0) (2026-12-08)
+
+
+### Features
+
+* **adapter-kit:** let a key-value encode return several operands ([#1104](https://github.com/tada5hi/rapiq/issues/1104)) ([fcbd35d](https://github.com/tada5hi/rapiq/commit/fcbd35dae2ea013ba994c44e5af068cfdde1c3b2))
+* **adapter-kit:** let a key-value source filter on a separate column, without case folding ([#1103](https://github.com/tada5hi/rapiq/issues/1103)) ([dbe5cf4](https://github.com/tada5hi/rapiq/commit/dbe5cf4d04d3c9e5b75a4ad4cb8e8f5c5aff8bea))
+* **core:** let a schema name the columns every read fetches ([#1108](https://github.com/tada5hi/rapiq/issues/1108)) ([3d012c8](https://github.com/tada5hi/rapiq/commit/3d012c836f0d946888ebf87f3cf5b1917c61d54c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.8.1 to ^2.9.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.8.1 to ^2.9.0
+    * @rapiq/adapter-kit bumped from ^0.1.2 to ^0.1.3
+
 ## [2.8.1](https://github.com/tada5hi/rapiq/compare/adapter-memory-v2.8.0...adapter-memory-v2.8.1) (2026-12-07)
 
 
