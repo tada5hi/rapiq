@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.9.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.8.1...codec-url-v2.9.0) (2026-12-08)
+
+
+### Features
+
+* **core:** let a schema name the columns every read fetches ([#1108](https://github.com/tada5hi/rapiq/issues/1108)) ([3d012c8](https://github.com/tada5hi/rapiq/commit/3d012c836f0d946888ebf87f3cf5b1917c61d54c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.8.1 to ^2.9.0
+    * @rapiq/parser-expression bumped from ^2.8.1 to ^2.9.0
+    * @rapiq/parser-simple bumped from ^2.8.1 to ^2.9.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.8.1 to ^2.9.0
+    * @rapiq/parser-expression bumped from ^2.8.1 to ^2.9.0
+    * @rapiq/parser-simple bumped from ^2.8.1 to ^2.9.0
+
 ## [2.8.1](https://github.com/tada5hi/rapiq/compare/codec-url-v2.8.0...codec-url-v2.8.1) (2026-12-07)
 
 
