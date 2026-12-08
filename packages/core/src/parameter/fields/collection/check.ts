@@ -5,7 +5,8 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import { dispatchesTo } from '../../../utils';
+import { FieldOperator } from '../../../schema/parameter/fields/constants';
+import { dispatchesTo, toIssuePath } from '../../../utils';
 import type { IFields, IFieldsVisitor } from './types';
 
 /**
@@ -39,4 +40,24 @@ export function hasFieldConditions(input: IFields | { fields: IFields }) : boole
             typeof field.nameSuffixCondition !== 'undefined' ||
             !!field.hidden,
     );
+}
+
+/**
+ * Whether a field the client sees sits below the level `path` (relation
+ * path segments, none for the root): a column of it, a key below one of
+ * its wildcard prefixes, or a field of a deeper relation. Exclusions and
+ * hidden fields do not count. A level holding one is narrowed by every
+ * backend; a level holding none reads as every column.
+ */
+export function hasVisibleFieldBelow(input: IFields, path: string[]) : boolean {
+    return input.value.some((field) => {
+        if (field.operator === FieldOperator.EXCLUDE || field.hidden) {
+            return false;
+        }
+
+        const segments = toIssuePath(field.name);
+
+        return segments.length > path.length &&
+            path.every((segment, index) => segments[index] === segment);
+    });
 }

@@ -132,26 +132,40 @@ describe('src/parameter/fields/module.ts (required)', () => {
         expect(summarize(parser.parse(['name'], { schema }))).toEqual(['name', 'realmId']);
     });
 
-    it('should leave a level naming only keys below a wildcard prefix whole', () => {
-        const schema = defineSchema({
+    it('should narrow a level holding only keys below a wildcard prefix', () => {
+        const schema = defineSchema<ObjectLiteral>({
             fields: {
-                allowed: ['id', 'attributes.*'],
+                allowed: ['id', 'realmId', 'attributes.*'],
                 required: ['realmId'],
             },
         });
 
-        expect(summarize(parser.parse(['attributes.theme'], { schema }))).toEqual(['attributes.theme']);
-        expect(summarize(parser.parse(['attributes'], { schema }))).toEqual(['attributes']);
-        expect(summarize(parser.parse(['id', 'attributes'], { schema }))).toEqual(['id', 'attributes', 'realmId (hidden)']);
+        expect(summarize(parser.parse(['attributes.theme'], { schema }))).toEqual(['attributes.theme', 'realmId']);
+        expect(summarize(parser.parse(['attributes'], { schema }))).toEqual(['attributes', 'realmId']);
     });
 
-    it('should add the required columns of an included relation', () => {
+    it('should hide a required column a hook rejects when the client asks for it', () => {
+        const schema = defineSchema<ObjectLiteral>({
+            fields: {
+                allowed: ['id', 'realmId'],
+                required: ['realmId'],
+                validate: (name: string) => name !== 'realmId',
+            },
+        });
+
+        expect(summarize(parser.parse(['id', 'realmId'], { schema }))).toEqual(['id', 'realmId (hidden)']);
+        // the client asked for it: the usual failure policy applies
+        expect(() => parser.parse(['id', 'realmId'], { schema, throwOnFailure: true })).toThrow();
+    });
+
+    describe('relations', () => {
         const registry = new SchemaRegistry();
 
         registry.add(defineSchema<ObjectLiteral>({
             name: 'user',
-            fields: { default: ['id'] },
-            relations: { allowed: ['realm'] },
+            fields: { required: ['realmId'] },
+            relations: { allowed: ['realm', 'items', 'items.realm'] },
+            schemaMapping: { items: 'item' },
         }));
         registry.add(defineSchema<ObjectLiteral>({
             name: 'realm',
@@ -161,12 +175,31 @@ describe('src/parameter/fields/module.ts (required)', () => {
                 required: ['ownerId'],
             },
         }));
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'item',
+            fields: { required: ['ownerId'] },
+            relations: { allowed: ['realm'] },
+        }));
 
         const parser = new SimpleParser(registry);
+        const fieldsOf = (input: Record<string, any>) => summarize(parser.parse(input, { schema: 'user' }).fields);
 
-        expect(summarize(parser.parse({ relations: ['realm'] }, { schema: 'user' }).fields))
-            .toEqual(['id', 'realm.id', 'realm.ownerId (hidden)']);
-        expect(summarize(parser.parse({}, { schema: 'user' }).fields)).toEqual(['id']);
+        it('should add the required columns of an included relation', () => {
+            expect(fieldsOf({ fields: ['id'], relations: ['realm'] }))
+                .toEqual(['id', 'realm.id', 'realmId', 'realm.ownerId (hidden)']);
+            // a relation read whole holds its required columns already
+            expect(fieldsOf({ fields: ['id'], relations: ['items'] })).toEqual(['id', 'realmId']);
+        });
+
+        it('should narrow a level holding only fields of a relation', () => {
+            expect(fieldsOf({ fields: ['realm.name'], relations: ['realm'] }))
+                .toEqual(['realm.name', 'realmId', 'realm.ownerId (hidden)']);
+        });
+
+        it('should narrow a relation holding only fields of a deeper one', () => {
+            expect(fieldsOf({ fields: ['id', 'items.realm.name'], relations: ['items', 'items.realm'] }))
+                .toEqual(['id', 'items.realm.name', 'realmId', 'items.ownerId', 'items.realm.ownerId (hidden)']);
+        });
     });
 
     describe('definition', () => {
@@ -183,9 +216,20 @@ describe('src/parameter/fields/module.ts (required)', () => {
         };
 
         it('should refuse a required entry that is no column name', () => {
-            refused(() => defineSchema({ fields: { required: ['realm.id'] } }));
-            refused(() => defineSchema({ fields: { required: ['attributes.*'] } }));
-            refused(() => defineSchema({ fields: { required: ['__proto__'] } }));
+            refused(() => defineSchema<ObjectLiteral>({ fields: { required: ['realm.id'] } }));
+            refused(() => defineSchema<ObjectLiteral>({ fields: { required: ['attributes.*'] } }));
+            refused(() => defineSchema<ObjectLiteral>({ fields: { required: ['__proto__'] } }));
+        });
+
+        it('should refuse a required entry that is a mapping alias', () => {
+            // judged through the alias, `tenant` would be the column shown
+            refused(() => defineSchema<ObjectLiteral>({
+                fields: {
+                    allowed: ['id', 'name', 'tenant'],
+                    mapping: { realmId: 'tenant' },
+                    required: ['realmId'],
+                },
+            }));
         });
 
         it('should refuse a required entry the schema declares a relation', () => {

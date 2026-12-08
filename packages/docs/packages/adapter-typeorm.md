@@ -43,7 +43,7 @@ const output = hasFieldConditions(query) ?
     entities;
 ```
 
-Skipping `hydrate` leaves served keys unloaded; skipping the post-fetch pass ships a conditioned value on every row, and a hidden [required column](/guide/fields#required-columns) too. Between the fetch and that pass the entities still hold every required column, hidden ones included: the place for a per-row check that reads one.
+Skipping `hydrate` leaves served keys unloaded; skipping the post-fetch pass ships a conditioned value on every row, and a hidden [required column](/guide/fields#required-columns) too. Between the fetch and that pass the entities still hold every required column, hidden ones included: the place for a per-row check that reads one. A relation hydrated key-only (`relations.hydrationMode: 'key'`) without a field of its own in the fieldset selects its primary key alone, required columns not included, so that it survives `GROUP BY <root>.id` on strict dialects; a fieldset naming one of its fields selects its required columns as well.
 
 Builder state you set before `execute` is preserved: `WHERE` conditions stay (rapiq appends its filter tree with `AND`, and binds its parameters under a private namespace so caller bindings are never rebound), and a query that carries no sorts or pagination leaves a caller-owned `ORDER BY` / `take` / `skip` untouched. An application-owned tenant or authorization predicate therefore remains the baseline even when the client sends no filters. When the client *does* send sorts, fields or pagination, those replace the corresponding builder state; that is the request's job.
 

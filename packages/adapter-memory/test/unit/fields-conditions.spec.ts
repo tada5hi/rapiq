@@ -12,6 +12,7 @@ import {
     Fields,
     ITSELF,
     Query,
+    SchemaRegistry,
     and,
     defineSchema,
     eq,
@@ -19,7 +20,7 @@ import {
     or,
     startsWith,
 } from '@rapiq/core';
-import { SimpleFieldsParser } from '@rapiq/parser-simple';
+import { SimpleFieldsParser, SimpleParser } from '@rapiq/parser-simple';
 import {
     applyFieldConditions,
     applyQuery,
@@ -456,6 +457,36 @@ describe('hidden fields', () => {
             { name: 'first', secret: 'visible' },
             { name: 'second' },
         ]);
+    });
+
+    it('should fetch the required columns of a level holding only relation fields', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<Record<string, any>>({
+            name: 'user',
+            fields: { required: ['realmId'] },
+            relations: { allowed: ['realm'] },
+        }));
+        registry.add(defineSchema<Record<string, any>>({
+            name: 'realm',
+            fields: {
+                allowed: ['name'],
+                required: ['ownerId'],
+            },
+        }));
+
+        const query = new SimpleParser(registry).parse({ fields: ['realm.name'], relations: ['realm'] }, { schema: 'user' });
+        const user = {
+            id: 1,
+            realmId: 5,
+            realm: {
+                id: 5,
+                name: 'master',
+                ownerId: 7,
+            },
+        };
+
+        expect(applyQuery(query, [user]).data).toEqual([{ realmId: 5, realm: { name: 'master' } }]);
     });
 
     it('should remove a hidden field of a relation', () => {

@@ -20,6 +20,7 @@ import {
     ResolutionScope,
     applyKeySchemaValidation,
     applyKeySchemaValidationAsync,
+    hasVisibleFieldBelow,
     isObject,
     isWildcardKey,
     pruneFieldsByRelations,
@@ -321,13 +322,17 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
 
     /**
      * The required columns (`fields.required`) missing from a projection
-     * level that names columns: the root, or a relation the query
-     * includes. A level naming none reads as every column, the required
-     * ones included, so it is left whole. A column the allow-list leaves
-     * out, or a hook denied when the client asked for it, is hidden; every
-     * other one is judged by the hooks like an implicit name, silently,
-     * whatever the failure policy (`pending`): the client never asked for
-     * it. Returns `undefined` when nothing is missing.
+     * level the projection narrows: the root, or a relation the query
+     * includes, holding a field the client sees at or below it (a column,
+     * a key below a wildcard prefix, a field of a deeper relation). Every
+     * backend narrows such a level to its fields; a level holding none is
+     * read whole, the required columns included, and is left alone. A
+     * column the allow-list leaves out (judged on its own name, never
+     * through an alias), or one a hook denied when the client asked for
+     * it, is hidden; every other one is judged by the hooks like an
+     * implicit name, silently, whatever the failure policy (`pending`):
+     * the client never asked for it. Returns `undefined` when nothing is
+     * missing.
      *
      * @internal
      */
@@ -345,76 +350,47 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
             obligationSink: [],
         });
 
-        // without an include only the root is emitted: nothing to add
-        // unless its schema requires a column.
-        const included = !!options.relations && options.relations.value.length > 0;
-
-        if (!included && probe.schema.required.length === 0) {
-            return undefined;
-        }
-
+        const levels : string[][] = [
+            [],
+            ...(options.relations?.value ?? []).map((relation) => toIssuePath(relation.name)),
+        ];
         const present = new Set(fields.value.map((field) => field.name));
-        // the emitted levels, by path segments, with the names they hold
-        const levels = new Map<string, { segments: string[], names: string[] }>();
-
-        for (const field of fields.value) {
-            if (field.operator === FieldOperator.EXCLUDE) {
-                continue;
-            }
-
-            const segments = this.levelOf(probe, field.name);
-
-            if (!isEmittedLevel(segments, options.relations)) {
-                continue;
-            }
-
-            const key = JSON.stringify(segments);
-            const level = levels.get(key) ?? { segments, names: [] };
-
-            levels.set(key, level);
-            level.names.push(arrayToPath(toIssuePath(field.name).slice(segments.length)));
-        }
-
         const plan : RequiredPlan = {
             names: [],
             hidden: new Set(),
             pending: [],
         };
 
-        for (const { segments, names } of levels.values()) {
-            let scope : FieldsScope<RECORD> | undefined = probe;
-
-            for (const segment of segments) {
-                const child : unknown = scope.descend(segment, { optional: true, gated: false });
-
-                scope = child instanceof ResolutionScope ? child as FieldsScope<RECORD> : undefined;
-
-                if (!scope) {
-                    break;
-                }
-            }
-
-            // a level naming no column of its own (only keys below a
-            // wildcard prefix, or a whole-prefix read) reads as every
-            // column: a required one added would narrow it.
-            const level = scope;
-            const namesColumn = !!level &&
-                names.some((name) => toIssuePath(name).length === 1 && !level.isWildcardName(name));
-
-            if (!level || !namesColumn) {
+        for (const segments of levels) {
+            if (!hasVisibleFieldBelow(fields, segments)) {
                 continue;
             }
 
-            for (const name of level.schema.required) {
+            const level = this.descendLevel(probe, segments);
+
+            if (!level) {
+                continue;
+            }
+
+            const { schema } = level;
+
+            for (const name of schema.required) {
                 const path = arrayToPath([...segments, name]);
 
                 if (present.has(path)) {
                     continue;
                 }
 
+                present.add(path);
                 plan.names.push(path);
 
-                if (!level.resolveKey(name).success || rejected.includes(path)) {
+                // the allow-list verdict on the column's own name: an
+                // undeclared list admits it unless the scope is strict.
+                const permitted = schema.allowedIsUndefined && schema.defaultIsUndefined ?
+                    !level.strict :
+                    schema.isValid(name);
+
+                if (!permitted || rejected.includes(path)) {
                     plan.hidden.add(path);
 
                     continue;
@@ -430,6 +406,34 @@ export class SimpleFieldsParser extends BaseParser<SimpleFieldsParseOptions, IFi
         }
 
         return plan.names.length > 0 ? plan : undefined;
+    }
+
+    /**
+     * The scope of the projection level `segments` (relation path
+     * segments) below `scope`, on a silent descent; `undefined` when a
+     * segment resolves to no schema.
+     *
+     * @internal
+     */
+    protected descendLevel<
+        RECORD extends ObjectLiteral = ObjectLiteral,
+    >(
+        scope: FieldsScope<RECORD>,
+        segments: string[],
+    ) : FieldsScope<RECORD> | undefined {
+        let output = scope;
+
+        for (const segment of segments) {
+            const child : unknown = output.descend(segment, { optional: true, gated: false });
+
+            if (!(child instanceof ResolutionScope)) {
+                return undefined;
+            }
+
+            output = child as FieldsScope<RECORD>;
+        }
+
+        return output;
     }
 
     /**

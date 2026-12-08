@@ -6,7 +6,12 @@
  */
 
 import { Parameter } from '../../../constants';
-import type { FieldKeys, ObjectLiteral, WildcardKeys } from '../../../types';
+import type {
+    FieldKeys,
+    ObjectLiteral,
+    SimpleKeys,
+    WildcardKeys,
+} from '../../../types';
 import {
     isPropertyNameValid,
     isReservedPropertyName,
@@ -108,10 +113,12 @@ export class FieldsSchema<
 
     /**
      * Each entry must be one column name of the record: a dotted name,
-     * a wildcard or a reserved name is refused at definition time. That
-     * none names a relation is checked by the schema, which knows them.
+     * a wildcard, a reserved name or a `mapping` alias (which would read
+     * another column than the one judged) is refused at definition time.
+     * That none names a relation is checked by the schema, which knows
+     * them.
      */
-    setRequired(input?: FieldKeys<RECORD>[]) {
+    setRequired(input?: SimpleKeys<RECORD>[]) {
         if (typeof input === 'undefined') {
             this.required = [];
             this.requiredIsUndefined = true;
@@ -122,6 +129,10 @@ export class FieldsSchema<
         for (const name of input) {
             if (!isPropertyNameValid(name) || isReservedPropertyName(name)) {
                 throw SchemaError.fieldRequiredInvalid(name, 'it must be one column name of the record');
+            }
+
+            if (this.options.mapping && Object.hasOwn(this.options.mapping, name)) {
+                throw SchemaError.fieldRequiredInvalid(name, 'it is a mapping alias, name the column itself');
             }
         }
 

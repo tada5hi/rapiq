@@ -6,7 +6,7 @@
  */
 
 import type { KeyValidatableSchemaOptions, KeyValidator, KeyValidatorMany } from '../../types';
-import type { FieldKeys, WildcardKeys } from '../../../types';
+import type { FieldKeys, SimpleKeys, WildcardKeys } from '../../../types';
 
 export type FieldsOptions<
     T extends Record<string, any> = Record<string, any>,
@@ -25,16 +25,17 @@ export type FieldsOptions<
      * asked for: the root's, and those of each relation the query includes
      * whose schema declares them (`['realmId', 'clientId']`, the columns a
      * per-row authorization check reads). Each entry is one column name of
-     * this record, never a dotted name, a wildcard or a relation.
+     * this record, never a dotted name, a wildcard, a relation or a
+     * `mapping` alias.
      *
-     * They are added to a projection that names columns; a projection of
-     * every column holds them already. A client exclusion does not remove
-     * one. The fields policy still decides what the client sees: one the
+     * They are added to every level the projection narrows (one holding a
+     * field at or below it); a level read whole holds them already. A
+     * client exclusion does not remove one. The fields policy still decides what the client sees: one the
      * allow-list leaves out, or a hook denies, is fetched hidden
      * (`IField.hidden`) and removed by the post-fetch pass of the field
      * conditions; a condition a hook answers applies as for any field.
      */
-    required?: FieldKeys<T>[],
+    required?: SimpleKeys<T>[],
     /**
      * Dynamic per-field gate, e.g. an actor permission check.
      * Runs once per field against the schema that governs it (the

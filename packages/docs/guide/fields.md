@@ -98,7 +98,7 @@ An empty fieldset reads as *every column* to every backend, and an include witho
 
 ## Required columns {#required-columns}
 
-Some columns are needed on every read, whatever the client asked for: the columns a per-row authorization check reads, say. `required` names them, each one column of the record (never a dotted name, a wildcard or a relation; `defineSchema()` throws a `SchemaError` with `ErrorCode.KEY_INVALID` otherwise).
+Some columns are needed on every read, whatever the client asked for: the columns a per-row authorization check reads, say. `required` names them, each one column of the record under its own name (never a dotted name, a wildcard, a relation or a `mapping` alias; `defineSchema()` throws a `SchemaError` with `ErrorCode.KEY_INVALID` otherwise).
 
 ```typescript
 defineSchema<Client>({
@@ -111,7 +111,7 @@ defineSchema<Client>({
 });
 ```
 
-The parser adds the required columns a projection misses, on the root and on every relation the query includes whose schema declares them: `fields=name` reads `name`, `realmId` and `ownerId`. An exclusion (`fields=-realmId`) does not remove one. A level that names no column reads as every column already (no `fields` input and no `default` or `allowed` list, or only keys below a [wildcard](#wildcards)), so it is left whole.
+The parser adds the required columns a projection misses to every level it narrows: the root, or a relation the query includes, holding a field the client sees at or below it (a column, a key below a [wildcard](#wildcards) prefix, or a field of a deeper relation: `fields=realm.name` narrows the root too). `fields=name` reads `name`, `realmId` and `ownerId`. An exclusion (`fields=-realmId`) does not remove one. A level holding no field (no `fields` input and no `default` or `allowed` list, or an include without a fieldset) is read whole, the required columns included, so it is left alone. On `@rapiq/adapter-typeorm` with `relations.hydrationMode: 'key'`, such an include hydrates its primary key only, required columns not included: give it a field (`fields[realm]=id`) to fetch them.
 
 The fields policy still decides what the client sees:
 
@@ -123,7 +123,7 @@ The fields policy still decides what the client sees:
 
 A hook judges a required column the client did not ask for like a name the schema adds: a rejection never fails the parse, whatever `throwOnFailure` says. With the schema above, `ownerId` (outside `allowed`) is fetched hidden.
 
-A hidden column is selected like any field and removed by the post-fetch pass of the field conditions: `@rapiq/adapter-memory` applies it while projecting, and the `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run `applyFieldConditions` for you, so their result never holds it. A check that must read a hidden column runs its own fetch: `execute()`, the fetch, and `hydrate()`, then the check, and `applyFieldConditions(query.fields, rows)` before the rows leave the server (`hasFieldConditions(query)` is `true` whenever a field is hidden). A hidden field is never encoded onto the wire, a query carrying one is not [cacheable](/guide/cache), and a [merge](/guide/merging-queries) refuses to let a field the other side hides survive visible (`FIELDS_CONDITION_DISCARDED`).
+A hidden column is selected like any field and removed by the post-fetch pass of the field conditions: `@rapiq/adapter-memory` applies it while projecting, and the `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run `applyFieldConditions` for you, so their result never holds it. A check that must read a hidden column runs its own fetch: `execute()`, the fetch, and `hydrate()`, then the check, and `applyFieldConditions(query.fields, rows)` before the rows leave the server (`hasFieldConditions(query)` is `true` whenever a field is hidden). A hidden field has no wire form: the URL encoders leave it out (the server adds it again on decode), and refuse with `FEATURE_UNSUPPORTED` (`fields:hidden`) when its level would be left without a field the client sees, since the wire would then read that level whole. A [merge](/guide/merging-queries) refuses to let a field the other side hides survive visible (`FIELDS_CONDITION_DISCARDED`).
 
 ## Row-scoped fields
 
