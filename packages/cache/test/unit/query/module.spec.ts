@@ -85,7 +85,9 @@ describe('src/query/module.ts', () => {
             expect(isCacheable(query)).toBeFalsy();
         });
 
-        it('should refuse a query holding a hidden field', () => {
+        it('should accept a query holding a hidden field', () => {
+            // a hidden field is part of the query, like a name a hook
+            // dropped: it never differs between callers of one query.
             const query = new Query({
                 fields: new Fields([
                     new Field('id'),
@@ -93,7 +95,7 @@ describe('src/query/module.ts', () => {
                 ]),
             });
 
-            expect(isCacheable(query)).toBeFalsy();
+            expect(isCacheable(query)).toBeTruthy();
         });
 
         it('should refuse a query whose relation field carries a condition', () => {

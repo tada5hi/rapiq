@@ -238,20 +238,42 @@ describe('fields condition', () => {
     }
 });
 
-// #1105: a required column the fields policy keeps from the client is a
-// server-side artifact like a condition: never on the wire.
+// #1105: a required column the fields policy keeps from the client has
+// no wire form: the server adds it again on decode.
 describe('fields hidden', () => {
-    it('should refuse to encode a hidden field', () => {
+    const hidden = (name: string) => new Field(name, undefined, undefined, undefined, true);
+    const encoders = () => [new SimpleURLEncoder(registry), new ExpressionURLEncoder(registry)];
+
+    it('should leave a hidden field off the wire', () => {
         const query = new Query({
             fields: new Fields([
                 new Field('id'),
-                new Field('realmId', undefined, undefined, undefined, true),
+                new Field('realm.name'),
+                hidden('realmId'),
+                hidden('realm.ownerId'),
             ]),
         });
 
-        for (const encoder of [new SimpleURLEncoder(registry), new ExpressionURLEncoder(registry)]) {
-            expect(() => encoder.encode(query)).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
+        for (const encoder of encoders()) {
+            expect(decodeURIComponent(encoder.encode(query)!)).toContain('id');
+            expect(decodeURIComponent(encoder.encode(query)!)).not.toContain('realmId');
+            expect(decodeURIComponent(encoder.encode(query)!)).not.toContain('ownerId');
         }
+    });
+
+    it('should refuse a hidden field whose level holds no field the client sees', () => {
+        // dropped, the wire would read the level whole
+        for (const fields of [
+            new Fields([hidden('realmId')]),
+            new Fields([new Field('id'), hidden('realm.ownerId')]),
+        ]) {
+            for (const encoder of encoders()) {
+                expect(() => encoder.encode(new Query({ fields }))).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
+            }
+        }
+
+        expect(() => new SimpleURLEncoder(registry).encodeField(hidden('realmId')))
+            .toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
     });
 
     it('should keep a hidden required column off the schema-aware wire', () => {
@@ -263,7 +285,7 @@ describe('fields hidden', () => {
         });
         const query = defineQuery({ fields: ['id'] });
 
-        for (const encoder of [new SimpleURLEncoder(registry), new ExpressionURLEncoder(registry)]) {
+        for (const encoder of encoders()) {
             expect(decodeURIComponent(encoder.encode(query, { schema })!)).toEqual('fields=id');
         }
     });
