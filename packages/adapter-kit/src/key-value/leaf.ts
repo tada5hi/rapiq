@@ -68,7 +68,7 @@ export function planKeyValueLeaf(
 
     const encode = (value: unknown, caseFold: boolean) : KeyValueLeafOperand[] => {
         const encoded = source.encode(value, stored);
-        const operands = Array.isArray(encoded) ? encoded : [encoded];
+        const operands = Array.isArray(encoded) ? Array.from(encoded) : [encoded];
 
         const refused = operands.some((operand) => !isObject(operand));
 

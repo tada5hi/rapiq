@@ -18,7 +18,7 @@ import {
     prefixKeyMount,
     startsWith,
 } from '@rapiq/core';
-import type { KeyValueLeaf } from '../../../src';
+import type { KeyValueLeaf, KeyValueOperand } from '../../../src';
 import {
     createServedKeys,
     defineKeyValueSource,
@@ -108,6 +108,21 @@ describe('src/key-value/leaf', () => {
 
         try {
             planKeyValueLeaf(twice, { schema: 'user', name: 'locale' }, plan(eq('locale', 30)));
+        } catch (e) {
+            error = e;
+        }
+
+        expect(isBaseError(error) && error.code).toEqual(ErrorCode.KEY_VALUE_INVALID);
+
+        const sparse = defineKeyValueSource({
+            keys: ['locale'],
+            encode: () => new Array<KeyValueOperand>(1),
+        });
+
+        error = undefined;
+
+        try {
+            planKeyValueLeaf(sparse, { schema: 'user', name: 'locale' }, plan(inArray('locale', ['de'])));
         } catch (e) {
             error = e;
         }
