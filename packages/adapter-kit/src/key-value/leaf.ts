@@ -6,11 +6,12 @@
  */
 
 import type { ConditionPlan, SchemaKey } from '@rapiq/core';
-import { AdapterError } from '@rapiq/core';
+import { AdapterError, isObject } from '@rapiq/core';
 import type {
     KeyValueLeaf,
     KeyValueLeafOperand,
     KeyValueLeafRender,
+    KeyValueOperand,
     KeyValueSource,
 } from './types';
 
@@ -36,7 +37,10 @@ const MATCH_OPERATORS : Record<string, string> = {
  * `operatorUnsupported`, a leaf on the prefix itself (the whole map) with
  * `featureUnsupported('filters:key-resolver-prefix')` and an operand the
  * source cannot encode with `keyValueInvalid`, both traced at the key (a
- * client error). Only an operand that was a string folds: a custom
+ * client error). An operand `encode` turns into several stored forms
+ * contributes each as an operand of its own: the existence check is
+ * already "a row matching any operand", so the forms are or-ed per
+ * filter operand, in `in`, `nin` and a negation alike. Only an operand that was a string folds: a custom
  * `encode` may turn `true` into `'TRUE'`, which must still match
  * exactly. An operand `encode` returns with `fold: false` never folds.
  */
@@ -62,17 +66,20 @@ export function planKeyValueLeaf(
         throw AdapterError.keyResolverPrefixUnsupported(field);
     }
 
-    const encode = (value: unknown, caseFold: boolean) : KeyValueLeafOperand => {
-        const operand = source.encode(value, stored);
+    const encode = (value: unknown, caseFold: boolean) : KeyValueLeafOperand[] => {
+        const encoded = source.encode(value, stored);
+        const operands = Array.isArray(encoded) ? Array.from(encoded) : [encoded];
 
-        if (typeof operand === 'undefined') {
+        const refused = operands.some((operand) => !isObject(operand));
+
+        if (operands.length === 0 || refused) {
             throw AdapterError.keyValueInvalid(field);
         }
 
-        return {
+        return (operands as KeyValueOperand[]).map((operand) => ({
             ...operand,
             fold: caseFold && typeof value === 'string' && operand.fold !== false,
-        };
+        }));
     };
 
     if (plan.kind === 'null-check') {
@@ -93,7 +100,7 @@ export function planKeyValueLeaf(
 
         return {
             stored,
-            operands: [encode(plan.value, plan.caseFold)],
+            operands: encode(plan.value, plan.caseFold),
             negated: plan.negated,
             includesNull: false,
         };
@@ -101,7 +108,7 @@ export function planKeyValueLeaf(
 
     return {
         stored,
-        operands: plan.values.map((value) => encode(value, plan.caseFold)),
+        operands: plan.values.flatMap((value) => encode(value, plan.caseFold)),
         negated: plan.negated,
         includesNull: plan.includesNull,
     };

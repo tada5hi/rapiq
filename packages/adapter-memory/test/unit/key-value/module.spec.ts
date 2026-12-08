@@ -669,6 +669,47 @@ describe('src/key-value (keyRowsResolver)', () => {
             expect(loaded.data.map((item) => item.priority)).toEqual(['High', 'low', null, null]);
         });
 
+        it('should match a row holding any stored form of an operand', () => {
+            const rows = [
+                {
+                    ticketId: 1,
+                    name: 'priority',
+                    value: 'high',
+                    type: 'string',
+                },
+                {
+                    ticketId: 2,
+                    name: 'priority',
+                    value: '"high"',
+                    type: 'legacy',
+                },
+                {
+                    ticketId: 3,
+                    name: 'priority',
+                    value: '"high"',
+                    type: 'string',
+                },
+            ];
+            const options = () => ({
+                keyResolvers: {
+                    ticket: [keyRowsResolver({
+                        rows,
+                        foreignKey: 'ticketId',
+                        keys: ['priority'],
+                        encode: (operand) => [
+                            { value: String(operand), condition: inArray('type', ['string', 'legacy']) },
+                            { value: JSON.stringify(operand), condition: eq('type', 'legacy') },
+                        ],
+                    })],
+                },
+                ...schemaOptions('ticket'),
+            });
+
+            expect(titles(applyQuery(buildQuery([], [], eq('priority', 'high')), buildTickets(), options()).data)).toEqual(['one', 'two']);
+            expect(titles(applyQuery(buildQuery([], [], not(eq('priority', 'high'))), buildTickets(), options()).data))
+                .toEqual(['three', 'four']);
+        });
+
         it('should refuse an operand the source does not encode', () => {
             expectCode(() => run(buildQuery([], [], eq('member.locale', 5)), buildTickets()), ErrorCode.KEY_VALUE_INVALID);
         });
