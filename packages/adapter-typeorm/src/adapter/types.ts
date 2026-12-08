@@ -138,8 +138,11 @@ export type TypeormAdapterOutput = {
      * The entities keep their identity and prototype; respond with them
      * once it resolves. A check of your own that reads such a column (a
      * required column the client may not see, say) runs between the
-     * fetch and this call; one on a key a resolver serves belongs in a
-     * field condition or a hook, or reads the result of `findMany()`.
+     * fetch and this call; one on a key a resolver serves reads the rows
+     * once this call resolved (a field condition cannot read such a key).
+     * Hand it the records the ORM maps, never raw rows: the pass removes
+     * properties by their field names. Resolves to nothing: the rows
+     * passed are the result.
      */
     complete: (entities: ObjectLiteral[]) => Promise<void>,
 };

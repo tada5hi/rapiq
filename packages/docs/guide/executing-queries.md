@@ -12,7 +12,7 @@ A validated `Query` becomes results through an **adapter**. Five ship with rapiq
 
 All five consume the same AST, and they agree on semantics: the records a query selects in memory are the records it selects in the database.
 
-The TypeORM, Prisma and Drizzle adapters each have two runners, `findMany(query)` and `findManyAndCount(query)` (the records plus the number of matches before pagination). A runner is the whole read in one call: it applies the query, fetches, loads the keys of the [key resolvers](/guide/key-resolvers) and hides the values the [field conditions](/guide/fields#row-scoped-fields) deny. Below them, `execute(query)` serializes (or applies) the query and returns `complete`, for a fetch of your own: raw rows, a stream, a transaction or more conditions. After such a fetch, finish the records with it, the step the runners take after theirs:
+The TypeORM, Prisma and Drizzle adapters each have two runners, `findMany(query)` and `findManyAndCount(query)` (the records plus the number of matches before pagination). A runner is the whole read in one call: it applies the query, fetches, loads the keys of the [key resolvers](/guide/key-resolvers) and hides the values the [field conditions](/guide/fields#row-scoped-fields) deny. Below them, `execute(query)` serializes (or applies) the query and returns `complete`, for a fetch of your own: a transaction, more conditions on the builder, `getManyAndCount()`, `getOne()` (as a one-element array). Fetch the records the ORM maps (entities, model rows), never raw rows: `complete` removes properties by their field names, which a raw row (`activity_name`) does not carry. A stream is collected into an array before it is completed. After such a fetch, finish the records with `complete`, the step the runners take after theirs:
 
 ```typescript
 const output = adapter.execute(query);
@@ -24,7 +24,7 @@ await output.complete(records);
 respond(records);
 ```
 
-`complete(records)` works in place: it loads the keys of the key resolvers, hides what the field conditions deny and removes the columns the read selected for the server alone, then resolves. The records keep their identity (an entity stays an instance of its class); respond with them. A check between the fetch and `complete` sees every column the read selected, the [required columns](/guide/fields#required-columns) included, but no served key yet: a check on a served key belongs in a field condition or a hook, or reads the result of a runner. The output's `hydrate` (loading the keys alone) is deprecated in favor of `complete`.
+`complete(records)` works in place: it loads the keys of the key resolvers, hides what the field conditions deny and removes the columns the read selected for the server alone, then resolves to nothing: the records you passed are the result, with their identity kept (an entity stays an instance of its class); respond with them. A check between the fetch and `complete` sees every column the read selected, the [required columns](/guide/fields#required-columns) included, but no served key yet: a check on a served key reads the records once `complete` resolved (or a runner's result), where the keys are mounted; a field condition cannot read one (`fields:condition-key-resolver`). The output's `hydrate` (loading the keys alone) is deprecated in favor of `complete`.
 
 ## TypeORM
 
