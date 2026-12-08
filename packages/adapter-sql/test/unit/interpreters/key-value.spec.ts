@@ -275,6 +275,48 @@ describe('key-value table filters', () => {
         ]);
     });
 
+    it('compares a filter column exactly and keeps the null check on the value column', () => {
+        adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), {
+            ...pg,
+            rootAlias: 'user',
+        }), [{
+            ...table,
+            condition: undefined,
+            filterColumn: 'value_hash',
+            encode: (v: unknown) => ({ value: `h:${String(v).toLowerCase()}`, fold: false }),
+        }].map((item) => keyTableResolver(item)));
+
+        expect(render(inArray('clientId', ['A', null]))).toEqual([
+            '(exists (select 1 from "user_attributes" "user_kv1" ' +
+            'where "user_kv1"."user_id" = "user"."id" ' +
+            'and "user_kv1"."name" = $1 ' +
+            'and "user_kv1"."value_hash" = $2 and "user_kv1"."value" is not null) or not exists (select 1 from "user_attributes" "user_kv2" ' +
+            'where "user_kv2"."user_id" = "user"."id" ' +
+            'and "user_kv2"."name" = $3 ' +
+            'and "user_kv2"."value" is not null))',
+            ['clientId', 'h:a', 'clientId'],
+        ]);
+    });
+
+    it('never folds on behalf of an operand encode marks fold: true', () => {
+        const renderFresh = (condition: ICondition, caseSensitive?: boolean) => {
+            adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), {
+                ...pg,
+                rootAlias: 'user',
+            }), [{
+                ...table,
+                condition: undefined,
+                encode: (v: unknown) => ({ value: String(v), fold: true }),
+            }].map((item) => keyTableResolver(item)));
+
+            return render(condition, caseSensitive)[0];
+        };
+
+        expect(renderFresh(eq('clientId', 'a'))).toContain('lower("user_kv1"."value") = lower($2)');
+        expect(renderFresh(eq('clientId', 1))).not.toContain('lower(');
+        expect(renderFresh(eq('clientId', 'a'), true)).not.toContain('lower(');
+    });
+
     it('refuses a served key without a root alias', () => {
         adapter = withKeyResolvers(new FiltersAdapter(new RelationsAdapter(), { ...pg }), [table].map((item) => keyTableResolver(item)));
 

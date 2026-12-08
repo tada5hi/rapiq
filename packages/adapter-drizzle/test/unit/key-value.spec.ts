@@ -173,6 +173,22 @@ describe('src/key-value (keyRelationResolver)', () => {
                 .toEqual({ settings: row('theme', { ilike: '50\\%' }) });
         });
 
+        it('should compare the filter field exactly, the null check reading the value field', () => {
+            const hashed = resolvers({
+                ...settings,
+                filterField: 'hash',
+                encode: (operand) => ({ value: `h:${String(operand).toLowerCase()}`, fold: false }),
+            });
+
+            expect(createAdapter('users', hashed).execute(buildQuery({ fields: ['id'], filters: inArray('locale', ['DE', null]) })).config.where)
+                .toEqual({
+                    OR: [
+                        { settings: { AND: [kind, { name: { eq: 'locale' } }, { hash: { eq: 'h:de' } }, { value: { isNotNull: true } }] } },
+                        { NOT: { settings: row('locale', { isNotNull: true }) } },
+                    ],
+                });
+        });
+
         it('should not fold where the dialect has no ilike', () => {
             const adapter = new DrizzleAdapter({
                 provider: 'sqlite',

@@ -17,6 +17,7 @@ describe('src/key-value/source', () => {
 
             expect(source.keyColumn).toEqual('name');
             expect(source.valueColumn).toEqual('value');
+            expect(source.filterColumn).toEqual('value');
             expect(source.condition).toBeUndefined();
             expect(source.decode({ value: 'de' })).toEqual('de');
             expect(source.encode('de', 'locale')).toEqual({ value: 'de' });
@@ -34,6 +35,13 @@ describe('src/key-value/source', () => {
             });
 
             expect(source.mount.prefix).toEqual('attributes');
+            // the filter column follows a declared value column.
+            expect(source.filterColumn).toEqual('val');
+            expect(defineKeyValueSource({
+                keys: ['a'], 
+                valueColumn: 'val', 
+                filterColumn: 'hash', 
+            }).filterColumn).toEqual('hash');
             expect(source.condition).toBe(condition);
             expect(source.decode({ val: 'x' })).toEqual('x!');
         });

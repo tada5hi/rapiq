@@ -207,6 +207,22 @@ describe('src/key-value (keyRelationResolver)', () => {
                 .toEqual({ settings: { some: { AND: [kind, { name: 'locale' }, { value: { equals: 'de' } }] } } });
         });
 
+        it('should compare the filter field exactly, the null check reading the value field', () => {
+            const hashed = [keyRelationResolver({
+                ...settings,
+                filterField: 'hash',
+                encode: (operand) => ({ value: `h:${String(operand).toLowerCase()}`, fold: false }),
+            })];
+            const { args } = createAdapter('User', hashed).execute(buildQuery({ fields: ['id'], filters: inArray('locale', ['DE', null]) }));
+
+            expect(args.where).toEqual({
+                OR: [
+                    { settings: { some: { AND: [kind, { name: 'locale' }, { hash: { equals: 'h:de' } }, { value: { not: null } }] } } },
+                    { settings: { none: { AND: [kind, { name: 'locale' }, { value: { not: null } }] } } },
+                ],
+            });
+        });
+
         it('should bind any element of a to-many relation', () => {
             const { args } = createAdapter('Realm').execute(buildQuery({ filters: eq('users.locale', 'de') }));
 

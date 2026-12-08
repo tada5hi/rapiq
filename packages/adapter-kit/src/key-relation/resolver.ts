@@ -125,6 +125,7 @@ export abstract class BaseKeyRelationResolver<
             relation,
             keyField,
             valueField,
+            filterField,
             ...rest
         } = options;
 
@@ -132,6 +133,7 @@ export abstract class BaseKeyRelationResolver<
             ...rest,
             ...(keyField ? { keyColumn: keyField } : {}),
             ...(valueField ? { valueColumn: valueField } : {}),
+            ...(filterField ? { filterColumn: filterField } : {}),
         });
         this.relation = relation;
     }
@@ -291,8 +293,8 @@ export abstract class BaseKeyRelationResolver<
 
     /**
      * The row filter of an existence check: the `condition`, the stored
-     * name and one of the operands (each with its own condition) or,
-     * without operands, a non-null value.
+     * name and one of the operands (each with its own condition), compared
+     * with the filter field, or without operands a non-null value field.
      *
      * @internal
      */
@@ -305,9 +307,11 @@ export abstract class BaseKeyRelationResolver<
         const {
             keyColumn,
             valueColumn,
+            filterColumn,
             condition,
         } = this.source;
         const path = join(base, valueColumn);
+        const filterPath = join(base, filterColumn);
         const parts : (WHERE | boolean)[] = [];
 
         if (condition) {
@@ -318,10 +322,16 @@ export abstract class BaseKeyRelationResolver<
 
         if (operands) {
             parts.push(orWhere(operands.map((operand) => andWhere([
-                this.renderValueEquals(valueColumn, path, context.bindValue(path, operand.value), operand.fold, context),
+                this.renderValueEquals(filterColumn, filterPath, context.bindValue(filterPath, operand.value), operand.fold, context),
                 operand.condition ? context.renderCondition(operand.condition, base) : true,
             ]))));
-        } else if (context.isNullable(path) !== false) {
+        }
+
+        // a row whose value is null reads as null: no operand matches it,
+        // whatever a separate filter field holds.
+        const present = !operands || filterColumn !== valueColumn;
+
+        if (present && context.isNullable(path) !== false) {
             parts.push(this.renderValuePresent(valueColumn));
         }
 

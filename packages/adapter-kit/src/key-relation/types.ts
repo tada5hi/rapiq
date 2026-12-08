@@ -115,10 +115,10 @@ export type KeyRelationContext<WHERE extends ObjectLiteral = ObjectLiteral> = {
  * schema the resolver is registered under, serving keys of those
  * records: either the flat names `keys` (`locale`) or every key below
  * the wildcard `prefix` (`attributes` for `'attributes.*'`). `keyField`,
- * `valueField` and the fields of `condition` (also of the condition an
- * `encode` returns) are fields of the rows.
+ * `valueField`, `filterField` and the fields of `condition` (also of the
+ * condition an `encode` returns) are fields of the rows.
  */
-export type KeyRelationSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> = Omit<KeyValueSourceOptions<ROW>, 'keyColumn' | 'valueColumn'> & {
+export type KeyRelationSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> = Omit<KeyValueSourceOptions<ROW>, 'keyColumn' | 'valueColumn' | 'filterColumn'> & {
     /**
      * The to-many relation of the records holding the rows (`settings`).
      */
@@ -131,6 +131,12 @@ export type KeyRelationSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> 
      * The row field holding the stored value. Default: `value`.
      */
     valueField?: string,
+    /**
+     * The row field a filter compares an operand with. Default: the
+     * value field. A load, and the null check of a filter, keep reading
+     * the value field (see `KeyValueSourceOptions.filterColumn`).
+     */
+    filterField?: string,
 };
 
 /**

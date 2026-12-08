@@ -164,6 +164,19 @@ describe('src/key-relation', () => {
             .toEqual({ settings: { none: { AND: [{ name: 'locale' }, { value: { not: null } }] } } });
     });
 
+    it('compares an operand with the filter field, the null check with the value field', () => {
+        const [resolver] = createKeyResolverRegistry({
+            ...settingsSource,
+            filterField: 'hash',
+            encode: (value) => ({ value: `h:${String(value)}`, fold: false }),
+        }).resolvers.User!;
+
+        expect(resolver!.filter({ schema: 'User', name: 'locale' }, planCondition(eq('locale', 'de'))!, context))
+            .toEqual({ settings: { some: { AND: [{ name: 'locale' }, { hash: { equals: 'h:de' } }, { value: { not: null } }] } } });
+        expect(resolver!.filter({ schema: 'User', name: 'locale' }, planCondition(eq('locale', null))!, context))
+            .toEqual({ settings: { none: { AND: [{ name: 'locale' }, { value: { not: null } }] } } });
+    });
+
     it('refuses two resolvers of one schema reading one relation, and a name its records store when the key is read', () => {
         expectFeature(() => createKeyResolverRegistry(
             {

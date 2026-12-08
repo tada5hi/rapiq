@@ -25,7 +25,12 @@ import { Role } from '../../data/entity/role';
 import { RoleDetail } from '../../data/entity/role-detail';
 import { User } from '../../data/entity/user';
 import { UserAttribute } from '../../data/entity/user-attribute';
-import { DuplicateUserSetting, PartialUserSetting, UserSetting } from '../../data/entity/user-setting';
+import {
+    DuplicateUserSetting,
+    HashedUserSetting,
+    PartialUserSetting,
+    UserSetting,
+} from '../../data/entity/user-setting';
 
 function settings(overrides: Partial<TypeormKeyTableResolverOptions<any>> = {}) : TypeormKeyTableResolverOptions<any> {
     return {
@@ -44,7 +49,19 @@ describe('src/schema/assert.ts (an index entry naming a served key, #1085)', () 
         dataSource = new DataSource({
             type: 'better-sqlite3',
             database: ':memory:',
-            entities: [Role, RoleDetail, User, UserAttribute, Realm, Activity, ActivityTag, UserSetting, PartialUserSetting, DuplicateUserSetting],
+            entities: [
+                Role,
+                RoleDetail,
+                User,
+                UserAttribute,
+                Realm,
+                Activity,
+                ActivityTag,
+                UserSetting,
+                PartialUserSetting,
+                DuplicateUserSetting,
+                HashedUserSetting,
+            ],
         });
 
         await (dataSource as unknown as { buildMetadatas: () => Promise<void> }).buildMetadatas();
@@ -92,6 +109,13 @@ describe('src/schema/assert.ts (an index entry naming a served key, #1085)', () 
                 indexes: [['locale']],
             }, [keyTableResolver(settings({ target }))])).toThrow(SchemaEntityIndexMismatchError);
         }
+    });
+
+    it('should look for the filter column in the side table\'s index, not the value column', () => {
+        const indexes = { filters: { allowed: ['email', 'locale'] }, indexes: [['locale']] };
+
+        expect(run(indexes, [keyTableResolver(settings({ target: HashedUserSetting, filterColumn: 'valueHash' }))])).not.toThrow();
+        expect(run(indexes, [keyTableResolver(settings({ target: HashedUserSetting }))])).toThrow(SchemaEntityIndexMismatchError);
     });
 
     it('should refuse a served key next to a column in one index', () => {

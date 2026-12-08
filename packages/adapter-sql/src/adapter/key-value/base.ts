@@ -191,7 +191,9 @@ export abstract class BaseKeyTableResolver<
         rows.where(this.source.keyColumn, '=', stored);
 
         if (operands && operands.length > 0) {
-            const valueColumn = rows.buildField(this.source.valueColumn);
+            // an operand compares the filter column; the null check
+            // below reads the value column, as a load does.
+            const filterColumn = rows.buildField(this.source.filterColumn);
             const groups = rows.child();
 
             operands.forEach((operand) => {
@@ -200,8 +202,8 @@ export abstract class BaseKeyTableResolver<
 
                 group.whereRaw(
                     operand.fold ?
-                        `${group.caseFold(valueColumn)} = ${group.caseFold(placeholder)}` :
-                        `${valueColumn} = ${placeholder}`,
+                        `${group.caseFold(filterColumn)} = ${group.caseFold(placeholder)}` :
+                        `${filterColumn} = ${placeholder}`,
                     operand.value,
                 );
 
@@ -213,6 +215,12 @@ export abstract class BaseKeyTableResolver<
             });
 
             rows.merge(groups, 'or');
+
+            // a row whose value is null reads as null, whatever its
+            // filter column holds (a stale or derived digest).
+            if (this.source.filterColumn !== this.source.valueColumn) {
+                rows.whereRaw(`${rows.buildField(this.source.valueColumn)} is not null`);
+            }
         } else {
             rows.whereRaw(`${rows.buildField(this.source.valueColumn)} is not null`);
         }

@@ -44,6 +44,18 @@ export class UserAttribute {
     @Column({ type: 'text', nullable: true })
     value!: string | null;
 
+    /**
+     * A digest of the lowercased value a filter can compare exactly
+     * (`filterColumn`), as an index-served stand-in for a long value.
+     */
+    @Column({
+        name: 'value_hash',
+        type: 'varchar',
+        length: 64,
+        nullable: true,
+    })
+    valueHash!: string | null;
+
     @Column({ name: 'user_id', type: 'int' })
     userId!: number;
 

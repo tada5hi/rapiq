@@ -19,7 +19,8 @@ import type {
  */
 export type KeyValueOperand = {
     /**
-     * The stored value compared with the value column.
+     * The stored value compared with the filter column (`filterColumn`,
+     * by default the value column).
      */
     value: unknown,
     /**
@@ -27,6 +28,15 @@ export type KeyValueOperand = {
      * `eq('value_type', 'boolean')`), its fields columns of the rows.
      */
     condition?: ICondition,
+    /**
+     * `false` compares this operand without a case fold, e.g. a hash
+     * that is case-insensitive by construction (a case-insensitive
+     * column collation still compares case-insensitively). Otherwise the comparison folds
+     * the case when the filter operand was a string and the schema does
+     * not compare the key case-sensitively (`filters.caseSensitive`):
+     * `fold` never turns folding on.
+     */
+    fold?: boolean,
 };
 
 /**
@@ -53,6 +63,14 @@ export type KeyValueSourceOptions<ROW extends ObjectLiteral = ObjectLiteral> = {
      * The column holding the stored value. Default: `value`.
      */
     valueColumn?: string,
+    /**
+     * The column a filter compares an operand with. Default: the value
+     * column. Loads, and the null check of a filter, keep reading the
+     * value column: point it at a column derived from the value (a hash
+     * an index can serve) and let `encode` return the operand in that
+     * form.
+     */
+    filterColumn?: string,
     /**
      * The condition every row of the source satisfies (e.g.
      * `eq('kind', 'internal')`), its fields columns of the rows,
@@ -81,6 +99,7 @@ export type KeyValueSource<ROW extends ObjectLiteral = ObjectLiteral> = {
     mount: KeyMount,
     keyColumn: string,
     valueColumn: string,
+    filterColumn: string,
     condition: ICondition | undefined,
     decode: (row: ROW) => unknown,
     encode: (operand: unknown, name: string) => KeyValueOperand | undefined,
@@ -96,7 +115,7 @@ export type KeyValueLoad = KeyLoad & {
 
 /**
  * A filter operand in its stored form, and whether its comparison folds
- * the case (only an operand that was a string does).
+ * the case (see {@link KeyValueOperand.fold}).
  */
 export type KeyValueLeafOperand = KeyValueOperand & {
     fold: boolean,

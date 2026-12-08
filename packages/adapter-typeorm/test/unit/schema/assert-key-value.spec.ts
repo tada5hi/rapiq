@@ -210,6 +210,9 @@ describe('src/schema/assert.ts (key-value tables)', () => {
             .toEqual(['UserAttribute.nope']);
         expect(grabKeys(run({}, [createTable({ valueColumn: 'nope' })])))
             .toEqual(['UserAttribute.nope']);
+        expect(grabKeys(run({}, [createTable({ filterColumn: 'nope' })])))
+            .toEqual(['UserAttribute.nope']);
+        expect(run({}, [createTable({ filterColumn: 'valueHash' })])).not.toThrow();
         expect(grabKeys(run({}, [createTable({ condition: and(eq('kind', 'internal'), eq('nope', 1)) })])))
             .toEqual(['UserAttribute.nope']);
     });

@@ -599,6 +599,76 @@ describe('src/key-value (keyRowsResolver)', () => {
             expect(loaded.data.map((item) => item.priority)).toEqual(['high', null, 'high', null]);
         });
 
+        it('should compare the filter column exactly and keep the null check and the mount on the value column', () => {
+            const rows = [
+                {
+                    ticketId: 1,
+                    name: 'priority',
+                    value: 'High',
+                    hash: 'h:high',
+                },
+                {
+                    ticketId: 2,
+                    name: 'priority',
+                    value: 'low',
+                    hash: 'H:LOW',
+                },
+                {
+                    ticketId: 3,
+                    name: 'priority',
+                    value: null,
+                    hash: 'h:',
+                },
+            ];
+            const options = () => ({
+                keyResolvers: {
+                    ticket: [keyRowsResolver({
+                        rows,
+                        foreignKey: 'ticketId',
+                        keys: ['priority'],
+                        filterColumn: 'hash',
+                        encode: (operand) => ({ value: `h:${String(operand).toLowerCase()}`, fold: false }),
+                    })],
+                },
+                ...schemaOptions('ticket'),
+            });
+
+            // the hash is compared exactly: `H:LOW` matches no `h:low`.
+            expect(titles(applyQuery(buildQuery([], [], eq('priority', 'HIGH')), buildTickets(), options()).data)).toEqual(['one']);
+            expect(titles(applyQuery(buildQuery([], [], eq('priority', 'low')), buildTickets(), options()).data)).toEqual([]);
+            // a null value is missing, whatever its hash holds: `h:` is
+            // the digest of '' and still matches no operand.
+            expect(titles(applyQuery(buildQuery([], [], eq('priority', null)), buildTickets(), options()).data))
+                .toEqual(['three', 'four']);
+            expect(titles(applyQuery(buildQuery([], [], eq('priority', '')), buildTickets(), options()).data)).toEqual([]);
+
+            // a null filter column matches no operand, one encoded as null
+            // included: `= NULL` matches nothing in SQL.
+            const nullHash = () => ({
+                keyResolvers: {
+                    ticket: [keyRowsResolver({
+                        rows: [{
+                            ticketId: 1,
+                            name: 'priority',
+                            value: 'high',
+                            hash: null,
+                        }],
+                        foreignKey: 'ticketId',
+                        keys: ['priority'],
+                        filterColumn: 'hash',
+                        encode: () => ({ value: null }),
+                    })],
+                },
+                ...schemaOptions('ticket'),
+            });
+
+            expect(titles(applyQuery(buildQuery([], [], eq('priority', 'high')), buildTickets(), nullHash()).data)).toEqual([]);
+
+            const loaded = applyQuery<ObjectLiteral>(buildQuery([]), buildTickets(), options());
+
+            expect(loaded.data.map((item) => item.priority)).toEqual(['High', 'low', null, null]);
+        });
+
         it('should refuse an operand the source does not encode', () => {
             expectCode(() => run(buildQuery([], [], eq('member.locale', 5)), buildTickets()), ErrorCode.KEY_VALUE_INVALID);
         });

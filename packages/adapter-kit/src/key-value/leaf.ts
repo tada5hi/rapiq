@@ -38,7 +38,7 @@ const MATCH_OPERATORS : Record<string, string> = {
  * source cannot encode with `keyValueInvalid`, both traced at the key (a
  * client error). Only an operand that was a string folds: a custom
  * `encode` may turn `true` into `'TRUE'`, which must still match
- * exactly.
+ * exactly. An operand `encode` returns with `fold: false` never folds.
  */
 export function planKeyValueLeaf(
     source: Pick<KeyValueSource, 'mount' | 'encode'>,
@@ -69,7 +69,10 @@ export function planKeyValueLeaf(
             throw AdapterError.keyValueInvalid(field);
         }
 
-        return { ...operand, fold: caseFold && typeof value === 'string' };
+        return {
+            ...operand,
+            fold: caseFold && typeof value === 'string' && operand.fold !== false,
+        };
     };
 
     if (plan.kind === 'null-check') {
