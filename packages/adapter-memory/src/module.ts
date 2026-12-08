@@ -33,6 +33,7 @@ import {
     RelationsVisitor,
     SortsVisitor,
     createFieldConditionRedactor,
+    createFieldConditionStripper,
 } from './parameter';
 import { compileStrict } from './parameter/filters/strict';
 import { CompiledQuery } from './query';
@@ -71,10 +72,11 @@ export class QueryVisitor<T = Record<string, any>> implements IQueryVisitor<Comp
         const hasPicks = expr.fields.value.some(
             (field) => field.operator !== FieldOperator.EXCLUDE,
         );
-        // a field with a condition needs the projector even without a
-        // pick, to redact it out of the otherwise untouched record.
+        // a field with a condition, or an internal one, needs the projector
+        // even without a pick, to redact it out of the otherwise
+        // untouched record.
         const hasConditions = expr.fields.value.some(
-            (field) => !!field.condition,
+            (field) => !!field.condition || !!field.internal,
         );
 
         if (hasPicks || hasConditions) {
@@ -229,4 +231,32 @@ export function applyFieldConditions<T = Record<string, any>>(
     }
 
     return data.map(redactor);
+}
+
+/**
+ * {@link applyFieldConditions} in place: removes from the given records
+ * themselves (and their related records, a to-many relation's elements
+ * each judged on its own) the properties the field conditions deny,
+ * every internal field, and the entries of mounted maps a condition or a
+ * name suffix condition hides. A record keeps its identity and
+ * prototype (an entity class instance stays one), and no record is
+ * removed. Every verdict is read before anything is removed, so a
+ * removal never changes another verdict; an object two records share
+ * loses whatever any of them denies.
+ *
+ * ```ts
+ * const entities = await queryBuilder.getMany();
+ * redactFieldConditions(query.fields, entities);
+ * ```
+ */
+export function redactFieldConditions(
+    input: IFields,
+    data: unknown[],
+    options: FiltersVisitorOptions = {},
+) : void {
+    const stripper = createFieldConditionStripper(input.value, options);
+
+    if (stripper) {
+        stripper(data);
+    }
 }

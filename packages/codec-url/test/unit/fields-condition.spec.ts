@@ -237,3 +237,56 @@ describe('fields condition', () => {
         return fields.value.find((field) => field.name === name)?.condition;
     }
 });
+
+// #1105: a required column the fields policy keeps from the client has
+// no wire form: the server adds it again on decode.
+describe('fields internal', () => {
+    const internal = (name: string) => new Field(name, undefined, undefined, undefined, true);
+    const encoders = () => [new SimpleURLEncoder(registry), new ExpressionURLEncoder(registry)];
+
+    it('should leave an internal field off the wire', () => {
+        const query = new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('realm.name'),
+                internal('realmId'),
+                internal('realm.ownerId'),
+            ]),
+        });
+
+        for (const encoder of encoders()) {
+            expect(decodeURIComponent(encoder.encode(query)!)).toContain('id');
+            expect(decodeURIComponent(encoder.encode(query)!)).not.toContain('realmId');
+            expect(decodeURIComponent(encoder.encode(query)!)).not.toContain('ownerId');
+        }
+    });
+
+    it('should refuse an internal field whose level holds no field the client sees', () => {
+        // dropped, the wire would read the level whole
+        for (const fields of [
+            new Fields([internal('realmId')]),
+            new Fields([new Field('id'), internal('realm.ownerId')]),
+        ]) {
+            for (const encoder of encoders()) {
+                expect(() => encoder.encode(new Query({ fields }))).toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
+            }
+        }
+
+        expect(() => new SimpleURLEncoder(registry).encodeField(internal('realmId')))
+            .toThrow(expect.objectContaining({ code: ErrorCode.FEATURE_UNSUPPORTED }));
+    });
+
+    it('should keep an internal required column off the schema-aware wire', () => {
+        const schema = defineSchema<ObjectLiteral>({
+            fields: {
+                allowed: ['id', 'name'],
+                required: ['realmId'],
+            },
+        });
+        const query = defineQuery({ fields: ['id'] });
+
+        for (const encoder of encoders()) {
+            expect(decodeURIComponent(encoder.encode(query, { schema })!)).toEqual('fields=id');
+        }
+    });
+});

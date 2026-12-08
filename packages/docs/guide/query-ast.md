@@ -6,7 +6,7 @@ Under every rapiq feature sits one data structure: the `Query`, a tree of node o
 
 | Collection node | Record node | Holds |
 |---|---|---|
-| `Fields` | `Field` | `name`, optional `operator` (`FieldOperator.INCLUDE` / `EXCLUDE`), optional `condition` (`ICondition`, [hides the value on some rows](/guide/fields#row-scoped-fields)), optional `nameSuffixCondition` (`ICondition`, [hides some keys of a whole-prefix read](/guide/fields#wildcards)) |
+| `Fields` | `Field` | `name`, optional `operator` (`FieldOperator.INCLUDE` / `EXCLUDE`), optional `condition` (`ICondition`, [hides the value on some rows](/guide/fields#row-scoped-fields)), optional `nameSuffixCondition` (`ICondition`, [hides some keys of a whole-prefix read](/guide/fields#wildcards)), `internal` (a [required column](/guide/fields#required-columns) fetched but never returned) |
 | `Filters` | `Filter` | compound (`and` / `or` / `not`) tree of `{ operator, field, value }` conditions |
 | `Relations` | `Relation` | `name` (dot-notation for nested paths) |
 | `Sorts` | `Sort` | `name`, `operator` (`'ASC'` / `'DESC'`) |

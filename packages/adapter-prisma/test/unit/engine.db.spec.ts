@@ -525,4 +525,32 @@ describe('engine parity (prisma vs memory)', () => {
             await database.client.user.deleteMany({ where: { id: { in: [90, 91] } } });
         }
     });
+    it('should read a related record two rows reach as two objects and complete them in place', async () => {
+        // realm 1 hangs off items of Caleb and of the later users
+        const output = adapter.execute(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('items.id'),
+                new Field('items.realm.id'),
+                new Field('items.realm.name', undefined, undefined, undefined, true),
+            ]),
+            relations: new Relations([new Relation('items'), new Relation('items.realm')]),
+            sorts: new Sorts([new Sort('id')]),
+        }));
+        const rows : Record<string, any>[] = await database.client.user.findMany(output.args);
+        const realms = rows
+            .flatMap((row) => row.items)
+            .map((item: Record<string, any>) => item.realm)
+            .filter((realm: Record<string, any> | null) => realm && realm.id === 1);
+        const [first] = rows;
+
+        expect(realms.length).toBeGreaterThan(1);
+        expect(new Set(realms).size).toBe(realms.length);
+        expect(realms.every((realm: Record<string, any>) => realm.name === 'master')).toBe(true);
+
+        await output.complete(rows);
+
+        expect(rows[0]).toBe(first);
+        expect(realms.every((realm: Record<string, any>) => !('name' in realm))).toBe(true);
+    });
 });

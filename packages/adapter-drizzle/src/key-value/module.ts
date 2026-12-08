@@ -53,7 +53,7 @@ class KeyRelationResolver<
  * schema whose records hold the relation. A filter on a served key
  * renders as a relation filter (`eq`, `ne`, `in`, `nin` and null
  * checks); a selected one adds the relation to `with` and is mounted by
- * `hydrate()`.
+ * `complete()`.
  */
 export function keyRelationResolver<ROW extends ObjectLiteral = ObjectLiteral>(
     options: KeyRelationResolverOptions<ROW>,

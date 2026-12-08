@@ -147,6 +147,13 @@ describe('src/parameter/fields/*.ts', () => {
             expect(hasFieldConditions(restricted)).toBe(true);
         });
 
+        it('should detect an internal field', () => {
+            const internal = new Fields([new Field('id'), new Field('realmId', undefined, undefined, undefined, true)]);
+
+            expect(hasFieldConditions(internal)).toBe(true);
+            expect(hasFieldConditions(internal.execute({ default: [], allowed: ['id', 'realmId'] }))).toBe(true);
+        });
+
         it('should survive the projection resolver and relation pruning helpers', () => {
             const conditioned = new Fields([
                 new Field('secret', undefined, eq('visible', true)),
@@ -208,6 +215,14 @@ describe('src/parameter/fields/*.ts', () => {
                 expect(e).toBeInstanceOf(MergeError);
                 expect((e as MergeError).code).toBe(ErrorCode.FIELDS_CONDITION_DISCARDED);
             }
+        });
+
+        it('should refuse to show a field the other side hides', () => {
+            const internal = new Fields([new Field('realmId', undefined, undefined, undefined, true)]);
+            const shown = new Fields([new Field('realmId')]);
+
+            expect(() => shown.merge(internal)).toThrow(expect.objectContaining({ code: ErrorCode.FIELDS_CONDITION_DISCARDED }));
+            expect(internal.merge(shown).value[0]?.internal).toBe(true);
         });
 
         it('should refuse when both sides carry different conditions on the same field', () => {

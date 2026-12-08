@@ -10,11 +10,11 @@ import {
     KeyResolverRegistry,
     collectLoadKeys,
     createKeyRelationHydrator,
+    createReadCompletion,
     planKeyRelationLoads,
-    removePathKeys,
     stripFieldConditions,
 } from '@rapiq/adapter-kit';
-import { applyFieldConditions } from '@rapiq/adapter-memory';
+import { redactFieldConditions } from '@rapiq/adapter-memory';
 import type {
     IQuery,
     IQueryVisitor,
@@ -188,20 +188,16 @@ export class DrizzleAdapter<
     /**
      * `execute()` plus whether the filters can match no record, which
      * the count needs (the config expresses that as `limit: 0`, which a
-     * query's own `limit: 0` reads alike), and for a runner
-     * (`operands: true`) the keys the selection holds only as field
-     * condition operands, removed after the post-fetch pass.
+     * query's own `limit: 0` reads alike).
      *
      * @internal
      */
     protected serialize(
         query: IQuery,
         options: ExecuteOptions<CONFIG>,
-        operands = false,
     ) : {
-        output: DrizzleAdapterOutput<CONFIG>, 
-        impossible: boolean, 
-        operands: PathKey[]
+        output: DrizzleAdapterOutput<CONFIG>,
+        impossible: boolean,
     } {
         // the relational-queries findMany config has no grouping;
         // grouped queries are not supported by this adapter.
@@ -260,7 +256,7 @@ export class DrizzleAdapter<
         // the operands keep from selecting no column selects its primary
         // key here if the metadata names one, and nothing otherwise,
         // rather than refusing a query the selection serves.
-        const plain = (base || operands) && hasFieldConditions(query.fields) ?
+        const plain = hasFieldConditions(query.fields) ?
             buildSelection(
                 stripFieldConditions(query.fields),
                 relationPaths,
@@ -332,7 +328,7 @@ export class DrizzleAdapter<
 
         let operandKeys : PathKey[] = [];
 
-        if (operands && plain) {
+        if (plain) {
             // what the selection holds without the operands, merged with
             // the same baseline, and a column a load requires that an
             // operand selects already: `hydrate` leaves it for the
@@ -345,14 +341,22 @@ export class DrizzleAdapter<
             ];
         }
 
+        const hydrator = createKeyRelationHydrator(loads, appended);
+        const caseSensitive = options.caseSensitive ?? this.options.caseSensitive;
+        const { complete } = createReadCompletion({
+            hydrate: (records) => hydrator(records),
+            ...(plain ? { redact: (records) => redactFieldConditions(query.fields, records, { caseSensitive }) } : {}),
+            strip: operandKeys,
+        });
+
         return {
             output: {
                 config: config as CONFIG,
                 pagination: { limit, offset },
-                hydrate: createKeyRelationHydrator(loads, appended),
+                hydrate: hydrator,
+                complete,
             },
             impossible: filters.impossible,
-            operands: operandKeys,
         };
     }
 
@@ -365,19 +369,24 @@ export class DrizzleAdapter<
     /**
      * Serialize and run in one step: `execute` piped into the bound
      * table query's `findMany`, the records hydrated with the keys of the
-     * key resolvers, then the post-fetch pass of the field conditions
-     * (`applyFieldConditions` of `@rapiq/adapter-memory`), which hides
-     * the values a field condition or a name suffix condition denies.
+     * key resolvers, then the post-fetch pass of the field conditions, in
+     * place (the output's `complete()`), which hides the values a field
+     * condition or a name suffix condition denies and removes the keys
+     * selected for the server alone. Resolves to the fetched records
+     * themselves.
      * Only available on an adapter constructed with `model`.
      */
     async findMany<T = Record<string, any>>(
         query: IQuery,
         options: ExecuteOptions<CONFIG> = {},
     ) : Promise<T[]> {
-        const { output, operands } = this.serialize(query, options, true);
+        const { output } = this.serialize(query, options);
         const records = await this.tableQuery().findMany(output.config);
 
-        return this.complete<T>(query, records, output, operands, options);
+        await output.complete(records);
+
+
+        return records as T[];
     }
 
     /**
@@ -395,11 +404,7 @@ export class DrizzleAdapter<
         query: IQuery,
         options: ExecuteOptions<CONFIG> = {},
     ) : Promise<[T[], number]> {
-        const {
-            output, 
-            impossible, 
-            operands, 
-        } = this.serialize(query, options, true);
+        const { output, impossible } = this.serialize(query, options);
         const table = this.tableQuery();
 
         const records = await table.findMany(output.config);
@@ -417,33 +422,10 @@ export class DrizzleAdapter<
             total = Number(row?.[COUNT_KEY] ?? 0);
         }
 
-        return [await this.complete<T>(query, records, output, operands, options), total];
-    }
+        await output.complete(records);
 
-    /**
-     * Mount the keys of the key resolvers, hide what the field conditions
-     * deny, then remove the keys selected only as their operands.
-     *
-     * @internal
-     */
-    protected async complete<T>(
-        query: IQuery,
-        records: Record<string, any>[],
-        output: DrizzleAdapterOutput<CONFIG>,
-        operands: PathKey[],
-        options: ExecuteOptions<CONFIG>,
-    ) : Promise<T[]> {
-        await output.hydrate(records);
 
-        if (!hasFieldConditions(query.fields)) {
-            return records as T[];
-        }
-
-        const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
-
-        removePathKeys(redacted, operands);
-
-        return redacted as T[];
+        return [records as T[], total];
     }
 
     /**

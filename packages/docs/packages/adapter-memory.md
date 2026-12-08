@@ -176,7 +176,7 @@ const redact = compileFieldConditions(query.fields);
 const one = redact(entity);
 ```
 
-Records with nothing to hide are passed through **by reference**; only affected records are replaced by a shallow redacted copy. Both helpers take the same options as `compileFilters` as their last argument (e.g. `{ caseSensitive: [...] }`), so a field condition evaluates exactly like the equivalent filter would.
+Records with nothing to hide are passed through **by reference**; only affected records are replaced by a shallow redacted copy. `redactFieldConditions(query.fields, entities)` is the in-place form: it deletes what the conditions deny (and every internal field) from the given records and their related records, which keep their identity and prototype, and resolves every verdict on the untouched records first. The `complete()` of a typeorm, prisma or drizzle `execute()` output runs it. The helpers take the same options as `compileFilters` as their last argument (e.g. `{ caseSensitive: [...] }`), so a field condition evaluates exactly like the equivalent filter would.
 
 The same pass applies the name suffix condition of a [whole-prefix read](/guide/fields#wildcards) (`Field.nameSuffixCondition`, a condition over the suffix after the prefix): it keeps only the keys of the map at that field (`attributes: { ... }`) that satisfy it, compared case-sensitively since the condition is server-authored. This pass is where every backend enforces it, for a map column and for a map a [key resolver](/guide/key-resolvers) mounted alike. The projector applies it too, so a map read in memory and a map fetched by another backend expose the same keys.
 

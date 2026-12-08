@@ -172,6 +172,53 @@ describe('src/adapter/module.ts (runners)', () => {
         expect(rows).toEqual([{ age: 17 }]);
     });
 
+    it('should fetch an internal field and remove it from the rows', async () => {
+        // #1105: a required column the fields policy keeps from the client
+        const { client, calls } = createRecordingClient([{ id: 1, age: 17 }]);
+
+        const rows = await new PrismaAdapter({ model: client.user }).findMany(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('age', undefined, undefined, undefined, true),
+            ]),
+        }));
+
+        expect(calls.findMany[0].select).toEqual({ id: true, age: true });
+        expect(rows).toEqual([{ id: 1 }]);
+    });
+
+    it('should finish a fetch of its own with complete() in place, as findMany does', async () => {
+        const rows = [{
+            id: 1,
+            age: 17,
+            email: 'minor@example.com',
+        }, {
+            id: 2,
+            age: 18,
+            email: 'adult@example.com',
+        }];
+        const { client } = createRecordingClient(rows);
+        const adapter = new PrismaAdapter({ model: client.user });
+        const output = adapter.execute(new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, gte('age', 18)),
+            ]),
+        }));
+        const [first] = rows;
+
+        await output.complete(rows);
+
+        // `age` was selected only for the condition
+        expect(rows[0]).toBe(first);
+        expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'adult@example.com' }]);
+
+        // a second complete() of the finished rows changes nothing
+        await output.complete(rows);
+
+        expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'adult@example.com' }]);
+    });
+
     it('should apply the field conditions to the counted rows', async () => {
         const { client } = createRecordingClient([{
             id: 1, 

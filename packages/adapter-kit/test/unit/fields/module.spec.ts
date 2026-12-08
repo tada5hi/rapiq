@@ -26,6 +26,12 @@ describe('src/fields/module.ts', () => {
         ]);
     });
 
+    it('should keep an internal field internal', () => {
+        const fields = stripFieldConditions(new Fields([new Field('realmId', undefined, undefined, undefined, true)]));
+
+        expect(fields.value[0]!.internal).toBe(true);
+    });
+
     it('should drop the condition and the name suffix condition of a single field', () => {
         const field = stripFieldConditions(new Field('attributes', undefined, eq('age', 60), eq('name', 'theme')));
 

@@ -15,7 +15,9 @@ import type {
 import {
     AdapterError,
     DEFAULT_ID,
+    hasVisibleFieldBelow,
     parseKey,
+    toIssuePath,
 } from '@rapiq/core';
 import { URLParameter } from '../../../constants';
 import { RecordArraySerializer } from '../serializer';
@@ -32,6 +34,19 @@ IFieldVisitor<RecordArraySerializer> {
 
     visitFields(expr: Fields): RecordArraySerializer {
         for (const item of expr.value) {
+            // an internal field (a required column the client must not see)
+            // has no wire form: the server adds it again on decode. It is
+            // dropped while its level keeps a field the client sees;
+            // dropped from a level holding none, the wire would read that
+            // level whole.
+            if (item.internal) {
+                if (!hasVisibleFieldBelow(expr, toIssuePath(item.name).slice(0, -1))) {
+                    throw AdapterError.featureUnsupported('fields:internal');
+                }
+
+                continue;
+            }
+
             item.accept(this);
         }
 
@@ -60,6 +75,12 @@ IFieldVisitor<RecordArraySerializer> {
         // the bare whole-prefix read would expose every key it hides.
         if (typeof expr.nameSuffixCondition !== 'undefined') {
             throw AdapterError.featureUnsupported('fields:name-suffix-condition');
+        }
+
+        // an internal field encoded on its own: emitting it would ask the
+        // next hop to show it, and dropping it would leave no field.
+        if (expr.internal) {
+            throw AdapterError.featureUnsupported('fields:internal');
         }
 
         const key = parseKey(expr.name);

@@ -120,6 +120,18 @@ export class SchemaError extends BaseError {
     }
 
     /**
+     * A `fields.required` entry that names no column of its record: a
+     * dotted name, a wildcard, a reserved name or a relation. Thrown at
+     * definition time, never for client input.
+     */
+    static fieldRequiredInvalid(name: string, reason: string) {
+        return new this({
+            message: ErrorMessage.fieldRequiredInvalid(name, reason),
+            code: ErrorCode.KEY_INVALID,
+        });
+    }
+
+    /**
      * A wildcard entry (`'<prefix>.*'`) that cannot be honoured: a
      * malformed one, one outside an allow-list, or one whose prefix the
      * schema also declares a relation. Thrown at definition time, never

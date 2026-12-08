@@ -18,6 +18,7 @@ describe('src/schema/**/describe', () => {
             fields: {
                 default: ['id', 'name'],
                 allowed: ['email'],
+                required: ['id'],
             },
             filters: { allowed: ['id', 'name'] },
             relations: { allowed: ['realm', 'items'] },
@@ -36,6 +37,7 @@ describe('src/schema/**/describe', () => {
             fields: {
                 default: ['id', 'name'],
                 allowed: ['email'],
+                required: ['id'],
             },
             filters: {
                 allowed: ['id', 'name'],
@@ -71,7 +73,11 @@ describe('src/schema/**/describe', () => {
             name: null,
             strict: false,
             indexes: null,
-            fields: { default: null, allowed: null },
+            fields: {
+                default: null, 
+                allowed: null, 
+                required: null, 
+            },
             filters: {
                 allowed: null,
                 caseSensitive: null,
@@ -105,7 +111,11 @@ describe('src/schema/**/describe', () => {
 
         const output = schema.describe();
 
-        expect(output.fields).toEqual({ default: null, allowed: [] });
+        expect(output.fields).toEqual({
+            default: null, 
+            allowed: [], 
+            required: null, 
+        });
         expect(output.relations).toEqual({
             allowed: [],
             default: null,
@@ -149,7 +159,11 @@ describe('src/schema/**/describe', () => {
             name: 'user',
             strict: false,
             indexes: null,
-            fields: { default: null, allowed: ['id', 'name'] },
+            fields: {
+                default: null, 
+                allowed: ['id', 'name'], 
+                required: null, 
+            },
             relations: {
                 allowed: ['realm'],
                 default: null,

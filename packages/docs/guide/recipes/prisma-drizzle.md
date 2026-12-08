@@ -85,7 +85,7 @@ The decode half, the `meta` envelope and the [error middleware](/guide/recipes/e
 `metadata` answers four questions (is a path a relation, is it to-many, can the column hold null, does it hold strings), and each one changes what a *valid* Prisma filter looks like, so the adapter refuses to run without it. `provider` decides whether `mode: 'insensitive'` may be emitted for the case-insensitive default. Both are required **by design**: a wrong guess would be a runtime validation error, not graceful degradation. Details: [model metadata](/packages/adapter-prisma#model-metadata) and [case sensitivity](/packages/adapter-prisma#case-sensitivity).
 
 ::: tip Your own call
-`findManyAndCount` runs `findMany` and `count` on the bound model, mounts the keys of the [key resolvers](/guide/key-resolvers) and applies the [field conditions](/guide/fields#row-scoped-fields). For a call it does not make, `adapter.execute(query)` returns the `args` plus `hydrate`, and the post-fetch pass is then yours; see [running the query](/packages/adapter-prisma#running-the-query).
+`findManyAndCount` runs `findMany` and `count` on the bound model, mounts the keys of the [key resolvers](/guide/key-resolvers) and applies the [field conditions](/guide/fields#row-scoped-fields). For a call it does not make, `adapter.execute(query)` returns the `args` plus `complete`, which finishes the rows of your call in place; see [running the query](/packages/adapter-prisma#running-the-query).
 :::
 
 ## The endpoint on Drizzle

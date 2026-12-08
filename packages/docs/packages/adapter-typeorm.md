@@ -23,27 +23,24 @@ const adapter = new TypeormAdapter({
 const [entities, total] = await adapter.findManyAndCount<User>(query);
 ```
 
-The `queryBuilder` (the builder to write into) is bound at construction. `findMany(query)` reads the entities the query selects, `findManyAndCount(query)` the entities plus the number of matches before pagination (TypeORM's `getManyAndCount()`). Each runs the whole read: it applies the query to the builder, fetches, loads the keys of the [key resolvers](#key-value-table-fields) and hides the values the [field conditions](#field-visibility-gates) deny. A failing read or mount of a key load rejects the call, as `hydrate` does; a second call on the same builder reads again. The pagination for a response `meta` block is the query's own, `query.pagination`.
+The `queryBuilder` (the builder to write into) is bound at construction. `findMany(query)` reads the entities the query selects, `findManyAndCount(query)` the entities plus the number of matches before pagination (TypeORM's `getManyAndCount()`). Each runs the whole read: it applies the query to the builder, fetches, loads the keys of the [key resolvers](#key-value-table-fields) and hides the values the [field conditions](#field-visibility-gates) deny. A failing read or mount of a key load rejects the call; a second call on the same builder reads again. The pagination for a response `meta` block is the query's own, `query.pagination`.
 
 ### Your own fetch
 
-`execute(query)` is the step underneath: it walks the parsed `Query`, collects the state into its sub-adapters, applies it to the builder and returns the applied pagination plus `hydrate`. Use it when the fetch is yours: raw rows (`getRawMany()`), a stream, more conditions on the builder after the query, or a call the runners do not make. The remaining steps are then yours too:
+`execute(query)` is the step underneath: it walks the parsed `Query`, collects the state into its sub-adapters, applies it to the builder and returns the applied pagination plus `complete`. Use it when the fetch is yours: `getManyAndCount()`, `getOne()` (as a one-element array), a page fetched in batches, more conditions on the builder after the query, or a call the runners do not make. Finish the entities with `complete`, the step the runners take after their fetch:
 
 ```typescript
-import { hasFieldConditions } from '@rapiq/core';
-import { applyFieldConditions } from '@rapiq/adapter-memory';
+const output = adapter.execute(query);
 
-const { pagination, hydrate } = adapter.execute(query);
+const [entities, total] = await queryBuilder.getManyAndCount();
 
-const entities = await queryBuilder.getMany();
-await hydrate(entities); // a no-op without key resolvers
+// a check of your own reads the entities here
+await output.complete(entities);
 
-const output = hasFieldConditions(query) ?
-    applyFieldConditions(query.fields, entities) :
-    entities;
+res.json({ data: entities, meta: { total, ...output.pagination } });
 ```
 
-Skipping `hydrate` leaves served keys unloaded; skipping the post-fetch pass ships a conditioned value on every row.
+`complete(entities)` works in place and resolves once done: it loads the keys of the key resolvers, hides the values the field conditions deny, and removes the internal [required columns](/guide/fields#required-columns), the columns selected only for a condition and the `select: false` required columns added to a level read whole. The entities and their relations stay instances of their classes. Skipping it ships a conditioned value, and an internal column, on every row. Between the fetch and `complete` the entities hold every column the read selected, internal ones included: the place for a per-row check that reads one; a check on a served key reads the records once `complete` resolved (or a runner's result), where the keys are mounted; a field condition cannot read one (`fields:condition-key-resolver`). Fetch entities, not raw rows (`getRawMany()`): the pass removes entity properties, which raw keys (`user_email`) are not. `complete` takes the entities of one read only, and a batch at a time is fine: each call finishes the entities it is given. The output's `hydrate`, which loads the keys alone, is deprecated in favor of `complete`. A relation hydrated key-only (`relations.hydrationMode: 'key'`) without a field of its own in the fieldset selects its primary key alone, required columns not included, so that it survives `GROUP BY <root>.id` on strict dialects; a fieldset naming one of its fields selects its required columns as well. A required column that is `select: false` (a column the entity's whole selection leaves out) on a level read whole, the root without a fieldset or a relation its join hydrates whole, is selected for the read when the adapter's `schema` (and `registry`, for a relation) declares it, and the runners remove it again: their result is what a whole read returns. After your own fetch it is on the entities, for a check that reads it, until `complete` removes it.
 
 Builder state you set before `execute` is preserved: `WHERE` conditions stay (rapiq appends its filter tree with `AND`, and binds its parameters under a private namespace so caller bindings are never rebound), and a query that carries no sorts or pagination leaves a caller-owned `ORDER BY` / `take` / `skip` untouched. An application-owned tenant or authorization predicate therefore remains the baseline even when the client sends no filters. When the client *does* send sorts, fields or pagination, those replace the corresponding builder state; that is the request's job.
 
@@ -152,20 +149,19 @@ An equality or ordering operand on a `uuid` (or mssql `uniqueidentifier`) column
 
 A schema's `fields` [validate hook](/guide/schemas#condition-verdicts) may answer for a column with a condition, meaning *visible only on rows satisfying it*. The adapter cannot express that: a selection has to stay a bare `alias.property` for entity hydration, so the column is projected for **every** row and the condition has to be applied to the fetched entities.
 
-The condition is compiled from the same AST the adapter walks, so the helper that applies it lives in [`@rapiq/adapter-memory`](/packages/adapter-memory), the package that evaluates conditions against plain objects. `findMany()` and `findManyAndCount()` apply it for you; after an `execute()` of your own, apply it to the fetched entities:
+The condition is compiled from the same AST the adapter walks, so the pass that applies it lives in [`@rapiq/adapter-memory`](/packages/adapter-memory), the package that evaluates conditions against plain objects (`redactFieldConditions`, in place). `findMany()` and `findManyAndCount()` apply it for you; after an `execute()` of your own, `complete()` of its output does:
 
 ```typescript
-import { applyFieldConditions } from '@rapiq/adapter-memory';
-
-new TypeormAdapter({ queryBuilder }).execute(query);
+const output = new TypeormAdapter({ queryBuilder }).execute(query);
 
 const entities = await queryBuilder.getMany();
-const output = applyFieldConditions(query.fields, entities);
+
+await output.complete(entities);
 ```
 
-A field condition never removes a row; it omits the property from the entities that fail it, and a redacted entity keeps its class prototype. The adapter force-projects every column a condition reads, so the post-fetch pass always has its operands, even when the client requested a sparse fieldset that omits them. After `execute()` and your own fetch, such an operand stays on the entities; the runners remove a column, or a relation, selected only because a condition reads it, so they return what the fieldset selects. A column a key load requires as well stays for the pass and goes after it, and a relation a key resolver mounts a requested key onto stays. `hasFieldConditions(query)` (from `@rapiq/core`) tells a response path whether the post-fetch call is needed at all.
+A field condition never removes a row; it deletes the property from the entities that fail it, which stay instances of their classes. The adapter force-projects every column a condition reads, so the post-fetch pass always has its operands, even when the client requested a sparse fieldset that omits them. Until `complete` runs, such an operand is on the entities; `complete` and the runners remove a column, or a relation, selected only because a condition reads it, so they return what the fieldset selects. A column a key load requires as well stays for the pass and goes after it, and a relation a key resolver mounts a requested key onto stays. `hasFieldConditions(query)` (from `@rapiq/core`) tells a response path whether the rows carry anything to hide.
 
-Skipping the post-fetch call after your own fetch ships the value to the client on every row, so treat `execute()` as fail-open. Note that on this adapter a plain `return false` from the hook is weaker than a condition for *included* relations: an include is fully hydrated, so a boolean denial removes the field from the query while the column still arrives on the entity, with nothing left for the post-fetch pass to act on. A condition stays on the field, and `applyFieldConditions` strips the value wherever the row came from.
+Skipping `complete` after your own fetch ships the value to the client on every row, so treat `execute()` as fail-open. Note that on this adapter a plain `return false` from the hook is weaker than a condition for *included* relations: an include is fully hydrated, so a boolean denial removes the field from the query while the column still arrives on the entity, with nothing left for the post-fetch pass to act on. A condition stays on the field, and the pass strips the value wherever the row came from.
 
 ## Embedded columns
 
@@ -204,7 +200,7 @@ const adapter = new TypeormAdapter({ queryBuilder, schema: 'user', registry, key
 const [entities, total] = await adapter.findManyAndCount(query);
 ```
 
-After an `execute()` of your own, `hydrate(entities)` of its output does the loading.
+After an `execute()` of your own, `complete(entities)` of its output does the loading.
 
 | Option | Meaning |
 |---|---|
@@ -221,21 +217,21 @@ The rows are served on every entity of the schema the resolver is registered und
 
 ### Selecting
 
-A served key in `fields` is not part of the root `SELECT`. `hydrate(entities)` reads it afterwards with **one query per resolver and relation path** for the whole page (`foreignKey IN (ids)`, every id of the page bound in one list, so keep pages bounded with `pagination.maxLimit`: Oracle caps an `IN` list at 1000 items and mssql a statement at 2100 parameters) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction.
+A served key in `fields` is not part of the root `SELECT`. `complete(entities)` reads it afterwards with **one query per resolver and relation path** for the whole page (`foreignKey IN (ids)`, every id of the page bound in one list, so keep pages bounded with `pagination.maxLimit`: Oracle caps an `IN` list at 1000 items and mssql a statement at 2100 parameters) and mounts the decoded values on the entities. The loads run on the bound builder's connection, so they join the caller's transaction.
 
 - Entities (the root, or an included relation) read without a fieldset load every name of `keys`.
 - A fieldset loads only the names it requests; a fieldset of columns only loads none. A served name of a relation (`user.locale`) loads for that relation even without an include; a relation joined only for a filter loads nothing.
 - A relation hydrated key-only (`relations.hydrationMode: 'key'`) is never read whole: it loads the names the fieldset requests (`fields=user.locale`), like a narrowed relation, and nothing for an include without a fieldset.
 - Exclusions subtract from the keys a read returns.
-- A whole-prefix read (`fields=attributes`) fetches every key below the prefix, and `hydrate` mounts every one but the excluded; a read without a fieldset never loads a prefix.
+- A whole-prefix read (`fields=attributes`) fetches every key below the prefix, and the mount takes every one but the excluded; a read without a fieldset never loads a prefix.
 
-A load narrows only by the names a read requests (`name IN (...)`), and `hydrate` mounts only those exact names, so a case variant a case-insensitive collation returns as well (`DEPARTMENT` for `department`) stays unmounted. A whole-prefix read is never narrowed by its exclusions or its [name suffix condition](/guide/fields#wildcards): under a case-insensitive collation or `LIKE`, `NOT IN ('salary')` or `NOT LIKE 'app.%'` would drop a `SALARY` or `APP.secret` row that the exact, case-sensitive mount and post-fetch pass keep. `hydrate` subtracts the excluded names instead, and mounts every other row under its own name.
+A load narrows only by the names a read requests (`name IN (...)`), and the mount takes only those exact names, so a case variant a case-insensitive collation returns as well (`DEPARTMENT` for `department`) stays unmounted. A whole-prefix read is never narrowed by its exclusions or its [name suffix condition](/guide/fields#wildcards): under a case-insensitive collation or `LIKE`, `NOT IN ('salary')` or `NOT LIKE 'app.%'` would drop a `SALARY` or `APP.secret` row that the exact, case-sensitive mount and post-fetch pass keep. `hydrate` subtracts the excluded names instead, and mounts every other row under its own name.
 
-The runners call `hydrate` for you. Call it yourself after your own root query has run; with no entities, or when nothing served was requested, it does nothing. Its loads run one after the other, so a call holds one connection at a time. Await it before calling it again: a call while one is still running is refused with `featureUnsupported('key-load:overlap')`. If a selection needs a load's reference (or a column it requires) and the client did not select it, the adapter adds it for the loads and removes it from each entity again after every mount, also when a read or a mount fails and `hydrate` rejects. That includes a `select: false` such column under an alias-wide select, the builder's default one or the one an included relation without a fieldset is joined with, which TypeORM would otherwise leave out, and a column the same adapter added on an earlier `execute()` of the builder while that select entry is still on it. A column you select yourself stays on the entity: one an `onJoin` hook selects, or one you select again after an earlier `execute()` added it.
+The runners load the keys for you, and `complete` does after your own root query has run; with no entities, or when nothing served was requested, the loads do nothing. They run one after the other, so a call holds one connection at a time. Await it before calling it again: a call while one is still running is refused with `featureUnsupported('key-load:overlap')`. If a selection needs a load's reference (or a column it requires) and the client did not select it, the adapter adds it for the loads and removes it from each entity again after every mount, also when a read or a mount fails and the call rejects. That includes a `select: false` such column under an alias-wide select, the builder's default one or the one an included relation without a fieldset is joined with, which TypeORM would otherwise leave out, and a column the same adapter added on an earlier `execute()` of the builder while that select entry is still on it. A column you select yourself stays on the entity: one an `onJoin` hook selects, or one you select again after an earlier `execute()` added it.
 
-Then run the post-fetch pass whenever `hasFieldConditions(query)` is true (the runners do): `applyFieldConditions(query.fields, entities)` of `@rapiq/adapter-memory` hides the values the field conditions hide and the keys the name suffix conditions hide, case-sensitively. It is the enforcement point for both: no load narrows by a name suffix condition.
+`complete` (and the runners) then run the post-fetch pass of the field conditions: it hides the values the field conditions hide and the keys the name suffix conditions hide, case-sensitively. It is the enforcement point for both: no load narrows by a name suffix condition.
 
-Soft-deleted side-table rows count as absent unless the builder is `withDeleted` when `execute()` runs: the filters and `hydrate` both read it then, so a later `withDeleted()` call changes neither.
+Soft-deleted side-table rows count as absent unless the builder is `withDeleted` when `execute()` runs: the filters and the loads both read it then, so a later `withDeleted()` call changes neither.
 
 ::: warning Gate secrets, in fields and in filters
 A request without a `fields` parameter selects the schema's `fields.default`, or the whole allow-list when there is none. The `validate` / `validateMany` hooks judge that expansion like a requested fieldset, so a hook that denies a served secret (a `clientSecret`, say) keeps it unloaded for every request. Without a hook, a secret listed in `fields.allowed` loads for any request that omits `fields`: declare a `fields.default` that leaves it out. Likewise, a served name allowed in `filters` can be probed by equality like any column, so keep a secret out of `filters.allowed`.
@@ -269,7 +265,7 @@ A prefix is read whole through the fieldset, never through an include: `fields=+
 
 ### Limits
 
-- `hydrate` sends the ids of all given entities in one `IN` list. That suits a paginated read; an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
+- A load sends the ids of all given entities in one `IN` list. That suits a paginated read; an unpaginated read on a driver with a bind-parameter limit (mssql allows 2100) should paginate.
 - A write to the side table must invalidate the parent in a [result cache](/packages/cache#key-value-tables); `@rapiq/cache` handles it when told about the table.
 
 ## Deriving schemas from entities

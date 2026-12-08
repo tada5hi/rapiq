@@ -248,7 +248,7 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
         const entities = await queryBuilder.getMany();
 
         logger.queries = [];
-        await output.hydrate(entities);
+        await output.complete(entities);
 
         return entities as ObjectLiteral[];
     }
@@ -458,7 +458,7 @@ describe('src/adapter/module.ts (key-value tables of joined relations, rapiq#104
 
             alice.team.members = alice.team.members.map((member: ObjectLiteral) => (member.id === alice.id ? alice : member));
 
-            await output.hydrate(entities);
+            await output.complete(entities);
 
             expect(alice).toMatchObject({ id: expect.any(Number), locale: 'de' });
             // dave has no team: the root appended his `id` alone.

@@ -86,7 +86,7 @@ export type PrismaAdapterExplicitOptions = {
      * they serve (`defineKeyResolvers()`), on every record of that schema
      * a query reaches: a filter on a claimed key renders as its
      * resolver's fragment, a requested one is loaded with the records and
-     * mounted by `hydrate()`. A claimed key is refused as a sort and as an
+     * mounted by `complete()`. A claimed key is refused as a sort and as an
      * operand of a field's condition.
      */
     keyResolvers?: KeyResolverMap<PrismaKeyResolver>,
@@ -147,7 +147,7 @@ export type PrismaAdapterClientOptions = {
      * they serve (`defineKeyResolvers()`), on every record of that schema
      * a query reaches: a filter on a claimed key renders as its
      * resolver's fragment, a requested one is loaded with the records and
-     * mounted by `hydrate()`. A claimed key is refused as a sort and as an
+     * mounted by `complete()`. A claimed key is refused as a sort and as an
      * operand of a field's condition.
      */
     keyResolvers?: KeyResolverMap<PrismaKeyResolver>,
@@ -215,11 +215,35 @@ export type PrismaAdapterOutput<ARGS extends Args = Args> = {
      * records `findMany(args)` returned, in place, and remove the
      * relations of rows only loaded for them. A no-op without key
      * resolvers; synchronous unless a load reads or a resolver mounts
-     * asynchronously, so `await` it. `PrismaAdapter.findMany()` and `findManyAndCount()` run it
-     * and the post-fetch pass of the field conditions; call it yourself
-     * only for a fetch of your own.
+     * asynchronously, so `await` it.
+     *
+     * @deprecated use `complete(rows)`: it loads the keys and leaves the
+     * rows as the client may see them; `hydrate` alone leaves field
+     * condition values, internal and operand-only columns on the rows.
+     * Removed in v3.
      */
     hydrate: PrismaKeyHydrator,
+
+    /**
+     * Finish the rows of a fetch of your own in place, as
+     * `PrismaAdapter.findMany()` and `findManyAndCount()` do after
+     * theirs: load and mount the keys of the key resolvers (a record a
+     * `hydrate()` of this output mounted already is not loaded again),
+     * apply the field conditions of the query with the read's
+     * `caseSensitive` (`redactFieldConditions` of `@rapiq/adapter-memory`:
+     * a value a condition denies and every internal field are removed),
+     * then remove what the read selected for the server alone: the
+     * columns and relations only a field condition reads.
+     * The rows keep their identity and prototype; respond with them
+     * once it resolves. A check of your own that reads such a column (a
+     * required column the client may not see, say) runs between the
+     * fetch and this call; one on a key a resolver serves reads the rows
+     * once this call resolved (a field condition cannot read such a key).
+     * Hand it the records the ORM maps, never raw rows: the pass removes
+     * properties by their field names. Resolves to nothing: the rows
+     * passed are the result.
+     */
+    complete: (rows: Record<string, any>[]) => Promise<void>,
 };
 
 

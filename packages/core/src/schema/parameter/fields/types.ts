@@ -8,6 +8,13 @@
 import type { KeyValidatableSchemaOptions, KeyValidator, KeyValidatorMany } from '../../types';
 import type { FieldKeys, WildcardKeys } from '../../../types';
 
+/**
+ * The top-level column keys of a record: the keys `allowed` takes,
+ * without the dotted ones. A column of any type qualifies, a JSON one
+ * included.
+ */
+export type FieldsRequiredKeys<T extends Record<string, any>> = Exclude<FieldKeys<T>, `${string}.${string}`>;
+
 export type FieldsOptions<
     T extends Record<string, any> = Record<string, any>,
     CONTEXT = any,
@@ -20,6 +27,22 @@ export type FieldsOptions<
      */
     allowed?: (FieldKeys<T> | WildcardKeys<T>)[],
     default?: FieldKeys<T>[],
+    /**
+     * The columns of the record every read fetches, whatever the client
+     * asked for: the root's, and those of each relation the query includes
+     * whose schema declares them (`['realmId', 'clientId']`, the columns a
+     * per-row authorization check reads). Each entry is one column name of
+     * this record, never a dotted name, a wildcard, a relation or a
+     * `mapping` alias.
+     *
+     * They are added to every level the projection narrows (one holding a
+     * field at or below it); a level read whole holds them already. A
+     * client exclusion does not remove one. The fields policy still decides what the client sees: one the
+     * allow-list leaves out, or a hook denies, is fetched as an internal field
+     * (`IField.internal`) and removed by the post-fetch pass of the field
+     * conditions; a condition a hook answers applies as for any field.
+     */
+    required?: FieldsRequiredKeys<T>[],
     /**
      * Dynamic per-field gate, e.g. an actor permission check.
      * Runs once per field against the schema that governs it (the
@@ -54,4 +77,5 @@ export type FieldsOptions<
 export type FieldsSchemaDescription = {
     default: string[] | null,
     allowed: string[] | null,
+    required: string[] | null,
 };

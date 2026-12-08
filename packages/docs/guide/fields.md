@@ -6,7 +6,7 @@ Select which resource fields are returned, or extend/shrink the server's default
 |---|---|
 | URL key | `fields` |
 | AST nodes | `Fields` / `Field { name, operator?, condition? }` |
-| Schema options | `allowed`, `default`, `mapping`, `validate` / `validateMany` |
+| Schema options | `allowed`, `default`, `required`, `mapping`, `validate` / `validateMany` |
 
 ## On the wire
 
@@ -88,12 +88,56 @@ defineSchema<User>({
 |---|---|
 | `allowed` | Selectable field names. Omit to allow all; `[]` blocks the parameter. |
 | `default` | Selection when the client sends nothing (or only `+`/`-` modifiers). |
+| `required` | Columns every read fetches, whatever the client asked for. See [Required columns](#required-columns). |
 | `mapping` | Alias → field translation applied before validation. |
 | `validate` / `validateMany` | Per-request [key hooks](/guide/schemas#validate-hooks-parse-context): accept or reject a field per actor, or hide its value on some rows. |
 
 The hooks judge every field the response will contain: the names a client sends, and the names the schema adds itself (a request without a `fields` parameter expands `default`, or without one `allowed`; `+`/`-` modifiers start from the same set). A check such as `validateMany: (keys, actor) => keys.filter((key) => key !== 'secret' || actor.canReadSecret)` therefore also holds for a plain `GET /users`. A name the schema added that a hook rejects is dropped silently, even under `throwOnFailure`, since the client never asked for it; a condition verdict hides its value on some rows, as for a requested field. Excluded (`-name`) fields are never judged.
 
 An empty fieldset reads as *every column* to every backend, and an include without a fieldset hydrates the whole record. So when the hooks deny every field of the root or of an included relation, the parse fails closed with `KEY_VALIDATE_REJECTED` for the denied names, whatever `throwOnFailure` says, rather than widening the projection to the names it denied. The same holds when the client input empties the root or an included relation by itself (`fields=id,-id`, or a `-` on every name the level would project): the level falls back to its input-less projection (`default`, or the `allowed` expansion) minus the excluded names, which the hooks judge like any name the schema adds, and the parse fails closed with `KEY_VALIDATE_REJECTED` when the excludes leave nothing. A relation the query does not include projects nothing once the client excluded all of its names (`fields[items]=-id` without `include=items`), so that request succeeds unchanged. A schema without `default` and `allowed` has no projection to fall back to, so excluding its names still yields the empty (every column) fieldset. Keep at least one field the actor may read in `default` (or `allowed`).
+
+## Required columns {#required-columns}
+
+Some columns are needed on every read, whatever the client asked for: the columns a per-row authorization check reads, say. `required` names them, each one column of the record under its own name (never a dotted name, a wildcard, a relation or a `mapping` alias; `defineSchema()` throws a `SchemaError` with `ErrorCode.KEY_INVALID` otherwise).
+
+```typescript
+defineSchema<Client>({
+    name: 'client',
+    fields: {
+        allowed: ['id', 'name', 'realmId'],
+        default: ['id', 'name'],
+        required: ['realmId', 'ownerId'],
+    },
+});
+```
+
+The parser adds the required columns a projection misses to every level it narrows: the root, or a relation the query includes, holding a field the client sees at or below it (a column, a key below a [wildcard](#wildcards) prefix, or a field of a deeper relation: `fields=realm.name` narrows the root too). `fields=name` reads `name`, `realmId` and `ownerId`. An exclusion (`fields=-realmId`) does not remove one. A level holding no field (no `fields` input and no `default` or `allowed` list, or an include without a fieldset) is read whole, the required columns included, so it is left alone. On `@rapiq/adapter-typeorm` with `relations.hydrationMode: 'key'`, such an include hydrates its primary key only, required columns not included: give it a field (`fields[realm]=id`) to fetch them.
+
+The fields policy still decides what the client sees:
+
+| The policy | The required column |
+|---|---|
+| admits it (the allow-list, and the hooks accept it) | is returned like any selected field, requested or not. |
+| answers with a condition | hides its value on the rows failing it, like any [row-scoped field](#row-scoped-fields). |
+| leaves it out of `allowed`, or a hook rejects it | is fetched as an internal field (`Field.internal`): no row returns it. |
+
+A hook judges a required column the client did not ask for like a name the schema adds: a rejection never fails the parse, whatever `throwOnFailure` says. With the schema above, `ownerId` (outside `allowed`) is fetched as an internal field.
+
+An internal column is selected like any field and removed by the post-fetch pass of the field conditions: `@rapiq/adapter-memory` applies it while projecting, and the `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run that pass for you, so their result never holds it. A check that must read an internal column runs its own fetch, finished with the output's `complete()`:
+
+```typescript
+const output = adapter.execute(query);
+const rows = await queryBuilder.getMany();
+
+// the check: every selected column is on the rows, internal ones included
+assertRealmAccess(rows);
+
+await output.complete(rows);
+
+res.json(rows);
+```
+
+`complete(rows)` is the step the runners take after their fetch, in place: it loads the keys of the [key resolvers](/guide/key-resolvers), applies the field conditions (an internal column goes), and removes what the read selected for the server alone: a column selected only because a [row-scoped field](#row-scoped-fields)'s condition reads it (`salary` for a condition on `name` that reads it), and on `@rapiq/adapter-typeorm` a `select: false` required column of a level read whole, which the adapter adds since the entity's whole selection leaves it out. The rows keep their identity, so an entity stays an instance of its class. The check sees no served key yet: a check on a served key reads the records once `complete` resolved (or a runner's result), where the keys are mounted; a field condition cannot read one (`fields:condition-key-resolver`). An internal field has no wire form: the URL encoders leave it out (the server adds it again on decode), and refuse with `FEATURE_UNSUPPORTED` (`fields:internal`) when its level would be left without a field the client sees, since the wire would then read that level whole. A [merge](/guide/merging-queries) refuses to let a field the other side hides survive visible (`FIELDS_CONDITION_DISCARDED`).
 
 ## Row-scoped fields
 
@@ -162,7 +206,7 @@ Applied to `fields=id,attributes`, that condition would change the result like t
 { id: 1, attributes: { department: 'sales' } }
 ```
 
-A name suffix condition never removes a row. The post-fetch pass that also hides field values, `@rapiq/adapter-memory`'s `applyFieldConditions`, enforces it on the map at the field, comparing keys case-sensitively, whether the map is a column (`attributes` stored as JSON) or was mounted by a [key resolver](/guide/key-resolvers) (`@rapiq/adapter-memory` applies it while projecting). No built-in key resolver narrows its load by the condition, since a database collation or `LIKE` may compare keys differently: every key is loaded and the pass hides it. The `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run it after `hydrate`; after a fetch of your own, run `applyFieldConditions` (after a resolver's `hydrate`) whenever `hasFieldConditions(query)` is true. Two whole-prefix reads of one map (from two merged queries, say) hide a key either one hides: their conditions are conjoined. A query carrying one is not [cacheable](/guide/cache#what-is-not-cached).
+A name suffix condition never removes a row. The post-fetch pass that also hides field values (`@rapiq/adapter-memory`'s `redactFieldConditions`, or the copying `applyFieldConditions`) enforces it on the map at the field, comparing keys case-sensitively, whether the map is a column (`attributes` stored as JSON) or was mounted by a [key resolver](/guide/key-resolvers) (`@rapiq/adapter-memory` applies it while projecting). No built-in key resolver narrows its load by the condition, since a database collation or `LIKE` may compare keys differently: every key is loaded and the pass hides it. The `findMany()` / `findManyAndCount()` runners of the typeorm, prisma and drizzle adapters run it once the keys are mounted, and so does the output's `complete()` after a fetch of your own (on `@rapiq/adapter-sql`, run `redactFieldConditions` or `applyFieldConditions` of `@rapiq/adapter-memory` once your loads merged). Two whole-prefix reads of one map (from two merged queries, say) hide a key either one hides: their conditions are conjoined. A query carrying one is not [cacheable](/guide/cache#what-is-not-cached).
 
 A named key below the prefix (`fields=attributes.department`) is judged per name as before: the hook sees `attributes.department`, and a condition verdict becomes its `Field.condition`, which hides that key's value on some rows. So the hook sees `attributes.<key>` for a named read and `attributes.*` for a whole-prefix read, and should answer the two consistently: rapiq has no condition evaluator to cross-check a name suffix condition against the per-key verdicts.
 

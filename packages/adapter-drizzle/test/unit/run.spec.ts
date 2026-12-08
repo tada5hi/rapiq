@@ -93,6 +93,75 @@ describe('src/adapter/module.ts (runners)', () => {
         expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'ashton.nel@gmail.com' }]);
     });
 
+    it('should fetch an internal field and remove it from the result', async () => {
+        // #1105: a required column the fields policy keeps from the client
+        const query = new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, eq('age', 60)),
+                new Field('age', undefined, undefined, undefined, true),
+            ]),
+            sorts: new Sorts([new Sort('id')]),
+            pagination: new Pagination(2),
+        });
+
+        expect(adapter.execute(query).config.columns).toMatchObject({
+            id: true, 
+            email: true, 
+            age: true, 
+        });
+        expect(await adapter.findMany(query)).toEqual([{ id: 1 }, { id: 2, email: 'ashton.nel@gmail.com' }]);
+    });
+
+    it('should finish a fetch of its own with complete() in place, as findMany does', async () => {
+        const query = new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('email', undefined, eq('age', 60)),
+                new Field('age', undefined, undefined, undefined, true),
+            ]),
+            sorts: new Sorts([new Sort('id')]),
+            pagination: new Pagination(2),
+        });
+        const output = adapter.execute(query);
+        const records = await engine.query.users.findMany(output.config);
+        const [first] = records;
+
+        // a check of its own sees the internal column
+        expect(records.map((record) => record.age)).toEqual([18, 60]);
+
+        await output.complete(records);
+
+        expect(records[0]).toBe(first);
+        expect(records).toEqual(await adapter.findMany(query));
+    });
+
+    it('should read a related record two rows reach as two objects', async () => {
+        // realm 1 hangs off the items of Caleb and of Frodo
+        const query = new Query({
+            fields: new Fields([
+                new Field('id'),
+                new Field('items.id'),
+                new Field('items.realm.id'),
+                new Field('items.realm.name', undefined, undefined, undefined, true),
+            ]),
+            relations: new Relations([new Relation('items'), new Relation('items.realm')]),
+            sorts: new Sorts([new Sort('id')]),
+        });
+        const output = adapter.execute(query);
+        const records = await engine.query.users.findMany(output.config);
+        const caleb = records.find((record) => record.id === 1)!;
+        const frodo = records.find((record) => record.id === 3)!;
+        const realmOf = (record: Record<string, any>, id: number) => record.items.find((item: Record<string, any>) => item.id === id).realm;
+
+        expect(realmOf(caleb, 1)).not.toBe(realmOf(frodo, 2));
+
+        await output.complete(records);
+
+        expect(realmOf(caleb, 1)).toEqual({ id: 1 });
+        expect(realmOf(frodo, 2)).toEqual({ id: 1 });
+    });
+
     it('should keep a requested column a condition reads', async () => {
         const rows = await adapter.findMany(new Query({
             fields: new Fields([new Field('age'), new Field('email', undefined, eq('age', 60))]),

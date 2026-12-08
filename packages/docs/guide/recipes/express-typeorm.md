@@ -123,7 +123,7 @@ export async function getUsers(req: Request, res: Response) {
 }
 ```
 
-`findManyAndCount` is the whole read. For a fetch of your own (raw rows, a stream, more conditions on the builder), `adapter.execute(query)` applies the query and returns `hydrate`; see [executing queries](/guide/executing-queries).
+`findManyAndCount` is the whole read. For a fetch of your own (`getManyAndCount()`, `getOne()`, more conditions on the builder), `adapter.execute(query)` applies the query and returns `complete`, which finishes the entities of your fetch in place (fetch entities, not raw rows: the pass removes entity properties); see [executing queries](/guide/executing-queries).
 
 ## What clients can now do
 

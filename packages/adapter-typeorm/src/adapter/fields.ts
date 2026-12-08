@@ -72,6 +72,23 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
      */
     protected selectedColumns : string[];
 
+    /**
+     * The `select: false` required columns the last execute() added to
+     * a level read whole, to be removed after the post-fetch pass.
+     *
+     * @internal
+     */
+    protected requiredAddedKeys : PathKey[];
+
+    /**
+     * The select entries this adapter added for a required column, kept
+     * across executions like `keyAddedSelects`: a builder read again
+     * still holds the entry, which must not then pass for the caller's.
+     *
+     * @internal
+     */
+    protected requiredAddedSelects : Map<string, SelectEntry>;
+
     constructor(queryBuilder: SelectQueryBuilder<any>, relations: RelationsAdapter) {
         super(relations);
 
@@ -81,12 +98,15 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         this.keySelectedKeys = [];
         this.keyAddedSelects = new Map<string, SelectEntry>();
         this.selectedColumns = [];
+        this.requiredAddedKeys = [];
+        this.requiredAddedSelects = new Map<string, SelectEntry>();
     }
 
     override clear() {
         super.clear();
 
         this.selectedColumns = [];
+        this.requiredAddedKeys = [];
         this.keyLoads = [];
         this.keyAppendedKeys = [];
         this.keySelectedKeys = [];
@@ -397,6 +417,95 @@ export class FieldsAdapter extends FieldsBaseAdapter<RelationsAdapter> {
         }
 
         this.listSelectingPaths();
+    }
+
+    /**
+     * Select the required columns (`fields.required` of the schema
+     * `schemaOf` answers for a relation path, `''` the root) of a level
+     * read whole that the alias-wide selection leaves out: a
+     * `select: false` column. A narrowed level lists its required
+     * columns as fields (the parser appends them), which selects them by
+     * name. The root is read whole when the query selects no column of it
+     * and the builder selects it alias-wide, a relation when its join
+     * selects it whole. A column the select holds already stays the
+     * caller's, unless this adapter added that very entry, now or on an
+     * earlier execute() of the builder (for a required column or a key
+     * load). The added ones are listed for removal after the post-fetch
+     * pass (`getRequiredKeys()`): a whole read returns what the entity's
+     * whole selection returns. A key load needing the same column leaves
+     * it to that strip: the loads do not remove it, so a check between
+     * the fetch and the strip still reads it.
+     *
+     * @internal
+     */
+    selectRequiredColumns(schemaOf: (path: string) => { fields: { required: string[] } } | undefined) {
+        this.requiredAddedKeys = [];
+
+        {
+            const { selects } = this.queryBuilder.expressionMap;
+
+            for (const [column, entry] of this.requiredAddedSelects) {
+                if (!selects.includes(entry)) {
+                    this.requiredAddedSelects.delete(column);
+                }
+            }
+        }
+
+        const whole = this.relations.fullySelectedRelationAliases();
+        const { alias } = this.queryBuilder;
+        const rootWhole = this.selectedColumns.length === 0 &&
+            this.queryBuilder.expressionMap.selects.some((select) => select.selection === alias);
+
+        for (const path of ['', ...this.relations.getPaths()]) {
+            const pathAlias = path.length > 0 ? this.relations.buildAlias(path) : alias;
+
+            if (path.length > 0 ? !whole.has(pathAlias) : !rootWhole) {
+                continue;
+            }
+
+            for (const name of schemaOf(path)?.fields.required ?? []) {
+                const column = `${pathAlias}.${name}`;
+
+                if (!this.isHiddenColumn(path, name)) {
+                    continue;
+                }
+
+                // read live: addSelect may replace the array.
+                const entry = this.queryBuilder.expressionMap.selects.find((select) => select.selection === column);
+
+                if (!entry) {
+                    this.queryBuilder.addSelect(column);
+
+                    const { selects } = this.queryBuilder.expressionMap;
+
+                    this.requiredAddedSelects.set(column, selects[selects.length - 1]!);
+                    this.requiredAddedKeys.push({ path, name });
+
+                    continue;
+                }
+
+                const ours = this.requiredAddedSelects.get(column) === entry ||
+                    this.keyAddedSelects.get(column) === entry;
+
+                if (!ours) {
+                    continue;
+                }
+
+                // a load appending it would strip it while hydrating.
+                this.keyAppendedKeys = this.keyAppendedKeys.filter((item) => item.path !== path || item.key !== name);
+                this.requiredAddedKeys.push({ path, name });
+            }
+        }
+    }
+
+    /**
+     * The `select: false` required columns the last execute() added to a
+     * level read whole (see `selectRequiredColumns()`).
+     *
+     * @internal
+     */
+    getRequiredKeys() : PathKey[] {
+        return this.requiredAddedKeys.map((item) => ({ ...item }));
     }
 
     /**

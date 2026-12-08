@@ -236,7 +236,7 @@ export class TypeormKeyTableResolver<
      * runner, so the loads join the caller's transaction. The query is
      * built right away, so a resolver `condition` the dialect cannot
      * express (`regex` on sqlite, say) is refused by `execute()` rather
-     * than by `hydrate()`.
+     * than by `complete()`.
      */
     protected buildLoad(projection: KeyProjection, context: TypeormKeyContext) : TypeormKeyTableLoad {
         // read at execute(), like the filters' soft-delete clause: a
@@ -341,7 +341,7 @@ export function isTypeormKeyTableResolver(input: unknown) : input is TypeormKeyT
  * its own: register the resolver under each schema whose records it
  * serves (`{ person: [settings], lead: [settings] }`). A filter on a
  * served key renders as a correlated `exists` (`eq`, `ne`, `in`, `nin`
- * and null checks), a selected one is loaded by `hydrate()`.
+ * and null checks), a selected one is loaded by `complete()`.
  */
 export function keyTableResolver<ROW extends ObjectLiteral = ObjectLiteral>(
     options: TypeormKeyTableResolverOptions<ROW>,

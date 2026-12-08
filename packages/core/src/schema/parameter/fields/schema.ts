@@ -9,9 +9,11 @@ import { Parameter } from '../../../constants';
 import type { FieldKeys, ObjectLiteral, WildcardKeys } from '../../../types';
 import {
     isPropertyNameValid,
+    isReservedPropertyName,
     isWildcardPrefixOf,
 } from '../../../utils';
-import type { FieldsOptions, FieldsSchemaDescription } from './types';
+import { SchemaError } from '../../../errors';
+import type { FieldsOptions, FieldsRequiredKeys, FieldsSchemaDescription } from './types';
 import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
@@ -29,6 +31,10 @@ export class FieldsSchema<
 
     public allowedIsUndefined : boolean;
 
+    public required : string[];
+
+    public requiredIsUndefined : boolean;
+
     public reverseMapping : Record<string, string>;
 
     // ---------------------------------------------------------
@@ -42,10 +48,14 @@ export class FieldsSchema<
         this.default = [];
         this.defaultIsUndefined = true;
 
+        this.required = [];
+        this.requiredIsUndefined = true;
+
         this.reverseMapping = {};
 
         this.setDefault(this.options.default);
         this.setAllowed(this.options.allowed);
+        this.setRequired(this.options.required);
 
         this.initReverseMapping();
     }
@@ -96,6 +106,40 @@ export class FieldsSchema<
         this.allowedIsUndefined = false;
     }
 
+    /**
+     * Each entry must be one column name of the record: a dotted name,
+     * a wildcard, a reserved name, a wildcard prefix of `allowed` or a
+     * `mapping` alias (which would read another column than the one
+     * judged) is refused. That none names a relation is checked by the
+     * schema, which knows them, and again by the parser when it appends
+     * the column, so a list set here later cannot slip one through.
+     */
+    setRequired(input?: FieldsRequiredKeys<RECORD>[]) {
+        if (typeof input === 'undefined') {
+            this.required = [];
+            this.requiredIsUndefined = true;
+
+            return;
+        }
+
+        for (const name of input) {
+            if (!isPropertyNameValid(name) || isReservedPropertyName(name)) {
+                throw SchemaError.fieldRequiredInvalid(name, 'it must be one column name of the record');
+            }
+
+            if (this.options.mapping && Object.hasOwn(this.options.mapping, name)) {
+                throw SchemaError.fieldRequiredInvalid(name, 'it is a mapping alias, name the column itself');
+            }
+
+            if (this.isWildcardPrefix(name)) {
+                throw SchemaError.fieldRequiredInvalid(name, 'it is a wildcard prefix, whose keys are no columns');
+            }
+        }
+
+        this.required = input;
+        this.requiredIsUndefined = false;
+    }
+
     // ---------------------------------------------------------
 
     hasDefaults() {
@@ -121,6 +165,7 @@ export class FieldsSchema<
         return {
             default: this.defaultIsUndefined ? null : [...this.default],
             allowed: this.allowedIsUndefined ? null : [...this.allowed],
+            required: this.requiredIsUndefined ? null : [...this.required],
         };
     }
 

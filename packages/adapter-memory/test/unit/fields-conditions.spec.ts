@@ -12,12 +12,15 @@ import {
     Fields,
     ITSELF,
     Query,
+    SchemaRegistry,
     and,
+    defineSchema,
     eq,
     not,
     or,
     startsWith,
 } from '@rapiq/core';
+import { SimpleFieldsParser, SimpleParser } from '@rapiq/parser-simple';
 import {
     applyFieldConditions,
     applyQuery,
@@ -400,6 +403,97 @@ describe('applyFieldConditions', () => {
         expect(redacted).toBeInstanceOf(UserEntity);
         expect(redacted).not.toHaveProperty('email');
         expect((redacted as UserEntity).display).toEqual('#1');
+    });
+});
+
+describe('internal fields', () => {
+    // #1105: a required column the fields policy keeps from the client
+    const internal = (name: string) => new Field(name, undefined, undefined, undefined, true);
+
+    it('should remove an internal field from every row', () => {
+        const fields = new Fields([new Field('id'), internal('kind')]);
+
+        expect(applyFieldConditions(fields, records)).toEqual([
+            {
+                id: 1, 
+                name: 'first', 
+                secret: 'visible', 
+            },
+            {
+                id: 2, 
+                name: 'second', 
+                secret: 'hidden', 
+            },
+        ]);
+        expect(applyQuery(new Query({ fields }), records).data).toEqual([{ id: 1 }, { id: 2 }]);
+    });
+
+    it('should let an internal field still drive a field condition', () => {
+        const fields = new Fields([
+            new Field('id'),
+            new Field('secret', undefined, eq('kind', 'public')),
+            internal('kind'),
+        ]);
+
+        expect(applyQuery(new Query({ fields }), records).data).toEqual([
+            { id: 1, secret: 'visible' },
+            { id: 2 },
+        ]);
+    });
+
+    it('should serve the required columns a parse adds', () => {
+        const schema = defineSchema({
+            fields: {
+                allowed: ['id', 'name', 'secret'],
+                required: ['kind', 'secret'],
+                validate: (name: string) => (name === 'secret' ? eq('kind', 'public') : true),
+            },
+        });
+        const fields = new SimpleFieldsParser().parse(['name'], { schema });
+
+        // `kind` is fetched for the condition but never shown, `secret`
+        // follows its condition
+        expect(applyQuery(new Query({ fields }), records).data).toEqual([
+            { name: 'first', secret: 'visible' },
+            { name: 'second' },
+        ]);
+    });
+
+    it('should fetch the required columns of a level holding only relation fields', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<Record<string, any>>({
+            name: 'user',
+            fields: { required: ['realmId'] },
+            relations: { allowed: ['realm'] },
+        }));
+        registry.add(defineSchema<Record<string, any>>({
+            name: 'realm',
+            fields: {
+                allowed: ['name'],
+                required: ['ownerId'],
+            },
+        }));
+
+        const query = new SimpleParser(registry).parse({ fields: ['realm.name'], relations: ['realm'] }, { schema: 'user' });
+        const user = {
+            id: 1,
+            realmId: 5,
+            realm: {
+                id: 5,
+                name: 'master',
+                ownerId: 7,
+            },
+        };
+
+        expect(applyQuery(query, [user]).data).toEqual([{ realmId: 5, realm: { name: 'master' } }]);
+    });
+
+    it('should remove an internal field of a relation', () => {
+        const user = { id: 1, realm: { id: 5, ownerId: 7 } };
+
+        expect(applyFieldConditions(new Fields([new Field('id'), internal('realm.ownerId')]), [user]))
+            .toEqual([{ id: 1, realm: { id: 5 } }]);
     });
 });
 

@@ -10,11 +10,11 @@ import {
     KeyResolverRegistry,
     collectLoadKeys,
     createKeyRelationHydrator,
+    createReadCompletion,
     planKeyRelationLoads,
-    removePathKeys,
     stripFieldConditions,
 } from '@rapiq/adapter-kit';
-import { applyFieldConditions } from '@rapiq/adapter-memory';
+import { redactFieldConditions } from '@rapiq/adapter-memory';
 import type {
     IQuery,
     IQueryVisitor,
@@ -286,17 +286,15 @@ export class PrismaAdapter<
     }
 
     /**
-     * `execute()`, plus for a runner (`operands: true`) the keys the
-     * selection holds only as field condition operands, removed after
-     * the post-fetch pass.
+     * Serialize `query` into the arguments and the post-fetch steps
+     * (`hydrate`, `complete`).
      *
      * @internal
      */
     protected serialize(
         query: IQuery,
         options: ExecuteOptions<ARGS>,
-        operands = false,
-    ) : { output: PrismaAdapterOutput<ARGS>, operands: PathKey[] } {
+    ) : { output: PrismaAdapterOutput<ARGS> } {
         // prisma's groupBy is a different call with a different result
         // shape; grouped queries are not supported by this adapter.
         // findMany() and count() serialize through here.
@@ -397,7 +395,7 @@ export class PrismaAdapter<
 
         let operandKeys : PathKey[] = [];
 
-        if (operands && hasFieldConditions(query.fields)) {
+        if (hasFieldConditions(query.fields)) {
             // the fields the plain selection selects only for the loads
             const plainAppended : KeyLoadAppendedKey[] = [];
             // what the same selection holds without the operands, merged
@@ -435,13 +433,21 @@ export class PrismaAdapter<
             ];
         }
 
+        const hydrator = createKeyRelationHydrator(loads, appended);
+        const caseSensitive = options.caseSensitive ?? this.options.caseSensitive;
+        const { complete } = createReadCompletion({
+            hydrate: (records) => hydrator(records),
+            ...(hasFieldConditions(query.fields) ? { redact: (records) => redactFieldConditions(query.fields, records, { caseSensitive }) } : {}),
+            strip: operandKeys,
+        });
+
         return {
             output: {
                 args: args as ARGS,
                 pagination: { limit, offset },
-                hydrate: createKeyRelationHydrator(loads, appended),
+                hydrate: hydrator,
+                complete,
             },
-            operands: operandKeys,
         };
     }
 
@@ -454,9 +460,11 @@ export class PrismaAdapter<
     /**
      * Serialize and run in one step: `execute` piped into the bound
      * model's `findMany`, the records hydrated with the keys of the key
-     * resolvers, then the post-fetch pass of the field conditions
-     * (`applyFieldConditions` of `@rapiq/adapter-memory`), which hides
-     * the values a field condition or a name suffix condition denies.
+     * resolvers, then the post-fetch pass of the field conditions, in
+     * place (the output's `complete()`), which hides the values a field
+     * condition or a name suffix condition denies and removes the keys
+     * selected for the server alone. Resolves to the fetched records
+     * themselves.
      * Only available on a model-bound adapter, the counterpart of the
      * typeorm adapter running on the bound query builder.
      */
@@ -464,10 +472,13 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : Promise<T[]> {
-        const { output, operands } = this.serialize(query, options, true);
+        const { output } = this.serialize(query, options);
         const records = await this.delegate().findMany(output.args);
 
-        return this.complete<T>(query, records, output, operands, options);
+        await output.complete(records);
+
+
+        return records as T[];
     }
 
     /**
@@ -480,7 +491,7 @@ export class PrismaAdapter<
         query: IQuery,
         options: ExecuteOptions<ARGS> = {},
     ) : Promise<[T[], number]> {
-        const { output, operands } = this.serialize(query, options, true);
+        const { output } = this.serialize(query, options);
         const { args } = output;
         const delegate = this.delegate();
 
@@ -490,7 +501,10 @@ export class PrismaAdapter<
         const records = await delegate.findMany(args);
         const total = await delegate.count(args.where ? { where: args.where } : {});
 
-        return [await this.complete<T>(query, records, output, operands, options), total];
+        await output.complete(records);
+
+
+        return [records as T[], total];
     }
 
     /**
@@ -504,32 +518,6 @@ export class PrismaAdapter<
         const { args } = this.execute(query, options);
 
         return this.delegate().count(args.where ? { where: args.where } : {});
-    }
-
-    /**
-     * Mount the keys of the key resolvers, hide what the field conditions
-     * deny, then remove the keys selected only as their operands.
-     *
-     * @internal
-     */
-    protected async complete<T>(
-        query: IQuery,
-        records: T[],
-        output: PrismaAdapterOutput<ARGS>,
-        operands: PathKey[],
-        options: ExecuteOptions<ARGS>,
-    ) : Promise<T[]> {
-        await output.hydrate(records as Record<string, any>[]);
-
-        if (!hasFieldConditions(query.fields)) {
-            return records;
-        }
-
-        const redacted = applyFieldConditions(query.fields, records, { caseSensitive: options.caseSensitive ?? this.options.caseSensitive });
-
-        removePathKeys(redacted as Record<string, any>[], operands);
-
-        return redacted;
     }
 
     /**

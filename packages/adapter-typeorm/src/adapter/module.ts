@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery, ObjectLiteral, PathKey } from '@rapiq/core';
+import type {
+    IQuery,
+    ObjectLiteral,
+    PathKey,
+    Schema,
+} from '@rapiq/core';
 import {
     AdapterError,
     assertGroupedQuery,
@@ -16,9 +21,9 @@ import {
 import {
     KeyLoadSet,
     KeyResolverRegistry,
-    removePathKeys,
+    createReadCompletion,
 } from '@rapiq/adapter-kit';
-import { applyFieldConditions } from '@rapiq/adapter-memory';
+import { redactFieldConditions } from '@rapiq/adapter-memory';
 import type { ExecuteOptions, IRootAdapter } from '@rapiq/adapter-sql';
 import {
     FiltersVisitor,
@@ -249,28 +254,41 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         // after the joins: an onJoin hook may select a load column the
         // key loads need.
         this.fields.completeKeyLoadPlan();
+        this.fields.selectRequiredColumns((path) => this.resolvePathSchema(path));
         this.projectPagingColumns();
+
+        const { caseSensitive } = options;
+        const conditioned = hasFieldConditions(query.fields);
 
         return {
             pagination: {
                 limit: this.pagination.limit,
                 offset: this.pagination.offset,
             },
-            hydrate: this.buildHydrate(),
+            ...createReadCompletion({
+                hydrate: this.buildHydrate(),
+                ...(conditioned ? { redact: (records) => redactFieldConditions(query.fields, records, { caseSensitive }) } : {}),
+                // read now: the builder holds the joins and the select of
+                // this read, which a later execute() replaces.
+                strip: [
+                    ...(conditioned ? this.fields.getOperandKeys() : []),
+                    ...this.fields.getRequiredKeys(),
+                ],
+            }),
         };
     }
 
     /**
      * Read the entities `query` selects in one step: `execute()` on the
-     * bound query builder, `getMany()`, `hydrate()` and the post-fetch
-     * pass of the field conditions (`applyFieldConditions` of
-     * `@rapiq/adapter-memory`), which hides the values a field condition
-     * or a name suffix condition denies. A grouped query is refused like
-     * by `execute()`; run it through `executeGrouped()`.
+     * bound query builder, `getMany()`, then the output's `complete()`,
+     * which mounts the served keys, hides in place what the field
+     * conditions deny and removes the columns selected for the server
+     * alone. Resolves to the fetched entities themselves. A grouped query
+     * is refused like by `execute()`; run it through `executeGrouped()`.
      *
      * Use `execute()` for a fetch of your own (raw rows, a stream, more
-     * conditions on the builder); `hydrate()` and the post-fetch pass
-     * are then yours to run.
+     * conditions on the builder), and finish its entities with the
+     * output's `complete()`, the step this runner takes after its fetch.
      */
     async findMany<T extends ObjectLiteral = ObjectLiteral>(
         query: IQuery,
@@ -279,7 +297,9 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         const output = this.execute(query, options);
         const entities = await this.queryBuilder.getMany();
 
-        return this.complete<T>(query, entities, output, options);
+        await output.complete(entities);
+
+        return entities as T[];
     }
 
     /**
@@ -294,33 +314,30 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         const output = this.execute(query, options);
         const [entities, total] = await this.queryBuilder.getManyAndCount();
 
-        return [await this.complete<T>(query, entities, output, options), total];
+        await output.complete(entities);
+
+        return [entities as T[], total];
     }
 
     /**
-     * Mount the keys of the key resolvers, hide what the field conditions
-     * deny, then remove the columns selected only as their operands.
+     * The schema of the records at the relation path `path` (`''` for
+     * the root): the `schema` option, and the related schemas through
+     * the `registry` (`SchemaRegistry.resolve()`).
      *
      * @internal
      */
-    protected async complete<T extends ObjectLiteral>(
-        query: IQuery,
-        entities: T[],
-        output: TypeormAdapterOutput,
-        options: ExecuteOptions<TypeormKeyResolver>,
-    ) : Promise<T[]> {
-        await output.hydrate(entities);
+    protected resolvePathSchema(path: string) : Schema | undefined {
+        const { schema, registry } = this.options;
 
-        if (!hasFieldConditions(query.fields)) {
-            return entities;
+        if (!schema) {
+            return undefined;
         }
 
-        const records = applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
+        if (path.length === 0) {
+            return typeof schema === 'string' ? registry?.get(schema) : schema;
+        }
 
-        // the builder still holds the joins and the select of this read
-        removePathKeys(records, this.fields.getOperandKeys());
-
-        return records;
+        return registry?.resolve(schema, path);
     }
 
     /**

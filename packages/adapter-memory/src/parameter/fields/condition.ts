@@ -79,6 +79,7 @@ function redactKeys(map: Record<string, any>, keep: (key: string) => boolean) : 
  */
 type ConditionDraft = {
     conditions: Map<string, ICondition[]>,
+    internal: Set<string>,
     nameSuffixConditions: Map<string, ICondition[]>,
     entries: Map<string, Map<string, ICondition[]>>,
 };
@@ -121,6 +122,88 @@ function descend(node: ConditionNode, segments: string[]) : ConditionNode {
  * when the record it is read from fails its condition. Copy-on-write:
  * a record with nothing to hide is passed through by reference.
  */
+type Removal = [Record<string, any>, string];
+
+/**
+ * Collect what {@link redact} removes, reading the untouched input: a
+ * property a condition of `node` denies, the denied entries of a mounted
+ * map and the keys a name suffix condition hides. An object reached at
+ * `node` before is judged once.
+ */
+function collect(
+    node: ConditionNode,
+    input: unknown,
+    removals: Removal[],
+    visited: Map<ConditionNode, WeakSet<object>>,
+) : void {
+    if (Array.isArray(input)) {
+        for (const element of input) {
+            collect(node, element, removals, visited);
+        }
+
+        return;
+    }
+
+    if (!isObject(input)) {
+        return;
+    }
+
+    let seen = visited.get(node);
+
+    if (!seen) {
+        seen = new WeakSet();
+        visited.set(node, seen);
+    }
+
+    if (seen.has(input)) {
+        return;
+    }
+
+    seen.add(input);
+
+    node.conditions.forEach((predicate, name) => {
+        if (isPropertySet(input, name) && !predicate(input)) {
+            removals.push([input, name]);
+        }
+    });
+
+    node.entries.forEach((entries, name) => {
+        const map = input[name];
+
+        if (!isPropertySet(input, name) || !isKeyMap(map)) {
+            return;
+        }
+
+        entries.forEach((predicate, entry) => {
+            if (isPropertySet(map, entry) && !predicate(input)) {
+                removals.push([map, entry]);
+            }
+        });
+    });
+
+    node.children.forEach((child, segment) => {
+        if (!isPropertySet(input, segment) || isKeyMap(input[segment])) {
+            return;
+        }
+
+        collect(child, input[segment], removals, visited);
+    });
+
+    node.nameSuffixConditions.forEach((keep, name) => {
+        const map = input[name];
+
+        if (!isPropertySet(input, name) || !isObject(map)) {
+            return;
+        }
+
+        for (const key of Object.keys(map)) {
+            if (!keep(key)) {
+                removals.push([map, key]);
+            }
+        }
+    });
+}
+
 function redact(node: ConditionNode, input: unknown) : unknown {
     if (Array.isArray(input)) {
         let changed = false;
@@ -247,6 +330,50 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
     fields: IField[],
     options: FiltersVisitorOptions = {},
 ) : Projector<T> | undefined {
+    const root = compileConditionTree(fields, options);
+
+    if (!root) {
+        return undefined;
+    }
+
+    return (input) => redact(root, input) as T;
+}
+
+/**
+ * The in-place form of {@link createFieldConditionRedactor}: removes
+ * the properties, and the entries of mounted maps, the field
+ * conditions deny (and every internal field) from the given records
+ * themselves, keeping their prototypes. Every verdict is read from the
+ * untouched records before anything is removed, so a removal never
+ * changes another verdict, and an object two records share loses
+ * whatever any of them denies. `undefined` when the fields carry
+ * nothing to apply.
+ */
+export function createFieldConditionStripper(
+    fields: IField[],
+    options: FiltersVisitorOptions = {},
+) : ((input: unknown) => void) | undefined {
+    const root = compileConditionTree(fields, options);
+
+    if (!root) {
+        return undefined;
+    }
+
+    return (input) => {
+        const removals : Removal[] = [];
+
+        collect(root, input, removals, new Map());
+
+        for (const [target, key] of removals) {
+            delete target[key];
+        }
+    };
+}
+
+function compileConditionTree(
+    fields: IField[],
+    options: FiltersVisitorOptions,
+) : ConditionNode | undefined {
     const root = createConditionNode();
     const drafts = new Map<ConditionNode, ConditionDraft>();
     const draftOf = (node: ConditionNode) : ConditionDraft => {
@@ -255,6 +382,7 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
         if (!draft) {
             draft = {
                 conditions: new Map(),
+                internal: new Set(),
                 nameSuffixConditions: new Map(),
                 entries: new Map(),
             };
@@ -271,15 +399,25 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
     const nameSuffixVisitor = new FiltersVisitor({ ...options, caseSensitive: true });
 
     for (const field of fields) {
-        const { condition, nameSuffixCondition } = field;
+        const {
+            condition,
+            nameSuffixCondition,
+            internal,
+        } = field;
 
-        if (!condition && !nameSuffixCondition) {
+        if (!condition && !nameSuffixCondition && !internal) {
             continue;
         }
 
         const segments = field.name.split('.');
         const name = segments.pop() as string;
         const draft = draftOf(descend(root, segments));
+
+        // a required column the client must not see (#1105): removed from
+        // every row, like a condition no row passes.
+        if (internal) {
+            draft.internal.add(name);
+        }
 
         if (condition) {
             pushCondition(draft.conditions, name, condition);
@@ -317,6 +455,10 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
             node.conditions.set(name, visitor.compile(conjoin(conditions)));
         });
 
+        draft.internal.forEach((name) => {
+            node.conditions.set(name, () => false);
+        });
+
         draft.nameSuffixConditions.forEach((conditions, name) => {
             const predicate = nameSuffixVisitor.compile(elemMatch(NAME_SUFFIX_PROPERTY, conjoin(conditions)));
 
@@ -334,5 +476,5 @@ export function createFieldConditionRedactor<T = Record<string, any>>(
         });
     });
 
-    return (input) => redact(root, input) as T;
+    return root;
 }
