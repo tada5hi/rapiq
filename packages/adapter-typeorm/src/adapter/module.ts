@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IQuery, ObjectLiteral, PathKey } from '@rapiq/core';
+import type {
+    IQuery,
+    ObjectLiteral,
+    PathKey,
+    Schema,
+} from '@rapiq/core';
 import {
     AdapterError,
     assertGroupedQuery,
@@ -249,6 +254,7 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
         // after the joins: an onJoin hook may select a load column the
         // key loads need.
         this.fields.completeKeyLoadPlan();
+        this.fields.selectRequiredColumns((path) => this.resolvePathSchema(path));
         this.projectPagingColumns();
 
         return {
@@ -299,7 +305,8 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
 
     /**
      * Mount the keys of the key resolvers, hide what the field conditions
-     * deny, then remove the columns selected only as their operands.
+     * deny, then remove the columns selected only as their operands, and
+     * the `select: false` required columns added to a level read whole.
      *
      * @internal
      */
@@ -311,16 +318,39 @@ export class TypeormAdapter implements IRootAdapter<TypeormAdapterOutput> {
     ) : Promise<T[]> {
         await output.hydrate(entities);
 
-        if (!hasFieldConditions(query.fields)) {
-            return entities;
+        let records = entities;
+
+        if (hasFieldConditions(query.fields)) {
+            records = applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
+
+            // the builder still holds the joins and the select of this read
+            removePathKeys(records, this.fields.getOperandKeys());
         }
 
-        const records = applyFieldConditions(query.fields, entities, { caseSensitive: options.caseSensitive });
-
-        // the builder still holds the joins and the select of this read
-        removePathKeys(records, this.fields.getOperandKeys());
+        removePathKeys(records, this.fields.getRequiredKeys());
 
         return records;
+    }
+
+    /**
+     * The schema of the records at the relation path `path` (`''` for
+     * the root): the `schema` option, and the related schemas through
+     * the `registry` (`SchemaRegistry.resolve()`).
+     *
+     * @internal
+     */
+    protected resolvePathSchema(path: string) : Schema | undefined {
+        const { schema, registry } = this.options;
+
+        if (!schema) {
+            return undefined;
+        }
+
+        if (path.length === 0) {
+            return typeof schema === 'string' ? registry?.get(schema) : schema;
+        }
+
+        return registry?.resolve(schema, path);
     }
 
     /**
