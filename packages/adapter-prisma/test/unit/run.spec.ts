@@ -212,6 +212,11 @@ describe('src/adapter/module.ts (runners)', () => {
         // `age` was selected only for the condition
         expect(rows[0]).toBe(first);
         expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'adult@example.com' }]);
+
+        // a second complete() of the finished rows changes nothing
+        await output.complete(rows);
+
+        expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'adult@example.com' }]);
     });
 
     it('should apply the field conditions to the counted rows', async () => {

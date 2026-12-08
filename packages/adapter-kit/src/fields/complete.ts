@@ -14,11 +14,16 @@ import type { ReadCompletion, ReadCompletionInput } from './types';
  * records in place, the way the adapter's runners do: it hydrates them,
  * applies the field conditions, then strips what the read selected for
  * the server alone (after the pass, which reads those operands). A
- * record a `hydrate` of the same read mounted is not loaded again.
+ * record a `hydrate` of the same read mounted is not loaded again, and
+ * one a `complete` finished is left as it is: a second pass would judge
+ * it without the operands the first one stripped.
  * `hydrate` is the adapter's hydrator as it always was.
  */
 export function createReadCompletion(input: ReadCompletionInput) : ReadCompletion {
     const hydrated = new WeakSet<object>();
+    // finished already: a second pass would judge them again without the
+    // operands the first one stripped.
+    const completed = new WeakSet<object>();
 
     const hydrate = async (records: ObjectLiteral[]) : Promise<void> => {
         await input.hydrate(records);
@@ -31,17 +36,27 @@ export function createReadCompletion(input: ReadCompletionInput) : ReadCompletio
     return {
         hydrate,
         complete: async (records: ObjectLiteral[]) : Promise<void> => {
-            const pending = records.filter((record) => !hydrated.has(record));
+            const fresh = records.filter((record) => !completed.has(record));
+
+            if (fresh.length === 0) {
+                return;
+            }
+
+            const pending = fresh.filter((record) => !hydrated.has(record));
 
             if (pending.length > 0) {
                 await hydrate(pending);
             }
 
             if (input.redact) {
-                input.redact(records);
+                input.redact(fresh);
             }
 
-            removePathKeys(records, input.strip);
+            removePathKeys(fresh, input.strip);
+
+            for (const record of fresh) {
+                completed.add(record);
+            }
         },
     };
 }

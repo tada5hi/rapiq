@@ -78,6 +78,47 @@ describe('src/fields/complete.ts', () => {
         expect(hydrate.mock.calls[1]![0]).toEqual(more);
     });
 
+    it('should leave records a complete() of the read finished as they are', async () => {
+        // `email` is visible on adults; `age` is read only for that verdict
+        const people = () => [{
+            id: 1, 
+            age: 17, 
+            email: 'minor@example.com', 
+        }, {
+            id: 2, 
+            age: 18, 
+            email: 'adult@example.com', 
+        }];
+        const redact = vi.fn((records: Record<string, any>[]) => {
+            for (const record of records) {
+                if (!(record.age >= 18)) {
+                    delete record.email;
+                }
+            }
+        });
+        const output = createReadCompletion({
+            hydrate: () => {},
+            redact,
+            strip: [{ path: '', name: 'age' }],
+        });
+
+        const rows = people();
+
+        await output.complete(rows);
+        await output.complete(rows);
+
+        expect(rows).toEqual([{ id: 1 }, { id: 2, email: 'adult@example.com' }]);
+
+        // overlapping batches: only the records not finished yet are judged
+        const [first, second] = people();
+
+        await output.complete([first!]);
+        await output.complete([first!, second!]);
+
+        expect([first, second]).toEqual([{ id: 1 }, { id: 2, email: 'adult@example.com' }]);
+        expect(redact.mock.calls.map(([records]) => records.length)).toEqual([2, 1, 1]);
+    });
+
     it('should load again after a hydrate that failed', async () => {
         let fail = true;
         const hydrate = vi.fn(() => {
