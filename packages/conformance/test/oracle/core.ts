@@ -59,9 +59,17 @@ export function toSegments(path: string) : string[] | { permitted: false, reason
     return typeof bad === 'undefined' ? segments : refuse(`'${path}' is malformed or has a reserved segment`);
 }
 
-/** An undeclared list permits everything unless strict; `[]` blocks (schemas.md, Empty vs. absent). */
-function isListed(list: string[] | undefined, name: string, strict: boolean) : boolean {
-    return typeof list === 'undefined' ? !strict : list.includes(name);
+/**
+ * A declared list permits its names, `[]` none. Without one a relation is
+ * permitted only when the schema declares it (`schemaMapping`), never when
+ * the schema is strict (filters.md, Nested fields).
+ */
+function isListed(schema: SchemaModel, list: string[] | undefined, name: string) : boolean {
+    if (typeof list === 'undefined') {
+        return !schema.strict && Object.hasOwn(schema.relations, name);
+    }
+
+    return list.includes(name);
 }
 
 /**
@@ -77,7 +85,7 @@ export function checkRelationGate(schema: SchemaModel, parameter: Parameter, nam
         [...(schema.relationsAllowed ?? []), ...(schema.relationsDefault ?? [])];
     const list = parameter === 'filters' && typeof schema.filtersRelations !== 'undefined' ? schema.filtersRelations : listed;
 
-    if (!isListed(list, name, schema.strict)) {
+    if (!isListed(schema, list, name)) {
         return refuse(`relation '${name}' of '${schema.name}' is not permitted for ${parameter}`);
     }
 

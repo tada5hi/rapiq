@@ -758,12 +758,59 @@ describe('relation traversal gate (#1001)', () => {
             .toEqual(['author.userId']);
     });
 
-    it('permits an undeclared relation allow-list unless strict', () => {
+    it('admits no registry-named relation one hop below a schema declaring none (#1106)', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'event',
+            fields: { allowed: ['id'] },
+            filters: { allowed: ['id', 'references.refId'] },
+            sorts: { allowed: ['id'] },
+            relations: { allowed: ['references'] },
+            schemaMapping: { references: 'eventReference' },
+        }));
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'eventReference',
+            fields: { default: ['id', 'refId'] },
+            filters: { allowed: ['refType', 'refId'] },
+            sorts: { allowed: ['refId'] },
+        }));
+        registry.add(defineSchema<ObjectLiteral>({
+            name: 'client',
+            fields: { allowed: ['id'] },
+            filters: { allowed: ['id'] },
+            sorts: { allowed: ['id'] },
+        }));
+
+        const parser = new SimpleParser(registry);
+        const output = parser.parse({
+            filters: { 'references.client.id': 'x', 'references.refId': 'y' },
+            sorts: ['references.client.id', 'references.refId'],
+            fields: ['id', 'references.client.id', 'references.refId'],
+            relations: ['references'],
+        }, { schema: 'event' });
+
+        expect(filterFields(output.filters)).toEqual(['references.refId']);
+        expect(sortNames(output)).toEqual(['references.refId']);
+        expect(fieldNames(output)).not.toContain('references.client.id');
+        expect(fieldNames(output)).toContain('references.refId');
+
+        expectRejected(
+            () => parser.parse({ filters: { 'references.event.id': 'x' } }, { schema: 'event', throwOnFailure: true }),
+            PATH_REJECTED,
+        );
+    });
+
+    it('admits no relation the schema does not declare without a relation list (#1106)', () => {
         const parser = new SimpleParser(buildGateRegistry({ relations: {} }));
         const input = { filters: { 'author.userId': 'x' } };
 
-        expect(filterFields(parser.parse(input, { schema: 'post' }).filters)).toEqual(['author.userId']);
+        expect(filterFields(parser.parse(input, { schema: 'post' }).filters)).toEqual([]);
         expect(filterFields(parser.parse(input, { schema: 'post', strict: true }).filters)).toEqual([]);
+        expectRejected(
+            () => parser.parse(input, { schema: 'post', throwOnFailure: true }),
+            PATH_REJECTED,
+        );
         expectRejected(
             () => parser.parse(input, {
                 schema: 'post',

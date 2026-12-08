@@ -248,12 +248,34 @@ describe('src/schema/resolver/*.ts', () => {
             expect(scope.resolveKey('cover.id').success).toBeTruthy();
         });
 
-        it('should permit an undeclared relation list unless strict', () => {
+        it('should admit only a declared relation without a relation list, none when strict (#1106)', () => {
             const local = buildGateRegistry({ relations: {} });
 
-            expect(ResolutionScope.for(local, Parameter.FILTERS, 'post').resolveKey('author.id').success).toBeTruthy();
-            expect(ResolutionScope.for(local, Parameter.FILTERS, 'post', { strict: true }).resolveKey('author.id'))
+            // registered under the segment's name, never declared by post
+            expect(ResolutionScope.for(local, Parameter.FILTERS, 'post').resolveKey('author.id'))
                 .toEqual(NOT_PERMITTED);
+
+            const mapped = buildGateRegistry({ relations: {}, schemaMapping: { writer: 'author' } });
+
+            expect(ResolutionScope.for(mapped, Parameter.FILTERS, 'post').resolveKey('writer.id').success).toBeTruthy();
+            expect(ResolutionScope.for(mapped, Parameter.FILTERS, 'post', { strict: true }).resolveKey('writer.id'))
+                .toEqual({
+                    ...NOT_PERMITTED, 
+                    input: 'writer.id', 
+                    segment: 'writer', 
+                });
+
+            // a dotted allow-list entry names the hop it passes through
+            const listed = buildGateRegistry({ relations: {}, filters: { allowed: ['id', 'author.id'] } });
+
+            expect(ResolutionScope.for(listed, Parameter.FILTERS, 'post').resolveKey('author.id').success).toBeTruthy();
+            expect(ResolutionScope.for(listed, Parameter.SORTS, 'post').resolveKey('author.id')).toEqual(NOT_PERMITTED);
+
+            // the root entry names every hop of its path, the nested one too
+            const nested = buildGateRegistry({ relations: {}, filters: { allowed: ['author.cover.id'] } });
+
+            expect(ResolutionScope.for(nested, Parameter.FILTERS, 'post').resolveKey('author.cover.id').success).toBeTruthy();
+            expect(ResolutionScope.for(nested, Parameter.FILTERS, 'post').resolveKey('author.tags.id').success).toBeFalsy();
         });
 
         it('should answer an optional descent into a non-relation with a bare verdict', () => {
@@ -519,6 +541,7 @@ describe('src/schema/resolver/*.ts', () => {
                     allowed: ['id'],
                     mapping: { realmName: 'realm.name' },
                 },
+                relations: { allowed: ['realm'] },
             });
             const scope = ResolutionScope.for(registry, Parameter.FILTERS, schema);
 

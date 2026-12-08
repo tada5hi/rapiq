@@ -25,6 +25,7 @@ import {
     isRelationNameValid,
     isReservedPropertyName,
     isUnsafeKey,
+    isWildcardKey,
     isWildcardPrefixOf,
     matchWildcard,
     toIssuePath,
@@ -1127,11 +1128,10 @@ export class ResolutionScope<
         } else if (base) {
             childBase = this.registry.get(base.mapSchema(segment));
         } else {
-            // Intentional: a standalone filters/sorts schema with no base
-            // schema has no record identity, so there is no relations list
-            // to gate against. It descends by registry name, and the hop is
-            // permitted unless the scope is strict or the schema's own
-            // `relations` option excludes it (checkRelationPolicy).
+            // a standalone schema with no base schema has no record
+            // identity: it descends by registry name, and the hop answers
+            // to the schema's own `relations` option (checkRelationPolicy;
+            // a filters/sorts schema without one admits none).
             childBase = this.registry.get(segment);
         }
 
@@ -1400,7 +1400,12 @@ export class ResolutionScope<
      * - fields: `relations.allowed`;
      * - relations, groups, aggregates: governed elsewhere (no verdict).
      *
-     * An undeclared list permits the segment unless the scope is strict.
+     * Without a list, a strict scope refuses the segment, and a lenient
+     * one admits it only when the schema declares it a relation
+     * ({@link isDeclaredRelation}) or a filters or sorts allow-list names
+     * a path through it ({@link isAllowListedRelation}); a standalone
+     * fields schema, which cannot declare one, leaves its hops to the
+     * includes.
      * An unbound scope describes no record and imposes nothing. The decoded
      * includes are not consulted here: {@link checkSegment} applies an
      * explicitly passed `relations` option on top.
@@ -1413,9 +1418,23 @@ export class ResolutionScope<
         const list = this.getRelationPolicyList();
 
         if (typeof list === 'undefined') {
-            return this.strict ?
-                KeyResolutionErrorCode.PATH_NOT_PERMITTED :
-                undefined;
+            if (this.strict) {
+                return KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+            }
+
+            // a standalone fields schema has no record and no way to
+            // declare a relation: the includes govern its hops
+            // (checkSegment).
+            if (this.parameter === Parameter.FIELDS && !this.resolveBase()) {
+                return undefined;
+            }
+
+            // otherwise a lenient scope admits only a relation the schema
+            // declares (#1106), never any schema the registry holds under
+            // the segment's name.
+            return this.isDeclaredRelation(segment) || this.isAllowListedRelation(segment) ?
+                undefined :
+                KeyResolutionErrorCode.PATH_NOT_PERMITTED;
         }
 
         return isPathAllowed(segment, list) ?
@@ -1585,6 +1604,35 @@ export class ResolutionScope<
         return isPathAllowed(segment, this.relations) ?
             undefined :
             KeyResolutionErrorCode.PATH_NOT_PERMITTED;
+    }
+
+    /**
+     * Whether a filters or sorts allow-list names a path through the
+     * relation `segment` (`allowed: ['realm.name']` for `realm`): the
+     * scope's own list relative to its record, or the root list by the
+     * full path. A wildcard entry (`'attributes.*'`) names keys, never a
+     * relation.
+     *
+     * @internal
+     */
+    protected isAllowListedRelation(segment: string) : boolean {
+        if (
+            this.parameter !== Parameter.FILTERS &&
+            this.parameter !== Parameter.SORTS &&
+            this.parameter !== Parameter.SORT
+        ) {
+            return false;
+        }
+
+        const names = (schema: ParameterSchema<P, RECORD>, prefix: string) => {
+            const { allowed } = schema as FiltersSchema<RECORD> | SortsSchema<RECORD>;
+
+            return Array.isArray(allowed) &&
+                allowed.some((entry) => !isWildcardKey(entry) && entry.startsWith(prefix));
+        };
+
+        return names(this.schema, `${segment}.`) ||
+            (this.path.length > 0 && names(this.rootSchema, `${[...this.path, segment].join('.')}.`));
     }
 
     /**
