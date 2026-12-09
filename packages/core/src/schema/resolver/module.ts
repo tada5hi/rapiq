@@ -1112,6 +1112,35 @@ export class ResolutionScope<
         return !!arrays && arrays.includes(name);
     }
 
+    /**
+     * Whether the canonical (resolved, alias-free) key `key` of this
+     * scope names a field the owning schema lists in its filters
+     * `strings` option, so the URL dialects keep its values as strings
+     * instead of coercing them to scalars. The owner is found through
+     * {@link lookupOwner} (no policy check, nothing recorded or thrown).
+     * An element scope (the interior of an array column) owns no string
+     * fields.
+     *
+     * For the dialect parsers and codecs, not a stable API.
+     *
+     * @experimental
+     */
+    isStringField(key: string) : boolean {
+        if (this.parameter !== Parameter.FILTERS) {
+            return false;
+        }
+
+        const { scope, name } = this.lookupOwner(key);
+
+        if (scope.element) {
+            return false;
+        }
+
+        const { strings } = scope.schema as FiltersSchema<RECORD>;
+
+        return !!strings && strings.includes(name);
+    }
+
     // ---------------------------------------------------------
 
     protected descendSegment(

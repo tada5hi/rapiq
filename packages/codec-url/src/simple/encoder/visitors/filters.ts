@@ -20,16 +20,27 @@ import {
 } from '@rapiq/core';
 
 import { URLParameter } from '../../../constants';
+import type { StringFieldPredicate } from '../../../utils';
 import { RecordSerializer } from '../serializer';
 
 export class FiltersVisitor implements IFiltersVisitor<RecordSerializer>,
 IFilterVisitor<RecordSerializer> {
     protected serializer : RecordSerializer;
 
+    /**
+     * The string fields of the schema a schema-aware encode pass
+     * decodes with; their values are encoded without scalar coercion.
+     */
+    protected isStringField : StringFieldPredicate | undefined;
+
     constructor(serializer? : RecordSerializer) {
         this.serializer = serializer || new RecordSerializer(
             URLParameter.FILTERS,
         );
+    }
+
+    setStringFieldPredicate(input?: StringFieldPredicate) : void {
+        this.isStringField = input;
     }
 
     visitFilters(expr: IFilters): RecordSerializer {
@@ -80,7 +91,7 @@ IFilterVisitor<RecordSerializer> {
         // the wire grammar (marker spelling, raw LIKE text, collision
         // verification) is owned by @rapiq/parser-simple — a Filter
         // leaf structurally satisfies the codec's condition input.
-        this.serializer.set(expr.field, encodeFilterWireValue(expr));
+        this.serializer.set(expr.field, encodeFilterWireValue(expr, { coerce: !this.isStringField || !this.isStringField(expr.field) }));
 
         return this.serializer;
     }

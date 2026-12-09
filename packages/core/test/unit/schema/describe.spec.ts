@@ -45,6 +45,7 @@ describe('src/schema/**/describe', () => {
                 indexed: false,
                 relations: null,
                 arrays: null,
+                strings: null,
             },
             pagination: { maxLimit: 50 },
             relations: {
@@ -84,6 +85,7 @@ describe('src/schema/**/describe', () => {
                 indexed: false,
                 relations: null,
                 arrays: null,
+                strings: null,
             },
             pagination: { maxLimit: null },
             relations: {
@@ -127,6 +129,7 @@ describe('src/schema/**/describe', () => {
             indexed: false,
             relations: null,
             arrays: null,
+            strings: null,
         });
     });
 
@@ -181,6 +184,7 @@ describe('src/schema/**/describe', () => {
             indexed: false,
             relations: null,
             arrays: null,
+            strings: null,
         });
     });
 

@@ -90,6 +90,18 @@ export type FiltersOptions<
      * `SchemaError` at definition time.
      */
     arrays?: ArrayKeys<T>[],
+    /**
+     * Field keys whose filter values are strings. The URL dialects
+     * apply no scalar coercion to their values: `007` stays the
+     * string '007' instead of the number 7, and `null`, `true` and
+     * `false` stay text. In the expression dialect the bare `null`
+     * literal still reads as null, so a null check stays expressible
+     * there; the simple (bracket) dialect has no unquoted null for
+     * these fields. Keys are resolved names (after mapping), matching
+     * the entries of `allowed`, and each schema declares its own:
+     * `author.name` is governed by the related schema's list.
+     */
+    strings?: SimpleKeys<T>[],
 };
 
 /**
@@ -107,4 +119,5 @@ export type FiltersSchemaDescription = {
     indexed: IndexedMode | false,
     relations: string[] | null,
     arrays: string[] | null,
+    strings: string[] | null,
 };

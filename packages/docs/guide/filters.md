@@ -6,7 +6,7 @@ Narrow the collection by conditions on fields: from a simple equality to arbitra
 |---|---|
 | URL key | `filter` |
 | AST nodes | `Filters` (compound `and`/`or`) / `Filter { operator, field, value }` |
-| Schema options | `allowed`, `arrays`, `default`, `mapping`, `relations`, `validate` |
+| Schema options | `allowed`, `arrays`, `default`, `mapping`, `relations`, `strings`, `validate` |
 
 ## Operators
 
@@ -50,7 +50,34 @@ The URL codec writes one expression by default, preserving compound structure an
 codec=url-expression&filter=and(gte(age,'18'),or(eq(status,'active'),eq(status,'pending')))
 ```
 
-Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`).
+Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field is a [string field](#string-fields). The bare `null` literal (`eq(email,null)`) is always null.
+
+### String fields
+
+The URL dialects are untyped, so a filter value that reads as a scalar is coerced on decode: `007` becomes the number `7`, `true`/`false` a boolean, `null` null. For a field that holds strings, e.g. an identifier like an all-digit name, `filters.strings` turns that coercion off:
+
+```typescript
+const runSchema = defineSchema<Run>({
+    name: 'run',
+    filters: {
+        allowed: ['agent', 'createdAt'],
+        strings: ['agent'],
+    },
+});
+```
+
+| Input | Undeclared field | String field |
+|---|---|---|
+| `filter[agent]=007` | `eq(agent, 7)` | `eq(agent, '007')` |
+| `filter[agent]=null` | `eq(agent, null)` | `eq(agent, 'null')` |
+| `filter[agent]=007,true` | `inArray(agent, [7, true])` | `inArray(agent, ['007', 'true'])` |
+| `filter=eq(agent,'007')` | `eq(agent, 7)` | `eq(agent, '007')` |
+| `filter=eq(agent,null)` | `eq(agent, null)` | `eq(agent, null)` |
+
+- The marker grammar of the simple dialect still applies (`!007` is `ne`, `>=10` is `gte '10'`, commas split a list); only the value stays text. A typed number or boolean in the input object becomes its text.
+- In the expression dialect the quoted content is kept verbatim (no trimming), and the bare `null` literal stays null, so a null check on a string field is expressible there. The simple dialect has no unquoted null for a string field: [schema-aware encoding](/packages/codec-url) of `eq(agent, null)` with the simple codec throws a typed `AdapterError` instead of emitting text that decodes as `'null'`.
+- Entries are resolved names (after `mapping`), like `allowed`. Each schema declares its own: `owner.name` and the interior of `elemMatch(owner, …)` follow the `strings` of the related schema; the element scope of a [JSON array column](#array-columns) has no string fields.
+- The schema-aware encoders read the same declaration: the expression encoder quotes a string field's value verbatim (without a schema it refuses `'007'`, which would decode as `7`). The [MongoDB-style parser](/packages/parser-mongo) takes typed input and needs no declaration.
 
 ## Legacy simple input
 
@@ -65,7 +92,7 @@ filter[id]=1,2,3              in list
 filter[email]=!null           not null
 ```
 
-The v2 codec continues to decode this shape for existing clients. Multiple keys combine with **and**. Scalar coercion applies on decode: `'18'` → `18`, `'true'` → `true`, `'null'` → `null`. The deprecated simple codec rejects duplicate same-field conditions and compound filters; use the default expression codec whenever a query needs either shape.
+The v2 codec continues to decode this shape for existing clients. Multiple keys combine with **and**. Scalar coercion applies on decode: `'18'` → `18`, `'true'` → `true`, `'null'` → `null` (not for [string fields](#string-fields)). The deprecated simple codec rejects duplicate same-field conditions and compound filters; use the default expression codec whenever a query needs either shape.
 
 ::: info Wire strings vs. code
 The `!`/`<`/`~` prefixes are the *wire* format. In code, use typed operator objects (`{ age: { $gte: 18 } }`) or condition helpers, never magic strings.
@@ -320,6 +347,7 @@ defineSchema<User>({
 | `mapping` | Alias → field translation applied before validation. |
 | `relations` | Relations a filter may traverse (`relation.field` keys and array operators on a relation). Defaults to `relations.allowed` (with the relations `default` folded in); see [Nested fields](#nested-fields). |
 | `arrays` | JSON array columns an array operator (`size`, `elemMatch`, `all`) may target. Undeclared: every non-relation target is permitted unless strict; `[]` refuses them all. See [Array columns](#array-columns). |
+| `strings` | Fields whose values the URL dialects keep as strings, without scalar coercion (`007` stays `'007'`). See [String fields](#string-fields). |
 | `validate` | Sync or async per-filter hook: inspect a parsed `Filter`, replace it with any condition, or reject it. The root schema's hook judges every leaf under its full path; the hook of a related schema additionally judges the leaves whose field it owns (`relation.field` keys, `elemMatch` interiors). Receives the [parse context](/guide/schemas#validate-hooks-parse-context) as its second argument. |
 | `caseSensitive` | Fields whose equality comparisons stay exact instead of the [case-insensitive default](#case-sensitivity). |
 | `indexed` | Check the parsed tree against the schema `indexes` declaration: `'anchor'` (or `true`) requires one index-leading conjunct per AND group, `'cover'` full prefix coverage. See [Indexes](/guide/schemas#indexes). |
