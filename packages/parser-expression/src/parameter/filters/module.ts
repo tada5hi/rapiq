@@ -568,7 +568,7 @@ export class ExpressionFiltersParser extends BaseParser<
 
         this.consume(FilterTokenType.COMMA);
 
-        const right = this.parseExpressionValue();
+        const right = this.parseExpressionValue(this.isStringField(left, scope));
 
         this.consume(FilterTokenType.RPAREN);
 
@@ -677,13 +677,14 @@ export class ExpressionFiltersParser extends BaseParser<
         this.consume(FilterTokenType.LPAREN);
 
         const field = this.parseExpressionFieldChain(scope);
+        const text = this.isStringField(field, scope);
 
         const values: unknown[] = [];
 
         while (this.peek().type === FilterTokenType.COMMA) {
             this.consume(FilterTokenType.COMMA);
 
-            values.push(this.parseExpressionValue());
+            values.push(this.parseExpressionValue(text));
         }
 
         this.consume(FilterTokenType.RPAREN);
@@ -835,7 +836,12 @@ export class ExpressionFiltersParser extends BaseParser<
         };
     }
 
-    private parseExpressionValue(): Scalar {
+    /**
+     * `text` marks the value of a string field (the filters `strings`
+     * option): quoted content is kept verbatim instead of running
+     * through the scalar grammar, the bare `null` literal stays null.
+     */
+    private parseExpressionValue(text: boolean = false): Scalar {
         const token = this.consume();
 
         if (
@@ -845,7 +851,22 @@ export class ExpressionFiltersParser extends BaseParser<
             throw FiltersParseError.syntaxInvalid(`Unexpected token in value: ${token.type}`);
         }
 
+        if (text && token.type === FilterTokenType.ESCAPED_TEXT) {
+            return token.value!.slice(1, -1).replace(/''/g, '\'');
+        }
+
         return this.normalizeValue(token.value ?? 'null');
+    }
+
+    /**
+     * Whether the resolved `field` of `scope` is declared a string field
+     * by the schema owning it. The element marker and an unbound parse
+     * never are.
+     */
+    private isStringField(field: string, scope?: FiltersScope) : boolean {
+        return !!scope &&
+            field !== ITSELF &&
+            scope.isStringField(field);
     }
 
     /**

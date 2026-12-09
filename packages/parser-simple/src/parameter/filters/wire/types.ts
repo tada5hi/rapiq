@@ -52,6 +52,17 @@ export type FilterWireEncodeInput = {
 };
 
 /**
+ * Options of a single wire value decode or encode. `coerce: false`
+ * marks a string field (core's filters `strings` option): the value
+ * normalization keeps every scalar as text ('007' stays '007',
+ * 'null' stays 'null'); the marker grammar and the comma-split list
+ * shape still apply. Defaults to `true`.
+ */
+export type FilterWireValueOptions = {
+    coerce?: boolean,
+};
+
+/**
  * Decode verdict — failures are the caller's policy (the parser
  * applies the schema drop-vs-throw rule), so decode never throws.
  */

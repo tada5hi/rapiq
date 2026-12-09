@@ -501,8 +501,9 @@ export class SimpleFiltersParser extends BaseParser<
 
             // the wire grammar owns value decoding, including the
             // empty-value verdict; the parser only applies the
-            // schema drop-vs-throw policy.
-            const decoded = decodeFilterWireValue(attributes[key_]);
+            // schema drop-vs-throw policy. A string field (the
+            // filters `strings` option) skips scalar coercion.
+            const decoded = decodeFilterWireValue(attributes[key_], { coerce: !resolved.scope.isStringField(resolved.name) });
 
             if (!decoded.success) {
                 // absolute: `resolved.path` is relative to this scope, which

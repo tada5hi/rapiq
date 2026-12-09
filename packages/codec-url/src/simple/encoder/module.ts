@@ -18,11 +18,12 @@ import type {
     ISorts,
     ParseParameterOptions,
     ParseQueryOptions,
-    SchemaRegistry,
 } from '@rapiq/core';
+import { SchemaRegistry } from '@rapiq/core';
 import {
     buildQueryParameters,
     buildSchemaPassOptions,
+    buildStringFieldPredicate,
     intersectQueryParameters,
     isSchemaAware,
     stripFieldConditions,
@@ -37,10 +38,13 @@ export class SimpleURLEncoder {
 
     protected decoder : SimpleURLDecoder;
 
+    protected registry : SchemaRegistry;
+
     constructor(
         input?: SchemaRegistry,
         context: { decoder?: SimpleURLDecoder } = {},
     ) {
+        this.registry = input || new SchemaRegistry();
         this.visitor = new QueryVisitor();
         this.decoder = context.decoder || new SimpleURLDecoder(input);
     }
@@ -57,7 +61,9 @@ export class SimpleURLEncoder {
      * @param options
      */
     encode(input: IQuery, options: ParseQueryOptions = {}): string | null {
-        this.visitor.reset();
+        const isStringField = buildStringFieldPredicate(this.registry, options);
+
+        this.visitor.reset(isStringField);
 
         const encoded = this.runSerializer(this.visitor.visitQuery(input, options.parameters));
 
@@ -78,7 +84,7 @@ export class SimpleURLEncoder {
             return null;
         }
 
-        this.visitor.reset();
+        this.visitor.reset(isStringField);
 
         return this.runSerializer(
             this.visitor.visitQuery(stripQueryFieldConditions(decoded), parameters),
@@ -89,7 +95,9 @@ export class SimpleURLEncoder {
         input: IQuery,
         options: ParseQueryOptions = {},
     ) : Promise<string | null> {
-        this.visitor.reset();
+        const isStringField = buildStringFieldPredicate(this.registry, options);
+
+        this.visitor.reset(isStringField);
 
         const encoded = this.runSerializer(this.visitor.visitQuery(input, options.parameters));
 
@@ -108,7 +116,7 @@ export class SimpleURLEncoder {
             return null;
         }
 
-        this.visitor.reset();
+        this.visitor.reset(isStringField);
 
         return this.runSerializer(
             this.visitor.visitQuery(stripQueryFieldConditions(decoded), parameters),
@@ -165,7 +173,9 @@ export class SimpleURLEncoder {
     }
 
     encodeFilters(input: IFilters, options: ParseParameterOptions = {}) {
-        this.visitor.reset();
+        const isStringField = buildStringFieldPredicate(this.registry, options);
+
+        this.visitor.reset(isStringField);
 
         const encoded = this.runSerializer(this.visitor.visitFilters(input));
 
@@ -179,7 +189,7 @@ export class SimpleURLEncoder {
             return null;
         }
 
-        this.visitor.reset();
+        this.visitor.reset(isStringField);
 
         return this.runSerializer(this.visitor.visitFilters(decoded));
     }
@@ -188,7 +198,9 @@ export class SimpleURLEncoder {
         input: IFilters,
         options: ParseParameterOptions = {},
     ) : Promise<string | null> {
-        this.visitor.reset();
+        const isStringField = buildStringFieldPredicate(this.registry, options);
+
+        this.visitor.reset(isStringField);
 
         const encoded = this.runSerializer(this.visitor.visitFilters(input));
 
@@ -202,7 +214,7 @@ export class SimpleURLEncoder {
             return null;
         }
 
-        this.visitor.reset();
+        this.visitor.reset(isStringField);
 
         return this.runSerializer(this.visitor.visitFilters(decoded));
     }

@@ -115,6 +115,14 @@ export class FiltersSchema<
         return this.options.arrays;
     }
 
+    /**
+     * Fields whose filter values the URL dialects keep as strings
+     * (no scalar coercion); `undefined` when undeclared.
+     */
+    get strings() : string[] | undefined {
+        return this.options.strings;
+    }
+
     // ---------------------------------------------------------
 
     hasDefaults() {
@@ -153,6 +161,7 @@ export class FiltersSchema<
             indexed: this.indexed,
             relations: this.relations ? [...this.relations] : null,
             arrays: this.arrays ? [...this.arrays] : null,
+            strings: this.strings ? [...this.strings] : null,
         };
     }
 
