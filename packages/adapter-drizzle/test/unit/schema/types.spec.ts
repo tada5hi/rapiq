@@ -54,9 +54,9 @@ describe('src/schema/assert.ts (types)', () => {
             .toThrowError(expect.objectContaining({
                 code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
                 mismatches: [{
-                    key: 'name', 
-                    type: 'integer', 
-                    column: 'string', 
+                    key: 'name',
+                    type: 'integer',
+                    column: 'string',
                 }],
             }));
     });
@@ -70,9 +70,9 @@ describe('src/schema/assert.ts (types)', () => {
         expect(() => assertSchemaMatchesTable(schema, datamodel, 'samples')).toThrowError(expect.objectContaining({
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches: [{
-                key: 'name', 
-                type: 'date', 
-                column: 'string', 
+                key: 'name',
+                type: 'date',
+                column: 'string',
             }],
         }));
     });

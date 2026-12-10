@@ -133,9 +133,9 @@ describe('src/parameter/filters/wire/*.ts', () => {
 
         it.each([
             ['marker collision (would re-decode as startsWith)', {
-                operator: 'eq', 
-                field: 'name', 
-                value: 'foo~', 
+                operator: 'eq',
+                field: 'name',
+                value: 'foo~',
             }],
             ['comma string (would re-decode as in)', { operator: 'eq', value: 'a,b' }],
             ['empty string', { operator: 'eq', value: '' }],
@@ -228,9 +228,9 @@ describe('src/parameter/filters/wire/*.ts', () => {
 
             // the wire-expressible complement pairs, exactly.
             expect(complements.map(([operator]) => operator).sort()).toEqual([
-                'ne', 
-                'notContains', 
-                'notEndsWith', 
+                'ne',
+                'notContains',
+                'notEndsWith',
                 'notStartsWith',
             ]);
 

@@ -115,14 +115,14 @@ describe('src/schema/field-type (collectFieldTypeMismatches)', () => {
             other: 'boolean',
         }, columnOf)).toEqual([
             {
-                key: 'name', 
-                type: 'integer', 
-                column: 'string', 
+                key: 'name',
+                type: 'integer',
+                column: 'string',
             },
             {
-                key: 'age', 
-                type: 'string', 
-                column: 'integer', 
+                key: 'age',
+                type: 'string',
+                column: 'integer',
             },
         ]);
     });
@@ -130,9 +130,9 @@ describe('src/schema/field-type (collectFieldTypeMismatches)', () => {
     it('should refuse date on a string column', () => {
         expect(collectFieldTypeMismatches({ name: 'date' }, columnOf)).toEqual([
             {
-                key: 'name', 
-                type: 'date', 
-                column: 'string', 
+                key: 'name',
+                type: 'date',
+                column: 'string',
             },
         ]);
     });
@@ -141,9 +141,9 @@ describe('src/schema/field-type (collectFieldTypeMismatches)', () => {
         expect(collectFieldTypeMismatches({ lines: 'json' }, columnOf, ['lines'])).toEqual([]);
         expect(collectFieldTypeMismatches({ lines: 'json' }, columnOf)).toEqual([
             {
-                key: 'lines', 
-                type: 'json', 
-                column: 'string', 
+                key: 'lines',
+                type: 'json',
+                column: 'string',
             },
         ]);
     });

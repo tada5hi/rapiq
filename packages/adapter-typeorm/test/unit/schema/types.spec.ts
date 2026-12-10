@@ -314,9 +314,9 @@ describe('src/schema (types)', () => {
             .toThrowError(expect.objectContaining({
                 code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
                 mismatches: [{
-                    key: 'int', 
-                    type: 'string', 
-                    column: 'integer', 
+                    key: 'int',
+                    type: 'string',
+                    column: 'integer',
                 }],
             }));
     });
@@ -330,9 +330,9 @@ describe('src/schema (types)', () => {
         expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).toThrowError(expect.objectContaining({
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches: [{
-                key: 'varchar', 
-                type: 'date', 
-                column: 'string', 
+                key: 'varchar',
+                type: 'date',
+                column: 'string',
             }],
         }));
     });

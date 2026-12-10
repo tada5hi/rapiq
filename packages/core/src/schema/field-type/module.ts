@@ -195,9 +195,9 @@ export function collectFieldTypeMismatches(
             !(type === 'json' && column === 'string' && arrays.includes(key))
         ) {
             output.push({
-                key, 
-                type, 
-                column, 
+                key,
+                type,
+                column,
             });
         }
     }

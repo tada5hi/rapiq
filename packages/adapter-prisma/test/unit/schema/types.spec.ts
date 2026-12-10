@@ -162,9 +162,9 @@ describe('src/schema (types)', () => {
             .toThrowError(expect.objectContaining({
                 code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
                 mismatches: [{
-                    key: 'age', 
-                    type: 'string', 
-                    column: 'integer', 
+                    key: 'age',
+                    type: 'string',
+                    column: 'integer',
                 }],
             }));
     });
@@ -178,9 +178,9 @@ describe('src/schema (types)', () => {
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).toThrowError(expect.objectContaining({
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches: [{
-                key: 'name', 
-                type: 'date', 
-                column: 'string', 
+                key: 'name',
+                type: 'date',
+                column: 'string',
             }],
         }));
     });
