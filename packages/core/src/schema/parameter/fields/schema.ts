@@ -10,6 +10,7 @@ import type { FieldKeys, ObjectLiteral, WildcardKeys } from '../../../types';
 import {
     isPropertyNameValid,
     isReservedPropertyName,
+    isUnsafeKey,
     isWildcardPrefixOf,
 } from '../../../utils';
 import { SchemaError } from '../../../errors';
@@ -210,8 +211,14 @@ export class FieldsSchema<
      * Whether a read of `key` is within the lists: what {@link isValid}
      * accepts, or a key below a wildcard entry of `allowed`
      * (`'attributes.*'` covers `attributes.team`, a valid free-form key).
+     * `key` is canonical (no alias mapping applies); a reserved segment
+     * (`__proto__`, `constructor`, `prototype`) is never covered.
      */
     covers(key: string) : boolean {
+        if (isUnsafeKey(key)) {
+            return false;
+        }
+
         if (this.isValid(key)) {
             return true;
         }

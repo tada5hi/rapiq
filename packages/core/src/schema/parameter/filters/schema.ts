@@ -18,7 +18,7 @@ import type {
     FiltersSchemaDescription,
 } from './types';
 import { SchemaError } from '../../../errors';
-import { isPathDeclared, isPropertyNameValid } from '../../../utils';
+import { isPathDeclared, isPropertyNameValid, isUnsafeKey } from '../../../utils';
 import { BaseSchema } from '../../base';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
@@ -139,9 +139,15 @@ export class FiltersSchema<
      * Whether a filter on `key` is within the allow-list: `key` itself
      * (undeclared allow-lists fall back to the property-name check
      * unless strict) or a key below a wildcard entry
-     * (`'attributes.*'` covers `attributes.team`).
+     * (`'attributes.*'` covers `attributes.team`). `key` is canonical
+     * (no alias mapping applies); a reserved segment (`__proto__`,
+     * `constructor`, `prototype`) is never covered.
      */
     covers(key: string) : boolean {
+        if (isUnsafeKey(key)) {
+            return false;
+        }
+
         if (this.allowedIsUndefined) {
             return !this.strict && isPropertyNameValid(key);
         }

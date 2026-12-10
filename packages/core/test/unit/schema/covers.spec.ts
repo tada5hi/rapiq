@@ -43,4 +43,21 @@ describe('src/schema (covers)', () => {
         expect(defineSchema<Run>({}).fields.covers('id')).toBe(true);
         expect(defineSchema<Run>({ strict: true }).filters.covers('id')).toBe(false);
     });
+
+    it('should refuse a reserved key segment without an allow-list', () => {
+        for (const parameter of ['fields', 'filters'] as const) {
+            const sub = defineSchema<Run>({})[parameter];
+
+            for (const key of ['__proto__', 'constructor', 'prototype', 'id.__proto__', 'attributes.constructor']) {
+                expect(sub.covers(key)).toBe(false);
+            }
+        }
+    });
+
+    it('should answer for canonical keys, not aliases', () => {
+        const aliased = defineSchema<Run>({ filters: { allowed: ['id'], mapping: { key: 'id' } } });
+
+        expect(aliased.filters.covers('id')).toBe(true);
+        expect(aliased.filters.covers('key')).toBe(false);
+    });
 });
