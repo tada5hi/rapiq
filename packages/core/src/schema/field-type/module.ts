@@ -1,0 +1,100 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import { SchemaError } from '../../errors';
+import { isFreeFormKeyValid, isObject, matchWildcard } from '../../utils';
+import { assertWildcardEntries } from '../wildcard';
+import type { FieldType } from './types';
+
+const SCALAR_TYPES : readonly string[] = [
+    'string',
+    'number',
+    'integer',
+    'boolean',
+    'date',
+    'uuid',
+    'json',
+];
+
+/**
+ * Whether `input` is a well-formed {@link FieldType}: a scalar type
+ * name or `{ enum: [...] }` with one or more string/number members.
+ */
+export function isFieldType(input: unknown) : input is FieldType {
+    if (typeof input === 'string') {
+        return SCALAR_TYPES.includes(input);
+    }
+
+    if (!isObject(input) || !Array.isArray(input.enum)) {
+        return false;
+    }
+
+    return input.enum.length > 0 && input.enum.every(
+        (member) => typeof member === 'string' || typeof member === 'number',
+    );
+}
+
+/**
+ * Refuse a `types` map at definition time: a key that is a malformed
+ * wildcard entry, a value that is no {@link FieldType}.
+ */
+export function assertFieldTypes(input: Record<string, unknown>) : void {
+    assertWildcardEntries(Object.keys(input));
+
+    for (const [key, type] of Object.entries(input)) {
+        if (!isFieldType(type)) {
+            throw SchemaError.fieldTypeInvalid(key, 'it is neither a type name nor { enum: [...] } with at least one member');
+        }
+    }
+}
+
+/**
+ * Clone a `types` map, enum members included, so a consumer mutating
+ * the copy never touches the schema.
+ */
+export function cloneFieldTypes(input: Record<string, FieldType>) : Record<string, FieldType> {
+    const output : Record<string, FieldType> = {};
+
+    for (const [key, type] of Object.entries(input)) {
+        output[key] = typeof type === 'string' ? type : { enum: [...type.enum] };
+    }
+
+    return output;
+}
+
+/**
+ * The type declared for `name`: the exact entry first, then the
+ * wildcard entry (`'attributes.*'`) covering it.
+ */
+export function findFieldType(
+    types: Record<string, FieldType> | undefined,
+    name: string,
+) : FieldType | undefined {
+    if (!types) {
+        return undefined;
+    }
+
+    if (Object.hasOwn(types, name)) {
+        return types[name];
+    }
+
+    const match = matchWildcard(Object.keys(types), name);
+
+    return match && isFreeFormKeyValid(match.key) ?
+        types[`${match.prefix}.*`] :
+        undefined;
+}
+
+/**
+ * Whether the allow-list `allowed` covers `name` through a wildcard
+ * entry: the key after the prefix must be a valid free-form key.
+ */
+export function isWildcardCovered(allowed: readonly string[], name: string) : boolean {
+    const match = matchWildcard(allowed, name);
+
+    return !!match && isFreeFormKeyValid(match.key);
+}

@@ -145,6 +145,18 @@ export class SchemaError extends BaseError {
     }
 
     /**
+     * A `types` entry that cannot be honoured: a value that is no field
+     * type, or a type that contradicts the key's declaration. Thrown at
+     * definition time, never for client input.
+     */
+    static fieldTypeInvalid(key: string, reason: string) {
+        return new this({
+            message: ErrorMessage.fieldTypeInvalid(key, reason),
+            code: ErrorCode.KEY_INVALID,
+        });
+    }
+
+    /**
      * A filters `arrays` entry (a JSON array column) the schema also
      * declares a relation: listed there, the relation would escape the
      * relation policy and the relations hook. Thrown at definition time,

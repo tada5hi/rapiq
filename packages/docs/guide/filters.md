@@ -6,7 +6,7 @@ Narrow the collection by conditions on fields: from a simple equality to arbitra
 |---|---|
 | URL key | `filter` |
 | AST nodes | `Filters` (compound `and`/`or`) / `Filter { operator, field, value }` |
-| Schema options | `allowed`, `arrays`, `default`, `mapping`, `relations`, `strings`, `validate` |
+| Schema options | `allowed`, `arrays`, `default`, `mapping`, `relations`, `validate` |
 
 ## Operators
 
@@ -54,15 +54,13 @@ Most function names match the condition helpers in the table above; `in` keeps i
 
 ### String fields
 
-The URL dialects are untyped, so a filter value that reads as a scalar is coerced on decode: `007` becomes the number `7`, `true`/`false` a boolean, `null` null. For a field that holds strings, e.g. an identifier like an all-digit name, `filters.strings` turns that coercion off:
+The URL dialects are untyped, so a filter value that reads as a scalar is coerced on decode: `007` becomes the number `7`, `true`/`false` a boolean, `null` null. For a field that holds strings, e.g. an identifier like an all-digit name, declaring the field `'string'` in the schema's `types` turns that coercion off:
 
 ```typescript
 const runSchema = defineSchema<Run>({
     name: 'run',
-    filters: {
-        allowed: ['agent', 'createdAt'],
-        strings: ['agent'],
-    },
+    filters: { allowed: ['agent', 'createdAt'] },
+    types: { agent: 'string' },
 });
 ```
 
@@ -76,7 +74,7 @@ const runSchema = defineSchema<Run>({
 
 - The marker grammar of the simple dialect still applies (`!007` is `ne`, `>=10` is `gte '10'`, commas split a list); only the value stays text. A typed number or boolean in the input object becomes its text.
 - In the expression dialect the quoted content is kept verbatim (no trimming), and the bare `null` literal stays null, so a null check on a string field is expressible there. The simple dialect has no unquoted null for a string field: [schema-aware encoding](/packages/codec-url) of `eq(agent, null)` with the simple codec throws a typed `AdapterError` instead of emitting text that decodes as `'null'`.
-- Entries are resolved names (after `mapping`), like `allowed`. Each schema declares its own: `owner.name` and the interior of `elemMatch(owner, …)` follow the `strings` of the related schema; the element scope of a [JSON array column](#array-columns) has no string fields.
+- Entries are resolved names (after `mapping`), like `allowed`. Each schema declares its own: `owner.name` and the interior of `elemMatch(owner, …)` follow the `types` of the related schema; the element scope of a [JSON array column](#array-columns) has no string fields.
 - The schema-aware encoders read the same declaration: the expression encoder quotes a string field's value verbatim (without a schema it refuses `'007'`, which would decode as `7`). The [MongoDB-style parser](/packages/parser-mongo) takes typed input and needs no declaration.
 
 ## Legacy simple input
@@ -347,7 +345,6 @@ defineSchema<User>({
 | `mapping` | Alias → field translation applied before validation. |
 | `relations` | Relations a filter may traverse (`relation.field` keys and array operators on a relation). Defaults to `relations.allowed` (with the relations `default` folded in); see [Nested fields](#nested-fields). |
 | `arrays` | JSON array columns an array operator (`size`, `elemMatch`, `all`) may target. Undeclared: every non-relation target is permitted unless strict; `[]` refuses them all. See [Array columns](#array-columns). |
-| `strings` | Fields whose values the URL dialects keep as strings, without scalar coercion (`007` stays `'007'`). See [String fields](#string-fields). |
 | `validate` | Sync or async per-filter hook: inspect a parsed `Filter`, replace it with any condition, or reject it. The root schema's hook judges every leaf under its full path; the hook of a related schema additionally judges the leaves whose field it owns (`relation.field` keys, `elemMatch` interiors). Receives the [parse context](/guide/schemas#validate-hooks-parse-context) as its second argument. |
 | `caseSensitive` | Fields whose equality comparisons stay exact instead of the [case-insensitive default](#case-sensitivity). |
 | `indexed` | Check the parsed tree against the schema `indexes` declaration: `'anchor'` (or `true`) requires one index-leading conjunct per AND group, `'cover'` full prefix coverage. See [Indexes](/guide/schemas#indexes). |

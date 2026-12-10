@@ -1114,9 +1114,9 @@ export class ResolutionScope<
 
     /**
      * Whether the canonical (resolved, alias-free) key `key` of this
-     * scope names a field the owning schema lists in its filters
-     * `strings` option, so the URL dialects keep its values as strings
-     * instead of coercing them to scalars. The owner is found through
+     * scope names a field the owning schema types `'string'`, so the
+     * URL dialects keep its values as strings instead of coercing them
+     * to scalars. The owner is found through
      * {@link lookupOwner} (no policy check, nothing recorded or thrown).
      * An element scope (the interior of an array column) owns no string
      * fields.
@@ -1136,9 +1136,7 @@ export class ResolutionScope<
             return false;
         }
 
-        const { strings } = scope.schema as FiltersSchema<RECORD>;
-
-        return !!strings && strings.includes(name);
+        return (scope.schema as FiltersSchema<RECORD>).typeOf(name) === 'string';
     }
 
     // ---------------------------------------------------------

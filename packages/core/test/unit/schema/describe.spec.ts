@@ -34,6 +34,7 @@ describe('src/schema/**/describe', () => {
             name: 'user',
             strict: false,
             indexes: null,
+            types: null,
             fields: {
                 default: ['id', 'name'],
                 allowed: ['email'],
@@ -45,7 +46,6 @@ describe('src/schema/**/describe', () => {
                 indexed: false,
                 relations: null,
                 arrays: null,
-                strings: null,
             },
             pagination: { maxLimit: 50 },
             relations: {
@@ -74,6 +74,7 @@ describe('src/schema/**/describe', () => {
             name: null,
             strict: false,
             indexes: null,
+            types: null,
             fields: {
                 default: null, 
                 allowed: null, 
@@ -85,7 +86,6 @@ describe('src/schema/**/describe', () => {
                 indexed: false,
                 relations: null,
                 arrays: null,
-                strings: null,
             },
             pagination: { maxLimit: null },
             relations: {
@@ -129,7 +129,6 @@ describe('src/schema/**/describe', () => {
             indexed: false,
             relations: null,
             arrays: null,
-            strings: null,
         });
     });
 
@@ -162,6 +161,7 @@ describe('src/schema/**/describe', () => {
             name: 'user',
             strict: false,
             indexes: null,
+            types: null,
             fields: {
                 default: null, 
                 allowed: ['id', 'name'], 
@@ -184,7 +184,6 @@ describe('src/schema/**/describe', () => {
             indexed: false,
             relations: null,
             arrays: null,
-            strings: null,
         });
     });
 
@@ -397,6 +396,7 @@ describe('src/schema/**/describe', () => {
             name: null,
             strict: false,
             indexes: null,
+            types: null,
             groups: { allowed: null, functions: null },
             aggregates: { functions: null },
         });

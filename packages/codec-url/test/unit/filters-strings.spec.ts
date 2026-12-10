@@ -34,22 +34,20 @@ type Run = {
     owner: Owner,
 };
 
-describe('filters: string fields (filters.strings) round trip', () => {
+describe('filters: string fields (types: string) round trip', () => {
     const registry = new SchemaRegistry();
 
     registry.add(defineSchema<Run>({
         name: 'run',
-        filters: { strings: ['agent'] },
+        types: { agent: 'string' },
         relations: { allowed: ['owner'] },
         schemaMapping: { owner: 'owner' },
     }));
 
     registry.add(defineSchema<Owner>({
         name: 'owner',
-        filters: {
-            allowed: ['name'],
-            strings: ['name'],
-        },
+        filters: { allowed: ['name'] },
+        types: { name: 'string' },
     }));
 
     describe('expression dialect', () => {

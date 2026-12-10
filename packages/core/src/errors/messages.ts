@@ -88,6 +88,8 @@ export const ErrorMessage = {
 
     wildcardInvalid: (entry: string, reason: string) => `The wildcard entry ${entry} is invalid: ${reason}.`,
 
+    fieldTypeInvalid: (key: string, reason: string) => `The type declared for ${key} is invalid: ${reason}.`,
+
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +
         `relation by ${declaration}: an array column is never a relation, so a relation must not be listed in arrays.`,
 } as const;

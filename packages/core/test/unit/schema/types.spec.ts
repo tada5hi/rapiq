@@ -1,0 +1,132 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    Parameter,
+    ResolutionScope,
+    SchemaError,
+    SchemaRegistry,
+    defineSchema,
+} from '../../../src';
+
+type Owner = {
+    id: string,
+    name: string,
+};
+
+type Run = {
+    id: string,
+    agent: string,
+    attempts: number,
+    tags: string[],
+    attributes: Record<string, any>,
+    owner: Owner,
+};
+
+describe('src/schema (types)', () => {
+    it('should describe the declared types', () => {
+        const types = { id: 'uuid', 'attributes.*': 'string' } as const;
+        const schema = defineSchema<Run>({ types });
+        const description = schema.describe();
+
+        expect(description.types).toEqual(types);
+
+        description.types!.id = 'string';
+
+        expect(schema.describe().types!.id).toBe('uuid');
+    });
+
+    it('should describe null without declared types', () => {
+        expect(defineSchema<Run>({}).describe().types).toBeNull();
+        expect(defineSchema<Run>({}).describe({ parameters: [Parameter.FIELDS] }).types).toBeNull();
+    });
+
+    it('should clone enum members', () => {
+        const schema = defineSchema<Run>({ types: { agent: { enum: ['a', 1] } } });
+
+        (schema.describe().types!.agent as { enum: (string | number)[] }).enum.push('b');
+
+        expect(schema.describe().types!.agent).toEqual({ enum: ['a', 1] });
+    });
+
+    it('should look types up by exact entry, then wildcard entry', () => {
+        const schema = defineSchema<Run>({ types: { id: 'uuid', 'attributes.*': 'string' } });
+
+        expect(schema.filters.typeOf('attributes.team')).toBe('string');
+        expect(schema.filters.typeOf('id')).toBe('uuid');
+        expect(schema.filters.typeOf('agent')).toBeUndefined();
+        expect(schema.filters.typeOf('attributes')).toBeUndefined();
+        expect(schema.filters.typeOf('attributes.__proto__')).toBeUndefined();
+        expect(schema.fields.typeOf('attributes.team')).toBe('string');
+        expect(schema.fields.typeOf('id')).toBe('uuid');
+    });
+
+    it('should prefer an exact entry over a wildcard entry', () => {
+        const schema = defineSchema<Run>({ types: { 'attributes.*': 'string', 'attributes.count': 'integer' } });
+
+        expect(schema.filters.typeOf('attributes.count')).toBe('integer');
+        expect(schema.filters.typeOf('attributes.team')).toBe('string');
+    });
+
+    it('should have no types without a declaration', () => {
+        const schema = defineSchema<Run>({});
+
+        expect(schema.types).toBeUndefined();
+        expect(schema.filters.typeOf('id')).toBeUndefined();
+    });
+
+    it('should refuse an unknown type name', () => {
+        expect(() => defineSchema<Run>({ types: { agent: 'text' as any } })).toThrow(SchemaError);
+    });
+
+    it('should refuse an empty or malformed enum', () => {
+        expect(() => defineSchema<Run>({ types: { agent: { enum: [] } } })).toThrow(SchemaError);
+        expect(() => defineSchema<Run>({ types: { agent: { enum: [true] as any } } })).toThrow(SchemaError);
+    });
+
+    it('should refuse a malformed wildcard key', () => {
+        expect(() => defineSchema<Run>({ types: { 'attributes*': 'string' } as any })).toThrow(SchemaError);
+    });
+
+    it('should refuse a typed array column unless it is json', () => {
+        expect(() => defineSchema<Run>({
+            filters: { arrays: ['tags'] },
+            types: { tags: 'string' },
+        })).toThrow(SchemaError);
+
+        expect(() => defineSchema<Run>({
+            filters: { arrays: ['tags'] },
+            types: { tags: 'json' },
+        })).not.toThrow();
+    });
+
+    it('should tell string fields through the schema owning a canonical key', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<Run>({
+            name: 'run',
+            types: { agent: 'string' },
+            schemaMapping: { owner: 'owner' },
+        }));
+        registry.add(defineSchema<Owner>({
+            name: 'owner',
+            types: { name: 'string' },
+        }));
+
+        const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'run');
+
+        expect(scope.isStringField('agent')).toBe(true);
+        expect(scope.isStringField('attempts')).toBe(false);
+        expect(scope.isStringField('owner.name')).toBe(true);
+        expect(scope.isStringField('owner.id')).toBe(false);
+        expect(scope.isStringField('name')).toBe(false);
+
+        const unbound = ResolutionScope.for(registry, Parameter.FILTERS);
+
+        expect(unbound.isStringField('agent')).toBe(false);
+    });
+});

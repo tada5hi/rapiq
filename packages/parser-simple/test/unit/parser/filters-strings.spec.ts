@@ -28,7 +28,7 @@ type Run = {
     owner: Owner,
 };
 
-describe('filters: string fields (filters.strings)', () => {
+describe('filters: string fields (types: string)', () => {
     let parser : SimpleFiltersParser;
 
     beforeAll(() => {
@@ -36,17 +36,15 @@ describe('filters: string fields (filters.strings)', () => {
 
         registry.add(defineSchema<Run>({
             name: 'run',
-            filters: { strings: ['agent'] },
+            types: { agent: 'string' },
             relations: { allowed: ['owner'] },
             schemaMapping: { owner: 'owner' },
         }));
 
         registry.add(defineSchema<Owner>({
             name: 'owner',
-            filters: {
-                allowed: ['name'],
-                strings: ['name'],
-            },
+            filters: { allowed: ['name'] },
+            types: { name: 'string' },
         }));
 
         parser = new SimpleFiltersParser(registry);

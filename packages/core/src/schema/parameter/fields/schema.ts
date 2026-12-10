@@ -18,6 +18,8 @@ import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
+import type { FieldType } from '../../field-type';
+import { findFieldType, isWildcardCovered } from '../../field-type';
 
 export class FieldsSchema<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -36,6 +38,8 @@ export class FieldsSchema<
     public requiredIsUndefined : boolean;
 
     public reverseMapping : Record<string, string>;
+
+    protected fieldTypes : Record<string, FieldType> | undefined;
 
     // ---------------------------------------------------------
 
@@ -140,6 +144,18 @@ export class FieldsSchema<
         this.requiredIsUndefined = false;
     }
 
+    setTypes(input?: Record<string, FieldType>) {
+        this.fieldTypes = input;
+    }
+
+    /**
+     * The type declared for `name`: the exact entry, then the wildcard
+     * entry covering it.
+     */
+    typeOf(name: string) : FieldType | undefined {
+        return findFieldType(this.fieldTypes, name);
+    }
+
     // ---------------------------------------------------------
 
     hasDefaults() {
@@ -203,6 +219,19 @@ export class FieldsSchema<
         }
 
         return false;
+    }
+
+    /**
+     * Whether a read of `key` is within the lists: what {@link isValid}
+     * accepts, or a key below a wildcard entry of `allowed`
+     * (`'attributes.*'` covers `attributes.team`, a valid free-form key).
+     */
+    covers(key: string) : boolean {
+        if (this.isValid(key)) {
+            return true;
+        }
+
+        return !this.allowedIsUndefined && isWildcardCovered(this.allowed, key);
     }
 
     /**

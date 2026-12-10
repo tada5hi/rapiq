@@ -23,6 +23,8 @@ import { BaseSchema } from '../../base';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
+import type { FieldType } from '../../field-type';
+import { findFieldType, isWildcardCovered } from '../../field-type';
 
 export class FiltersSchema<
     T extends ObjectLiteral = ObjectLiteral,
@@ -45,6 +47,8 @@ export class FiltersSchema<
     public indexesIsUndefined : boolean;
 
     public indexed : IndexedMode | false;
+
+    protected fieldTypes : Record<string, FieldType> | undefined;
 
     // ---------------------------------------------------------
 
@@ -116,11 +120,33 @@ export class FiltersSchema<
     }
 
     /**
-     * Fields whose filter values the URL dialects keep as strings
-     * (no scalar coercion); `undefined` when undeclared.
+     * The declared field types, keyed like `allowed`; `undefined` when
+     * the owning schema declares none.
      */
-    get strings() : string[] | undefined {
-        return this.options.strings;
+    get types() : Record<string, FieldType> | undefined {
+        return this.fieldTypes;
+    }
+
+    /**
+     * The type declared for `name`: the exact entry, then the wildcard
+     * entry covering it.
+     */
+    typeOf(name: string) : FieldType | undefined {
+        return findFieldType(this.fieldTypes, name);
+    }
+
+    /**
+     * Whether a filter on `key` is within the allow-list: `key` itself
+     * (undeclared allow-lists fall back to the property-name check
+     * unless strict) or a key below a wildcard entry
+     * (`'attributes.*'` covers `attributes.team`).
+     */
+    covers(key: string) : boolean {
+        if (this.allowedIsUndefined) {
+            return !this.strict && isPropertyNameValid(key);
+        }
+
+        return this.allowed.includes(key) || isWildcardCovered(this.allowed, key);
     }
 
     // ---------------------------------------------------------
@@ -161,7 +187,6 @@ export class FiltersSchema<
             indexed: this.indexed,
             relations: this.relations ? [...this.relations] : null,
             arrays: this.arrays ? [...this.arrays] : null,
-            strings: this.strings ? [...this.strings] : null,
         };
     }
 
@@ -210,6 +235,10 @@ export class FiltersSchema<
 
         this.caseSensitive = input;
         this.caseSensitiveIsUndefined = false;
+    }
+
+    setTypes(input?: Record<string, FieldType>) {
+        this.fieldTypes = input;
     }
 
     setIndexes(input?: string[][]) {
