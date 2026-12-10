@@ -503,12 +503,9 @@ export class SimpleFiltersParser extends BaseParser<
             // empty-value verdict; the parser only applies the
             // schema drop-vs-throw policy. A typed field skips
             // scalar coercion (the filters validation casts its
-            // text), and a string field reads `null` as text.
+            // text); `null` stays the null check on every type.
             const type = resolved.scope.fieldType(resolved.name);
-            const decoded = decodeFilterWireValue(attributes[key_], {
-                coerce: typeof type === 'undefined',
-                nullText: type === 'string',
-            });
+            const decoded = decodeFilterWireValue(attributes[key_], { coerce: typeof type === 'undefined' });
 
             if (!decoded.success) {
                 // absolute: `resolved.path` is relative to this scope, which

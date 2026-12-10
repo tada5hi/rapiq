@@ -101,35 +101,17 @@ IFilterVisitor<RecordSerializer> {
             return this.serializer;
         }
 
-        // a typed field reads its value as text, the null literal as
-        // the null check except on a string field (the text 'null').
+        // a typed field reads its value as text and the null
+        // literal as the null check, so the wire grammar refuses the
+        // text 'null' (`filters:value:null-text`).
         const value = castFilterEncodeValue(type, expr.operator, expr.value);
-
-        if (type !== 'string' && isNullText(value)) {
-            throw AdapterError.featureUnsupported('filters:value:null');
-        }
 
         this.serializer.set(expr.field, encodeFilterWireValue({
             operator: expr.operator,
             field: expr.field,
             value,
-        }, {
-            coerce: false,
-            nullText: type === 'string',
-        }));
+        }, { coerce: false }));
 
         return this.serializer;
     }
-}
-
-/**
- * The text 'null' (an enum member, say) of a typed field other than
- * a string one, which the wire would read back as the null check.
- */
-function isNullText(input: unknown) : boolean {
-    if (Array.isArray(input)) {
-        return input.some((element) => isNullText(element));
-    }
-
-    return typeof input === 'string' && input.trim().toLowerCase() === 'null';
 }

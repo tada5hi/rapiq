@@ -180,8 +180,7 @@ describe('src/parameter/filters/wire/*.ts', () => {
             ['null stays null in a list', 'abc,null', {}, 'in', ['abc', null]],
             ['negated null stays null', '!null', {}, 'ne', null],
             ['booleans stay text', 'true', {}, 'eq', 'true'],
-            ['null is text with nullText', 'null', { nullText: true }, 'eq', 'null'],
-            ['null is text in a list with nullText', 'abc,null', { nullText: true }, 'in', ['abc', 'null']],
+            ['null in any case stays null', 'NULL', {}, 'eq', null],
         ])('should decode without coercion: %s', (_, input, options, operator, value) => {
             expect(decodeFilterWireValue(input, { coerce: false, ...options })).toEqual({
                 success: true,
@@ -189,10 +188,15 @@ describe('src/parameter/filters/wire/*.ts', () => {
             });
         });
 
-        it('should encode null without coercion unless null is text', () => {
+        it('should encode null without coercion', () => {
             expect(encodeFilterWireValue({ operator: 'eq', value: null }, { coerce: false })).toEqual('null');
             expect(encodeFilterWireValue({ operator: 'in', value: ['a', null] }, { coerce: false })).toEqual('a,null');
-            expect(() => encodeFilterWireValue({ operator: 'eq', value: null }, { coerce: false, nullText: true }))
+        });
+
+        it('should refuse the text null without coercion (it decodes as null)', () => {
+            expect(() => encodeFilterWireValue({ operator: 'eq', value: 'null' }, { coerce: false }))
+                .toThrow(AdapterError);
+            expect(() => encodeFilterWireValue({ operator: 'in', value: ['a', 'Null'] }, { coerce: false }))
                 .toThrow(AdapterError);
         });
     });

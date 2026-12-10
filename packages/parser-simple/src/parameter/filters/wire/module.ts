@@ -55,25 +55,26 @@ for (const key of semanticKeys) {
 
 type ValueOptions = Required<FilterWireValueOptions>;
 
+function isNullLiteral(input: string) : boolean {
+    return input.trim().toLowerCase() === 'null';
+}
+
 function normalizeOptions(options: FilterWireValueOptions) : ValueOptions {
-    return {
-        coerce: options.coerce ?? true,
-        nullText: options.nullText ?? false,
-    };
+    return { coerce: options.coerce ?? true };
 }
 
 /**
  * Read one trimmed, non-empty wire scalar. Without `coerce` (a
  * typed field) the text stays text for the cast step, except the
- * `null` literal, which stays the null check unless `nullText` (a
- * string field) makes it the text 'null'.
+ * `null` literal (any case), which stays the null check on every
+ * type, a string one included.
  */
 function readScalar(input: string, options: ValueOptions) : Scalar {
     if (options.coerce) {
         return parseFilterScalar(input);
     }
 
-    if (!options.nullText && input.toLowerCase() === 'null') {
+    if (isNullLiteral(input)) {
         return null;
     }
 
@@ -254,8 +255,8 @@ export function decodeFilterWireValue(
  * rejected: comma-containing strings (an EQ would decode as IN),
  * empty strings and empty arrays (the condition would be dropped),
  * strings with leading or trailing whitespace (the decoder trims),
- * and, with `nullText` (a string field), null, whose wire form
- * would decode as the text 'null'.
+ * and, without `coerce` (a typed field), the text 'null', which
+ * would decode as the null check.
  */
 function serializeBareValue(input: unknown, options: ValueOptions) : string {
     if (typeof input === 'string') {
@@ -272,6 +273,12 @@ function serializeBareValue(input: unknown, options: ValueOptions) : string {
             throw AdapterError.featureUnsupported('filters:value:whitespace');
         }
 
+        // a typed field reads the `null` literal as the null check
+        // (an untyped one normalizes it to null on purpose).
+        if (!options.coerce && isNullLiteral(input)) {
+            throw AdapterError.featureUnsupported('filters:value:null-text');
+        }
+
         return input;
     }
 
@@ -279,10 +286,6 @@ function serializeBareValue(input: unknown, options: ValueOptions) : string {
         typeof input === 'undefined' ||
         input === null
     ) {
-        if (options.nullText) {
-            throw AdapterError.featureUnsupported('filters:value:null');
-        }
-
         return 'null';
     }
 
@@ -409,8 +412,8 @@ function verifyRoundTrip(
  * spelling, AdapterError.featureUnsupported for inexpressible
  * values (commas, empties, marker collisions). `field` is optional
  * error-message context only — it never reaches the wire.
- * `coerce: false` (a typed field) and `nullText` (a string field)
- * encode for a decoder reading with the same options.
+ * `coerce: false` (a typed field) encodes for a decoder reading
+ * with the same option.
  *
  * @param condition
  * @param options

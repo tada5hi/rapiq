@@ -251,12 +251,32 @@ describe('filters: typed fields round trip', () => {
             ]);
         });
 
-        it('should refuse a null on a string field, which the wire reads as the text null', async () => {
-            for (const field of ['agent', 'owner.name', 'code', 'o.name']) {
-                const query = defineQuery({ filters: eq(field, null) });
+        it('should round trip a null check on a string field', async () => {
+            for (const [field, wire] of [['agent', 'agent'], ['owner.name', 'owner.name'], ['code', 'agent'], ['o.name', 'owner.name']]) {
+                const query = defineQuery({ filters: eq(field!, null) });
+                const encoded = encoder.encode(query, { schema: 'run' });
+
+                expect(decodeURIComponent(encoded!)).toEqual(`filter[${wire}]=null`);
+                await expect(encoder.encodeAsync(query, { schema: 'run' })).resolves.toEqual(encoded);
+
+                const decoded = decoder.decode(encoded!, { schema: 'run' });
+
+                expect((decoded!.filters.value[0] as Filter).value).toBeNull();
+            }
+        });
+
+        it('should refuse the text null on a typed field, which the wire reads as the null check', async () => {
+            const queries = [
+                eq('agent', 'null'),
+                eq('o.name', 'NULL'),
+                inArray('agent', ['007', 'Null']),
+            ];
+
+            for (const filters of queries) {
+                const query = defineQuery({ filters });
 
                 expect(() => encoder.encode(query, { schema: 'run' }))
-                    .toThrowError(AdapterError);
+                    .toThrowError(expect.objectContaining({ feature: 'filters:value:null-text' }));
                 await expect(encoder.encodeAsync(query, { schema: 'run' }))
                     .rejects.toThrowError(AdapterError);
                 expect(() => encoder.encodeFilters(query.filters, { schema: 'run' }))

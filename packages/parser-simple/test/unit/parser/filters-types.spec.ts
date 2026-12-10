@@ -80,9 +80,15 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
-        it('should read null as the text null', async () => {
+        it('should read null as the null check', async () => {
             expect(await parseRun({ agent: 'null' })).toEqual([
-                new Filter(FilterFieldOperator.EQUAL, 'agent', 'null'),
+                new Filter(FilterFieldOperator.EQUAL, 'agent', null),
+            ]);
+            expect(await parseRun({ agent: '!null' })).toEqual([
+                new Filter(FilterFieldOperator.NOT_EQUAL, 'agent', null),
+            ]);
+            expect(await parseRun({ agent: 'NULL' })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', null),
             ]);
         });
 
@@ -100,7 +106,7 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
                 new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'agent', '10'),
             ]);
             expect(await parseRun({ agent: '007,null' })).toEqual([
-                new Filter(FilterFieldOperator.IN, 'agent', ['007', 'null']),
+                new Filter(FilterFieldOperator.IN, 'agent', ['007', null]),
             ]);
             expect(await parseRun({ agent: '!007,8' })).toEqual([
                 new Filter(FilterFieldOperator.NOT_IN, 'agent', ['007', '8']),
