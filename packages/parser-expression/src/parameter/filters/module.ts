@@ -859,7 +859,7 @@ export class ExpressionFiltersParser extends BaseParser<
             return token.value!.slice(1, -1).replace(/''/g, '\'');
         }
 
-        return this.normalizeValue(token.value);
+        return this.normalizeValue(token.value!);
     }
 
     /**

@@ -165,6 +165,18 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
+        it('should cast the value behind a marker', async () => {
+            expect(await parseRun({ age: '>5' })).toEqual([
+                new Filter(FilterFieldOperator.GREATER_THAN, 'age', 5),
+            ]);
+        });
+
+        it('should cast every member of a negated list', async () => {
+            expect(await parseRun({ age: '!7,8' })).toEqual([
+                new Filter(FilterFieldOperator.NOT_IN, 'age', [7, 8]),
+            ]);
+        });
+
         it('should drop a non-numeric value while the policy drops', async () => {
             expect(await parseRun({ age: 'abc', agent: '007' })).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
