@@ -66,11 +66,8 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
     const leaves = async (input: string) => (await parseRun(input)).value;
 
     describe('string', () => {
-        it('should keep quoted and bare values text', async () => {
+        it('should keep a quoted all-digit value text', async () => {
             expect(await leaves('eq(agent,\'007\')')).toEqual([
-                new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
-            ]);
-            expect(await leaves('eq(agent,007)')).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
             ]);
         });
@@ -103,7 +100,7 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         });
 
         it('should keep the type of a key reached through an alias', async () => {
-            expect(await leaves('eq(code,007)')).toEqual([
+            expect(await leaves('eq(code,\'007\')')).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
             ]);
         });
@@ -133,33 +130,33 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
                 new Filter(FilterFieldOperator.EQUAL, 'realmId', null),
             ]);
 
-            expect(await parseRun(`or(eq(realmId,${UUID}),eq(realmId,null))`)).toEqual(expected);
+            expect(await parseRun(`or(eq(realmId,'${UUID}'),eq(realmId,null))`)).toEqual(expected);
             expect(await parseRun(`or(eq(realmId,'${UUID.toUpperCase()}'),eq(realmId,null))`)).toEqual(expected);
         });
 
         it('should keep null as a member of a membership list', async () => {
             const expected = [new Filter(FilterFieldOperator.IN, 'realmId', [UUID, null])];
 
-            expect(await leaves(`in(realmId,${UUID},null)`)).toEqual(expected);
             expect(await leaves(`in(realmId,'${UUID}',null)`)).toEqual(expected);
+            expect(await leaves(`in(realmId,'${UUID.toUpperCase()}',null)`)).toEqual(expected);
         });
     });
 
     describe('number', () => {
-        it('should cast quoted and bare numeric text', async () => {
+        it('should cast quoted numeric text', async () => {
             expect(await leaves('eq(age,\'7\')')).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'age', 7),
             ]);
-            expect(await leaves('gte(age,7)')).toEqual([
+            expect(await leaves('gte(age,\'7\')')).toEqual([
                 new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'age', 7),
             ]);
-            expect(await leaves('lt(score,1.5)')).toEqual([
+            expect(await leaves('lt(score,\'1.5\')')).toEqual([
                 new Filter(FilterFieldOperator.LESS_THAN, 'score', 1.5),
             ]);
         });
 
         it('should drop a non-numeric value while the policy drops', async () => {
-            expect(await leaves('and(eq(age,abc),eq(agent,007))')).toEqual([
+            expect(await leaves('and(eq(age,\'abc\'),eq(agent,\'007\'))')).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
             ]);
         });
@@ -168,7 +165,7 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             let error : ParseError | undefined;
 
             try {
-                await parse(throwing, 'eq(age,abc)', 'run');
+                await parse(throwing, 'eq(age,\'abc\')', 'run');
             } catch (e) {
                 error = e as ParseError;
             }
@@ -194,8 +191,9 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
-        it('should keep refusing a bare value of an untyped key', async () => {
+        it('should refuse a bare value of a typed key like of an untyped one', async () => {
             await expect(parse(parser, 'eq(attempts,7)', 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+            await expect(parse(parser, 'eq(agent,007)', 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
         });
 
         it('should not read a type without a schema of the operation', async () => {

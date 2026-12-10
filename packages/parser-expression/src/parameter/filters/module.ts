@@ -838,31 +838,17 @@ export class ExpressionFiltersParser extends BaseParser<
 
     /**
      * `typed` marks the value of a field with a declared type (the
-     * schema's `types` option): its text is handed to the filters
-     * validation, which casts it. Quoted content is kept verbatim
-     * instead of running through the scalar grammar, a bare token
-     * (`007`, `1.5`, an unquoted uuid) is read as its text, and only
-     * the bare `null` literal stays null. An untyped value must be
-     * quoted or `null`.
+     * schema's `types` option): its quoted content is kept verbatim
+     * for the filters validation, which casts it, instead of running
+     * through the scalar grammar. The value grammar itself does not
+     * depend on the type: a value is quoted text or the bare `null`
+     * literal, which stays null.
      */
     private parseExpressionValue(typed: boolean = false): Scalar {
         const token = this.consume();
 
         if (token.type === FilterTokenType.NULL) {
             return null;
-        }
-
-        if (typed && token.type === FilterTokenType.FIELD) {
-            // the tokenizer splits a bare value at dots ('1.5'); the
-            // chain is read back as the text it was written as.
-            const parts = [token.value!];
-
-            while (this.peek().type === FilterTokenType.DOT) {
-                this.consume(FilterTokenType.DOT);
-                parts.push(this.consume(FilterTokenType.FIELD).value!);
-            }
-
-            return parts.join('.');
         }
 
         if (token.type !== FilterTokenType.ESCAPED_TEXT) {
