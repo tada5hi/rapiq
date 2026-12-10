@@ -14,6 +14,7 @@ import type {
     ObjectLiteral,
     PaginationOptions,
     RelationsOptions,
+    SchemaOptions,
     SchemaRegistry,
     SortsOptions,
 } from '@rapiq/core';
@@ -43,6 +44,14 @@ export type EntitySchemaOptions<
     sort?: WithDerivableAllowed<SortsOptions<RECORD>>,
     relations?: RelationsOptions<RECORD>,
     pagination?: PaginationOptions,
+    /**
+     * The field types, keyed like the allow-lists. `'inherit'` derives
+     * them from the entity's column types (hidden `select: false` and
+     * virtual join columns excluded); a column no field type describes
+     * (`bigint`, `decimal`, time-only and array columns) stays
+     * untyped. An explicit map is used as given.
+     */
+    types?: SchemaOptions<RECORD>['types'] | InheritSentinel,
     /**
      * The generic key resolvers of the schema's records
      * (`defineComputedKey()`, `defineRemoteKey()`), passed through as declared.

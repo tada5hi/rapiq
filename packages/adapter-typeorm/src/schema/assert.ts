@@ -10,6 +10,7 @@ import {
     ErrorCode,
     SchemaError,
     collectConditionFields,
+    isFieldTypeNarrowing,
     isFilter,
     isFilters,
     isWildcardKey,
@@ -22,6 +23,7 @@ import { isTypeormKeyTableResolver } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
 import { isMapColumn } from '../adapter/metadata';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
+import { deriveColumnType } from './field-type';
 import type { AssertSchemaMatchesEntityOptions } from './types';
 
 /**
@@ -38,6 +40,12 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * an index of the entity, so an index policy cannot outlive the
  * index it promises.
  *
+ * A declared field type (`types`) must narrow the type of the column
+ * its key names (see `isFieldTypeNarrowing`): `uuid` on a `varchar`
+ * column passes, `string` on an `int` column throws a `SchemaError`. A
+ * column no field type describes (`bigint`, `decimal`, array columns)
+ * accepts any declaration.
+ *
  * Pass `keyResolvers` to accept the names the key table resolvers
  * registered under the schema's name serve and to verify those
  * resolvers (see
@@ -51,6 +59,7 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
  *         index sequence.
+ * @throws SchemaError for a declared type contradicting its column.
  */
 export function assertSchemaMatchesEntity<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -386,6 +395,21 @@ export function assertSchemaMatchesEntity<
             entity: metadata.name,
             keys: [...invalid],
         });
+    }
+
+    // a declared type may narrow the column's type, never contradict
+    // it; a key naming no column (a relation path, a served key, a
+    // wildcard entry) and a column no field type describes are not
+    // checked.
+    for (const [key, type] of Object.entries(schema.types || {})) {
+        const column = metadata.columns.find(
+            (item) => item.propertyPath === key && !item.isVirtual,
+        );
+        const columnType = column ? deriveColumnType(column) : undefined;
+
+        if (columnType && !isFieldTypeNarrowing(type, columnType)) {
+            throw SchemaError.fieldTypeMismatch(key, type, columnType);
+        }
     }
 
     // every declared index sequence must be a leftmost prefix of a
