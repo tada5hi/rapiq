@@ -44,19 +44,48 @@ describe('src/schema/field-type (narrowing)', () => {
 
     it('should accept an enum declaring a subset of the column enum', () => {
         expect(isFieldTypeNarrowing({ enum: ['a'] }, { enum: ['a', 'b'] })).toBeTruthy();
-        // a stored enum (postgres) spells numeric members as text
-        expect(isFieldTypeNarrowing({ enum: [1] }, { enum: ['1', '2'] })).toBeTruthy();
+        expect(isFieldTypeNarrowing({ enum: [1] }, { enum: [1, 2] })).toBeTruthy();
 
         expect(isFieldTypeNarrowing({ enum: ['a', 'c'] }, { enum: ['a', 'b'] })).toBeFalsy();
     });
 
+    it('should compare enum members by value and kind', () => {
+        expect(isFieldTypeNarrowing({ enum: ['1'] }, { enum: [1, 2] })).toBeFalsy();
+        expect(isFieldTypeNarrowing({ enum: [1] }, { enum: ['1', '2'] })).toBeFalsy();
+    });
+
     it('should name key, declared and column type in the mismatch error', () => {
-        const error = SchemaError.fieldTypeMismatch('age', 'string', { enum: ['a', 'b'] });
+        const error = SchemaError.fieldTypeMismatch([{
+            key: 'age', 
+            type: 'string', 
+            column: { enum: ['a', 'b'] }, 
+        }]);
 
         expect(error).toBeInstanceOf(SchemaError);
         expect(error.code).toEqual(ErrorCode.KEY_INVALID);
         expect(error.message).toEqual(
             'The type declared for age is invalid: string does not narrow the column type enum(a, b).',
+        );
+    });
+
+    it('should name every key in one mismatch error', () => {
+        const error = SchemaError.fieldTypeMismatch([
+            {
+                key: 'age', 
+                type: 'string', 
+                column: 'integer', 
+            },
+            {
+                key: 'name', 
+                type: 'boolean', 
+                column: 'string', 
+            },
+        ]);
+
+        expect(error.message).toEqual(
+            'The type declared for age, name is invalid: ' +
+            'age: string does not narrow the column type integer; ' +
+            'name: boolean does not narrow the column type string.',
         );
     });
 });

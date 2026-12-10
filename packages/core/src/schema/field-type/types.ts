@@ -20,6 +20,16 @@ export type FieldType = 'string' |
     'json' |
     { enum: (string | number)[] };
 
+/**
+ * A declared field type and the type of the column its key names,
+ * which the declaration does not narrow (see `SchemaError.fieldTypeMismatch`).
+ */
+export type FieldTypeMismatch = {
+    key: string,
+    type: FieldType,
+    column: FieldType,
+};
+
 export type FilterValueCastOptions = {
     /**
      * Match an enum member exactly instead of case-folded

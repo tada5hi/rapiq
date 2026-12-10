@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { FieldType } from '../schema/field-type/types';
+import type { FieldType, FieldTypeMismatch } from '../schema/field-type/types';
 import { isObject } from '../utils';
 import { BaseError } from './base';
 import { ErrorCode } from './code';
@@ -158,18 +158,24 @@ export class SchemaError extends BaseError {
     }
 
     /**
-     * A `types` entry contradicting the column the key addresses: the
-     * declared type does not narrow the column's type. Thrown by the
-     * adapters' schema asserts, never for client input.
+     * `types` entries contradicting the columns their keys address: a
+     * declared type does not narrow its column's type. Thrown by the
+     * adapters' schema asserts with every mismatch collected, never
+     * for client input.
      */
-    static fieldTypeMismatch(key: string, type: FieldType, column: FieldType) {
+    static fieldTypeMismatch(mismatches: FieldTypeMismatch[]) {
         const format = (input: FieldType) => (typeof input === 'string' ?
             input :
             `enum(${input.enum.join(', ')})`);
+        const reasonOf = (item: FieldTypeMismatch) => `${format(item.type)} does not narrow the column type ${format(item.column)}`;
+
+        if (mismatches.length === 1) {
+            return this.fieldTypeInvalid(mismatches[0]!.key, reasonOf(mismatches[0]!));
+        }
 
         return this.fieldTypeInvalid(
-            key,
-            `${format(type)} does not narrow the column type ${format(column)}`,
+            mismatches.map((item) => item.key).join(', '),
+            mismatches.map((item) => `${item.key}: ${reasonOf(item)}`).join('; '),
         );
     }
 

@@ -135,13 +135,13 @@ function isEnumOf(
  * them: `uuid`, `date` and a string enum narrow `string`; `integer`
  * and a numeric enum narrow `number`; an integer enum narrows
  * `integer`; an enum narrows an enum holding every member of it
- * (compared as text, the way a stored enum spells its members).
+ * (value and kind alike: `'1'` is no member of `[1, 2]`).
  */
 export function isFieldTypeNarrowing(type: FieldType, base: FieldType) : boolean {
     if (typeof base !== 'string') {
-        const members = new Set(base.enum.map(String));
+        const members = new Set<string | number>(base.enum);
 
-        return isEnumOf(type, (member) => members.has(String(member)));
+        return isEnumOf(type, (member) => members.has(member));
     }
 
     if (type === base) {
