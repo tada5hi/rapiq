@@ -238,7 +238,8 @@ export class FiltersSchema<
     }
 
     setTypes(input?: Record<string, FieldType>) {
-        this.fieldTypes = input;
+        // an empty map types nothing: keep the untyped fast paths.
+        this.fieldTypes = input && Object.keys(input).length > 0 ? input : undefined;
     }
 
     setIndexes(input?: string[][]) {

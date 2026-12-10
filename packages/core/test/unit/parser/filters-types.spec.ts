@@ -32,13 +32,19 @@ import type {
 
 const UUID = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
 
-function buildRegistry(options: { throwOnFailure?: boolean, validate?: (leaf: IFilter) => ICondition | undefined } = {}) {
+type RegistryOptions = {
+    throwOnFailure?: boolean,
+    ownerThrowOnFailure?: boolean,
+    validate?: (leaf: IFilter) => ICondition | undefined,
+};
+
+function buildRegistry(options: RegistryOptions = {}) {
     const registry = new SchemaRegistry();
 
     registry.add(defineSchema<ObjectLiteral>({
         name: 'user',
-        schemaMapping: { owner: 'owner' },
-        relations: { allowed: ['owner'] },
+        schemaMapping: { owner: 'owner', members: 'owner' },
+        relations: { allowed: ['owner', 'members'] },
         types: {
             age: 'integer',
             name: 'string',
@@ -49,6 +55,7 @@ function buildRegistry(options: { throwOnFailure?: boolean, validate?: (leaf: IF
         filters: {
             arrays: ['tags'],
             caseSensitive: ['status'],
+            mapping: { years: 'age' },
             throwOnFailure: options.throwOnFailure,
             validate: options.validate,
         },
@@ -56,6 +63,7 @@ function buildRegistry(options: { throwOnFailure?: boolean, validate?: (leaf: IF
     registry.add(defineSchema<ObjectLiteral>({
         name: 'owner',
         types: { name: 'string', age: 'integer' },
+        filters: { throwOnFailure: options.ownerThrowOnFailure },
     }));
 
     return registry;
@@ -108,13 +116,13 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
         expect(collector.issues).toHaveLength(1);
         expect(collector.issues[0]).toMatchObject({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID, path: ['age'] });
 
-        // the owner schema declaring the type drops; the parse's policy overrides it.
-        expect(await run(and(eq('owner.age', 'abc')), scope)).toBeUndefined();
+        // the root throws: a related leaf's refusal throws too, whatever the owner's policy.
+        await expect(run(and(eq('owner.age', 'abc')), scope)).rejects.toMatchObject({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID });
 
         let thrown : unknown;
 
         try {
-            await run(and(eq('owner.age', 'abc')), scope, { throwOnFailure: true });
+            await run(and(eq('owner.age', 'abc')), scope);
         } catch (error) {
             thrown = error;
         }
@@ -125,6 +133,40 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
             code: ErrorCode.FILTER_VALUE_TYPE_INVALID,
             path: ['owner', 'age'],
         });
+    });
+
+    it('should throw when either the owner or the root throws (strictest wins)', async () => {
+        const ownerThrows = ResolutionScope.for(buildRegistry({ ownerThrowOnFailure: true }), Parameter.FILTERS, 'user');
+        const neither = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+        const collector = new IssueCollector();
+
+        await expect(run(and(eq('owner.age', 'abc')), ownerThrows)).rejects.toMatchObject({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID });
+        expect(await run(and(eq('owner.age', 'abc'), eq('name', 'x')), neither, { issueCollector: collector }))
+            .toEqual(and(eq('name', 'x')));
+        expect(collector.issues).toHaveLength(0);
+        await expect(run(and(eq('owner.age', 'abc')), neither, { throwOnFailure: true })).rejects.toMatchObject({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID });
+    });
+
+    it('should cast a leaf reached through an alias under its canonical name', async () => {
+        const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+        const resolved = scope.resolveKey('years');
+
+        expect(resolved).toMatchObject({ success: true, name: 'age' });
+
+        const { name } = resolved as { name: string };
+
+        expect(await run(and(eq(name, '7')), scope)).toEqual(and(eq('age', 7)));
+        expect(await run(and(eq(name, 'abc')), scope)).toBeUndefined();
+    });
+
+    it('should cast inside an elemMatch bound to a typed related schema', async () => {
+        const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+        expect(await run(and(elemMatch('members', eq('age', '7'))), scope))
+            .toEqual(and(elemMatch('members', eq('age', 7))));
+        expect(await run(and(elemMatch('members', eq('age', 'abc'))), scope)).toBeUndefined();
+        expect(await run(and(elemMatch('members', and(eq('age', 'abc'), eq('name', 1)))), scope))
+            .toEqual(and(elemMatch('members', and(eq('name', '1')))));
     });
 
     it('should hand the cast value to the validate hook', async () => {
@@ -178,6 +220,14 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
 
         expect(applyFiltersSchemaValidation(and(eq('age', '7')), schema.filters)).toEqual(and(eq('age', 7)));
         expect(await applyFiltersSchemaValidationAsync(and(eq('age', 'x')), schema.filters)).toBeUndefined();
+    });
+
+    it('should keep the fast path for an empty types map', async () => {
+        const schema = defineSchema<ObjectLiteral>({ types: {} });
+        const input = and(eq('age', 'x'));
+
+        expect(schema.filters.types).toBeUndefined();
+        expect(applyFiltersSchemaValidation(input, schema.filters)).toBe(input);
     });
 });
 

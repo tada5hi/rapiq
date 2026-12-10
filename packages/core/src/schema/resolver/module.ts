@@ -1140,6 +1140,23 @@ export class ResolutionScope<
      * @experimental
      */
     fieldType(key: string) : FieldType | undefined {
+        return this.lookupFieldType(key)?.type;
+    }
+
+    /**
+     * {@link fieldType} together with the owner it was found in (one
+     * {@link lookupOwner} walk): the owner's scope and the key relative
+     * to it.
+     *
+     * Called by the filters validation driver only.
+     *
+     * @internal
+     */
+    lookupFieldType(key: string) : {
+        type: FieldType,
+        scope: ResolutionScope<P, RECORD>,
+        name: string,
+    } | undefined {
         if (
             this.parameter !== Parameter.FILTERS ||
             this.element ||
@@ -1154,7 +1171,13 @@ export class ResolutionScope<
             return undefined;
         }
 
-        return (scope.schema as FiltersSchema<RECORD>).typeOf(name);
+        const type = (scope.schema as FiltersSchema<RECORD>).typeOf(name);
+
+        return type && {
+            type,
+            scope,
+            name,
+        };
     }
 
     // ---------------------------------------------------------

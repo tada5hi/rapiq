@@ -74,14 +74,16 @@ type Rejection = {
  */
 function rejectLeaf(
     leaf: IFilter<string, unknown>,
-    schema: FiltersSchema,
+    schema: FiltersSchema | FiltersSchema[],
     options: FiltersValidationOptions,
     rejection: Rejection = {
         code: ErrorCode.KEY_VALIDATE_REJECTED,
         message: ErrorMessage.keyValidateRejected(leaf.field),
     },
 ) : void {
-    const throwOnFailure = options.throwOnFailure ?? schema.throwOnFailure ?? false;
+    const schemas = Array.isArray(schema) ? schema : [schema];
+    const throwOnFailure = options.throwOnFailure ??
+        schemas.some((item) => item.throwOnFailure ?? false);
 
     if (!throwOnFailure) {
         return;
@@ -729,15 +731,17 @@ function withInterior(input: IFilter, interior: ICondition) : IFilter {
 
 /**
  * The type declared for a leaf's field, by the schema owning it (the
- * scope's lookup, see `ResolutionScope.fieldType`), with that schema
- * and whether the field compares case-sensitively there (listed in the
- * owner's `caseSensitive` under its relative name, or the root's under
- * its absolute path). An element position and the element ITSELF are
+ * scope's lookup, see `ResolutionScope.fieldType`), with the schemas
+ * whose failure policy governs a refusal (the owner and, for a leaf the
+ * root does not own, the root: the strictest wins) and whether the
+ * field compares case-sensitively (listed in the owner's
+ * `caseSensitive` under its relative name, or the root's under its
+ * absolute path). An element position and the element ITSELF are
  * untyped.
  */
 function typeOfLeaf(leaf: IFilter, position: Position, root: FiltersScope | undefined) : {
     type: FieldType,
-    schema: FiltersSchema,
+    schemas: FiltersSchema[],
     caseSensitive: boolean,
 } | undefined {
     if (position.kind === 'element' || leaf.field === ITSELF) {
@@ -749,24 +753,24 @@ function typeOfLeaf(leaf: IFilter, position: Position, root: FiltersScope | unde
 
         return type && {
             type,
-            schema: position.schema,
+            schemas: [position.schema],
             caseSensitive: position.schema.caseSensitive.includes(leaf.field),
         };
     }
 
-    const type = position.scope.fieldType(leaf.field);
+    const found = position.scope.lookupFieldType(leaf.field);
 
-    if (!type) {
+    if (!found) {
         return undefined;
     }
 
-    const owner = position.scope.lookupOwner(leaf.field);
-    const schema = owner.scope.schema as FiltersSchema;
+    const owner = found.scope.schema as FiltersSchema;
+    const schemas = root && root.schema !== owner ? [owner, root.schema] : [owner];
 
     return {
-        type,
-        schema,
-        caseSensitive: schema.caseSensitive.includes(owner.name) ||
+        type: found.type,
+        schemas,
+        caseSensitive: owner.caseSensitive.includes(found.name) ||
             !!root?.schema.caseSensitive.includes(joinPath(position.base, leaf.field)),
     };
 }
@@ -782,7 +786,8 @@ function isSameValue(a: unknown, b: unknown) : boolean {
 /**
  * Cast the value of a leaf on a typed field (see {@link castFilterValue}),
  * before any hook sees it. A refused value or operator rejects the leaf
- * (`undefined`) under the failure policy of the schema declaring the type.
+ * (`undefined`): it throws when the parse asks for it or when the schema
+ * declaring the type or the root throws, and drops only when neither does.
  */
 function castLeaf(leaf: IFilter, position: Position, options: FiltersValidationOptions) : IFilter | undefined {
     const typed = typeOfLeaf(leaf, position, options.scope);
@@ -793,7 +798,7 @@ function castLeaf(leaf: IFilter, position: Position, options: FiltersValidationO
 
     const {
         type,
-        schema,
+        schemas,
         caseSensitive,
     } = typed;
     const cast = castFilterValue(type, leaf.operator, leaf.value, { caseSensitive });
@@ -801,7 +806,7 @@ function castLeaf(leaf: IFilter, position: Position, options: FiltersValidationO
     if (!cast.success) {
         const label = typeof type === 'string' ? type : 'enum';
 
-        rejectLeaf(leaf, schema, options, {
+        rejectLeaf(leaf, schemas, options, {
             code: cast.code,
             message: cast.code === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
                 ErrorMessage.filterOperatorTypeInvalid(leaf.operator, leaf.field, label) :
