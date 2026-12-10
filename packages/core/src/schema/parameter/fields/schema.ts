@@ -212,11 +212,18 @@ export class FieldsSchema<
      * accepts, or a key below a wildcard entry of `allowed`
      * (`'attributes.*'` covers `attributes.team`, a valid free-form key).
      * `key` is canonical (no alias mapping applies); a reserved segment
-     * (`__proto__`, `constructor`, `prototype`) is never covered.
+     * (`__proto__`, `constructor`, `prototype`) is never covered, and a
+     * strict schema without lists covers nothing.
      */
     covers(key: string) : boolean {
         if (isUnsafeKey(key)) {
             return false;
+        }
+
+        // undeclared lists permit any valid name unless strict, as the
+        // parser's verdict does.
+        if (this.allowedIsUndefined && this.defaultIsUndefined) {
+            return !this.strict && isPropertyNameValid(key);
         }
 
         if (this.isValid(key)) {

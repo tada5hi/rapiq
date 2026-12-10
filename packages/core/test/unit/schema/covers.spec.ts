@@ -42,6 +42,8 @@ describe('src/schema (covers)', () => {
         expect(defineSchema<Run>({}).filters.covers('id')).toBe(true);
         expect(defineSchema<Run>({}).fields.covers('id')).toBe(true);
         expect(defineSchema<Run>({ strict: true }).filters.covers('id')).toBe(false);
+        expect(defineSchema<Run>({ strict: true }).fields.covers('id')).toBe(false);
+        expect(defineSchema<Run>({ fields: { strict: true } }).fields.covers('id')).toBe(false);
     });
 
     it('should refuse a reserved key segment without an allow-list', () => {
