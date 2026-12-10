@@ -69,6 +69,12 @@ function normalizeOptions(options: FilterWireValueOptions) : ValueOptions {
  * `null` literal (any case), which stays the null check on every
  * type, a string one included.
  */
+/**
+ * A normalized wire value: a scalar, or a `BigInt` an object input
+ * carried (the URL never does), kept exact for the cast.
+ */
+type WireScalar = Scalar | bigint;
+
 function readScalar(input: string, options: ValueOptions) : Scalar {
     if (options.coerce) {
         return parseFilterScalar(input);
@@ -84,14 +90,16 @@ function readScalar(input: string, options: ValueOptions) : Scalar {
 /**
  * G2 — value-shape normalization: scalar coercion plus the
  * comma-split array convention, flattening and the frozen
- * falsy-filter quirk (drops ''/NaN, keeps 0/false/null). Without
- * `coerce` (a typed field) every scalar stays text, a typed
- * number or boolean included (see {@link readScalar} for null).
+ * falsy-filter quirk (drops ''/NaN, keeps 0/0n/false/null). Without
+ * `coerce` (a typed field) wire text stays text and a boolean becomes
+ * its text (see {@link readScalar} for null); a number and a `BigInt`
+ * an object input carries stay as they are, so the cast refuses a
+ * number that already lost digits instead of reading its rounded text.
  *
  * @param input
  * @param options
  */
-function normalizeFilterValue(input: unknown, options: ValueOptions) : Scalar | Scalar[] {
+function normalizeFilterValue(input: unknown, options: ValueOptions) : WireScalar | WireScalar[] {
     if (typeof input === 'string') {
         const trimmed = input.trim();
 
@@ -108,15 +116,23 @@ function normalizeFilterValue(input: unknown, options: ValueOptions) : Scalar | 
         return readScalar(trimmed, options);
     }
 
-    if (
-        typeof input === 'number' ||
-        typeof input === 'boolean'
-    ) {
+    if (typeof input === 'number') {
+        // a typed field hands the number itself to the cast, which
+        // refuses one past the safe integer magnitude: as text it
+        // would read as the integer it was rounded to.
+        return input;
+    }
+
+    if (typeof input === 'bigint') {
+        return input;
+    }
+
+    if (typeof input === 'boolean') {
         return options.coerce ? input : `${input}`;
     }
 
     if (Array.isArray(input)) {
-        const output : Scalar[] = [];
+        const output : WireScalar[] = [];
 
         for (const element of input) {
             const temp = normalizeFilterValue(element, options);
@@ -129,7 +145,7 @@ function normalizeFilterValue(input: unknown, options: ValueOptions) : Scalar | 
         }
 
         return output
-            .filter((n) => n === 0 || n === false || n === null || !!n);
+            .filter((n) => n === 0 || n === 0n || n === false || n === null || !!n);
     }
 
     if (typeof input === 'undefined' || input === null) {
@@ -201,7 +217,7 @@ export function decodeFilterWireValue(
 ) : FilterWireDecodeResult {
     const normalized = normalizeOptions(options);
 
-    let value : Scalar | Scalar[];
+    let value : WireScalar | WireScalar[];
 
     try {
         value = normalizeFilterValue(input, normalized);

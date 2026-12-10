@@ -81,6 +81,18 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         ]);
     });
 
+    it('should keep a native BigInt exact in equality, ordering and membership', async () => {
+        expect(await leaves({ seq: 9007199254740993n })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'seq', 9007199254740993n),
+        ]);
+        expect(await leaves({ seq: { $gt: 9007199254740993n } })).toEqual([
+            new Filter(FilterFieldOperator.GREATER_THAN, 'seq', 9007199254740993n),
+        ]);
+        expect(await leaves({ seq: { $in: [1n, 9007199254740993n] } })).toEqual([
+            new Filter(FilterFieldOperator.IN, 'seq', [1n, 9007199254740993n]),
+        ]);
+    });
+
     it('should reject a bigint number past the safe integer magnitude once the policy throws', async () => {
         // a JSON number that large has already lost digits.
         await expectRejected(parse(throwing, { seq: Number.MAX_SAFE_INTEGER + 2 }), ErrorCode.FILTER_VALUE_TYPE_INVALID);

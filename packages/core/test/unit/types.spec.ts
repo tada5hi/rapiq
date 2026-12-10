@@ -28,6 +28,33 @@ import type {
 } from '../data/type';
 
 describe('src/types.ts', () => {
+    describe('bigint columns', () => {
+        // a prisma BigInt field and a drizzle bigint-mode column are bigint
+        type Ledger = {
+            id: bigint,
+            seq: bigint | null,
+            name: string,
+        };
+
+        it('should admit a bigint property as a simple key', () => {
+            expectTypeOf<'id' | 'seq'>().toMatchTypeOf<SimpleKeys<Ledger>>();
+        });
+
+        it('should let a schema type, allow and filter a bigint property', () => {
+            const schema = defineSchema<Ledger>({
+                types: { id: 'bigint', seq: 'bigint' },
+                filters: { allowed: ['id', 'seq'] },
+                sorts: { allowed: ['seq'] },
+            });
+
+            expect(schema.types).toEqual({ id: 'bigint', seq: 'bigint' });
+
+            const query = defineQuery<Ledger>({ filters: { id: 9007199254740993n, seq: { $gt: 1n } } });
+
+            expect(query.filters.value).toHaveLength(2);
+        });
+    });
+
     describe('ArrayKeys', () => {
         type Doc = {
             id: string,

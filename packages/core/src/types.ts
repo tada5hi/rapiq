@@ -16,20 +16,20 @@ export type ArrayItem<Type> = Type extends Array<infer Item> ? Item : Type;
 
 export type IsArray<Type> = Type extends Array<any> ? Type : never;
 export type Scalar = string | number | boolean | undefined | null;
-export type IsScalar<T> = T extends string | number | boolean | undefined | null ? T : never;
+export type IsScalar<T> = T extends string | number | bigint | boolean | undefined | null ? T : never;
 
 export type KeyWithOptionalPrefix<T, O extends string> = T extends string ? (`${O}${T}` | T) : never;
 
 export type PrevIndex = [never, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
 /**
- * A property counts as a leaf when it is scalar-like (Scalar, Date) or an
+ * A property counts as a leaf when it is scalar-like (Scalar, bigint, Date) or an
  * index-signature record with no known literal keys (e.g. a JSON column
  * typed Record<string, any>). `null`/`undefined` are stripped before the
  * structural checks so nullable/optional columns resolve like their
  * non-nullable counterparts.
  */
-type IsLeafValue<T> = T extends Scalar | Date ?
+type IsLeafValue<T> = T extends Scalar | bigint | Date ?
     T :
     T extends Record<PropertyKey, any> ?
         string extends keyof T ?

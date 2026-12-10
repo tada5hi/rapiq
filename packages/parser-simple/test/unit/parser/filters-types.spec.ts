@@ -85,6 +85,27 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
+        it('should keep a native BigInt exact, alone and in a list', async () => {
+            expect(await parseRun({ seq: 9007199254740993n })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'seq', 9007199254740993n),
+            ]);
+            expect(await parseRun({ seq: [0n, 9007199254740993n] })).toEqual([
+                new Filter(FilterFieldOperator.IN, 'seq', [0n, 9007199254740993n]),
+            ]);
+        });
+
+        it('should reject a number past the safe integer magnitude, which already lost digits', async () => {
+            const unsafe = Number.MAX_SAFE_INTEGER + 2;
+
+            for (const seq of [unsafe, [1, unsafe]]) {
+                await expect(parse(throwing, { seq }, 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+            }
+
+            expect(await parseRun({ seq: 7 })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'seq', 7n),
+            ]);
+        });
+
         it('should reject a value no 64-bit integer once the policy throws', async () => {
             for (const seq of ['1.5', '9223372036854775808']) {
                 await expect(parse(throwing, { seq }, 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
