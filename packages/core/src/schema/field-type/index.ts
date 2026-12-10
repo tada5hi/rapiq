@@ -5,6 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-export * from './cast';
-export * from './module';
-export * from './types';
+// the definition helpers (assert, clone, lookup, narrowing) stay
+// internal: only what another package needs is public.
+export { castFilterValue } from './cast';
+export { collectFieldTypeMismatches } from './module';
+export type * from './types';

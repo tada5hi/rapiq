@@ -62,8 +62,6 @@ describe('src/schema (types)', () => {
         expect(schema.filters.typeOf('agent')).toBeUndefined();
         expect(schema.filters.typeOf('attributes')).toBeUndefined();
         expect(schema.filters.typeOf('attributes.__proto__')).toBeUndefined();
-        expect(schema.fields.typeOf('attributes.team')).toBe('string');
-        expect(schema.fields.typeOf('id')).toBe('uuid');
     });
 
     it('should prefer an exact entry over a wildcard entry', () => {

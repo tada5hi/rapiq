@@ -24,7 +24,7 @@ import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
 import type { FieldType } from '../../field-type';
-import { findFieldType, isWildcardCovered } from '../../field-type';
+import { findFieldType, isWildcardCovered } from '../../field-type/module';
 
 export class FiltersSchema<
     T extends ObjectLiteral = ObjectLiteral,

@@ -42,7 +42,7 @@ import {
     resolveAliasedKey,
 } from '../utils';
 import { BaseSchema } from './base';
-import { assertFieldTypes, cloneFieldTypes } from './field-type';
+import { assertFieldTypes, cloneFieldTypes } from './field-type/module';
 import type { FieldType } from './field-type';
 import { assertWildcardEntries } from './wildcard';
 
@@ -466,7 +466,6 @@ export class Schema<
         }
 
         if (this.types) {
-            this.fields.setTypes(this.types);
             this.filters.setTypes(this.types);
         }
 

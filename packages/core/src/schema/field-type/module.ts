@@ -170,7 +170,10 @@ export function isFieldTypeNarrowing(type: FieldType, base: FieldType) : boolean
  * field type a key's column maps to, or `undefined` for a key naming
  * no column (a relation path, a served key, a wildcard entry) or a
  * column no field type describes, which is not checked. A declared
- * type must narrow its column's type (see `isFieldTypeNarrowing`); a
+ * type must narrow its column's type, never widen or contradict it:
+ * `uuid` and a string enum narrow `string` (`date` does not),
+ * `integer` and a numeric enum narrow `number`, an enum narrows an
+ * enum holding each of its members; a
  * filters `arrays` entry (a JSON array held in a string column)
  * accepts `json`, the only type core admits there.
  *

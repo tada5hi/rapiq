@@ -18,8 +18,7 @@ import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
-import type { FieldType } from '../../field-type';
-import { findFieldType, isWildcardCovered } from '../../field-type';
+import { isWildcardCovered } from '../../field-type/module';
 
 export class FieldsSchema<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -38,8 +37,6 @@ export class FieldsSchema<
     public requiredIsUndefined : boolean;
 
     public reverseMapping : Record<string, string>;
-
-    protected fieldTypes : Record<string, FieldType> | undefined;
 
     // ---------------------------------------------------------
 
@@ -142,18 +139,6 @@ export class FieldsSchema<
 
         this.required = input;
         this.requiredIsUndefined = false;
-    }
-
-    setTypes(input?: Record<string, FieldType>) {
-        this.fieldTypes = input;
-    }
-
-    /**
-     * The type declared for `name`: the exact entry, then the wildcard
-     * entry covering it.
-     */
-    typeOf(name: string) : FieldType | undefined {
-        return findFieldType(this.fieldTypes, name);
     }
 
     // ---------------------------------------------------------
