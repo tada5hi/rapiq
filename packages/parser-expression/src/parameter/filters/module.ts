@@ -842,8 +842,8 @@ export class ExpressionFiltersParser extends BaseParser<
      * `type` is the declared type of the value's field (the schema's
      * `types` option): its quoted content skips the scalar grammar and
      * reaches the filters validation, which casts it. A `string` keeps
-     * the content verbatim; any other type trims it, as an untyped
-     * value is. The value grammar itself does not depend on the type:
+     * the content verbatim, as does an enum the content is a member of;
+     * any other type trims it, as an untyped value is. The value grammar itself does not depend on the type:
      * a value is quoted text or the bare `null` literal, which stays
      * null.
      */
@@ -864,7 +864,15 @@ export class ExpressionFiltersParser extends BaseParser<
 
         const content = token.value!.slice(1, -1).replace(/''/g, '\'');
 
-        return type === 'string' ? content : content.trim();
+        // an enum member carrying whitespace is matched as written.
+        if (
+            type === 'string' ||
+            (typeof type !== 'string' && type.enum.includes(content))
+        ) {
+            return content;
+        }
+
+        return content.trim();
     }
 
     /**

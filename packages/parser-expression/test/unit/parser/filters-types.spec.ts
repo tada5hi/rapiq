@@ -33,10 +33,11 @@ function buildRegistry(throwOnFailure?: boolean) {
             age: 'integer',
             score: 'number',
             payload: 'json',
+            status: { enum: [' pending ', 'active'] },
             'attributes.*': 'string',
         },
         filters: {
-            allowed: ['agent', 'realmId', 'age', 'score', 'attempts', 'payload', 'createdAt', 'owner', 'attributes.*'],
+            allowed: ['agent', 'realmId', 'age', 'score', 'attempts', 'payload', 'status', 'createdAt', 'owner', 'attributes.*'],
             mapping: { code: 'agent' },
         },
         relations: { allowed: ['owner'] },
@@ -162,6 +163,15 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
             expect(await leaves(`in(realmId,' ${  UUID  } ',null)`)).toEqual([
                 new Filter(FilterFieldOperator.IN, 'realmId', [UUID, null]),
+            ]);
+        });
+
+        it('should keep an enum member carrying whitespace as written', async () => {
+            expect(await leaves('eq(status,\' pending \')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'status', ' pending '),
+            ]);
+            expect(await leaves('eq(status,\' active \')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'status', 'active'),
             ]);
         });
 
