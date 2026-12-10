@@ -6,7 +6,12 @@
  */
 
 import { createServedKeys } from '@rapiq/adapter-kit';
-import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
+import type {
+    FieldTypeMismatch,
+    ICondition,
+    ObjectLiteral,
+    Schema,
+} from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
@@ -45,10 +50,13 @@ const RELATION_KIND = 'object';
  * its key names (see `isFieldTypeNarrowing`): `uuid` on a `String`
  * passes, `string` on an `Int` throws a `SchemaError`. A field no
  * field type describes (`BigInt`, `Decimal`, `Bytes`, scalar lists, an
- * enum the datamodel does not carry) accepts any declaration.
+ * enum the datamodel does not carry) accepts any declaration, and a
+ * `filters.arrays` entry on a `String` accepts `json`. Every mismatch
+ * is reported at once.
  *
  * @throws SchemaModelMismatchError carrying every offending key.
- * @throws SchemaError for a declared type contradicting its field.
+ * @throws SchemaError naming every declared type contradicting its
+ *         field.
  */
 export function assertSchemaMatchesModel<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -213,12 +221,29 @@ export function assertSchemaMatchesModel<
     // it; a key naming no field (a relation path, a served key, a
     // wildcard entry) and a field no field type describes are not
     // checked.
+    // A filters arrays entry is a JSON array held in a `String` field:
+    // `json` (the only type core admits there) passes.
+    const arrays = schema.filters.arrays || [];
+    const mismatches : FieldTypeMismatch[] = [];
+
     for (const [key, type] of Object.entries(schema.types || {})) {
         const field = target.fields.find((item) => item.name === key);
         const fieldType = field ? deriveModelFieldType(field, datamodel) : undefined;
 
-        if (fieldType && !isFieldTypeNarrowing(type, fieldType)) {
-            throw SchemaError.fieldTypeMismatch(key, type, fieldType);
+        if (
+            fieldType &&
+            !isFieldTypeNarrowing(type, fieldType) &&
+            !(type === 'json' && fieldType === 'string' && arrays.includes(key))
+        ) {
+            mismatches.push({
+                key, 
+                type, 
+                column: fieldType, 
+            });
         }
+    }
+
+    if (mismatches.length > 0) {
+        throw SchemaError.fieldTypeMismatch(mismatches);
     }
 }

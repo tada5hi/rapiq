@@ -44,6 +44,8 @@ const datamodel : Datamodel = {
                 field('active', 'Boolean'),
                 field('created_at', 'DateTime'),
                 field('payload', 'Json'),
+                field('items', 'Json'),
+                field('lines', 'String'),
                 field('status', 'Status', { kind: 'enum' }),
                 field('flavor', 'Flavor', { kind: 'enum' }),
                 field('big', 'BigInt'),
@@ -82,6 +84,8 @@ const DERIVED = {
     active: 'boolean',
     created_at: 'date',
     payload: 'json',
+    items: 'json',
+    lines: 'string',
     status: { enum: ['draft', 'published'] },
     realm_id: 'integer',
 };
@@ -116,6 +120,17 @@ describe('src/schema (types)', () => {
         expect(schema.types!.name).toEqual('string');
     });
 
+    it('should keep only json types for the filters arrays entries', () => {
+        const schema = defineSchemaWithModel(datamodel, 'Sample', {
+            types: 'inherit',
+            filters: { arrays: ['items', 'lines'] },
+        });
+
+        expect(schema.types!.items).toEqual('json');
+        expect(schema.types!.lines).toBeUndefined();
+        expect(schema.types!.name).toEqual('string');
+    });
+
     it('should derive the field types through the registry options', () => {
         const registry = defineSchemaRegistryWithDatamodel(datamodel, { schemas: { sample: { types: 'inherit' } } });
 
@@ -145,6 +160,36 @@ describe('src/schema (types)', () => {
             .toThrow(SchemaError);
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample'))
             .toThrow('The type declared for age is invalid: string does not narrow the column type integer.');
+    });
+
+    it('should report every contradicting declared type at once', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { age: 'string', name: 'boolean' },
+        });
+
+        expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).toThrow(
+            'The type declared for age, name is invalid: ' +
+            'age: string does not narrow the column type integer; ' +
+            'name: boolean does not narrow the column type string.',
+        );
+    });
+
+    it('should accept json declared for a filters arrays entry on a String field', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { lines: 'json' },
+            filters: { arrays: ['lines'] },
+        });
+
+        expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).not.toThrow();
+
+        const unlisted = defineSchema({
+            name: 'sample',
+            types: { lines: 'json' },
+        });
+
+        expect(() => assertSchemaMatchesModel(unlisted, datamodel, 'Sample')).toThrow(SchemaError);
     });
 
     it('should refuse an enum member the datamodel enum lacks', () => {

@@ -53,18 +53,22 @@ export function deriveModelFieldType(
 }
 
 /**
- * The field types of the model's scalar and enum fields by name.
+ * The field types of the model's scalar and enum fields by name. A
+ * `filters.arrays` entry (`arrays`) keeps only a `json` type: core
+ * admits no other one there, and the JSON array of a `String` field
+ * stays untyped.
  */
 export function deriveModelFieldTypes(
     model: DatamodelModel,
     datamodel: Datamodel,
+    arrays: readonly string[] = [],
 ) : Record<string, FieldType> {
     const output : Record<string, FieldType> = {};
 
     for (const field of model.fields) {
         const type = deriveModelFieldType(field, datamodel);
 
-        if (type) {
+        if (type && (type === 'json' || !arrays.includes(field.name))) {
             output[field.name] = type;
         }
     }

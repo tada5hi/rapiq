@@ -72,7 +72,8 @@ function deriveColumnKeys(model: DatamodelModel) : string[] {
 /**
  * Derivation supplies *shape*: the schema name, the relation
  * traversal map and, on request (`allowed: 'inherit'`,
- * `types: 'inherit'`), the model's field names and field types. Authorization stays explicit; a derived schema without
+ * `types: 'inherit'`), the model's field names and field types.
+ * Authorization stays explicit; a derived schema without
  * per-parameter options allows nothing more than a hand-written one.
  */
 function buildSchemaOptions(
@@ -148,7 +149,9 @@ function buildSchemaOptions(
     }
 
     if (types) {
-        output.types = types === 'inherit' ? deriveModelFieldTypes(model, datamodel) : types;
+        output.types = types === 'inherit' ?
+            deriveModelFieldTypes(model, datamodel, filters?.arrays) :
+            types;
     }
 
     return output;
