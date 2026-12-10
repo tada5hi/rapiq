@@ -113,6 +113,11 @@ describe('src/schema (types)', () => {
     it('should refuse an empty or malformed enum', () => {
         expect(() => defineSchema<Run>({ types: { agent: { enum: [] } } })).toThrow(SchemaError);
         expect(() => defineSchema<Run>({ types: { agent: { enum: [true] as any } } })).toThrow(SchemaError);
+        // eslint-disable-next-line no-sparse-arrays
+        expect(() => defineSchema<Run>({ types: { agent: { enum: ['a', , 'b'] as any } } })).toThrow(SchemaError);
+        expect(() => defineSchema<Run>({ types: { agent: { enum: [1e20] } } })).toThrow(SchemaError);
+        expect(() => defineSchema<Run>({ types: { agent: { enum: [NaN] } } })).toThrow(SchemaError);
+        expect(() => defineSchema<Run>({ types: { agent: { enum: [Infinity] } } })).toThrow(SchemaError);
     });
 
     it('should refuse a malformed wildcard key', () => {

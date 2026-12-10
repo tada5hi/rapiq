@@ -70,7 +70,7 @@ const runSchema = defineSchema<Run>({
 | `number` | numeric text to a number | non-numeric text, magnitudes beyond the safe integer range |
 | `integer` | as `number`, and the result must be a safe integer | non-integers, unsafe magnitudes |
 | `boolean` | `true`/`false` (case-insensitive), JSON booleans | anything else |
-| `date` | a bare calendar date (`2024-01-01`) as written, so a date column matches that day in every time zone; a timestamp to its normalized UTC ISO string (`toISOString()`); the value stays a string | text that is no date, a non-string value (an epoch number) |
+| `date` | a bare calendar date (`2024-01-01`) as written, so a date column matches that day in every time zone; a timestamp to its normalized UTC ISO string (`toISOString()`, keeping fractional seconds past milliseconds as written); the value stays a string | text that is no date, a non-string value (an epoch number) |
 | `uuid` | any spelling Postgres reads (hyphen-less, braced, upper case) to the canonical lowercase hyphenated form | text that is no uuid |
 | `{ enum: [...] }` | a member, case-folded unless the field is listed in `filters.caseSensitive`, cast to the member's own spelling and type | a non-member |
 | `json` | nothing: the value keeps the untyped wire reading (`eq(payload,'7')` is the number `7`) and passes unchanged | nothing |

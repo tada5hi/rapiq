@@ -28,19 +28,37 @@ const SCALAR_TYPES : readonly string[] = [
 
 /**
  * Whether `input` is a well-formed {@link FieldType}: a scalar type
- * name or `{ enum: [...] }` with one or more string/number members.
+ * name or `{ enum: [...] }` with one or more members, each a string
+ * or a finite number within the safe integer magnitude.
  */
 export function isFieldType(input: unknown) : input is FieldType {
     if (typeof input === 'string') {
         return SCALAR_TYPES.includes(input);
     }
 
-    if (!isObject(input) || !Array.isArray(input.enum)) {
+    if (!isObject(input) || !Array.isArray(input.enum) || (input.enum.length === 0)) {
         return false;
     }
 
-    return input.enum.length > 0 && input.enum.every(
-        (member) => typeof member === 'string' || typeof member === 'number',
+    // an index loop: every() skips the holes of a sparse array.
+    for (let i = 0; i < input.enum.length; i++) {
+        if (!isEnumMember(input.enum[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * A string, or a number the cast can read back from the wire: finite
+ * and within the safe integer magnitude.
+ */
+function isEnumMember(input: unknown) : boolean {
+    return typeof input === 'string' || (
+        typeof input === 'number' &&
+        Number.isFinite(input) &&
+        Math.abs(input) <= Number.MAX_SAFE_INTEGER
     );
 }
 
@@ -113,13 +131,16 @@ export function findFieldType(
 }
 
 /**
- * Whether the allow-list `allowed` covers `name` through a wildcard
- * entry: the key after the prefix must be a valid free-form key.
+ * The verdict of a wildcard entry of the allow-list `allowed` on
+ * `name`, as the resolver reads it before any exact entry: `true` when
+ * an entry covers it with a valid free-form key after the prefix,
+ * `false` when an entry matches but the key is invalid (`'attributes.*'`
+ * itself), `undefined` when no entry matches.
  */
-export function isWildcardCovered(allowed: readonly string[], name: string) : boolean {
+export function getWildcardVerdict(allowed: readonly string[], name: string) : boolean | undefined {
     const match = matchWildcard(allowed, name);
 
-    return !!match && isFreeFormKeyValid(match.key);
+    return match ? isFreeFormKeyValid(match.key) : undefined;
 }
 
 function isEnumOf(

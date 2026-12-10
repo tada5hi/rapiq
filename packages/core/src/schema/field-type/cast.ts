@@ -35,6 +35,9 @@ const NUMERIC_TEXT = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
 
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** The fractional seconds of a timestamp finer than milliseconds. */
+const SUB_MILLISECOND = /:\d{2}\.(\d{4,})/;
+
 const INVALID = Symbol('invalid');
 
 function kindOf(type: FieldType) : Kind {
@@ -64,6 +67,14 @@ function toEnumMember(
     value: unknown,
     caseSensitive: boolean,
 ) : string | number | typeof INVALID {
+    // an exact member wins over a coerced one (`1` in `['1', 1]`).
+    if (
+        (typeof value === 'string' || typeof value === 'number') &&
+        members.includes(value)
+    ) {
+        return value;
+    }
+
     for (const member of members) {
         if (typeof member === 'number') {
             if (toNumber(value) === member) {
@@ -151,7 +162,14 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
                 return value;
             }
 
-            return date.toISOString();
+            const iso = date.toISOString();
+
+            // a Date holds milliseconds only: digits past them (a
+            // timestamp(6) column) are kept, or an equality misses
+            // the row stored with them.
+            const fraction = typeof value === 'string' ? SUB_MILLISECOND.exec(value) : null;
+
+            return fraction ? `${iso.slice(0, -5)}.${fraction[1]}Z` : iso;
         }
         case 'uuid':
             return (typeof value === 'string' && toCanonicalUuid(value)) || INVALID;
@@ -175,7 +193,8 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
  * (and an enum holding `''`) keeps it, every other type refuses it. A
  * `date` reads a string or a `Date` (an epoch number is refused): a
  * bare calendar date (`YYYY-MM-DD`) stays as written, a timestamp
- * becomes its UTC ISO string.
+ * becomes its UTC ISO string, keeping fractional seconds past
+ * milliseconds as written.
  * An operator outside the semantics table passes unchanged (the planner
  * refuses it later).
  *
