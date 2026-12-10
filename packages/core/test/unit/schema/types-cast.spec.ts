@@ -21,6 +21,8 @@ describe('src/schema/field-type (castFilterValue)', () => {
     const casts : Row[] = [
         ['integer', 'eq', '007', 7],
         ['integer', 'eq', 12, 12],
+        ['integer', 'eq', '', ''],
+        ['uuid', 'in', [UUID, ''], [UUID, '']],
         ['number', 'eq', '1.5', 1.5],
         ['number', 'lt', '-2e3', -2000],
         ['string', 'eq', 7, '7'],
@@ -59,7 +61,6 @@ describe('src/schema/field-type (castFilterValue)', () => {
         ['integer', 'eq', '1.5', ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['integer', 'eq', 'abc', ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['number', 'eq', '9007199254740993', ErrorCode.FILTER_VALUE_TYPE_INVALID],
-        ['number', 'eq', '', ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['number', 'eq', '0x10', ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['number', 'eq', true, ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['boolean', 'eq', 'yes', ErrorCode.FILTER_VALUE_TYPE_INVALID],

@@ -155,6 +155,30 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
+        it('should trim quoted content like an untyped value', async () => {
+            expect(await leaves('eq(age,\' 7 \')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'age', 7),
+            ]);
+            expect(await leaves(`in(realmId,' ${  UUID  } ',null)`)).toEqual([
+                new Filter(FilterFieldOperator.IN, 'realmId', [UUID, null]),
+            ]);
+        });
+
+        it('should keep an empty value like an untyped one', async () => {
+            const untyped = await leaves('eq(attempts,\'\')');
+
+            expect(untyped).toEqual([new Filter(FilterFieldOperator.EQUAL, 'attempts', '')]);
+            expect(await leaves('eq(age,\'\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'age', ''),
+            ]);
+            expect(await leaves('eq(age,\' \')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'age', ''),
+            ]);
+            expect(await leaves('eq(agent,\'\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', ''),
+            ]);
+        });
+
         it('should drop a non-numeric value while the policy drops', async () => {
             expect(await leaves('and(eq(age,\'abc\'),eq(agent,\'007\'))')).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),

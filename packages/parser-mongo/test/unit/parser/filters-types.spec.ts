@@ -32,8 +32,9 @@ function buildRegistry(throwOnFailure?: boolean) {
             realmId: 'uuid',
             age: 'integer',
             active: 'boolean',
+            startedAt: 'date',
         },
-        filters: { allowed: ['agent', 'realmId', 'age', 'active', 'attempts'] },
+        filters: { allowed: ['agent', 'realmId', 'age', 'active', 'startedAt', 'attempts'] },
     }));
 
     return registry;
@@ -117,6 +118,22 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
 
     it('should reject a non-numeric value on an integer field once the policy throws', async () => {
         await expectRejected(parse(throwing, { age: 'abc' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+    });
+
+    it('should keep a calendar date and refuse an epoch number on a date field', async () => {
+        expect(await leaves({ startedAt: '2026-01-01' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'startedAt', '2026-01-01'),
+        ]);
+
+        await expectRejected(parse(throwing, { startedAt: 1767225600000 }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+    });
+
+    it('should keep an empty value like an untyped one', async () => {
+        const untyped = await leaves({ attempts: '' });
+
+        expect(await leaves({ age: '' })).toEqual(untyped.map(
+            (leaf) => new Filter((leaf as Filter).operator, 'age', (leaf as Filter).value),
+        ));
     });
 
     it('should leave an untyped value unchanged', async () => {

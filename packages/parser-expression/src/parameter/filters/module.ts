@@ -6,6 +6,7 @@
  */
 
 import type {
+    FieldType,
     FiltersParseOptions,
     FiltersSchema,
     ICondition,
@@ -568,7 +569,7 @@ export class ExpressionFiltersParser extends BaseParser<
 
         this.consume(FilterTokenType.COMMA);
 
-        const right = this.parseExpressionValue(this.isTypedField(left, scope));
+        const right = this.parseExpressionValue(this.typeOfField(left, scope));
 
         this.consume(FilterTokenType.RPAREN);
 
@@ -677,7 +678,7 @@ export class ExpressionFiltersParser extends BaseParser<
         this.consume(FilterTokenType.LPAREN);
 
         const field = this.parseExpressionFieldChain(scope);
-        const typed = this.isTypedField(field, scope);
+        const typed = this.typeOfField(field, scope);
 
         const values: unknown[] = [];
 
@@ -837,14 +838,15 @@ export class ExpressionFiltersParser extends BaseParser<
     }
 
     /**
-     * `typed` marks the value of a field with a declared type (the
-     * schema's `types` option): its quoted content is kept verbatim
-     * for the filters validation, which casts it, instead of running
-     * through the scalar grammar. The value grammar itself does not
-     * depend on the type: a value is quoted text or the bare `null`
-     * literal, which stays null.
+     * `type` is the declared type of the value's field (the schema's
+     * `types` option): its quoted content skips the scalar grammar and
+     * reaches the filters validation, which casts it. A `string` keeps
+     * the content verbatim; any other type trims it, as an untyped
+     * value is. The value grammar itself does not depend on the type:
+     * a value is quoted text or the bare `null` literal, which stays
+     * null.
      */
-    private parseExpressionValue(typed: boolean = false): Scalar {
+    private parseExpressionValue(type?: FieldType): Scalar {
         const token = this.consume();
 
         if (token.type === FilterTokenType.NULL) {
@@ -855,22 +857,26 @@ export class ExpressionFiltersParser extends BaseParser<
             throw FiltersParseError.syntaxInvalid(`Unexpected token in value: ${token.type}`);
         }
 
-        if (typed) {
-            return token.value!.slice(1, -1).replace(/''/g, '\'');
+        if (typeof type === 'undefined') {
+            return this.normalizeValue(token.value!);
         }
 
-        return this.normalizeValue(token.value!);
+        const content = token.value!.slice(1, -1).replace(/''/g, '\'');
+
+        return type === 'string' ? content : content.trim();
     }
 
     /**
-     * Whether the resolved `field` of `scope` has a type declared by
-     * the schema owning it. The element marker and an unbound parse
-     * never have one.
+     * The type the schema owning the resolved `field` of `scope`
+     * declares for it. The element marker and an unbound parse never
+     * have one.
      */
-    private isTypedField(field: string, scope?: FiltersScope) : boolean {
-        return !!scope &&
-            field !== ITSELF &&
-            typeof scope.fieldType(field) !== 'undefined';
+    private typeOfField(field: string, scope?: FiltersScope) : FieldType | undefined {
+        if (!scope || field === ITSELF) {
+            return undefined;
+        }
+
+        return scope.fieldType(field);
     }
 
     /**

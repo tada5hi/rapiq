@@ -88,7 +88,9 @@ function toEnumMember(
 }
 
 function castScalar(type: FieldType, value: unknown, options: FilterValueCastOptions) : unknown {
-    if (value === null || typeof value === 'undefined') {
+    // an empty value keeps the dialect's untyped reading (the bracket
+    // dialect drops it before; expression and mongo pass it on).
+    if (value === null || typeof value === 'undefined' || value === '') {
         return value;
     }
 
@@ -171,6 +173,10 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
  * cardinality and structural operands pass unchanged once the operator
  * fits the type. `null` (and `undefined`) is never cast or refused, as
  * an element of a list neither: a type never forbids the null check.
+ * An empty string passes unchanged too, as on an untyped field. A
+ * `date` reads a string or a `Date` (an epoch number is refused): a
+ * bare calendar date (`YYYY-MM-DD`) stays as written, a timestamp
+ * becomes its UTC ISO string.
  * An operator outside the semantics table passes unchanged (the planner
  * refuses it later).
  *
