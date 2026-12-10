@@ -50,7 +50,7 @@ The URL codec writes one expression by default, preserving compound structure an
 codec=url-expression&filter=and(gte(age,'18'),or(eq(status,'active'),eq(status,'pending')))
 ```
 
-Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field has a [declared type](#field-types). The bare `null` literal (`eq(email,null)`) is always null.
+Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field has a [declared type](#field-types): then the quoted content goes to the type's cast as text (verbatim for a `string` field, trimmed for any other type), and a `json` field receives it unchanged. The bare `null` literal (`eq(email,null)`) is always null.
 
 ### Field types {#field-types}
 
@@ -70,12 +70,12 @@ const runSchema = defineSchema<Run>({
 | `number` | numeric text to a number | non-numeric text, magnitudes beyond the safe integer range |
 | `integer` | as `number`, and the result must be a safe integer | non-integers, unsafe magnitudes |
 | `boolean` | `true`/`false` (case-insensitive), JSON booleans | anything else |
-| `date` | ISO 8601 text to its normalized ISO string (`toISOString()`); the value stays a string | text that is no date |
+| `date` | a bare calendar date (`2024-01-01`) as written, so a date column matches that day in every time zone; a timestamp to its normalized UTC ISO string (`toISOString()`); the value stays a string | text that is no date, a non-string value (an epoch number) |
 | `uuid` | any spelling Postgres reads (hyphen-less, braced, upper case) to the canonical lowercase hyphenated form | text that is no uuid |
 | `{ enum: [...] }` | a member, case-folded unless the field is listed in `filters.caseSensitive`, cast to the member's own spelling and type | a non-member |
 | `json` | unchanged | nothing |
 
-Membership lists (`in`, `nin`) cast each element. The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
+Membership lists (`in`, `nin`) cast each element. An empty value is never cast: it keeps the dialect's untyped reading (the bracket dialect drops it, the expression and MongoDB-style dialects pass `''` on). The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
 
 #### Operators per type
 
@@ -97,16 +97,18 @@ A null check is never cast or refused, not even as a member of a list, so a type
 filter=or(eq(realmId,'4f2b8c1e-0d7a-4a43-9b8e-5a1c2d3e4f50'),eq(realmId,null))
 ```
 
-- The expression dialect's bare `null` literal is null for every type. A quoted `'null'` on a typed field is the text `null`, so it is cast (and refused on, e.g., a `uuid` field).
-- The bracket dialect reads `null` as a null check on every typed field except a `string` field, where it is the text `'null'`. A null check on a `string` field is therefore not expressible there, and the simple encoder throws a typed `AdapterError` (`filters:value:null`) for `eq(agent, null)` instead of emitting text that decodes differently.
+- The expression dialect's bare `null` literal is null for every type. A quoted `'null'` on a typed field is the text `null`, so it is cast (kept on a `string` field, refused on, e.g., a `uuid` field).
+- The bracket dialect reads `null` (any case) as a null check on every field, a `string` field included: `filter[name]=null` is `eq(name, null)`, `filter[name]=!null` is `ne(name, null)`. The text `'null'` of a typed field is therefore not expressible there, and the simple encoder throws a typed `AdapterError` (`filters:value:null-text`) for `eq(name, 'null')` instead of emitting text that decodes as a null check. Use the expression dialect (`eq(name,'null')`) for that text.
 
 | Input | Untyped | `string` field |
 |---|---|---|
 | `filter[agent]=007` | `eq(agent, 7)` | `eq(agent, '007')` |
-| `filter[agent]=null` | `eq(agent, null)` | `eq(agent, 'null')` |
+| `filter[agent]=null` | `eq(agent, null)` | `eq(agent, null)` |
 | `filter[agent]=007,true` | `inArray(agent, [7, true])` | `inArray(agent, ['007', 'true'])` |
 | `filter=eq(agent,'007')` | `eq(agent, 7)` | `eq(agent, '007')` |
 | `filter=eq(agent,null)` | `eq(agent, null)` | `eq(agent, null)` |
+| `filter=eq(agent,'null')` | `eq(agent, null)` | `eq(agent, 'null')` |
+| `filter=eq(agent,' 7 ')` | `eq(agent, 7)` | `eq(agent, ' 7 ')` |
 
 The marker grammar of the simple dialect still applies (`!007` is `ne`, `>=10` is `gte`, commas split a list); only the value stays text.
 

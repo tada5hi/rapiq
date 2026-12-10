@@ -106,7 +106,7 @@ In a typed schema, a wildcard entry is admitted for a property typed as a string
 
 Where the keys are stored is the adapter's business. See [fields](/guide/fields#wildcards) for the whole-prefix read.
 
-`FieldsSchema.covers(key)` and `FiltersSchema.covers(key)` answer what the parser would accept for a key: everything `isValid` accepts, plus a key below a declared wildcard prefix whose rest passes the free-form grammar (`covers('attributes.team')` is true for `'attributes.*'`, `covers('attributes.__proto__')` is not). `isValid` keeps its meaning of an exact listed key.
+`FieldsSchema.covers(key)` and `FiltersSchema.covers(key)` answer what the parser would accept for a key: everything `isValid` accepts, plus a key below a declared wildcard prefix whose rest passes the free-form grammar (`covers('attributes.team')` is true for `'attributes.*'`, `covers('attributes.__proto__')` is not). `isValid` keeps its meaning of an exact listed key. `covers` answers for a canonical key (no alias `mapping` applies), and a reserved segment (`__proto__`, `constructor`, `prototype`) is never covered, an undeclared allow-list included.
 
 ### Reserved names {#reserved-names}
 
@@ -134,7 +134,7 @@ defineSchema<User>({
 - **Keys** are the resolved names after `mapping`, typed against the record, like the allow-lists. A [wildcard entry](#wildcards) (`'attributes.*'`) types every key below its prefix. For a key, the exact entry wins over a wildcard, and among wildcards the longest prefix wins.
 - **Each schema owns its map.** `author.name` is typed by the related schema reached through `schemaMapping`, not by the root; the interior of a JSON array column has no types.
 - **Arrays.** A key listed in `filters.arrays` may only be typed `'json'`; any other type is refused at definition time.
-- **Checked at definition time.** An unknown type name, an empty enum, a malformed wildcard key or a reserved segment throws a `SchemaError`.
+- **Checked at definition time.** An unknown type name, an empty enum, a reserved segment or a non-`json` type on an arrays entry throws a `SchemaError` (`SCHEMA_FIELD_TYPE_INVALID`); a malformed wildcard key throws `SCHEMA_WILDCARD_INVALID`.
 - **Optional.** A schema without `types` behaves exactly as before, and a parse or encode that supplies no schema never reads a type.
 - **Described.** `describe().types` is the declared map (or `null`), cloned like every other list.
 

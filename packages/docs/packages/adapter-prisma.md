@@ -199,7 +199,7 @@ A `filters.arrays` entry that is a relation field or no field of the model is re
 
 `types: 'inherit'` on `defineSchemaWithModel()` and `defineSchemaRegistryWithDatamodel()` derives the [field types](/guide/schemas#field-types) from the model: `String` to `string` (`uuid` with a visible `@db.Uuid` native type), `Int` to `integer`, `Float` to `number`, `Boolean` to `boolean`, `DateTime` to `date`, `Json` to `json`, and an enum field to `{ enum: [...] }` when the datamodel carries the enum's values. `BigInt`, `Decimal`, `Bytes` and scalar lists are omitted and stay untyped. An explicit `types` map is used as given, and a `filters.arrays` entry keeps only a `json` type.
 
-`assertSchemaMatchesModel` checks declared types against the model: a type must narrow the field's type (`integer` on a `Float`, `uuid` or `date` on a `String`, `json` on a `String` array entry), else it throws a `SchemaError` naming every mismatch.
+`assertSchemaMatchesModel` checks declared types against the model: a type must narrow the field's type (`integer` on a `Float`, `uuid` on a `String`, `json` on a `String` array entry), else (`date` on a `String`, say) it throws a `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`) listing every mismatch in its `mismatches`.
 
 ## Preserving an application-owned predicate
 
