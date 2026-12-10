@@ -164,19 +164,17 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
-        it('should keep an empty value like an untyped one', async () => {
-            const untyped = await leaves('eq(attempts,\'\')');
-
-            expect(untyped).toEqual([new Filter(FilterFieldOperator.EQUAL, 'attempts', '')]);
-            expect(await leaves('eq(age,\'\')')).toEqual([
-                new Filter(FilterFieldOperator.EQUAL, 'age', ''),
-            ]);
-            expect(await leaves('eq(age,\' \')')).toEqual([
-                new Filter(FilterFieldOperator.EQUAL, 'age', ''),
-            ]);
+        it('should keep an empty value on a string field and refuse it on another type', async () => {
             expect(await leaves('eq(agent,\'\')')).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'agent', ''),
             ]);
+            expect(await leaves('and(eq(age,\'\'),eq(agent,\'007\'))')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
+            ]);
+
+            for (const input of ['eq(age,\'\')', 'eq(age,\' \')']) {
+                await expect(parse(throwing, input, 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+            }
         });
 
         it('should drop a non-numeric value while the policy drops', async () => {

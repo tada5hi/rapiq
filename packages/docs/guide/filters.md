@@ -75,7 +75,7 @@ const runSchema = defineSchema<Run>({
 | `{ enum: [...] }` | a member, case-folded unless the field is listed in `filters.caseSensitive`, cast to the member's own spelling and type | a non-member |
 | `json` | unchanged | nothing |
 
-Membership lists (`in`, `nin`) cast each element. An empty value is never cast: it keeps the dialect's untyped reading (the bracket dialect drops it, the expression and MongoDB-style dialects pass `''` on). The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
+Membership lists (`in`, `nin`) cast each element. An empty value reaching the cast (the bracket dialect drops it earlier) stays `''` on a `string` or `json` field, and on an enum holding `''`; any other type refuses it (`FILTER_VALUE_TYPE_INVALID`). The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
 
 #### Operators per type
 

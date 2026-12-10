@@ -128,12 +128,12 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         await expectRejected(parse(throwing, { startedAt: 1767225600000 }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
     });
 
-    it('should keep an empty value like an untyped one', async () => {
-        const untyped = await leaves({ attempts: '' });
+    it('should keep an empty value on a string field and refuse it on another type', async () => {
+        expect(await leaves({ agent: '' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'agent', ''),
+        ]);
 
-        expect(await leaves({ age: '' })).toEqual(untyped.map(
-            (leaf) => new Filter((leaf as Filter).operator, 'age', (leaf as Filter).value),
-        ));
+        await expectRejected(parse(throwing, { age: '' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
     });
 
     it('should leave an untyped value unchanged', async () => {
