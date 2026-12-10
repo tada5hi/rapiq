@@ -22,6 +22,7 @@ import {
 } from '@rapiq/core';
 import { ExpressionURLDecoder, ExpressionURLEncoder } from '../../src/expression';
 import { SimpleURLDecoder, SimpleURLEncoder } from '../../src/simple';
+import { castFilterEncodeValue } from '../../src/utils';
 
 type Owner = {
     id: number,
@@ -37,6 +38,7 @@ type Run = {
     attempts: number,
     startedAt: Date,
     createdAt: Date,
+    tags: string[],
     owner: Owner,
 };
 
@@ -55,8 +57,12 @@ function createRegistry() : SchemaRegistry {
             realmId: 'uuid',
             attempts: 'integer',
             startedAt: 'date',
+            // @ts-expect-error no record key: an entry below a JSON array column,
+            // which the element scope of an elemMatch interior never reads.
+            'tags.code': 'string',
         },
         filters: {
+            arrays: ['tags'],
             mapping: {
                 code: 'agent',
                 o: 'owner',
@@ -188,6 +194,18 @@ describe('filters: typed fields round trip', () => {
             ]);
         });
 
+        it('should leave the interior of a JSON array column untyped, as the decoder does', () => {
+            const query = defineQuery({ filters: elemMatch('tags', eq('code', 7)) });
+            const encoded = encoder.encode(query, { schema: 'run' });
+
+            expect(decodeURIComponent(encoded!)).toEqual('filter=elemMatch(tags,eq(code,\'7\'))');
+            expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual([
+                new Filter(FilterFieldOperator.ELEM_MATCH, 'tags', new Filter(FilterFieldOperator.EQUAL, 'code', 7)),
+            ]);
+            expect(() => encoder.encode(defineQuery({ filters: elemMatch('tags', eq('code', '007')) }), { schema: 'run' }))
+                .toThrowError(AdapterError);
+        });
+
         it('should keep refusing a string that coerces without a declaration', () => {
             expect(() => encoder.encode(defineQuery({ filters: eq('agent', '007') })))
                 .toThrowError(AdapterError);
@@ -245,6 +263,22 @@ describe('filters: typed fields round trip', () => {
                     .toThrowError(AdapterError);
                 await expect(encoder.encodeFiltersAsync(query.filters, { schema: 'run' }))
                     .rejects.toThrowError(AdapterError);
+            }
+        });
+
+        it('should refuse a value the decoder would trim, typed or untyped', () => {
+            const queries = [
+                eq('agent', ' John '),
+                inArray('agent', ['John', 'Doe ']),
+                eq('createdAt', ' 2026-01-01'),
+                inArray('createdAt', [' 2026-01-01', '2026-01-02']),
+            ];
+
+            for (const filters of queries) {
+                const query = defineQuery({ filters });
+
+                expect(() => encoder.encode(query, { schema: 'run' })).toThrowError(AdapterError);
+                expect(() => encoder.encode(query)).toThrowError(AdapterError);
             }
         });
 
@@ -322,5 +356,14 @@ describe('filters: typed fields round trip', () => {
                 new Filter(FilterFieldOperator.IN, 'realmId', [UUID, null]),
             ]);
         });
+    });
+});
+
+describe('castFilterEncodeValue', () => {
+    it('should pass an enum value of another case through unchanged', () => {
+        // deliberate: the encoder matches enum members exactly and lets
+        // the decoder fold the case (or refuse it, for a case-sensitive
+        // field); folding here would accept what the decoder refuses.
+        expect(castFilterEncodeValue({ enum: ['active'] }, 'eq', 'ACTIVE')).toEqual('ACTIVE');
     });
 });
