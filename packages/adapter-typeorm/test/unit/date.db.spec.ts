@@ -173,7 +173,11 @@ describe('src/adapter/filters (date columns)', () => {
 
             expect(parameters).toEqual(['1990-05-17']);
         } finally {
-            process.env.TZ = timezone;
+            if (typeof timezone === 'undefined') {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = timezone;
+            }
         }
     });
 
@@ -209,7 +213,11 @@ describe('src/adapter/filters (date columns)', () => {
 
             expect(data.map((user) => user.first_name)).toEqual(['Aston']);
         } finally {
-            process.env.TZ = timezone;
+            if (typeof timezone === 'undefined') {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = timezone;
+            }
         }
     });
 
