@@ -20,16 +20,29 @@ import {
 } from '@rapiq/core';
 
 import { URLParameter } from '../../../constants';
+import type { FieldTypeLookup } from '../../../utils';
+import { castFilterEncodeValue } from '../../../utils';
 import { RecordSerializer } from '../serializer';
 
 export class FiltersVisitor implements IFiltersVisitor<RecordSerializer>,
 IFilterVisitor<RecordSerializer> {
     protected serializer : RecordSerializer;
 
+    /**
+     * The field types of the schema a schema-aware encode pass decodes
+     * with; the value of a typed field is encoded as its cast value,
+     * without scalar coercion.
+     */
+    protected typeOf : FieldTypeLookup | undefined;
+
     constructor(serializer? : RecordSerializer) {
         this.serializer = serializer || new RecordSerializer(
             URLParameter.FILTERS,
         );
+    }
+
+    setFieldTypeLookup(input?: FieldTypeLookup) : void {
+        this.typeOf = input;
     }
 
     visitFilters(expr: IFilters): RecordSerializer {
@@ -80,7 +93,24 @@ IFilterVisitor<RecordSerializer> {
         // the wire grammar (marker spelling, raw LIKE text, collision
         // verification) is owned by @rapiq/parser-simple — a Filter
         // leaf structurally satisfies the codec's condition input.
-        this.serializer.set(expr.field, encodeFilterWireValue(expr));
+        const type = this.typeOf ? this.typeOf(expr.field) : undefined;
+
+        if (!type) {
+            this.serializer.set(expr.field, encodeFilterWireValue(expr));
+
+            return this.serializer;
+        }
+
+        // a typed field reads its value as text and the null
+        // literal as the null check, so the wire grammar refuses the
+        // text 'null' (`filters:value:null-text`).
+        const value = castFilterEncodeValue(type, expr.operator, expr.value);
+
+        this.serializer.set(expr.field, encodeFilterWireValue({
+            operator: expr.operator,
+            field: expr.field,
+            value,
+        }, { coerce: false }));
 
         return this.serializer;
     }

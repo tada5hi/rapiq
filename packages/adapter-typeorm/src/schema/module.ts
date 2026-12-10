@@ -20,6 +20,7 @@ import {
 import { camelCase } from 'change-case';
 import { DataSource, EntityMetadata } from 'typeorm';
 import type { EntityTarget } from 'typeorm';
+import { deriveColumnTypes } from './field-type';
 import type {
     EntitySchemaOptions,
     SchemaRegistryWithDataSourceOptions,
@@ -57,6 +58,7 @@ function buildSchemaOptions(
         sort: _sort,
         relations,
         pagination,
+        types,
         ...base
     } = input;
 
@@ -110,6 +112,12 @@ function buildSchemaOptions(
 
     if (pagination) {
         output.pagination = pagination;
+    }
+
+    if (types) {
+        output.types = types === 'inherit' ?
+            deriveColumnTypes(metadata, filters?.arrays) :
+            types;
     }
 
     return output;

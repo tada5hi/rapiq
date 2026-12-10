@@ -18,11 +18,13 @@ import type {
     FiltersSchemaDescription,
 } from './types';
 import { SchemaError } from '../../../errors';
-import { isPathDeclared, isPropertyNameValid } from '../../../utils';
+import { isPathDeclared, isPropertyNameValid, isUnsafeKey } from '../../../utils';
 import { BaseSchema } from '../../base';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
+import type { FieldType } from '../../field-type';
+import { findFieldType, getWildcardVerdict } from '../../field-type/module';
 
 export class FiltersSchema<
     T extends ObjectLiteral = ObjectLiteral,
@@ -45,6 +47,8 @@ export class FiltersSchema<
     public indexesIsUndefined : boolean;
 
     public indexed : IndexedMode | false;
+
+    protected fieldTypes : Record<string, FieldType> | undefined;
 
     // ---------------------------------------------------------
 
@@ -113,6 +117,50 @@ export class FiltersSchema<
      */
     get arrays() : string[] | undefined {
         return this.options.arrays;
+    }
+
+    /**
+     * The declared field types, keyed like `allowed`; `undefined` when
+     * the owning schema declares none.
+     */
+    get types() : Record<string, FieldType> | undefined {
+        return this.fieldTypes;
+    }
+
+    /**
+     * The type declared for `name`: the exact entry, then the wildcard
+     * entry covering it.
+     */
+    typeOf(name: string) : FieldType | undefined {
+        return findFieldType(this.fieldTypes, name);
+    }
+
+    /**
+     * Whether a filter on `key` is within the allow-list: `key` itself
+     * (undeclared allow-lists fall back to the property-name check
+     * unless strict) or a key below a wildcard entry
+     * (`'attributes.*'` covers `attributes.team`). `key` is canonical
+     * (no alias mapping applies); a reserved segment (`__proto__`,
+     * `constructor`, `prototype`) is never covered.
+     */
+    covers(key: string) : boolean {
+        if (isUnsafeKey(key)) {
+            return false;
+        }
+
+        if (this.allowedIsUndefined) {
+            return !this.strict && isPropertyNameValid(key);
+        }
+
+        // a wildcard match is judged first, as the resolver does: an
+        // invalid key below a prefix is refused even when listed.
+        const wildcard = getWildcardVerdict(this.allowed, key);
+
+        if (typeof wildcard !== 'undefined') {
+            return wildcard;
+        }
+
+        return this.allowed.includes(key);
     }
 
     // ---------------------------------------------------------
@@ -201,6 +249,11 @@ export class FiltersSchema<
 
         this.caseSensitive = input;
         this.caseSensitiveIsUndefined = false;
+    }
+
+    setTypes(input?: Record<string, FieldType>) {
+        // an empty map types nothing: keep the untyped fast paths.
+        this.fieldTypes = input && Object.keys(input).length > 0 ? input : undefined;
     }
 
     setIndexes(input?: string[][]) {

@@ -53,6 +53,7 @@ Field keys are typed against `RECORD` via recursive key paths: `allowed` and `de
 | `strict` | `boolean` | A parameter without an explicit allow-list rejects all client input instead of permitting any syntactically valid key. Inherited like `throwOnFailure`. See [Strict mode](#strict-mode). |
 | `schemaMapping` | `Record<string, string>` | Maps a relation name to a registered schema name, so nested input (`realm.name`) validates against the related record's schema. |
 | `indexes` | `string[][]` | Ordered column lists of the record's storage indexes, own-table keys only. Inert on its own; the `filters` and `sorts` sub-schemas opt into enforcement via `indexed`. See [Indexes](#indexes). |
+| `types` | `Record<string, FieldType>` | The type of a field, keyed like the allow-lists. Published by `describe()`; filter values of a typed field are cast or refused. See [Field types](#field-types). |
 
 ## Per-parameter options
 
@@ -72,7 +73,7 @@ A `mapping` alias replaces the head of a key. The segments below it sit in the r
 
 An alias may itself be dotted. Where a parser resolves the whole key at once, the head is the longest leading run of segments the schema declares as an alias: filters in the expression and mongo dialects. Simple filters, and fields and sorts in every dialect, split the key at its first segment before resolving it, so only a single-segment alias applies there. With `mapping: { owner: 'items', 'owner.tag': 'realm.name' }`, the filter key `owner.tag` resolves to `realm.name` in the expression and mongo dialects, but to `items.tag` in simple filters and in fields and sorts. `owner.id` resolves to `items.id` everywhere. Simple filters refuse a key with an empty segment (`realm..name`, `.id`) or an escaped dot even when the whole key is a declared alias, since splitting it would read another key: such a key is dropped, or reported under `throwOnFailure`.
 
-Standalone factories exist for each parameter (`defineFieldsSchema`, `defineFiltersSchema`, `defineRelationsSchema`, `defineSortsSchema`, `definePaginationSchema`, `defineGroupsSchema`, `defineAggregatesSchema`), useful when calling a single parameter parser directly. `groups` and `aggregates` accept neither `throwOnFailure` nor `strict`: every rejection fails the parse, and a bound schema without their block permits nothing.
+Standalone factories exist for each parameter (`defineFieldsSchema`, `defineFiltersSchema`, `defineRelationsSchema`, `defineSortsSchema`, `definePaginationSchema`, `defineGroupsSchema`, `defineAggregatesSchema`), useful when calling a single parameter parser directly. Passed to `defineSchema`, such an instance is copied: the schema stamps its name, failure policy, strict mode, types and indexes on its own copy, so one instance can serve several schemas without them overwriting each other, and the instance itself stays unchanged. `groups` and `aggregates` accept neither `throwOnFailure` nor `strict`: every rejection fails the parse, and a bound schema without their block permits nothing.
 
 ::: tip Empty vs. absent
 `allowed: []` blocks the parameter entirely; **omitting** `allowed` permits everything, unless [strict mode](#strict-mode) is on. Be deliberate about which one you mean.
@@ -105,9 +106,39 @@ In a typed schema, a wildcard entry is admitted for a property typed as a string
 
 Where the keys are stored is the adapter's business. See [fields](/guide/fields#wildcards) for the whole-prefix read.
 
+`FieldsSchema.covers(key)` and `FiltersSchema.covers(key)` answer what the parser would accept for a key: everything `isValid` accepts, plus a key below a declared wildcard prefix whose rest passes the free-form grammar (`covers('attributes.team')` is true for `'attributes.*'`, `covers('attributes.__proto__')` is not). `isValid` keeps its meaning of an exact listed key. `covers` answers for a canonical key (no alias `mapping` applies), and a reserved segment (`__proto__`, `constructor`, `prototype`) is never covered, an undeclared allow-list included. Without lists, a strict schema covers nothing.
+
 ### Reserved names {#reserved-names}
 
 A key segment named `__proto__`, `constructor` or `prototype` is never a key: as a column or a relation segment it is refused with `keyInvalid` in fields, filters, sorts and relations, in every dialect and whatever the allow-list says, under the usual [drop-vs-throw policy](#failure-behavior-drop-vs-throw) (an object nested below such a name in legacy simple filter input is hostile input and fails the parse with `inputInvalid`).
+
+## Field types {#field-types}
+
+`types` declares what a field holds, so `describe()` can publish it and the filters of the schema can read their values by it (see [Filters: field types](/guide/filters#field-types) for the cast table, operator rules and refusals):
+
+```typescript
+defineSchema<User>({
+    name: 'user',
+    filters: { allowed: ['id', 'name', 'age', 'role', 'attributes.*'] },
+    types: {
+        id: 'uuid',
+        name: 'string',
+        age: 'integer',
+        role: { enum: ['admin', 'member'] },
+        'attributes.*': 'string',
+    },
+});
+```
+
+- **Vocabulary.** `'string'`, `'number'`, `'integer'`, `'boolean'`, `'date'`, `'uuid'`, `'json'` or `{ enum: [...] }` (one or more string or number members).
+- **Keys** are the resolved names after `mapping`, typed against the record, like the allow-lists: every column key `fields.allowed` takes, an object or record-array JSON column (`payload: { k: string }`, `args: { k: string }[]`) included. A [wildcard entry](#wildcards) (`'attributes.*'`) types every key below its prefix. For a key, the exact entry wins over a wildcard, and among wildcards the longest prefix wins.
+- **Each schema owns its map.** `author.name` is typed by the related schema reached through `schemaMapping`, not by the root; the interior of a JSON array column has no types.
+- **Arrays.** A key listed in `filters.arrays` may only be typed `'json'`; any other type is refused at definition time.
+- **Checked at definition time.** An unknown type name, an empty enum, a reserved segment or a non-`json` type on an arrays entry throws a `SchemaError` (`SCHEMA_FIELD_TYPE_INVALID`); a malformed wildcard key throws `SCHEMA_WILDCARD_INVALID`.
+- **Optional.** A schema without `types` behaves exactly as before, and a parse or encode that supplies no schema never reads a type.
+- **Described.** `describe().types` is the declared map (or `null`), cloned like every other list.
+
+`defineSchemaWithEntity`, `defineSchemaWithModel` and `defineSchemaRegistryWithDatamodel` derive the map from column metadata with `types: 'inherit'`, and the schema asserts check a declared map against the columns: see the [TypeORM](/packages/adapter-typeorm#field-types), [Prisma](/packages/adapter-prisma#field-types) and [Drizzle](/packages/adapter-drizzle#field-types) pages.
 
 ## Defaults
 
@@ -402,6 +433,7 @@ userSchema.describe();
 //     name: 'user',
 //     strict: false,
 //     indexes: null,
+//     types: null,
 //     fields: { default: ['id', 'name'], allowed: ['id', 'name', 'email', 'age'], required: null },
 //     filters: { allowed: ['id', 'name', 'age'], relations: null, arrays: null, caseSensitive: null, indexed: false },
 //     pagination: { maxLimit: 50 },

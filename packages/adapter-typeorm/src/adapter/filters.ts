@@ -5,11 +5,25 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError, isObject, toDate } from '@rapiq/core';
+import {
+    AdapterError,
+    isObject,
+    toCanonicalUuid,
+    toDate,
+} from '@rapiq/core';
 import type { DialectOptions, TemporalKind } from '@rapiq/adapter-sql';
 import { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
 import { DateUtils } from 'typeorm';
+import {
+    BIGINT_COLUMN_TYPES,
+    DATE_COLUMN_FORMATS,
+    DECIMAL_COLUMN_TYPES,
+    FLOAT_COLUMN_TYPES,
+    INTEGER_COLUMN_TYPES,
+    TEXT_COLUMN_TYPES,
+    UUID_COLUMN_TYPES,
+} from './column-type';
 import { resolveQueryDialect } from '../dialect';
 import type { TypeormKeyContext } from './keys';
 import { assertNoMapKey, findRelationPathMetadata } from './metadata';
@@ -27,23 +41,7 @@ import type { RelationsAdapter } from './relations';
  * it only discards the citext index.
  */
 const CASE_FOLDABLE_COLUMN_TYPES = new Set<string>([
-    'varchar',
-    'character varying',
-    'varying character',
-    'char varying',
-    'nvarchar',
-    'national varchar',
-    'char',
-    'nchar',
-    'national char',
-    'character',
-    'native character',
-    'text',
-    'tinytext',
-    'mediumtext',
-    'longtext',
-    'ntext',
-    'string',
+    ...TEXT_COLUMN_TYPES,
     // typeorm stores these as text and hydrates them itself, so a
     // filter on one compares against the stored string
     'simple-array',
@@ -66,30 +64,10 @@ function isCaseFoldableColumnType(type: ColumnType) : boolean {
  * `smallmoney`: pg returns their sum as locale-formatted text.
  */
 const NUMERIC_COLUMN_TYPES = new Set<string>([
-    'tinyint',
-    'smallint',
-    'mediumint',
-    'int',
-    'int2',
-    'int4',
-    'int8',
-    'int64',
-    'integer',
-    'bigint',
-    'unsigned big int',
-    'dec',
-    'decimal',
-    'smalldecimal',
-    'fixed',
-    'numeric',
-    'number',
-    'float',
-    'float4',
-    'float8',
-    'float64',
-    'double',
-    'double precision',
-    'real',
+    ...INTEGER_COLUMN_TYPES,
+    ...BIGINT_COLUMN_TYPES,
+    ...DECIMAL_COLUMN_TYPES,
+    ...FLOAT_COLUMN_TYPES,
 ]);
 
 function isNumericColumnType(type: ColumnType) : boolean {
@@ -101,66 +79,10 @@ function isNumericColumnType(type: ColumnType) : boolean {
 }
 
 /**
- * How a date operand has to be spelled for the column it addresses.
- * A column absent from every table is not temporal and binds as-is.
- */
-const DATE_COLUMN_FORMATS : Record<string, TemporalKind> = {
-    // a calendar day, no clock
-    'date': 'date',
-
-    // wall clock without an offset: the stored value carries no zone,
-    // so the operand must be spelled in the same zone it was written
-    // in. Binding a `Date` instead is what the pg and mysql drivers
-    // then serialize in the HOST's local zone, shifting the window by
-    // the host's offset on any non-UTC machine.
-    'datetime': 'datetime',
-    'datetime2': 'datetime',
-    'smalldatetime': 'datetime',
-    'timestamp': 'datetime',
-    'timestamp without time zone': 'datetime',
-
-    // zone-aware: the instant itself round-trips
-    'datetimeoffset': 'instant',
-    'timestamptz': 'instant',
-    'timestamp with time zone': 'instant',
-    'timestamp with local time zone': 'instant',
-};
-
-/**
  * A bare calendar date, the form a date-only column stores and the
  * form a client sends for one.
  */
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * `uniqueidentifier` is the mssql spelling; typeorm keeps whichever
- * one the column was declared with.
- */
-const UUID_COLUMN_TYPES = new Set<string>(['uuid', 'uniqueidentifier']);
-
-/**
- * Exactly the spellings postgres' `uuid_in` reads: 32 hex digits, a
- * hyphen optional after any group of four, the whole optionally in
- * one pair of braces.
- */
-const UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
-
-/**
- * Spell a uuid operand in the canonical form postgres outputs and
- * typeorm generates (hyphenated, lowercase), or undefined when it is
- * no uuid at all. Normalizing rather than refusing keeps every spelling
- * postgres accepts working there, and makes it match on sqlite, whose
- * text column compares case-sensitively (mysql's collation does not).
- */
-function toCanonicalUuid(value: unknown) : string | undefined {
-    if (typeof value !== 'string' || !UUID_INPUT.test(value)) {
-        return undefined;
-    }
-
-    const hex = value.replace(/[{}-]/g, '').toLowerCase();
-
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 function resolveDateColumnFormat(type: ColumnType) : TemporalKind | undefined {
     if (type === Date) {
@@ -422,7 +344,10 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
             // uuid, while sqlite and mysql store it as text and match
             // nothing: refuse it here so every dialect answers with the
             // same client error.
-            const uuid = toCanonicalUuid(value);
+            // Normalizing rather than refusing keeps every spelling
+            // postgres accepts working there, and makes it match on
+            // sqlite, whose text column compares case-sensitively.
+            const uuid = typeof value === 'string' ? toCanonicalUuid(value) : undefined;
 
             if (!uuid) {
                 throw AdapterError.keyValueInvalid(field);

@@ -75,7 +75,7 @@ The adapter needs four facts about your tables that a `Query` cannot carry, and 
 
 Guessing any of them produces a wrong result set rather than graceful degradation, so the adapter refuses to run without them.
 
-A fifth question, `isDate`, is **optional**: where it answers, a [date operand](/guide/filters#date-values) is bound as a `Date` and an unreadable one is refused; where it does not, operands pass through as they arrived, which is what the adapter did before the question existed. `defineMetadata` answers it for every column whose `dataType` is `date`, so a hand-written `IMetadata` implementation keeps working unchanged. The datamodel is a plain object in drizzle's own vocabulary (`dataType` as on a drizzle column, relations keyed the way `defineRelations` keys them); a bare string is shorthand for `{ dataType }`:
+A fifth question, `isDate`, is **optional**: where it answers, a [date operand](/guide/filters#date-values) is bound as a `Date` and an unreadable one is refused; where it does not, operands pass through as they arrived, which is what the adapter did before the question existed. `defineMetadata` answers it for every column whose `dataType` is `date` or drizzle 1.0's `object date` (a string-mode `string date`/`string timestamp` column takes the wire string as it is), and `isString` only for plain text (`string`, not `string uuid` or `string enum`), so a hand-written `IMetadata` implementation keeps working unchanged. The datamodel is a plain object in drizzle's own vocabulary (`dataType` as on a drizzle column, relations keyed the way `defineRelations` keys them); a bare string is shorthand for `{ dataType }`:
 
 ```typescript
 const metadata = defineMetadata({
@@ -110,6 +110,10 @@ assertSchemaMatchesTable(schema, datamodel, 'users');
 ```
 
 Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). Pass the adapter's `keyResolvers` as a fourth argument (`{ keyResolvers }`) to accept the keys they serve (see [Key resolvers](#key-resolvers)); a served prefix is no relation, so a `relations.allowed` entry naming one is reported.
+
+### Field types {#field-types}
+
+There is no schema factory for drizzle; `assertSchemaMatchesTable` also checks declared [`types`](/guide/schemas#field-types) against the `dataType` of each column. drizzle 1.0 spells it `'<type> <constraint>'`: `'number int32'` (any `int*`/`uint*`) is `integer`, another `'number ...'` is `number`, `'string uuid'` is `uuid`, `'object date'` and the string-mode `'string date'`, `'string datetime'`, `'string timestamp'` are `date`, `'object json'` is `json`, `'boolean'` is `boolean`, a plain `'string'` (or `'string enum'`) is `string`; the bare spellings (`string`, `number`, `boolean`, `date`, `json`) are read as well. A type must narrow its column's: `integer` on a `number` column, `uuid` on a `string` column, `json` on a `string` column listed in `filters.arrays` pass; `string` on a `number` column or `date` on a plain `string` column throws a `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`, every mismatch listed in its `mismatches`). A column without a `dataType`, or of another one (`bigint`, `buffer`, `array`, custom, text-encoded numbers such as `'string numeric'`), accepts any declaration, and so does a key naming no column.
 
 ## Parameter mapping
 

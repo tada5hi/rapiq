@@ -13,7 +13,10 @@ import {
     FilterFieldOperator,
     Filters,
     Query,
+    SchemaRegistry,
+    defineSchema,
 } from '@rapiq/core';
+import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource } from 'typeorm';
 import { TypeormAdapter } from '../../src';
 import { User } from '../data/entity/user';
@@ -170,7 +173,51 @@ describe('src/adapter/filters (date columns)', () => {
 
             expect(parameters).toEqual(['1990-05-17']);
         } finally {
-            process.env.TZ = timezone;
+            if (typeof timezone === 'undefined') {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = timezone;
+            }
+        }
+    });
+
+    it('should bind a calendar date parsed through a date-typed field verbatim', async () => {
+        // the declared `date` type must keep a bare calendar date as
+        // it is: rewritten to UTC midnight it reaches the date column
+        // as an instant, read back in local calendar parts, which is
+        // the previous day on a negative-offset host.
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<User>({
+            name: 'user',
+            filters: { allowed: ['birth_date'] },
+            types: { birth_date: 'date' },
+        }));
+
+        const timezone = process.env.TZ;
+
+        process.env.TZ = 'America/New_York';
+
+        try {
+            const query = new SimpleParser(registry).parse({ filters: { birth_date: '1990-05-17' } }, { schema: 'user' });
+
+            const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+
+            new TypeormAdapter({ queryBuilder }).execute(query);
+
+            const [, parameters] = queryBuilder.getQueryAndParameters();
+
+            expect(parameters).toEqual(['1990-05-17']);
+
+            const data = await queryBuilder.getMany();
+
+            expect(data.map((user) => user.first_name)).toEqual(['Aston']);
+        } finally {
+            if (typeof timezone === 'undefined') {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = timezone;
+            }
         }
     });
 

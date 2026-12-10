@@ -6,6 +6,7 @@
  */
 
 import {
+    castFilterValue,
     eq,
     gte,
     inArray,
@@ -54,6 +55,14 @@ describe('filters: date operands', () => {
 
         expect(compileFilters(eq('created_at', '2026-08-23T10:16:44.000Z'))(textual)).toBeTruthy();
         expect(compileFilters(eq('created_at', '2026-08-23T10:16:44Z'))(textual)).toBeFalsy();
+    });
+
+    it('should match a calendar date cast for a date-typed field against a stored date string', () => {
+        const textual = { birthday: '2024-01-01' };
+        const cast = castFilterValue('date', 'eq', '2024-01-01');
+
+        expect(cast).toEqual({ success: true, value: '2024-01-01' });
+        expect(compileFilters(eq('birthday', cast.success ? cast.value as string : ''))(textual)).toBeTruthy();
     });
 
     it('should keep strings and numbers strictly typed', () => {

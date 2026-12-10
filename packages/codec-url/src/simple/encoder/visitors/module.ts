@@ -38,6 +38,7 @@ import type {
 import { Parameter } from '@rapiq/core';
 import type { ArraySerializer, RecordArraySerializer, RecordSerializer } from '../serializer';
 import { QuerySerializer } from '../serializer';
+import type { FieldTypeLookup } from '../../../utils';
 import { includesParameter } from '../../../utils';
 import { AggregatesVisitor } from './aggregates';
 import { FieldsVisitor } from './fields';
@@ -92,8 +93,13 @@ export class QueryVisitor implements IQueryVisitor<QuerySerializer>,
         this.aggregates = new AggregatesVisitor(serializer.aggregates);
     }
 
-    reset() : void {
+    /**
+     * Clears the serialized output and the field-type lookup of the
+     * previous encode call.
+     */
+    reset(typeOf?: FieldTypeLookup) : void {
         this.serializer.reset();
+        this.filters.setFieldTypeLookup(typeOf);
     }
 
     /**

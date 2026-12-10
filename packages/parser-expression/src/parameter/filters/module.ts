@@ -6,6 +6,7 @@
  */
 
 import type {
+    FieldType,
     FiltersParseOptions,
     FiltersSchema,
     ICondition,
@@ -39,6 +40,7 @@ import {
     isFilter,
     isFilters,
     pruneFiltersByRelations,
+    readsFilterValueAsText,
 } from '@rapiq/core';
 import { parseFilterScalar } from '@rapiq/parser-simple';
 import {
@@ -568,7 +570,7 @@ export class ExpressionFiltersParser extends BaseParser<
 
         this.consume(FilterTokenType.COMMA);
 
-        const right = this.parseExpressionValue();
+        const right = this.parseExpressionValue(this.typeOfField(left, scope));
 
         this.consume(FilterTokenType.RPAREN);
 
@@ -677,13 +679,14 @@ export class ExpressionFiltersParser extends BaseParser<
         this.consume(FilterTokenType.LPAREN);
 
         const field = this.parseExpressionFieldChain(scope);
+        const typed = this.typeOfField(field, scope);
 
         const values: unknown[] = [];
 
         while (this.peek().type === FilterTokenType.COMMA) {
             this.consume(FilterTokenType.COMMA);
 
-            values.push(this.parseExpressionValue());
+            values.push(this.parseExpressionValue(typed));
         }
 
         this.consume(FilterTokenType.RPAREN);
@@ -835,17 +838,57 @@ export class ExpressionFiltersParser extends BaseParser<
         };
     }
 
-    private parseExpressionValue(): Scalar {
+    /**
+     * `type` is the declared type of the value's field (the schema's
+     * `types` option): its quoted content skips the scalar grammar and
+     * reaches the filters validation, which casts it. A `string` keeps
+     * the content verbatim, as does an enum the content is a member of;
+     * any other type trims it, as an untyped value is. The value grammar itself does not depend on the type:
+     * a value is quoted text or the bare `null` literal, which stays
+     * null.
+     */
+    private parseExpressionValue(type?: FieldType): Scalar {
         const token = this.consume();
 
-        if (
-            token.type !== FilterTokenType.ESCAPED_TEXT &&
-            token.type !== FilterTokenType.NULL
-        ) {
+        if (token.type === FilterTokenType.NULL) {
+            return null;
+        }
+
+        if (token.type !== FilterTokenType.ESCAPED_TEXT) {
             throw FiltersParseError.syntaxInvalid(`Unexpected token in value: ${token.type}`);
         }
 
-        return this.normalizeValue(token.value ?? 'null');
+        if (typeof type === 'undefined') {
+            return this.normalizeValue(token.value!);
+        }
+
+        const content = token.value!.slice(1, -1).replace(/''/g, '\'');
+
+        // an enum member carrying whitespace is matched as written.
+        if (
+            type === 'string' ||
+            (typeof type !== 'string' && type.enum.includes(content))
+        ) {
+            return content;
+        }
+
+        return content.trim();
+    }
+
+    /**
+     * The type the schema owning the resolved `field` of `scope`
+     * declares for it, when its value is read as text for the cast
+     * (`json` reads untyped). The element marker and an unbound parse
+     * never have one.
+     */
+    private typeOfField(field: string, scope?: FiltersScope) : FieldType | undefined {
+        if (!scope || field === ITSELF) {
+            return undefined;
+        }
+
+        const type = scope.fieldType(field);
+
+        return readsFilterValueAsText(type) ? type : undefined;
     }
 
     /**

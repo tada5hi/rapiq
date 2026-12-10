@@ -5,11 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
+import type {
+    ICondition,
+    ObjectLiteral,
+    Schema,
+} from '@rapiq/core';
 import {
     ErrorCode,
     SchemaError,
     collectConditionFields,
+    collectFieldTypeMismatches,
     isFilter,
     isFilters,
     isWildcardKey,
@@ -22,6 +27,7 @@ import { isTypeormKeyTableResolver } from '../adapter';
 import { findKeyValueEmbeddedProperties, isKeyValueRelationProperty } from '../adapter/key-value/column';
 import { isMapColumn } from '../adapter/metadata';
 import { SchemaEntityIndexMismatchError, SchemaEntityMismatchError } from '../errors';
+import { deriveColumnType } from './field-type';
 import type { AssertSchemaMatchesEntityOptions } from './types';
 
 /**
@@ -38,6 +44,14 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * an index of the entity, so an index policy cannot outlive the
  * index it promises.
  *
+ * A declared field type (`types`) must narrow the type of the column
+ * its key names (see `collectFieldTypeMismatches`): `uuid` on a `varchar`
+ * column passes, `string` on an `int` column and `date` on a `varchar`
+ * one throw a `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A
+ * column no field type describes (`bigint`, `decimal`, array columns)
+ * accepts any declaration, and a `filters.arrays` entry on a text
+ * column accepts `json`. Every mismatch is reported at once.
+ *
  * Pass `keyResolvers` to accept the names the key table resolvers
  * registered under the schema's name serve and to verify those
  * resolvers (see
@@ -51,6 +65,8 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
  *         index sequence.
+ * @throws SchemaError naming every declared type contradicting its
+ *         column.
  */
 export function assertSchemaMatchesEntity<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -386,6 +402,24 @@ export function assertSchemaMatchesEntity<
             entity: metadata.name,
             keys: [...invalid],
         });
+    }
+
+    // a declared type may narrow the column's type, never contradict
+    // it (see `collectFieldTypeMismatches`).
+    const mismatches = collectFieldTypeMismatches(
+        schema.types,
+        (key) => {
+            const column = metadata.columns.find(
+                (item) => item.propertyPath === key && !item.isVirtual,
+            );
+
+            return column ? deriveColumnType(column) : undefined;
+        },
+        schema.filters.arrays,
+    );
+
+    if (mismatches.length > 0) {
+        throw SchemaError.fieldTypeMismatch(mismatches);
     }
 
     // every declared index sequence must be a leftmost prefix of a

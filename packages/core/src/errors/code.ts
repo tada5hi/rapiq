@@ -34,6 +34,18 @@ export enum ErrorCode {
 
     KEY_UNKNOWN = 'keyUnknown',
 
+    /**
+     * A filter value the declared type of its field cannot read
+     * (`eq(age, 'abc')` on an `integer` field).
+     */
+    FILTER_VALUE_TYPE_INVALID = 'filterValueTypeInvalid',
+
+    /**
+     * A filter operator the declared type of its field does not support
+     * (`startsWith` on an `integer` field).
+     */
+    FILTER_OPERATOR_TYPE_INVALID = 'filterOperatorTypeInvalid',
+
     KEY_AMBIGUOUS = 'keyAmbiguous',
 
     KEY_COMBINATION_NOT_INDEXED = 'keyCombinationNotIndexed',
@@ -53,6 +65,19 @@ export enum ErrorCode {
     SCHEMA_ENTITY_INDEX_MISMATCH = 'schemaEntityIndexMismatch',
 
     SCHEMA_ENTITY_MISMATCH = 'schemaEntityMismatch',
+
+    /**
+     * A `types` entry that cannot be honoured: a value that is no field
+     * type, a reserved key segment, or a type its key cannot carry (a
+     * filters arrays entry other than `json`).
+     */
+    SCHEMA_FIELD_TYPE_INVALID = 'schemaFieldTypeInvalid',
+
+    /**
+     * `types` entries contradicting the columns their keys address (an
+     * adapter's schema assert); the error's `mismatches` lists them.
+     */
+    SCHEMA_FIELD_TYPE_MISMATCH = 'schemaFieldTypeMismatch',
 
     SCHEMA_KEY_VALIDATOR_CONFLICT = 'schemaKeyValidatorConflict',
 

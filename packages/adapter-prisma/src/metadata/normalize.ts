@@ -1,5 +1,6 @@
 import type {
     Datamodel,
+    DatamodelEnum,
     DatamodelField,
     DatamodelInput,
     DatamodelModel,
@@ -27,6 +28,38 @@ function isModel(input: unknown) : input is DatamodelModel {
         input.fields.every(isField);
 }
 
+function isEnumValues(input: unknown) : input is { name: string }[] {
+    return Array.isArray(input) &&
+        input.every((value) => isObject(value) && typeof value.name === 'string');
+}
+
+/**
+ * The enums of a datamodel: an array of named enums
+ * (`Prisma.dmmf.datamodel`) or a record keyed by name (the runtime
+ * datamodel); malformed entries are left out.
+ */
+function normalizeEnums(input: unknown) : DatamodelEnum[] | undefined {
+    const output : DatamodelEnum[] = [];
+
+    if (Array.isArray(input)) {
+        for (const item of input) {
+            if (isObject(item) && typeof item.name === 'string' && isEnumValues(item.values)) {
+                output.push({ name: item.name, values: item.values });
+            }
+        }
+    } else if (isObject(input)) {
+        for (const [name, item] of Object.entries(input)) {
+            if (isObject(item) && isEnumValues(item.values)) {
+                output.push({ name, values: item.values });
+            }
+        }
+    } else {
+        return undefined;
+    }
+
+    return output;
+}
+
 /**
  * Edge and wasm builds (`engineType = "client"`) strip the runtime
  * datamodel down to names and kinds: no cardinality, no nullability.
@@ -49,6 +82,12 @@ function assertComplete(models: DatamodelModel[]) : void {
             }
         }
     }
+}
+
+function withEnums(datamodel: Datamodel, input: unknown) : Datamodel {
+    const enums = normalizeEnums(input);
+
+    return enums ? { ...datamodel, enums } : datamodel;
 }
 
 /**
@@ -81,7 +120,7 @@ export function normalizeDatamodel(input: DatamodelInput) : Datamodel {
 
             assertComplete(models);
 
-            return { models };
+            return withEnums({ models }, source.enums);
         }
 
         // the runtime datamodel keys models by name and strips it
@@ -108,7 +147,7 @@ export function normalizeDatamodel(input: DatamodelInput) : Datamodel {
             if (models.length > 0) {
                 assertComplete(models);
 
-                return { models };
+                return withEnums({ models }, source.enums);
             }
         }
     }

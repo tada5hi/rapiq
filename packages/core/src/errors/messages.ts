@@ -37,6 +37,11 @@ export const ErrorMessage = {
 
     keyValidateRejected: (key: string) => `The key ${key} was rejected by the schema validator.`,
 
+    filterValueTypeInvalid: (key: string, type: string) => `The value of the key ${key} is not a valid ${type}.`,
+
+    filterOperatorTypeInvalid: (operator: string, key: string, type: string) => `The filter operator ${operator} ` +
+        `is not supported for the ${type} key ${key}.`,
+
     keyExcludedLevelEmpty: (key: string) => `The key ${key} was excluded along with every other key of its level.`,
     keyRelationLevelEmpty: (key: string) => `The relation ${key} is read through an include, which leaves its level without a key of its own.`,
 
@@ -87,6 +92,10 @@ export const ErrorMessage = {
     fieldRequiredInvalid: (name: string, reason: string) => `The required field ${name} is invalid: ${reason}.`,
 
     wildcardInvalid: (entry: string, reason: string) => `The wildcard entry ${entry} is invalid: ${reason}.`,
+
+    fieldTypeInvalid: (key: string, reason: string) => `The type declared for ${key} is invalid: ${reason}.`,
+
+    fieldTypeMismatch: (reasons: string[]) => `The declared field types contradict their columns: ${reasons.join('; ')}.`,
 
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +
         `relation by ${declaration}: an array column is never a relation, so a relation must not be listed in arrays.`,

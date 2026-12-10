@@ -133,18 +133,33 @@ describe('src/parameter/filters/wire/*.ts', () => {
 
         it.each([
             ['marker collision (would re-decode as startsWith)', {
-                operator: 'eq', 
-                field: 'name', 
-                value: 'foo~', 
+                operator: 'eq',
+                field: 'name',
+                value: 'foo~',
             }],
             ['comma string (would re-decode as in)', { operator: 'eq', value: 'a,b' }],
             ['empty string', { operator: 'eq', value: '' }],
             ['whitespace-only string', { operator: 'eq', value: ' ' }],
+            ['padded string (the decoder trims)', { operator: 'eq', value: ' John ' }],
+            ['padded list element (the decoder trims)', { operator: 'in', value: ['a', 'b '] }],
+            ['padded LIKE text at the token edge', { operator: 'startsWith', value: ' Jo' }],
+            ['padded LIKE text at the token end', { operator: 'endsWith', value: 'hn ' }],
             ['empty array', { operator: 'in', value: [] }],
             ['empty LIKE text', { operator: 'contains', value: '' }],
             ['non-scalar value', { operator: 'eq', value: { nested: true } }],
         ])('should reject %s with a typed error (subset law)', (_, condition) => {
             expect(() => encodeFilterWireValue(condition)).toThrow(AdapterError);
+        });
+
+        it('should refuse padded text for a typed field as well', () => {
+            expect(() => encodeFilterWireValue({ operator: 'eq', value: ' John' }, { coerce: false }))
+                .toThrow(AdapterError);
+        });
+
+        it('should keep whitespace inside a token or inside LIKE markers', () => {
+            expect(encodeFilterWireValue({ operator: 'eq', value: 'John Doe' })).toEqual('John Doe');
+            expect(encodeFilterWireValue({ operator: 'contains', value: ' oh ' })).toEqual('~ oh ~');
+            expect(encodeFilterWireValue({ operator: 'startsWith', value: 'Jo ' })).toEqual('Jo ~');
         });
 
         it.each([
@@ -155,6 +170,34 @@ describe('src/parameter/filters/wire/*.ts', () => {
             ['elemMatch'],
         ])('should reject the %s operator (no wire spelling)', (operator) => {
             expect(() => encodeFilterWireValue({ operator, value: 'x' })).toThrow(AdapterError);
+        });
+    });
+
+    describe('value options', () => {
+        it.each([
+            ['digits stay text', '007', {}, 'eq', '007'],
+            ['null stays null', 'null', {}, 'eq', null],
+            ['null stays null in a list', 'abc,null', {}, 'in', ['abc', null]],
+            ['negated null stays null', '!null', {}, 'ne', null],
+            ['booleans stay text', 'true', {}, 'eq', 'true'],
+            ['null in any case stays null', 'NULL', {}, 'eq', null],
+        ])('should decode without coercion: %s', (_, input, options, operator, value) => {
+            expect(decodeFilterWireValue(input, { coerce: false, ...options })).toEqual({
+                success: true,
+                condition: { operator, value },
+            });
+        });
+
+        it('should encode null without coercion', () => {
+            expect(encodeFilterWireValue({ operator: 'eq', value: null }, { coerce: false })).toEqual('null');
+            expect(encodeFilterWireValue({ operator: 'in', value: ['a', null] }, { coerce: false })).toEqual('a,null');
+        });
+
+        it('should refuse the text null without coercion (it decodes as null)', () => {
+            expect(() => encodeFilterWireValue({ operator: 'eq', value: 'null' }, { coerce: false }))
+                .toThrow(AdapterError);
+            expect(() => encodeFilterWireValue({ operator: 'in', value: ['a', 'Null'] }, { coerce: false }))
+                .toThrow(AdapterError);
         });
     });
 
@@ -185,9 +228,9 @@ describe('src/parameter/filters/wire/*.ts', () => {
 
             // the wire-expressible complement pairs, exactly.
             expect(complements.map(([operator]) => operator).sort()).toEqual([
-                'ne', 
-                'notContains', 
-                'notEndsWith', 
+                'ne',
+                'notContains',
+                'notEndsWith',
                 'notStartsWith',
             ]);
 

@@ -30,8 +30,16 @@ import type {
 } from './parameter';
 import type { Parameter } from '../constants';
 import type { ICondition } from '../parameter';
-import type { MaybeAsync, ObjectLiteral } from '../types';
+import type {
+    ArrayKeys,
+    FieldKeys,
+    MapEntryKeys,
+    MaybeAsync,
+    ObjectLiteral,
+    WildcardKeys,
+} from '../types';
 import type { GenericKeyResolver } from '../key-resolver';
+import type { FieldType } from './field-type';
 import type { IndexesOption } from './indexes';
 
 export type BaseSchemaOptions = {
@@ -186,6 +194,18 @@ export type SchemaOptionsNormalized<
      */
     indexes: IndexesOption<RECORD>,
     /**
+     * The type of a field, keyed like the allow-lists (the resolved
+     * names after mapping, wildcard entries such as `'attributes.*'`
+     * included): every column key `fields.allowed` takes (an object or
+     * record-array JSON column included, see `FieldKeys`), array keys
+     * and the keys below a wildcard prefix. Published by `describe()`;
+     * the filters of the schema read their values by it.
+     */
+    types: Partial<Record<
+        FieldKeys<RECORD> | ArrayKeys<RECORD> | WildcardKeys<RECORD> | MapEntryKeys<RECORD>,
+        FieldType
+    >>,
+    /**
      * What a client may group by. Undeclared permits nothing.
      */
     groups: GroupsOptions<RECORD, CONTEXT> | GroupsSchema<RECORD, CONTEXT>,
@@ -247,6 +267,7 @@ export type SchemaDescription = {
     name: string | null,
     strict: boolean,
     indexes: string[][] | null,
+    types: Record<string, FieldType> | null,
     fields?: FieldsSchemaDescription,
     filters?: FiltersSchemaDescription,
     pagination?: PaginationSchemaDescription,

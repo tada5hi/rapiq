@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+export * from './field-type';
 export * from './indexes';
 export * from './parameter';
 export * from './registry';

@@ -42,6 +42,8 @@ import {
     resolveAliasedKey,
 } from '../utils';
 import { BaseSchema } from './base';
+import { assertFieldTypes, cloneFieldTypes } from './field-type/module';
+import type { FieldType } from './field-type';
 import { assertWildcardEntries } from './wildcard';
 
 const SCHEMA_INPUT_KEYS : string[] = [
@@ -50,6 +52,7 @@ const SCHEMA_INPUT_KEYS : string[] = [
     'strict',
     'schemaMapping',
     'indexes',
+    'types',
     'keyResolvers',
     Parameter.FIELDS,
     Parameter.FILTERS,
@@ -90,6 +93,12 @@ export class Schema<
     public readonly indexesIsUndefined : boolean;
 
     /**
+     * The declared field types, keyed like the allow-lists; `undefined`
+     * when undeclared.
+     */
+    public readonly types : Record<string, FieldType> | undefined;
+
+    /**
      * The generic key resolvers declared for the schema's records.
      */
     public readonly keyResolvers : readonly GenericKeyResolver[];
@@ -106,25 +115,25 @@ export class Schema<
         );
 
         if (options.fields instanceof FieldsSchema) {
-            this.fields = options.fields;
+            this.fields = options.fields.clone();
         } else {
             this.fields = defineFieldsSchema(options.fields);
         }
 
         if (options.filters instanceof FiltersSchema) {
-            this.filters = options.filters;
+            this.filters = options.filters.clone();
         } else {
             this.filters = defineFiltersSchema(options.filters);
         }
 
         if (options.pagination instanceof PaginationSchema) {
-            this.pagination = options.pagination;
+            this.pagination = options.pagination.clone();
         } else {
             this.pagination = definePaginationSchema(options.pagination);
         }
 
         if (options.relations instanceof RelationsSchema) {
-            this.relations = options.relations;
+            this.relations = options.relations.clone();
         } else {
             this.relations = defineRelationsSchema(options.relations);
         }
@@ -137,7 +146,7 @@ export class Schema<
         ) as SortsOptions<RECORD, CONTEXT> | SortsSchema<RECORD, CONTEXT> | undefined;
 
         if (sortsInput instanceof SortsSchema) {
-            this.sorts = sortsInput;
+            this.sorts = sortsInput.clone();
         } else {
             this.sorts = defineSortsSchema(sortsInput);
         }
@@ -145,13 +154,13 @@ export class Schema<
         this.sort = this.sorts;
 
         if (options.groups instanceof GroupsSchema) {
-            this.groups = options.groups;
+            this.groups = options.groups.clone();
         } else {
             this.groups = defineGroupsSchema(options.groups);
         }
 
         if (options.aggregates instanceof AggregatesSchema) {
-            this.aggregates = options.aggregates;
+            this.aggregates = options.aggregates.clone();
         } else {
             this.aggregates = defineAggregatesSchema(options.aggregates);
         }
@@ -164,6 +173,12 @@ export class Schema<
             this.indexesIsUndefined = false;
         }
 
+        if (typeof options.types !== 'undefined') {
+            assertFieldTypes(options.types);
+
+            this.types = cloneFieldTypes(options.types as Record<string, FieldType>);
+        }
+
         this.keyResolvers = Object.freeze([...options.keyResolvers || []]);
 
         this.extendSchemasOptions();
@@ -172,6 +187,7 @@ export class Schema<
         this.assertRequired();
         this.assertWildcards();
         this.assertIndexes();
+        this.assertTypes();
     }
 
     // ---------------------------------------------------------
@@ -218,6 +234,7 @@ export class Schema<
             indexes: this.indexesIsUndefined ?
                 null :
                 this.indexes.map((index) => [...index]),
+            types: this.types ? cloneFieldTypes(this.types) : null,
         };
 
         const parameters : string[] = (options.parameters || Object.values(Parameter))
@@ -368,6 +385,25 @@ export class Schema<
         }
     }
 
+    /**
+     * A filters `arrays` entry is a JSON array column: the only type
+     * that describes it is `'json'`. Anything else would promise a
+     * scalar the column does not hold.
+     */
+    private assertTypes() {
+        if (!this.types || !this.filters.arrays) {
+            return;
+        }
+
+        for (const name of this.filters.arrays) {
+            const type = this.filters.typeOf(name);
+
+            if (typeof type !== 'undefined' && type !== 'json') {
+                throw SchemaError.fieldTypeInvalid(name, 'it is a filters array column, which only the type json describes');
+            }
+        }
+    }
+
     private assertWildcards() {
         for (const list of this.getWildcardLists()) {
             for (const entry of list) {
@@ -427,6 +463,10 @@ export class Schema<
         if (typeof this.options.name !== 'undefined') {
             this.groups.name = this.options.name;
             this.aggregates.name = this.options.name;
+        }
+
+        if (this.types) {
+            this.filters.setTypes(this.types);
         }
 
         if (this.indexesIsUndefined) {

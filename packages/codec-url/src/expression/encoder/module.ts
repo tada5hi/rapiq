@@ -14,14 +14,15 @@ import type {
     ISorts,
     ParseParameterOptions,
     ParseQueryOptions,
-    SchemaRegistry,
 } from '@rapiq/core';
-import { Parameter } from '@rapiq/core';
+import { Parameter, SchemaRegistry } from '@rapiq/core';
 import {
     SimpleURLEncoder,
 } from '../../simple/encoder';
 import { URLParameter } from '../../constants';
+import type { FieldTypeLookup } from '../../utils';
 import {
+    buildFieldTypeLookup,
     buildQueryParameters,
     buildSchemaPassOptions,
     includesParameter,
@@ -44,6 +45,8 @@ export class ExpressionURLEncoder {
 
     protected decoder : ExpressionURLDecoder;
 
+    protected registry : SchemaRegistry;
+
     constructor(
         input?: SchemaRegistry,
         context: {
@@ -51,6 +54,7 @@ export class ExpressionURLEncoder {
             decoder?: ExpressionURLDecoder,
         } = {},
     ) {
+        this.registry = input || new SchemaRegistry();
         this.simple = context.simple || new SimpleURLEncoder(input);
         this.decoder = context.decoder || new ExpressionURLDecoder(input);
     }
@@ -65,7 +69,8 @@ export class ExpressionURLEncoder {
      * @param options
      */
     encode(input: IQuery, options: ParseQueryOptions = {}): string | null {
-        const encoded = this.encodeParts(input, options.parameters);
+        const typeOf = buildFieldTypeLookup(this.registry, options);
+        const encoded = this.encodeParts(input, options.parameters, typeOf);
 
         if (encoded === null || !isSchemaAware(options)) {
             return encoded;
@@ -84,14 +89,19 @@ export class ExpressionURLEncoder {
             return null;
         }
 
-        return this.encodeParts(stripQueryFieldConditions(decoded), parameters);
+        return this.encodeParts(
+            stripQueryFieldConditions(decoded),
+            parameters,
+            buildFieldTypeLookup(this.registry, options, true),
+        );
     }
 
     async encodeAsync(
         input: IQuery,
         options: ParseQueryOptions = {},
     ) : Promise<string | null> {
-        const encoded = this.encodeParts(input, options.parameters);
+        const typeOf = buildFieldTypeLookup(this.registry, options);
+        const encoded = this.encodeParts(input, options.parameters, typeOf);
 
         if (encoded === null || !isSchemaAware(options)) {
             return encoded;
@@ -108,7 +118,11 @@ export class ExpressionURLEncoder {
             return null;
         }
 
-        return this.encodeParts(stripQueryFieldConditions(decoded), parameters);
+        return this.encodeParts(
+            stripQueryFieldConditions(decoded),
+            parameters,
+            buildFieldTypeLookup(this.registry, options, true),
+        );
     }
 
     encodeFields(input: IFields, options: ParseParameterOptions = {}) {
@@ -120,7 +134,8 @@ export class ExpressionURLEncoder {
     }
 
     encodeFilters(input: IFilters, options: ParseParameterOptions = {}) : string | null {
-        const encoded = this.serializeFilters(input);
+        const typeOf = buildFieldTypeLookup(this.registry, options);
+        const encoded = this.serializeFilters(input, typeOf);
 
         if (encoded === null || !isSchemaAware(options)) {
             return encoded;
@@ -132,14 +147,15 @@ export class ExpressionURLEncoder {
             return null;
         }
 
-        return this.serializeFilters(decoded);
+        return this.serializeFilters(decoded, buildFieldTypeLookup(this.registry, options, true));
     }
 
     async encodeFiltersAsync(
         input: IFilters,
         options: ParseParameterOptions = {},
     ) : Promise<string | null> {
-        const encoded = this.serializeFilters(input);
+        const typeOf = buildFieldTypeLookup(this.registry, options);
+        const encoded = this.serializeFilters(input, typeOf);
 
         if (encoded === null || !isSchemaAware(options)) {
             return encoded;
@@ -151,7 +167,7 @@ export class ExpressionURLEncoder {
             return null;
         }
 
-        return this.serializeFilters(decoded);
+        return this.serializeFilters(decoded, buildFieldTypeLookup(this.registry, options, true));
     }
 
     encodePagination(input: IPagination, options: ParseParameterOptions = {}) {
@@ -180,13 +196,17 @@ export class ExpressionURLEncoder {
 
     // --------------------------------------------------
 
-    protected encodeParts(query: IQuery, parameters?: `${Parameter}`[]) : string | null {
+    protected encodeParts(
+        query: IQuery,
+        parameters?: `${Parameter}`[],
+        typeOf?: FieldTypeLookup,
+    ) : string | null {
         const parts = [
             (!parameters || parameters.includes(Parameter.FIELDS)) ?
                 this.simple.encodeFields(query.fields) :
                 null,
             (!parameters || parameters.includes(Parameter.FILTERS)) ?
-                this.serializeFilters(query.filters) :
+                this.serializeFilters(query.filters, typeOf) :
                 null,
             (!parameters || parameters.includes(Parameter.PAGINATION)) ?
                 this.simple.encodePagination(query.pagination) :
@@ -214,8 +234,11 @@ export class ExpressionURLEncoder {
         return parts.join('&');
     }
 
-    protected serializeFilters(input: IFilters) : string | null {
-        const expression = serializeFiltersExpression(input);
+    protected serializeFilters(
+        input: IFilters,
+        typeOf?: FieldTypeLookup,
+    ) : string | null {
+        const expression = serializeFiltersExpression(input, typeOf);
 
         if (expression === null) {
             return null;

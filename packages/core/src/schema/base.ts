@@ -15,7 +15,26 @@ export class BaseSchema<OPTIONS extends BaseSchemaOptions = BaseSchemaOptions> {
     // ---------------------------------------------------------
 
     constructor(options: OPTIONS) {
-        this.options = options;
+        // a copy: the setters below never write into the caller's
+        // object, which may be handed to a second schema.
+        this.options = { ...options };
+    }
+
+    /**
+     * A copy of this sub-schema with its own options and state, which
+     * a `Schema` adopting a pre-built instance extends (name, failure
+     * policy, strict mode, types, indexes) without touching the
+     * instance another schema may hold.
+     *
+     * @internal
+     */
+    clone() : this {
+        const output = Object.create(Object.getPrototypeOf(this)) as this;
+
+        Object.assign(output, this);
+        output.options = { ...this.options };
+
+        return output;
     }
 
     // ---------------------------------------------------------

@@ -31,6 +31,7 @@ import {
     toIssuePath,
 } from '../../utils';
 import type { BaseSchema } from '../base';
+import type { FieldType } from '../field-type';
 import { Schema } from '../module';
 import {
     AggregatesSchema,
@@ -122,6 +123,7 @@ type ResolutionScopeOptions<
     bound: boolean,
     base?: Schema<RECORD>,
     rootBase?: Schema<RECORD>,
+    rootBound?: boolean,
     rootSchema?: ParameterSchema<P, RECORD>,
     ancestors?: ScopeAncestor<P, RECORD>[],
     relations?: IRelations,
@@ -216,6 +218,14 @@ export class ResolutionScope<
 
     protected bound: boolean;
 
+    /**
+     * Whether the scope chain started from a schema the operation
+     * supplied ({@link bound} of the root scope). A child scope an
+     * unbound root reached through the registry is bound itself, but
+     * its schema was never chosen for this operation.
+     */
+    protected rootBound: boolean;
+
     protected depth: number;
 
     protected throwOnFailureContext: boolean | undefined;
@@ -249,6 +259,7 @@ export class ResolutionScope<
         this.rootSchema = options.rootSchema ?? options.schema;
         this.ancestors = options.ancestors ?? [];
         this.bound = options.bound;
+        this.rootBound = options.rootBound ?? options.bound;
         this.base = options.base;
         this.rootBase = options.rootBase;
         this.relations = options.relations;
@@ -517,6 +528,7 @@ export class ResolutionScope<
             bound: this.bound,
             base: this.base,
             rootBase: this.rootBase,
+            rootBound: this.rootBound,
             relations: this.relations,
             segment: this.segment,
             path: [...this.path],
@@ -743,9 +755,10 @@ export class ResolutionScope<
      * owner is the deepest schema the key provably reaches. `name` is the
      * key relative to the owner, `path` the relation segments walked.
      *
-     * Called by the filters validation driver only.
+     * Called by the filters validation driver and the schema-aware URL
+     * encoders, not a stable API.
      *
-     * @internal
+     * @experimental
      */
     lookupOwner(key: string) : {
         scope: ResolutionScope<P, RECORD>,
@@ -1112,6 +1125,62 @@ export class ResolutionScope<
         return !!arrays && arrays.includes(name);
     }
 
+    /**
+     * The type the schema owning the canonical (resolved, alias-free)
+     * key `key` of this scope declares for it, found through
+     * {@link lookupOwner} (no policy check, nothing recorded or thrown).
+     * `undefined` for an untyped key, outside the filters parameter, in
+     * an element scope (the interior of an array column) and when the
+     * scope chain did not start from a schema the operation supplied:
+     * an unbound parse never reads a type, not even of a schema a
+     * relation hop reached through the registry.
+     *
+     * For the dialect parsers, codecs and the filters validation
+     * pipeline, not a stable API.
+     *
+     * @experimental
+     */
+    fieldType(key: string) : FieldType | undefined {
+        return this.lookupFieldType(key)?.type;
+    }
+
+    /**
+     * {@link fieldType} together with the owner it was found in (one
+     * {@link lookupOwner} walk): the owner's scope and the key relative
+     * to it.
+     *
+     * Called by the filters validation driver only.
+     *
+     * @internal
+     */
+    lookupFieldType(key: string) : {
+        type: FieldType,
+        scope: ResolutionScope<P, RECORD>,
+        name: string,
+    } | undefined {
+        if (
+            this.parameter !== Parameter.FILTERS ||
+            this.element ||
+            !this.rootBound
+        ) {
+            return undefined;
+        }
+
+        const { scope, name } = this.lookupOwner(key);
+
+        if (scope.element) {
+            return undefined;
+        }
+
+        const type = (scope.schema as FiltersSchema<RECORD>).typeOf(name);
+
+        return type && {
+            type,
+            scope,
+            name,
+        };
+    }
+
     // ---------------------------------------------------------
 
     protected descendSegment(
@@ -1220,6 +1289,7 @@ export class ResolutionScope<
             bound: !!childBase,
             base: childBase,
             rootBase: this.rootBase,
+            rootBound: this.rootBound,
             relations,
             segment,
             path: [...this.path, segment],
@@ -1763,6 +1833,7 @@ export class ResolutionScope<
             bound: this.bound,
             base: this.base,
             rootBase: this.rootBase,
+            rootBound: this.rootBound,
             relations: this.relations,
             segment,
             path: this.path,

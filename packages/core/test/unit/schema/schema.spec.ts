@@ -13,8 +13,11 @@ import {
     SchemaRegistry,
     SortSchema,
     defineFieldsSchema,
+    defineFiltersSchema,
     defineSchema,
+    defineSortsSchema,
 } from '../../../src';
+import type { FieldsOptions } from '../../../src';
 import type { User } from '../../data/type';
 
 describe('src/schema/*.ts', () => {
@@ -40,11 +43,78 @@ describe('src/schema/*.ts', () => {
             expect(schema.pagination.maxLimit).toBe(50);
         });
 
-        it('should pass a pre-built sub-schema instance through by reference', () => {
+        it('should adopt a copy of a pre-built sub-schema instance', () => {
             const fields = defineFieldsSchema<User>({ allowed: ['id'] });
-            const schema = defineSchema<User>({ fields });
+            const schema = defineSchema<User>({ name: 'user', fields });
 
-            expect(schema.fields).toBe(fields);
+            expect(schema.fields).not.toBe(fields);
+            expect(schema.fields).toBeInstanceOf(FieldsSchema);
+            expect(schema.fields.allowed).toEqual(['id']);
+            expect(schema.fields.name).toBe('user');
+            expect(fields.name).toBeUndefined();
+        });
+
+        it('should keep the options of two schemas sharing a sub-schema instance apart', () => {
+            const filters = defineFiltersSchema<User>({ allowed: ['id', 'name'] });
+            const sorts = defineSortsSchema<User>({ allowed: ['id', 'name'] });
+            const a = defineSchema<User>({
+                name: 'a',
+                throwOnFailure: true,
+                strict: true,
+                types: { name: 'string' },
+                indexes: [['id']],
+                filters,
+                sorts,
+            });
+            const b = defineSchema<User>({
+                name: 'b',
+                types: { name: 'uuid' },
+                filters,
+                sorts,
+            });
+
+            expect(a.filters.name).toBe('a');
+            expect(a.filters.throwOnFailure).toBe(true);
+            expect(a.filters.strict).toBe(true);
+            expect(a.filters.typeOf('name')).toBe('string');
+            expect(a.filters.indexes).toEqual([['id']]);
+            expect(a.sorts.indexes).toEqual([['id']]);
+
+            expect(b.filters.name).toBe('b');
+            expect(b.filters.throwOnFailure).toBeUndefined();
+            expect(b.filters.strict).toBeUndefined();
+            expect(b.filters.typeOf('name')).toBe('uuid');
+            expect(b.filters.indexes).toEqual([]);
+
+            expect(filters.name).toBeUndefined();
+            expect(filters.throwOnFailure).toBeUndefined();
+            expect(filters.typeOf('name')).toBeUndefined();
+            expect(filters.indexes).toEqual([]);
+        });
+
+        it('should not write into a plain options object two schemas share', () => {
+            const fields : FieldsOptions<User> = { allowed: ['id'] };
+            const a = defineSchema<User>({
+                name: 'a',
+                throwOnFailure: true,
+                fields,
+            });
+            const b = defineSchema<User>({ name: 'b', fields });
+
+            expect(fields).toEqual({ allowed: ['id'] });
+            expect(a.fields.throwOnFailure).toBe(true);
+            expect(b.fields.throwOnFailure).toBeUndefined();
+        });
+
+        it('should restamp only its own copy when a schema is renamed', () => {
+            const filters = defineFiltersSchema<User>({});
+            const a = defineSchema<User>({ name: 'a', filters });
+            const b = defineSchema<User>({ name: 'b', filters });
+
+            a.name = 'renamed';
+
+            expect(a.filters.name).toBe('renamed');
+            expect(b.filters.name).toBe('b');
         });
 
         it('should derive the sort allow-list from default keys', () => {

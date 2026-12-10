@@ -17,3 +17,4 @@ export * from './property-name';
 export * from './parameter';
 export * from './promise';
 export * from './wildcard';
+export * from './uuid';

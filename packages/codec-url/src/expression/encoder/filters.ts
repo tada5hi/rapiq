@@ -19,6 +19,8 @@ import {
     FILTER_FIELD_SEGMENT_PATTERN,
 } from '@rapiq/parser-expression';
 import { parseFilterScalar } from '@rapiq/parser-simple';
+import type { FieldTypeLookup } from '../../utils';
+import { castFilterEncodeValue } from '../../utils';
 
 /**
  * Grammar keywords of the expression dialect — a field segment
@@ -38,9 +40,18 @@ const FIELD_SEGMENT = new RegExp(`^(?:${FILTER_FIELD_SEGMENT_PATTERN})$`);
  * only operators without a grammar production (REGEX, MOD, EXISTS)
  * and non-wire-safe names/values are rejected.
  *
- * Returns null for an empty root (nothing to emit).
+ * Returns null for an empty root (nothing to emit). `typeOf` names
+ * the field types of the schema the output is decoded with: the value
+ * of a typed field is written as its cast value, quoted verbatim,
+ * since the decoder reads quoted content of a typed field as text
+ * and casts it to the type.
  */
-export function serializeFiltersExpression(input: IFilters) : string | null {
+export function serializeFiltersExpression(
+    input: IFilters,
+    typeOf?: FieldTypeLookup,
+) : string | null {
+    const context : SerializeContext = { typeOf, targets: [] };
+
     if (input.value.length === 0) {
         return null;
     }
@@ -56,13 +67,26 @@ export function serializeFiltersExpression(input: IFilters) : string | null {
             input.operator === FilterCompoundOperator.OR
         )
     ) {
-        return serializeCondition(input.value[0], false);
+        return serializeCondition(input.value[0], false, context);
     }
 
-    return serializeCompound(input, false);
+    return serializeCompound(input, false, context);
 }
 
-function serializeCompound(input: IFilters, insideElemMatch: boolean) : string {
+/**
+ * `targets` are the fields of the enclosing elemMatch operators, so an
+ * interior field is looked up in its interior, as the decoder reads it.
+ */
+type SerializeContext = {
+    typeOf?: FieldTypeLookup,
+    targets: readonly string[],
+};
+
+function serializeCompound(
+    input: IFilters,
+    insideElemMatch: boolean,
+    context: SerializeContext,
+) : string {
     if (input.value.length === 0) {
         // an empty compound has no grammar production — and() is a
         // syntax error on decode.
@@ -70,7 +94,7 @@ function serializeCompound(input: IFilters, insideElemMatch: boolean) : string {
     }
 
     const children = input.value.map(
-        (child) => serializeCondition(child, insideElemMatch),
+        (child) => serializeCondition(child, insideElemMatch, context),
     );
 
     switch (input.operator) {
@@ -95,9 +119,13 @@ function serializeCompound(input: IFilters, insideElemMatch: boolean) : string {
     }
 }
 
-function serializeCondition(node: ICondition, insideElemMatch: boolean) : string {
+function serializeCondition(
+    node: ICondition,
+    insideElemMatch: boolean,
+    context: SerializeContext,
+) : string {
     if (isFilters(node)) {
-        return serializeCompound(node, insideElemMatch);
+        return serializeCompound(node, insideElemMatch, context);
     }
 
     if (!isFilter(node)) {
@@ -105,31 +133,38 @@ function serializeCondition(node: ICondition, insideElemMatch: boolean) : string
     }
 
     const field = serializeField(node.field, insideElemMatch);
+    const type = context.typeOf && field !== ITSELF ?
+        context.typeOf(field, context.targets) :
+        undefined;
+    const text = !!type;
+    const value = type ?
+        castFilterEncodeValue(type, node.operator, node.value) :
+        node.value;
 
     switch (node.operator) {
         case FilterFieldOperator.EQUAL: {
-            return `eq(${field},${serializeValue(node.value)})`;
+            return `eq(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.NOT_EQUAL: {
-            return `not(eq(${field},${serializeValue(node.value)}))`;
+            return `not(eq(${field},${serializeValue(value, text)}))`;
         }
         case FilterFieldOperator.LESS_THAN: {
-            return `lt(${field},${serializeValue(node.value)})`;
+            return `lt(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.LESS_THAN_EQUAL: {
-            return `lte(${field},${serializeValue(node.value)})`;
+            return `lte(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.GREATER_THAN: {
-            return `gt(${field},${serializeValue(node.value)})`;
+            return `gt(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.GREATER_THAN_EQUAL: {
-            return `gte(${field},${serializeValue(node.value)})`;
+            return `gte(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.IN: {
-            return `in(${field}${serializeList(node.value)})`;
+            return `in(${field}${serializeList(value, text)})`;
         }
         case FilterFieldOperator.NOT_IN: {
-            return `nin(${field}${serializeList(node.value)})`;
+            return `nin(${field}${serializeList(value, text)})`;
         }
         case FilterFieldOperator.CONTAINS: {
             return `contains(${field},${serializeMatchText(node.value)})`;
@@ -156,7 +191,10 @@ function serializeCondition(node: ICondition, insideElemMatch: boolean) : string
                 throw AdapterError.featureUnsupported('filters:elemMatch:value');
             }
 
-            return `elemMatch(${field},${serializeCondition(interior, true)})`;
+            return `elemMatch(${field},${serializeCondition(interior, true, {
+                ...context,
+                targets: field === ITSELF ? context.targets : [...context.targets, field],
+            })})`;
         }
         case FilterFieldOperator.SIZE: {
             // the decoder rejects anything but a non-negative integer —
@@ -169,7 +207,7 @@ function serializeCondition(node: ICondition, insideElemMatch: boolean) : string
                 throw AdapterError.featureUnsupported('filters:size:value');
             }
 
-            return `size(${field},${serializeValue(node.value)})`;
+            return `size(${field},${serializeValue(node.value, text)})`;
         }
         default: {
             // REGEX, MOD, EXISTS, ... have no expression grammar
@@ -204,7 +242,12 @@ function serializeField(input: string, insideElemMatch: boolean) : string {
     return input;
 }
 
-function serializeValue(input: unknown) : string {
+/**
+ * `text` marks the (cast) value of a typed field: the decoder hands
+ * its quoted content verbatim to the cast, so quoting is all the
+ * round trip needs. A bare null stays the null check for every type.
+ */
+function serializeValue(input: unknown, text: boolean = false) : string {
     if (
         typeof input === 'undefined' ||
         input === null
@@ -212,10 +255,22 @@ function serializeValue(input: unknown) : string {
         return 'null';
     }
 
+    if (
+        text &&
+        (
+            typeof input === 'string' ||
+            typeof input === 'boolean' ||
+            (typeof input === 'number' && Number.isFinite(input))
+        )
+    ) {
+        return quote(`${input}`);
+    }
+
     if (typeof input === 'string') {
-        // the decoder trims and type-coerces quoted content. Only a
-        // pure type normalization ('5' → 5, 'true' → true) preserves
-        // the condition's semantics; anything else must fail loudly:
+        // on an untyped field the decoder trims and type-coerces
+        // quoted content. Only a pure type normalization ('5' → 5,
+        // 'true' → true) preserves the condition's semantics;
+        // anything else must fail loudly:
         // ' John ' decodes trimmed, 'null' becomes an IS NULL check,
         // '0xFF' becomes the number 255.
         const decoded = parseFilterScalar(input);
@@ -252,11 +307,11 @@ function quote(text: string) : string {
     return `'${text.replace(/'/g, '\'\'')}'`;
 }
 
-function serializeList(input: unknown) : string {
+function serializeList(input: unknown, text: boolean) : string {
     const value = Array.isArray(input) ? input : [input];
 
     return value
-        .map((element) => `,${serializeValue(element)}`)
+        .map((element) => `,${serializeValue(element, text)}`)
         .join('');
 }
 

@@ -29,6 +29,7 @@ import {
     isObject,
     parseKey,
     pruneFiltersByRelations,
+    readsFilterValueAsText,
     stringifyKey,
     toIssuePath,
 } from '@rapiq/core';
@@ -501,8 +502,11 @@ export class SimpleFiltersParser extends BaseParser<
 
             // the wire grammar owns value decoding, including the
             // empty-value verdict; the parser only applies the
-            // schema drop-vs-throw policy.
-            const decoded = decodeFilterWireValue(attributes[key_]);
+            // schema drop-vs-throw policy. A typed field (`json`
+            // aside) skips scalar coercion (the filters validation
+            // casts its text); `null` stays the null check on every
+            // type.
+            const decoded = decodeFilterWireValue(attributes[key_], { coerce: !readsFilterValueAsText(resolved.scope.fieldType(resolved.name)) });
 
             if (!decoded.success) {
                 // absolute: `resolved.path` is relative to this scope, which

@@ -6,17 +6,31 @@
  */
 
 import { createServedKeys } from '@rapiq/adapter-kit';
-import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
+import type {
+    FieldType,
+    ICondition,
+    ObjectLiteral,
+    Schema,
+} from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    SchemaError,
+    collectFieldTypeMismatches,
     isFilter,
     isFilters,
     isWildcardKey,
 } from '@rapiq/core';
 import { SchemaTableMismatchError } from '../errors';
-import type { Datamodel } from '../metadata';
+import type { Datamodel, DatamodelColumnInput } from '../metadata';
+import { parseDataType, toFieldType } from '../metadata/data-type';
 import type { AssertSchemaMatchesTableOptions } from './types';
+
+function deriveColumnType(column: DatamodelColumnInput) : FieldType | undefined {
+    const dataType = typeof column === 'string' ? column : column.dataType;
+
+    return typeof dataType === 'undefined' ? undefined : toFieldType(parseDataType(dataType));
+}
 
 /**
  * Verify that every key referenced by the schema exists on the datamodel
@@ -33,7 +47,22 @@ import type { AssertSchemaMatchesTableOptions } from './types';
  * the prefix of one of them. A served key backs no sort, and a served
  * prefix is no relation (`relations.allowed`).
  *
+ * A declared field type (`types`) must narrow the type the `dataType`
+ * of the column its key names maps to (drizzle 1.0's `'number int32'`
+ * is `integer`, `'string uuid'` is `uuid`, `'object date'` and
+ * `'string date'` are `date`, `'object json'` is `json`, the bare
+ * spellings map to themselves; see `collectFieldTypeMismatches`): `integer`
+ * on a `number` column or `uuid` on a `string` one passes, `string`
+ * on a `number` column and `date` on a plain `string` one throw a
+ * `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A column without a
+ * `dataType`, or of another one (`bigint`, `buffer`, `array`, custom),
+ * accepts any declaration, and a `filters.arrays` entry on a `string`
+ * column accepts `json`.
+ * Every mismatch is reported at once.
+ *
  * @throws SchemaTableMismatchError carrying every offending key.
+ * @throws SchemaError naming every declared type contradicting its
+ *         column.
  */
 export function assertSchemaMatchesTable<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -175,5 +204,23 @@ export function assertSchemaMatchesTable<
             table,
             keys: [...invalid],
         });
+    }
+
+    // a declared type may narrow the column's type, never contradict
+    // it (see `collectFieldTypeMismatches`).
+    const mismatches = collectFieldTypeMismatches(
+        schema.types,
+        (key) => {
+            const column = target.columns && Object.hasOwn(target.columns, key) ?
+                target.columns[key] :
+                undefined;
+
+            return column ? deriveColumnType(column) : undefined;
+        },
+        schema.filters.arrays,
+    );
+
+    if (mismatches.length > 0) {
+        throw SchemaError.fieldTypeMismatch(mismatches);
     }
 }

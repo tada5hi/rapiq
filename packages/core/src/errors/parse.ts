@@ -106,6 +106,28 @@ export class ParseError extends BaseError implements IParseError {
         });
     }
 
+    /**
+     * A filter value the declared type of its field cannot read.
+     */
+    static filterValueTypeInvalid(key: string, type: string, issues: readonly Issue[] = []) {
+        return new this({
+            message: ErrorMessage.filterValueTypeInvalid(key, type),
+            code: ErrorCode.FILTER_VALUE_TYPE_INVALID,
+            issues,
+        });
+    }
+
+    /**
+     * A filter operator the declared type of its field does not support.
+     */
+    static filterOperatorTypeInvalid(operator: string, key: string, type: string, issues: readonly Issue[] = []) {
+        return new this({
+            message: ErrorMessage.filterOperatorTypeInvalid(operator, key, type),
+            code: ErrorCode.FILTER_OPERATOR_TYPE_INVALID,
+            issues,
+        });
+    }
+
     static keyCombinationNotIndexed(keys: string[]) {
         return new this({
             message: ErrorMessage.keyCombinationNotIndexed(keys),

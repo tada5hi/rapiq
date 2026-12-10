@@ -10,6 +10,7 @@ import type { FieldKeys, ObjectLiteral, WildcardKeys } from '../../../types';
 import {
     isPropertyNameValid,
     isReservedPropertyName,
+    isUnsafeKey,
     isWildcardPrefixOf,
 } from '../../../utils';
 import { SchemaError } from '../../../errors';
@@ -18,6 +19,7 @@ import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
+import { getWildcardVerdict } from '../../field-type/module';
 
 export class FieldsSchema<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -203,6 +205,38 @@ export class FieldsSchema<
         }
 
         return false;
+    }
+
+    /**
+     * Whether a read of `key` is within the lists: what {@link isValid}
+     * accepts, or a key below a wildcard entry of `allowed`
+     * (`'attributes.*'` covers `attributes.team`, a valid free-form key).
+     * `key` is canonical (no alias mapping applies); a reserved segment
+     * (`__proto__`, `constructor`, `prototype`) is never covered, and a
+     * strict schema without lists covers nothing.
+     */
+    covers(key: string) : boolean {
+        if (isUnsafeKey(key)) {
+            return false;
+        }
+
+        // undeclared lists permit any valid name unless strict, as the
+        // parser's verdict does.
+        if (this.allowedIsUndefined && this.defaultIsUndefined) {
+            return !this.strict && isPropertyNameValid(key);
+        }
+
+        // a wildcard match is judged first, as the resolver does: an
+        // invalid key below a prefix is refused even when listed.
+        const wildcard = this.allowedIsUndefined ?
+            undefined :
+            getWildcardVerdict(this.allowed, key);
+
+        if (typeof wildcard !== 'undefined') {
+            return wildcard;
+        }
+
+        return this.isValid(key);
     }
 
     /**

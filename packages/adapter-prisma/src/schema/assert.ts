@@ -6,10 +6,16 @@
  */
 
 import { createServedKeys } from '@rapiq/adapter-kit';
-import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
+import type {
+    ICondition,
+    ObjectLiteral,
+    Schema,
+} from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    SchemaError,
+    collectFieldTypeMismatches,
     isFilter,
     isFilters,
     isWildcardKey,
@@ -17,6 +23,7 @@ import {
 import { SchemaModelMismatchError } from '../errors';
 import type { DatamodelInput, ModelInput } from '../metadata';
 import { normalizeDatamodel, resolveModelName } from '../metadata';
+import { deriveModelFieldType } from './field-type';
 import type { AssertSchemaMatchesModelOptions } from './types';
 
 const RELATION_KIND = 'object';
@@ -38,7 +45,18 @@ const RELATION_KIND = 'object';
  * (a JSON map) or the prefix of one of them. A served key backs no
  * sort, and a served prefix is no relation (`relations.allowed`).
  *
+ * A declared field type (`types`) must narrow the type of the field
+ * its key names (see `collectFieldTypeMismatches`): `uuid` on a `String`
+ * passes, `string` on an `Int` and `date` on a `String` throw a
+ * `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A field no
+ * field type describes (`BigInt`, `Decimal`, `Bytes`, scalar lists, an
+ * enum the datamodel does not carry) accepts any declaration, and a
+ * `filters.arrays` entry on a `String` accepts `json`. Every mismatch
+ * is reported at once.
+ *
  * @throws SchemaModelMismatchError carrying every offending key.
+ * @throws SchemaError naming every declared type contradicting its
+ *         field.
  */
 export function assertSchemaMatchesModel<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -50,7 +68,8 @@ export function assertSchemaMatchesModel<
 ) : void {
     const model = resolveModelName(modelInput);
 
-    const target = normalizeDatamodel(input).models.find((item) => item.name === model);
+    const datamodel = normalizeDatamodel(input);
+    const target = datamodel.models.find((item) => item.name === model);
 
     if (!target) {
         throw new AdapterError({
@@ -196,5 +215,21 @@ export function assertSchemaMatchesModel<
             model,
             keys: [...invalid],
         });
+    }
+
+    // a declared type may narrow the field's type, never contradict
+    // it (see `collectFieldTypeMismatches`).
+    const mismatches = collectFieldTypeMismatches(
+        schema.types,
+        (key) => {
+            const field = target.fields.find((item) => item.name === key);
+
+            return field ? deriveModelFieldType(field, datamodel) : undefined;
+        },
+        schema.filters.arrays,
+    );
+
+    if (mismatches.length > 0) {
+        throw SchemaError.fieldTypeMismatch(mismatches);
     }
 }
