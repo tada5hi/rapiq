@@ -39,6 +39,7 @@ type Run = {
     startedAt: Date,
     createdAt: Date,
     tags: string[],
+    payload: Record<string, any>,
     owner: Owner,
 };
 
@@ -57,6 +58,7 @@ function createRegistry() : SchemaRegistry {
             realmId: 'uuid',
             attempts: 'integer',
             startedAt: 'date',
+            payload: 'json',
             // @ts-expect-error no record key: an entry below a JSON array column,
             // which the element scope of an elemMatch interior never reads.
             'tags.code': 'string',
@@ -87,6 +89,16 @@ describe('filters: typed fields round trip', () => {
     describe('expression dialect', () => {
         const encoder = new ExpressionURLEncoder(registry);
         const decoder = new ExpressionURLDecoder(registry);
+
+        it('should read a json field like an untyped one', () => {
+            for (const filters of [eq('payload', 7), eq('payload', true), inArray('payload', [1, 'a'])]) {
+                const query = defineQuery({ filters });
+                const encoded = encoder.encode(query, { schema: 'run' });
+
+                expect(encoded).toEqual(encoder.encode(query));
+                expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual(query.filters.value);
+            }
+        });
 
         it('should encode an all-digit string of a string field quoted and decode it back', () => {
             const query = defineQuery({
@@ -238,6 +250,16 @@ describe('filters: typed fields round trip', () => {
     describe('simple dialect', () => {
         const encoder = new SimpleURLEncoder(registry);
         const decoder = new SimpleURLDecoder(registry);
+
+        it('should read a json field like an untyped one', () => {
+            for (const filters of [eq('payload', 7), eq('payload', true), inArray('payload', [1, 'a'])]) {
+                const query = defineQuery({ filters });
+                const encoded = encoder.encode(query, { schema: 'run' });
+
+                expect(encoded).toEqual(encoder.encode(query));
+                expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual(query.filters.value);
+            }
+        });
 
         it('should round trip an all-digit string of a string field', () => {
             const encoded = encoder.encode(defineQuery({ filters: eq('agent', '007') }), { schema: 'run' });

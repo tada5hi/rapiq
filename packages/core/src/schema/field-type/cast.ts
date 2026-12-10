@@ -226,3 +226,16 @@ export function castFilterValue(
 
     return { success: true, value: cast };
 }
+
+/**
+ * Whether a dialect or an encoder reads the filter value of a field of
+ * the declared `type` as text for the cast step, instead of through
+ * its untyped scalar grammar: every type but `json`, which is never
+ * cast and so keeps the untyped wire reading (`7` stays a number).
+ * An undeclared type reads untyped too.
+ *
+ * @experimental
+ */
+export function readsFilterValueAsText(type: FieldType | undefined) : type is FieldType {
+    return typeof type !== 'undefined' && type !== 'json';
+}

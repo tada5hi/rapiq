@@ -128,6 +128,7 @@ A schema that declares [field types](/guide/schemas#field-types) changes what th
 - The expression encoder writes the value of a typed field quoted (`eq(agent,'007')`), since the decoder hands quoted content of a typed field to the cast step as text. Bare values remain a syntax error for every field; only the bare `null` literal is allowed unquoted.
 - The simple encoder refuses the text `'null'` (any case) on a typed field (`AdapterError`, `filters:value:null-text`): the bracket dialect reads `null` as a null check on every field, a `string` one included. A null itself encodes as `null`.
 - The simple encoder refuses a string with leading or trailing whitespace (`AdapterError`, `filters:value:whitespace`), because the decoder trims it. This applies to untyped fields too, with or without a schema: before, such a value was encoded and silently decoded trimmed.
+- A `json` field is encoded and decoded exactly like an untyped one (`eq(payload, 7)` stays the number `7`).
 - Aliases resolve before a type is looked up, and the interior of a JSON array column is untyped, as on decode.
 
 Without a schema the encoders change nothing.

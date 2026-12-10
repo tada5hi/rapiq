@@ -7,6 +7,6 @@
 
 // the definition helpers (assert, clone, lookup, narrowing) stay
 // internal: only what another package needs is public.
-export { castFilterValue } from './cast';
+export { castFilterValue, readsFilterValueAsText } from './cast';
 export { collectFieldTypeMismatches } from './module';
 export type * from './types';

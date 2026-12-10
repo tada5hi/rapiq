@@ -50,7 +50,7 @@ The URL codec writes one expression by default, preserving compound structure an
 codec=url-expression&filter=and(gte(age,'18'),or(eq(status,'active'),eq(status,'pending')))
 ```
 
-Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field has a [declared type](#field-types): then the quoted content goes to the type's cast as text (verbatim for a `string` field, trimmed for any other type; the cast then leaves a `json` value as it is). The bare `null` literal (`eq(email,null)`) is always null.
+Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field has a [declared type](#field-types) other than `json`: then the quoted content goes to the type's cast as text (verbatim for a `string` field, trimmed for any other type). A `json` field reads like an untyped one. The bare `null` literal (`eq(email,null)`) is always null.
 
 ### Field types {#field-types}
 
@@ -73,9 +73,9 @@ const runSchema = defineSchema<Run>({
 | `date` | a bare calendar date (`2024-01-01`) as written, so a date column matches that day in every time zone; a timestamp to its normalized UTC ISO string (`toISOString()`); the value stays a string | text that is no date, a non-string value (an epoch number) |
 | `uuid` | any spelling Postgres reads (hyphen-less, braced, upper case) to the canonical lowercase hyphenated form | text that is no uuid |
 | `{ enum: [...] }` | a member, case-folded unless the field is listed in `filters.caseSensitive`, cast to the member's own spelling and type | a non-member |
-| `json` | unchanged | nothing |
+| `json` | nothing: the value keeps the untyped wire reading (`eq(payload,'7')` is the number `7`) and passes unchanged | nothing |
 
-Membership lists (`in`, `nin`) cast each element. An empty value reaching the cast (the bracket dialect drops it earlier) stays `''` on a `string` or `json` field, and on an enum holding `''`; any other type refuses it (`FILTER_VALUE_TYPE_INVALID`). The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
+Membership lists (`in`, `nin`) cast each element. An empty value reaching the cast (the bracket dialect drops it earlier) stays `''` on a `string` field and on an enum holding `''` (a `json` field reads it untyped); any other type refuses it (`FILTER_VALUE_TYPE_INVALID`). The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
 
 #### Operators per type
 

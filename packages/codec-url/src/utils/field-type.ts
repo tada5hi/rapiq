@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { Parameter, ResolutionScope, castFilterValue } from '@rapiq/core';
+import {
+    Parameter,
+    ResolutionScope,
+    castFilterValue,
+    readsFilterValueAsText,
+} from '@rapiq/core';
 import type {
     FieldType,
     ParseParameterOptions,
@@ -18,7 +23,8 @@ import type { FieldTypeLookup } from './types';
  * The field-type lookup of a schema-aware encode pass: the encoder
  * must spell a typed field's value the way the schema-bound decoder
  * reads it, or the round trip changes the value. `undefined` without
- * a schema: every value is encoded for scalar coercion.
+ * a schema: every value is encoded for scalar coercion. A `json`
+ * field reads untyped on decode, so the lookup does not type it.
  *
  * The first pass encodes client keys, so `canonical` unset resolves
  * a key (aliases, relation aliases included) before the lookup; a key
@@ -41,8 +47,10 @@ export function buildFieldTypeLookup(
 
     const scope = ResolutionScope.for(registry, Parameter.FILTERS, options.schema);
 
+    const textOnly = (type: FieldType | undefined) => (readsFilterValueAsText(type) ? type : undefined);
+
     if (canonical) {
-        return (field) => scope.fieldType(field);
+        return (field) => textOnly(scope.fieldType(field));
     }
 
     const silent = scope.silent();
@@ -51,7 +59,7 @@ export function buildFieldTypeLookup(
         const resolved = silent.resolveKey(field);
 
         return resolved.success ?
-            resolved.scope.fieldType(resolved.name) :
+            textOnly(resolved.scope.fieldType(resolved.name)) :
             undefined;
     };
 }

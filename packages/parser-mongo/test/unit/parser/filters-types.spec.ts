@@ -33,8 +33,9 @@ function buildRegistry(throwOnFailure?: boolean) {
             age: 'integer',
             active: 'boolean',
             startedAt: 'date',
+            payload: 'json',
         },
-        filters: { allowed: ['agent', 'realmId', 'age', 'active', 'startedAt', 'attempts'] },
+        filters: { allowed: ['agent', 'realmId', 'age', 'active', 'startedAt', 'attempts', 'payload'] },
     }));
 
     return registry;
@@ -134,6 +135,15 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         ]);
 
         await expectRejected(parse(throwing, { age: '' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+    });
+
+    it('should read a json field like an untyped one', async () => {
+        expect(await leaves({ payload: 7 })).toEqual(await leaves({ attempts: 7 }).then((items) => items.map(
+            (leaf) => new Filter((leaf as Filter).operator, 'payload', (leaf as Filter).value),
+        )));
+        expect(await leaves({ payload: { $in: [1, 'a'] } })).toEqual([
+            new Filter(FilterFieldOperator.IN, 'payload', [1, 'a']),
+        ]);
     });
 
     it('should leave an untyped value unchanged', async () => {

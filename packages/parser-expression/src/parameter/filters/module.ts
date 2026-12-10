@@ -40,6 +40,7 @@ import {
     isFilter,
     isFilters,
     pruneFiltersByRelations,
+    readsFilterValueAsText,
 } from '@rapiq/core';
 import { parseFilterScalar } from '@rapiq/parser-simple';
 import {
@@ -868,15 +869,18 @@ export class ExpressionFiltersParser extends BaseParser<
 
     /**
      * The type the schema owning the resolved `field` of `scope`
-     * declares for it. The element marker and an unbound parse never
-     * have one.
+     * declares for it, when its value is read as text for the cast
+     * (`json` reads untyped). The element marker and an unbound parse
+     * never have one.
      */
     private typeOfField(field: string, scope?: FiltersScope) : FieldType | undefined {
         if (!scope || field === ITSELF) {
             return undefined;
         }
 
-        return scope.fieldType(field);
+        const type = scope.fieldType(field);
+
+        return readsFilterValueAsText(type) ? type : undefined;
     }
 
     /**

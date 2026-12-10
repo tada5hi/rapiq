@@ -9,6 +9,7 @@ import {
     ErrorCode,
     castFilterValue,
     defineSchema,
+    readsFilterValueAsText,
 } from '../../../src';
 import { findFieldType } from '../../../src/schema/field-type/module';
 import type { FieldType } from '../../../src';
@@ -93,6 +94,16 @@ describe('src/schema/field-type (castFilterValue)', () => {
 
     it.each(refusals)('should refuse %j %s %j', (type, operator, value, code, options) => {
         expect(castFilterValue(type, operator, value, options)).toEqual({ success: false, code });
+    });
+});
+
+describe('src/schema/field-type (readsFilterValueAsText)', () => {
+    it('should read every declared type but json as text', () => {
+        expect(readsFilterValueAsText('string')).toBe(true);
+        expect(readsFilterValueAsText('integer')).toBe(true);
+        expect(readsFilterValueAsText({ enum: ['a'] })).toBe(true);
+        expect(readsFilterValueAsText('json')).toBe(false);
+        expect(readsFilterValueAsText(undefined)).toBe(false);
     });
 });
 

@@ -32,10 +32,11 @@ function buildRegistry(throwOnFailure?: boolean) {
             realmId: 'uuid',
             age: 'integer',
             score: 'number',
+            payload: 'json',
             'attributes.*': 'string',
         },
         filters: {
-            allowed: ['agent', 'realmId', 'age', 'score', 'attempts', 'createdAt', 'owner', 'attributes.*'],
+            allowed: ['agent', 'realmId', 'age', 'score', 'attempts', 'payload', 'createdAt', 'owner', 'attributes.*'],
             mapping: { code: 'agent' },
         },
         relations: { allowed: ['owner'] },
@@ -197,6 +198,20 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             expect(flattenIssueItems([...(error?.issues ?? [])])).toContainEqual(
                 expect.objectContaining({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID }),
             );
+        });
+    });
+
+    describe('json', () => {
+        it('should read a json field like an untyped one', async () => {
+            expect(await leaves('eq(payload,\'7\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'payload', 7),
+            ]);
+            expect(await leaves('eq(payload,\' true \')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'payload', true),
+            ]);
+            expect(await leaves('in(payload,\'1\',\'a\')')).toEqual([
+                new Filter(FilterFieldOperator.IN, 'payload', [1, 'a']),
+            ]);
         });
     });
 

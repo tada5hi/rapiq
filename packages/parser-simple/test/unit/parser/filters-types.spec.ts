@@ -30,10 +30,11 @@ function buildRegistry(throwOnFailure?: boolean) {
             realmId: 'uuid',
             age: 'integer',
             kind: { enum: ['007', 'agent'] },
+            payload: 'json',
             'attributes.*': 'string',
         },
         filters: {
-            allowed: ['agent', 'realmId', 'age', 'kind', 'status', 'attempts', 'attributes.*'],
+            allowed: ['agent', 'realmId', 'age', 'kind', 'status', 'attempts', 'payload', 'attributes.*'],
             mapping: { code: 'agent' },
         },
         relations: { allowed: ['owner'] },
@@ -213,6 +214,20 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
             expect(await parseRun({ kind: '007,AGENT' })).toEqual([
                 new Filter(FilterFieldOperator.IN, 'kind', ['007', 'agent']),
+            ]);
+        });
+    });
+
+    describe('json', () => {
+        it('should read a json field like an untyped one', async () => {
+            expect(await parseRun({ payload: '7' })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'payload', 7),
+            ]);
+            expect(await parseRun({ payload: 'true' })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'payload', true),
+            ]);
+            expect(await parseRun({ payload: '1,a' })).toEqual([
+                new Filter(FilterFieldOperator.IN, 'payload', [1, 'a']),
             ]);
         });
     });
