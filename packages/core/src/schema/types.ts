@@ -31,9 +31,11 @@ import type {
 import type { Parameter } from '../constants';
 import type { ICondition } from '../parameter';
 import type {
-    MaybeAsync, 
-    ObjectLiteral, 
-    SimpleKeys, 
+    ArrayKeys,
+    MapEntryKeys,
+    MaybeAsync,
+    ObjectLiteral,
+    SimpleKeys,
     WildcardKeys,
 } from '../types';
 import type { GenericKeyResolver } from '../key-resolver';
@@ -197,7 +199,10 @@ export type SchemaOptionsNormalized<
      * included). Published by `describe()`; the filters of the schema
      * read their values by it.
      */
-    types: Partial<Record<SimpleKeys<RECORD> | WildcardKeys<RECORD>, FieldType>>,
+    types: Partial<Record<
+        SimpleKeys<RECORD> | ArrayKeys<RECORD> | WildcardKeys<RECORD> | MapEntryKeys<RECORD>,
+        FieldType
+    >>,
     /**
      * What a client may group by. Undeclared permits nothing.
      */
