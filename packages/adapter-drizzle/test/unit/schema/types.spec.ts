@@ -6,7 +6,21 @@
  */
 
 import { SchemaError, defineSchema } from '@rapiq/core';
-import type { Datamodel } from '../../../src';
+import { getColumns } from 'drizzle-orm';
+import {
+    bigint,
+    boolean,
+    date,
+    doublePrecision,
+    integer,
+    jsonb,
+    numeric,
+    pgTable,
+    text,
+    timestamp,
+    uuid,
+} from 'drizzle-orm/pg-core';
+import type { Datamodel, DatamodelColumn } from '../../../src';
 import { assertSchemaMatchesTable } from '../../../src';
 
 const datamodel : Datamodel = {
@@ -108,5 +122,77 @@ describe('src/schema/assert.ts (types)', () => {
         });
 
         expect(() => assertSchemaMatchesTable(schema, datamodel, 'samples')).not.toThrow();
+    });
+
+    describe('drizzle 1.0 data types', () => {
+        // the columns of a real drizzle table, whose `dataType` spells
+        // '<type> <constraint>' ('number int32', 'string uuid', ...).
+        const table = pgTable('records', {
+            id: uuid('id').primaryKey(),
+            count: integer('count'),
+            big: bigint('big', { mode: 'number' }),
+            ratio: doublePrecision('ratio'),
+            created_at: timestamp('created_at'),
+            updated_at: timestamp('updated_at', { mode: 'string' }),
+            born_on: date('born_on'),
+            payload: jsonb('payload'),
+            active: boolean('active'),
+            name: text('name'),
+            status: text('status', { enum: ['active', 'inactive'] }),
+            amount: numeric('amount'),
+        });
+
+        const columns : Record<string, DatamodelColumn> = {};
+
+        for (const [key, column] of Object.entries(getColumns(table))) {
+            columns[key] = { dataType: column.dataType };
+        }
+
+        const real : Datamodel = { records: { columns } };
+
+        it('should read the data types of a real table', () => {
+            expect(columns.id).toEqual({ dataType: 'string uuid' });
+            expect(columns.count).toEqual({ dataType: 'number int32' });
+        });
+
+        it('should accept the declarations matching the columns', () => {
+            const schema = defineSchema({
+                name: 'record',
+                types: {
+                    id: 'uuid',
+                    count: 'integer',
+                    big: 'integer',
+                    ratio: 'number',
+                    created_at: 'date',
+                    updated_at: 'date',
+                    born_on: 'date',
+                    payload: 'json',
+                    active: 'boolean',
+                    name: 'string',
+                    status: { enum: ['active', 'inactive'] },
+                    amount: 'number',
+                },
+            });
+
+            expect(() => assertSchemaMatchesTable(schema, real, 'records')).not.toThrow();
+        });
+
+        it.each([
+            ['id', 'integer'],
+            ['count', 'string'],
+            ['ratio', 'boolean'],
+            ['created_at', 'string'],
+            ['born_on', 'number'],
+            ['payload', 'string'],
+            ['active', 'string'],
+            ['name', 'integer'],
+        ] as const)('should refuse %s declared %s', (key, type) => {
+            const schema = defineSchema({
+                name: 'record',
+                types: { [key]: type },
+            });
+
+            expect(() => assertSchemaMatchesTable(schema, real, 'records')).toThrow(SchemaError);
+        });
     });
 });
