@@ -32,10 +32,10 @@ import type { Parameter } from '../constants';
 import type { ICondition } from '../parameter';
 import type {
     ArrayKeys,
+    FieldKeys,
     MapEntryKeys,
     MaybeAsync,
     ObjectLiteral,
-    SimpleKeys,
     WildcardKeys,
 } from '../types';
 import type { GenericKeyResolver } from '../key-resolver';
@@ -196,11 +196,13 @@ export type SchemaOptionsNormalized<
     /**
      * The type of a field, keyed like the allow-lists (the resolved
      * names after mapping, wildcard entries such as `'attributes.*'`
-     * included). Published by `describe()`; the filters of the schema
-     * read their values by it.
+     * included): every column key `fields.allowed` takes (an object or
+     * record-array JSON column included, see `FieldKeys`), array keys
+     * and the keys below a wildcard prefix. Published by `describe()`;
+     * the filters of the schema read their values by it.
      */
     types: Partial<Record<
-        SimpleKeys<RECORD> | ArrayKeys<RECORD> | WildcardKeys<RECORD> | MapEntryKeys<RECORD>,
+        FieldKeys<RECORD> | ArrayKeys<RECORD> | WildcardKeys<RECORD> | MapEntryKeys<RECORD>,
         FieldType
     >>,
     /**

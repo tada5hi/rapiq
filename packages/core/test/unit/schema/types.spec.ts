@@ -29,6 +29,32 @@ type Run = {
 };
 
 describe('src/schema (types)', () => {
+    it('should accept the column keys fields.allowed takes, an object or record-array column included', () => {
+        type Job = {
+            id: string,
+            payload: { k: string },
+            args: { k: string }[],
+        };
+
+        const schema = defineSchema<Job>({
+            fields: { allowed: ['id', 'payload', 'args'] },
+            types: {
+                id: 'uuid',
+                payload: 'json',
+                args: 'json',
+            },
+        });
+
+        expect(schema.types).toEqual({
+            id: 'uuid',
+            payload: 'json',
+            args: 'json',
+        });
+
+        // @ts-expect-error an unknown key stays a type error.
+        defineSchema<Job>({ types: { missing: 'string' } });
+    });
+
     it('should describe the declared types', () => {
         const types = { id: 'uuid', 'attributes.*': 'string' } as const;
         const schema = defineSchema<Run>({ types });
