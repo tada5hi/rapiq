@@ -7,8 +7,9 @@
 
 /**
  * Column facts, in drizzle's own vocabulary: `dataType` matches a
- * drizzle column's `dataType` (`'string'`, `'number'`, `'boolean'`,
- * `'date'`, ...), `nullable` is the inverse of `notNull`. Both may
+ * drizzle column's `dataType`, drizzle 1.0's `'<type> <constraint>'`
+ * (`'string uuid'`, `'object date'`, ...) or a bare spelling
+ * (`'string'`, `'number'`, `'boolean'`, `'date'`, ...), `nullable` is the inverse of `notNull`. Both may
  * stay undeclared: the adapter treats them as unknown, never as a
  * guess. A bare data-type string is accepted as shorthand.
  */

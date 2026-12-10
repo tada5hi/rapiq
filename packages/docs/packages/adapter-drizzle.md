@@ -75,7 +75,7 @@ The adapter needs four facts about your tables that a `Query` cannot carry, and 
 
 Guessing any of them produces a wrong result set rather than graceful degradation, so the adapter refuses to run without them.
 
-A fifth question, `isDate`, is **optional**: where it answers, a [date operand](/guide/filters#date-values) is bound as a `Date` and an unreadable one is refused; where it does not, operands pass through as they arrived, which is what the adapter did before the question existed. `defineMetadata` answers it for every column whose `dataType` is `date`, so a hand-written `IMetadata` implementation keeps working unchanged. The datamodel is a plain object in drizzle's own vocabulary (`dataType` as on a drizzle column, relations keyed the way `defineRelations` keys them); a bare string is shorthand for `{ dataType }`:
+A fifth question, `isDate`, is **optional**: where it answers, a [date operand](/guide/filters#date-values) is bound as a `Date` and an unreadable one is refused; where it does not, operands pass through as they arrived, which is what the adapter did before the question existed. `defineMetadata` answers it for every column whose `dataType` is `date` or drizzle 1.0's `object date` (a string-mode `string date`/`string timestamp` column takes the wire string as it is), and `isString` only for plain text (`string`, not `string uuid` or `string enum`), so a hand-written `IMetadata` implementation keeps working unchanged. The datamodel is a plain object in drizzle's own vocabulary (`dataType` as on a drizzle column, relations keyed the way `defineRelations` keys them); a bare string is shorthand for `{ dataType }`:
 
 ```typescript
 const metadata = defineMetadata({

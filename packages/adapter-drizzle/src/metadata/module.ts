@@ -6,6 +6,7 @@
  */
 
 import { AdapterError, ErrorCode } from '@rapiq/core';
+import { isDateDataType, isTextDataType, parseDataType } from './data-type';
 import type {
     Datamodel,
     DatamodelColumn,
@@ -13,10 +14,6 @@ import type {
     DatamodelTable,
     IMetadata,
 } from './types';
-
-const STRING_TYPE = 'string';
-
-const DATE_TYPE = 'date';
 
 type Resolved =    | { kind: 'column', column: DatamodelColumn } |
     { kind: 'relation', relation: DatamodelRelation };
@@ -78,7 +75,7 @@ export class Metadata implements IMetadata {
             return undefined;
         }
 
-        return resolved.column.dataType === STRING_TYPE;
+        return isTextDataType(parseDataType(resolved.column.dataType));
     }
 
     isDate(path: string) : boolean | undefined {
@@ -92,7 +89,7 @@ export class Metadata implements IMetadata {
             return undefined;
         }
 
-        return resolved.column.dataType === DATE_TYPE;
+        return isDateDataType(parseDataType(resolved.column.dataType));
     }
 
     isNullable(path: string) : boolean | undefined {

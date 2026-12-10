@@ -57,6 +57,39 @@ describe('src/metadata/module.ts', () => {
         expect(sparse.isNullable('age')).toBeUndefined();
     });
 
+    it('should read the drizzle 1.0 data types as well as the bare spellings', () => {
+        const typed = defineMetadata({
+            records: {
+                columns: {
+                    id: 'string uuid',
+                    name: 'string',
+                    status: 'string enum',
+                    count: 'number int32',
+                    created_at: 'object date',
+                    born_on: 'string date',
+                    legacy: 'date',
+                },
+            },
+        }, 'records');
+
+        // ILIKE needs a text column: a uuid, an enum (a pg enum spells
+        // 'string enum' too) or a string-mode date is none.
+        expect(typed.isString('name')).toBe(true);
+        expect(typed.isString('id')).toBe(false);
+        expect(typed.isString('status')).toBe(false);
+        expect(typed.isString('count')).toBe(false);
+        expect(typed.isString('created_at')).toBe(false);
+        expect(typed.isString('born_on')).toBe(false);
+
+        // only a date-mode column maps a Date to the driver; a
+        // string-mode one takes the wire string as it is.
+        expect(typed.isDate!('created_at')).toBe(true);
+        expect(typed.isDate!('legacy')).toBe(true);
+        expect(typed.isDate!('born_on')).toBe(false);
+        expect(typed.isDate!('name')).toBe(false);
+        expect(typed.isDate!('count')).toBe(false);
+    });
+
     it('should not walk through a column', () => {
         expect(metadata.isString('age.value')).toBeUndefined();
     });

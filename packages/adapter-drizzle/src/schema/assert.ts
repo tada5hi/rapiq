@@ -23,70 +23,13 @@ import {
 } from '@rapiq/core';
 import { SchemaTableMismatchError } from '../errors';
 import type { Datamodel, DatamodelColumnInput } from '../metadata';
+import { parseDataType, toFieldType } from '../metadata/data-type';
 import type { AssertSchemaMatchesTableOptions } from './types';
 
-/**
- * The field type of a drizzle `dataType`. drizzle 1.0 spells it
- * `'<type> <constraint>'` (`'number int32'`, `'string uuid'`,
- * `'object date'`, ...); the bare spellings (`'string'`, `'number'`,
- * `'boolean'`, `'date'`, `'json'`) are read as well. Integer
- * constraints (`int*`, `uint*`, `year`) are `integer`; a `date`,
- * `datetime` or `timestamp` column in string mode stays a `date`.
- * `bigint`, `buffer`, `array`, `custom`, text-encoded numbers
- * (`'string numeric'`, `'string int64'`) and any other data type
- * are not checked.
- */
 function deriveColumnType(column: DatamodelColumnInput) : FieldType | undefined {
     const dataType = typeof column === 'string' ? column : column.dataType;
 
-    if (typeof dataType === 'undefined') {
-        return undefined;
-    }
-
-    const index = dataType.indexOf(' ');
-    const type = index === -1 ? dataType : dataType.substring(0, index);
-    const constraint = index === -1 ? undefined : dataType.substring(index + 1);
-
-    switch (type) {
-        case 'boolean':
-            return 'boolean';
-        case 'date':
-            return 'date';
-        case 'json':
-            return 'json';
-        case 'number':
-            if (constraint && /^(?:u?int\d*|year)$/.test(constraint)) {
-                return 'integer';
-            }
-
-            return 'number';
-        case 'string':
-            if (!constraint || constraint === 'enum') {
-                return 'string';
-            }
-
-            if (constraint === 'uuid') {
-                return 'uuid';
-            }
-
-            if (constraint === 'date' || constraint === 'datetime' || constraint === 'timestamp') {
-                return 'date';
-            }
-
-            return undefined;
-        case 'object':
-            if (constraint === 'date') {
-                return 'date';
-            }
-
-            if (constraint === 'json') {
-                return 'json';
-            }
-
-            return undefined;
-        default:
-            return undefined;
-    }
+    return typeof dataType === 'undefined' ? undefined : toFieldType(parseDataType(dataType));
 }
 
 /**
