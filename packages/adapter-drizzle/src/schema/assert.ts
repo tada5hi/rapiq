@@ -6,17 +6,46 @@
  */
 
 import { createServedKeys } from '@rapiq/adapter-kit';
-import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
+import type {
+    FieldType,
+    ICondition,
+    ObjectLiteral,
+    Schema,
+} from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    SchemaError,
+    isFieldTypeNarrowing,
     isFilter,
     isFilters,
     isWildcardKey,
 } from '@rapiq/core';
 import { SchemaTableMismatchError } from '../errors';
-import type { Datamodel } from '../metadata';
+import type { Datamodel, DatamodelColumnInput } from '../metadata';
 import type { AssertSchemaMatchesTableOptions } from './types';
+
+/**
+ * The field type of a drizzle `dataType`; `bigint`, `buffer`, `array`,
+ * `custom` and any other data type are not checked.
+ */
+const DATA_TYPES : Readonly<Record<string, FieldType>> = {
+    string: 'string',
+    number: 'number',
+    boolean: 'boolean',
+    date: 'date',
+    json: 'json',
+};
+
+function deriveColumnType(column: DatamodelColumnInput) : FieldType | undefined {
+    const dataType = typeof column === 'string' ? column : column.dataType;
+
+    if (typeof dataType === 'undefined' || !Object.hasOwn(DATA_TYPES, dataType)) {
+        return undefined;
+    }
+
+    return DATA_TYPES[dataType];
+}
 
 /**
  * Verify that every key referenced by the schema exists on the datamodel
@@ -33,7 +62,15 @@ import type { AssertSchemaMatchesTableOptions } from './types';
  * the prefix of one of them. A served key backs no sort, and a served
  * prefix is no relation (`relations.allowed`).
  *
+ * A declared field type (`types`) must narrow the type the `dataType`
+ * of the column its key names maps to (`string`, `number`, `boolean`,
+ * `date`, `json`; see `isFieldTypeNarrowing`): `integer` on a `number`
+ * column or `uuid` on a `string` one passes, `string` on a `number`
+ * column throws a `SchemaError`. A column without a `dataType`, or of another
+ * one (`bigint`, `buffer`, `array`, custom), accepts any declaration.
+ *
  * @throws SchemaTableMismatchError carrying every offending key.
+ * @throws SchemaError for a declared type contradicting its column.
  */
 export function assertSchemaMatchesTable<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -175,5 +212,20 @@ export function assertSchemaMatchesTable<
             table,
             keys: [...invalid],
         });
+    }
+
+    // a declared type may narrow the column's type, never contradict
+    // it; a key naming no column (a relation path, a served key, a
+    // wildcard entry) and a column without a checked data type are
+    // not checked.
+    for (const [key, type] of Object.entries(schema.types || {})) {
+        const column = target.columns && Object.hasOwn(target.columns, key) ?
+            target.columns[key] :
+            undefined;
+        const columnType = column ? deriveColumnType(column) : undefined;
+
+        if (columnType && !isFieldTypeNarrowing(type, columnType)) {
+            throw SchemaError.fieldTypeMismatch(key, type, columnType);
+        }
     }
 }
