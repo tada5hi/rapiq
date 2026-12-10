@@ -17,6 +17,7 @@ const datamodel : Datamodel = {
             active: 'boolean',
             created_at: { dataType: 'date' },
             payload: { dataType: 'json' },
+            lines: { dataType: 'string' },
             big: { dataType: 'bigint' },
             blob: { dataType: 'buffer' },
             tags: { dataType: 'array' },
@@ -37,6 +38,36 @@ describe('src/schema/assert.ts (types)', () => {
             .toThrow(SchemaError);
         expect(() => assertSchemaMatchesTable(schema, datamodel, 'samples'))
             .toThrow('The type declared for name is invalid: integer does not narrow the column type string.');
+    });
+
+    it('should report every contradicting declared type at once', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { name: 'integer', active: 'string' },
+        });
+
+        expect(() => assertSchemaMatchesTable(schema, datamodel, 'samples')).toThrow(
+            'The type declared for name, active is invalid: ' +
+            'name: integer does not narrow the column type string; ' +
+            'active: string does not narrow the column type boolean.',
+        );
+    });
+
+    it('should accept json declared for a filters arrays entry on a string column', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { lines: 'json' },
+            filters: { arrays: ['lines'] },
+        });
+
+        expect(() => assertSchemaMatchesTable(schema, datamodel, 'samples')).not.toThrow();
+
+        const unlisted = defineSchema({
+            name: 'sample',
+            types: { lines: 'json' },
+        });
+
+        expect(() => assertSchemaMatchesTable(unlisted, datamodel, 'samples')).toThrow(SchemaError);
     });
 
     it('should refuse a declared type contradicting a shorthand column', () => {
