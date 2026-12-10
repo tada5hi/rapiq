@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { toCanonicalUuid } from '@rapiq/core';
 import type { ScopedTagValue } from './types';
 
 
@@ -50,13 +51,6 @@ export function buildScopedTag(schema: string, column: string, value: ScopedTagV
 }
 
 /**
- * Exactly the uuid spellings postgres' `uuid_in` reads: 32 hex digits, a
- * hyphen optional after any group of four, the whole optionally in one
- * pair of braces.
- */
-const UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
-
-/**
  * A `ScopedTagValueNormalizer` for uuid columns: a string spelling a uuid
  * (any spelling postgres accepts: either case, braced, hyphen-less) is
  * answered in the canonical form postgres outputs and TypeORM generates,
@@ -68,13 +62,11 @@ const UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9
  * `abc...`) then share a tag, which bumps more readers, never fewer.
  */
 export function normalizeScopedUuid(_schema: string, _column: string, value: ScopedTagValue) : ScopedTagValue {
-    if (typeof value !== 'string' || !UUID_INPUT.test(value)) {
+    if (typeof value !== 'string') {
         return value;
     }
 
-    const hex = value.replace(/[{}-]/g, '').toLowerCase();
-
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    return toCanonicalUuid(value) ?? value;
 }
 
 function spellScopedTagValue(value: ScopedTagValue) : string {

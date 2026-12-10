@@ -13,6 +13,7 @@ import {
     parseKey,
     resolveAliasedKey,
     stringifyKey,
+    toCanonicalUuid,
     toDate,
 } from '../../src';
 import { applyMapping } from '../../src/utils';
@@ -246,5 +247,29 @@ describe('src/utils/date.ts', () => {
         expect(toDate(true)).toBeUndefined();
         expect(toDate({})).toBeUndefined();
         expect(toDate(NaN)).toBeUndefined();
+    });
+});
+
+describe('src/utils/uuid.ts', () => {
+    const uuid = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
+
+    it.each([
+        uuid,
+        uuid.toUpperCase(),
+        `{${uuid}}`,
+        uuid.replace(/-/g, ''),
+        '3f2a-5c1e-8b7d-4e2f-9a1b-0c3d-5e7f-9a2b',
+    ])('should spell %s canonically', (input) => {
+        expect(toCanonicalUuid(input)).toEqual(uuid);
+    });
+
+    it.each([
+        '',
+        'not-a-uuid',
+        `${uuid}0`,
+        `{${uuid}`,
+        `-${uuid}`,
+    ])('should refuse %j', (input) => {
+        expect(toCanonicalUuid(input)).toBeUndefined();
     });
 });

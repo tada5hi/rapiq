@@ -8,7 +8,7 @@
 import { ErrorCode } from '../../errors';
 import { FILTER_OPERATOR_SEMANTICS } from '../../parameter/filters/plan/constants';
 import type { FilterOperatorFamily } from '../../parameter/filters/plan/types';
-import { toDate } from '../../utils';
+import { toCanonicalUuid, toDate } from '../../utils';
 import type { FieldType, FilterValueCastOptions, FilterValueCastResult } from './types';
 
 type Kind = Exclude<FieldType, { enum: unknown }> | 'enum';
@@ -32,13 +32,6 @@ const FAMILY_KINDS : Partial<Record<FilterOperatorFamily, readonly Kind[]>> = {
 const CAST_FAMILIES : readonly FilterOperatorFamily[] = ['equality', 'ordering', 'membership'];
 
 const NUMERIC_TEXT = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
-
-/**
- * Exactly the spellings postgres' `uuid_in` reads (as adapter-typeorm's
- * operand normalization): 32 hex digits, a hyphen optional after any
- * group of four, the whole optionally in one pair of braces.
- */
-const UUID_TEXT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
 
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -160,15 +153,8 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
 
             return date.toISOString();
         }
-        case 'uuid': {
-            if (typeof value !== 'string' || !UUID_TEXT.test(value)) {
-                return INVALID;
-            }
-
-            const hex = value.replace(/[{}-]/g, '').toLowerCase();
-
-            return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-        }
+        case 'uuid':
+            return (typeof value === 'string' && toCanonicalUuid(value)) || INVALID;
         default:
             return value;
     }

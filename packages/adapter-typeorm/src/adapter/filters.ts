@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { AdapterError, isObject, toDate } from '@rapiq/core';
+import {
+    AdapterError,
+    isObject,
+    toCanonicalUuid,
+    toDate,
+} from '@rapiq/core';
 import type { DialectOptions, TemporalKind } from '@rapiq/adapter-sql';
 import { FiltersBaseAdapter } from '@rapiq/adapter-sql';
 import type { ColumnType, EntityMetadata, SelectQueryBuilder } from 'typeorm';
@@ -78,30 +83,6 @@ function isNumericColumnType(type: ColumnType) : boolean {
  * form a client sends for one.
  */
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Exactly the spellings postgres' `uuid_in` reads: 32 hex digits, a
- * hyphen optional after any group of four, the whole optionally in
- * one pair of braces.
- */
-const UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
-
-/**
- * Spell a uuid operand in the canonical form postgres outputs and
- * typeorm generates (hyphenated, lowercase), or undefined when it is
- * no uuid at all. Normalizing rather than refusing keeps every spelling
- * postgres accepts working there, and makes it match on sqlite, whose
- * text column compares case-sensitively (mysql's collation does not).
- */
-function toCanonicalUuid(value: unknown) : string | undefined {
-    if (typeof value !== 'string' || !UUID_INPUT.test(value)) {
-        return undefined;
-    }
-
-    const hex = value.replace(/[{}-]/g, '').toLowerCase();
-
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 function resolveDateColumnFormat(type: ColumnType) : TemporalKind | undefined {
     if (type === Date) {
@@ -363,7 +344,10 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
             // uuid, while sqlite and mysql store it as text and match
             // nothing: refuse it here so every dialect answers with the
             // same client error.
-            const uuid = toCanonicalUuid(value);
+            // Normalizing rather than refusing keeps every spelling
+            // postgres accepts working there, and makes it match on
+            // sqlite, whose text column compares case-sensitively.
+            const uuid = typeof value === 'string' ? toCanonicalUuid(value) : undefined;
 
             if (!uuid) {
                 throw AdapterError.keyValueInvalid(field);

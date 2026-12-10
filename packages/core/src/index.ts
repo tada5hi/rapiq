@@ -26,6 +26,7 @@ export {
     parseKey,
     resolveAliasedKey,
     stringifyKey,
+    toCanonicalUuid,
     toDate,
     toIssuePath,
 } from './utils';
