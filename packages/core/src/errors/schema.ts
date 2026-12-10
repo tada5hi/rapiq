@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { FieldType } from '../schema/field-type/types';
 import { isObject } from '../utils';
 import { BaseError } from './base';
 import { ErrorCode } from './code';
@@ -154,6 +155,22 @@ export class SchemaError extends BaseError {
             message: ErrorMessage.fieldTypeInvalid(key, reason),
             code: ErrorCode.KEY_INVALID,
         });
+    }
+
+    /**
+     * A `types` entry contradicting the column the key addresses: the
+     * declared type does not narrow the column's type. Thrown by the
+     * adapters' schema asserts, never for client input.
+     */
+    static fieldTypeMismatch(key: string, type: FieldType, column: FieldType) {
+        const format = (input: FieldType) => (typeof input === 'string' ?
+            input :
+            `enum(${input.enum.join(', ')})`);
+
+        return this.fieldTypeInvalid(
+            key,
+            `${format(type)} does not narrow the column type ${format(column)}`,
+        );
     }
 
     /**

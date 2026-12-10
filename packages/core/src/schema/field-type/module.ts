@@ -121,3 +121,44 @@ export function isWildcardCovered(allowed: readonly string[], name: string) : bo
 
     return !!match && isFreeFormKeyValid(match.key);
 }
+
+function isEnumOf(
+    type: FieldType,
+    predicate: (member: string | number) => boolean,
+) : boolean {
+    return typeof type !== 'string' && type.enum.every(predicate);
+}
+
+/**
+ * Whether declaring `type` for a column of type `base` narrows (or
+ * keeps) the values the column holds, never widens or contradicts
+ * them: `uuid`, `date` and a string enum narrow `string`; `integer`
+ * and a numeric enum narrow `number`; an integer enum narrows
+ * `integer`; an enum narrows an enum holding every member of it
+ * (compared as text, the way a stored enum spells its members).
+ */
+export function isFieldTypeNarrowing(type: FieldType, base: FieldType) : boolean {
+    if (typeof base !== 'string') {
+        const members = new Set(base.enum.map(String));
+
+        return isEnumOf(type, (member) => members.has(String(member)));
+    }
+
+    if (type === base) {
+        return true;
+    }
+
+    switch (base) {
+        case 'string':
+            return type === 'uuid' ||
+                type === 'date' ||
+                isEnumOf(type, (member) => typeof member === 'string');
+        case 'number':
+            return type === 'integer' ||
+                isEnumOf(type, (member) => typeof member === 'number');
+        case 'integer':
+            return isEnumOf(type, (member) => Number.isSafeInteger(member));
+        default:
+            return false;
+    }
+}
