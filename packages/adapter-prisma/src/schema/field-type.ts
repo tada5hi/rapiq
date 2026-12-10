@@ -1,0 +1,73 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import type { FieldType } from '@rapiq/core';
+import type { Datamodel, DatamodelField, DatamodelModel } from '../metadata';
+
+const SCALAR_TYPES : Readonly<Record<string, FieldType>> = {
+    String: 'string',
+    Int: 'integer',
+    Float: 'number',
+    Boolean: 'boolean',
+    DateTime: 'date',
+    Json: 'json',
+};
+
+/**
+ * The field type a field's values have, `undefined` for a field no
+ * field type describes: a relation, a scalar list, `BigInt`, `Decimal`
+ * and `Bytes`, and an enum the datamodel does not carry. A `String`
+ * is a `uuid` when its native type (`@db.Uuid`) is visible.
+ */
+export function deriveModelFieldType(
+    field: DatamodelField,
+    datamodel: Datamodel,
+) : FieldType | undefined {
+    if (field.isList) {
+        return undefined;
+    }
+
+    if (field.kind === 'enum') {
+        const item = (datamodel.enums || []).find((entry) => entry.name === field.type);
+
+        if (!item || item.values.length === 0) {
+            return undefined;
+        }
+
+        return { enum: item.values.map((value) => value.name) };
+    }
+
+    if (field.kind !== 'scalar' || !Object.hasOwn(SCALAR_TYPES, field.type)) {
+        return undefined;
+    }
+
+    if (field.type === 'String' && field.nativeType && field.nativeType[0] === 'Uuid') {
+        return 'uuid';
+    }
+
+    return SCALAR_TYPES[field.type];
+}
+
+/**
+ * The field types of the model's scalar and enum fields by name.
+ */
+export function deriveModelFieldTypes(
+    model: DatamodelModel,
+    datamodel: Datamodel,
+) : Record<string, FieldType> {
+    const output : Record<string, FieldType> = {};
+
+    for (const field of model.fields) {
+        const type = deriveModelFieldType(field, datamodel);
+
+        if (type) {
+            output[field.name] = type;
+        }
+    }
+
+    return output;
+}

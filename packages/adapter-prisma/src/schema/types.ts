@@ -14,6 +14,7 @@ import type {
     ObjectLiteral,
     PaginationOptions,
     RelationsOptions,
+    SchemaOptions,
     SchemaRegistry,
     SortsOptions,
 } from '@rapiq/core';
@@ -50,6 +51,14 @@ export type ModelSchemaOptions<
     sort?: WithDerivableAllowed<SortsOptions<RECORD>>,
     relations?: RelationsOptions<RECORD>,
     pagination?: PaginationOptions,
+    /**
+     * The field types, keyed like the allow-lists. `'inherit'` derives
+     * them from the model's scalar and enum fields (`String` as
+     * `uuid` with a visible `@db.Uuid`, an enum only when the datamodel
+     * carries its values); `BigInt`, `Decimal`, `Bytes` and scalar
+     * lists stay untyped. An explicit map is used as given.
+     */
+    types?: SchemaOptions<RECORD>['types'] | InheritSentinel,
     /**
      * The generic key resolvers of the schema's records
      * (`defineComputedKey()`, `defineRemoteKey()`), passed through as declared.

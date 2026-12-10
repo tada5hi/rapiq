@@ -27,6 +27,12 @@ export type DatamodelField = {
      * The field is the model's `@id`.
      */
     isId?: boolean,
+
+    /**
+     * The native database type (`@db.Uuid` as `['Uuid', []]`), when
+     * the datamodel carries it.
+     */
+    nativeType?: readonly [string, readonly string[]] | null,
 };
 
 export type DatamodelModel = {
@@ -39,8 +45,18 @@ export type DatamodelModel = {
     primaryKey?: { fields: string[] } | null,
 };
 
+export type DatamodelEnum = {
+    name: string,
+    values: readonly { name: string }[],
+};
+
 export type Datamodel = {
     models: DatamodelModel[],
+
+    /**
+     * The enums the enum fields (`kind: 'enum'`) name by their `type`.
+     */
+    enums?: DatamodelEnum[],
 };
 
 /**

@@ -10,6 +10,8 @@ import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
+    SchemaError,
+    isFieldTypeNarrowing,
     isFilter,
     isFilters,
     isWildcardKey,
@@ -17,6 +19,7 @@ import {
 import { SchemaModelMismatchError } from '../errors';
 import type { DatamodelInput, ModelInput } from '../metadata';
 import { normalizeDatamodel, resolveModelName } from '../metadata';
+import { deriveModelFieldType } from './field-type';
 import type { AssertSchemaMatchesModelOptions } from './types';
 
 const RELATION_KIND = 'object';
@@ -38,7 +41,14 @@ const RELATION_KIND = 'object';
  * (a JSON map) or the prefix of one of them. A served key backs no
  * sort, and a served prefix is no relation (`relations.allowed`).
  *
+ * A declared field type (`types`) must narrow the type of the field
+ * its key names (see `isFieldTypeNarrowing`): `uuid` on a `String`
+ * passes, `string` on an `Int` throws a `SchemaError`. A field no
+ * field type describes (`BigInt`, `Decimal`, `Bytes`, scalar lists, an
+ * enum the datamodel does not carry) accepts any declaration.
+ *
  * @throws SchemaModelMismatchError carrying every offending key.
+ * @throws SchemaError for a declared type contradicting its field.
  */
 export function assertSchemaMatchesModel<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -50,7 +60,8 @@ export function assertSchemaMatchesModel<
 ) : void {
     const model = resolveModelName(modelInput);
 
-    const target = normalizeDatamodel(input).models.find((item) => item.name === model);
+    const datamodel = normalizeDatamodel(input);
+    const target = datamodel.models.find((item) => item.name === model);
 
     if (!target) {
         throw new AdapterError({
@@ -196,5 +207,18 @@ export function assertSchemaMatchesModel<
             model,
             keys: [...invalid],
         });
+    }
+
+    // a declared type may narrow the field's type, never contradict
+    // it; a key naming no field (a relation path, a served key, a
+    // wildcard entry) and a field no field type describes are not
+    // checked.
+    for (const [key, type] of Object.entries(schema.types || {})) {
+        const field = target.fields.find((item) => item.name === key);
+        const fieldType = field ? deriveModelFieldType(field, datamodel) : undefined;
+
+        if (fieldType && !isFieldTypeNarrowing(type, fieldType)) {
+            throw SchemaError.fieldTypeMismatch(key, type, fieldType);
+        }
     }
 }

@@ -26,6 +26,7 @@ import type {
     ModelInput,
 } from '../metadata';
 import { normalizeDatamodel, resolveModelName } from '../metadata';
+import { deriveModelFieldTypes } from './field-type';
 import type {
     ModelSchemaOptions,
     SchemaRegistryWithDatamodelOptions,
@@ -70,11 +71,12 @@ function deriveColumnKeys(model: DatamodelModel) : string[] {
 
 /**
  * Derivation supplies *shape*: the schema name, the relation
- * traversal map and, on request (`allowed: 'inherit'`), the model's
- * field names. Authorization stays explicit; a derived schema without
+ * traversal map and, on request (`allowed: 'inherit'`,
+ * `types: 'inherit'`), the model's field names and field types. Authorization stays explicit; a derived schema without
  * per-parameter options allows nothing more than a hand-written one.
  */
 function buildSchemaOptions(
+    datamodel: Datamodel,
     model: DatamodelModel,
     input: ModelSchemaOptions<any> = {},
 ) : SchemaOptions {
@@ -85,6 +87,7 @@ function buildSchemaOptions(
         sort: _sort,
         relations,
         pagination,
+        types,
         ...base
     } = input;
 
@@ -144,6 +147,10 @@ function buildSchemaOptions(
         output.pagination = pagination;
     }
 
+    if (types) {
+        output.types = types === 'inherit' ? deriveModelFieldTypes(model, datamodel) : types;
+    }
+
     return output;
 }
 
@@ -165,8 +172,11 @@ export function defineSchemaWithModel<
     model: ModelInput,
     options?: ModelSchemaOptions<RECORD>,
 ) : Schema<RECORD> {
+    const normalized = normalizeDatamodel(datamodel);
+
     return defineSchema(buildSchemaOptions(
-        resolveModel(normalizeDatamodel(datamodel), resolveModelName(model)),
+        normalized,
+        resolveModel(normalized, resolveModelName(model)),
         options,
     ) as SchemaOptions<RECORD>);
 }
