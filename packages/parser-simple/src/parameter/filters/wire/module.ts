@@ -253,6 +253,7 @@ export function decodeFilterWireValue(
  * Values whose wire form would decode to a different condition are
  * rejected: comma-containing strings (an EQ would decode as IN),
  * empty strings and empty arrays (the condition would be dropped),
+ * strings with leading or trailing whitespace (the decoder trims),
  * and, with `nullText` (a string field), null, whose wire form
  * would decode as the text 'null'.
  */
@@ -264,6 +265,11 @@ function serializeBareValue(input: unknown, options: ValueOptions) : string {
 
         if (input.trim().length === 0) {
             throw AdapterError.featureUnsupported('filters:value:empty');
+        }
+
+        // the decoder trims every scalar, a list element included.
+        if (input.trim() !== input) {
+            throw AdapterError.featureUnsupported('filters:value:whitespace');
         }
 
         return input;
@@ -422,6 +428,12 @@ export function encodeFilterWireValue(
 
     const wire = (target.negated ? FILTER_WIRE_NEGATION : '') +
         target.spec.prefix + body + target.spec.suffix;
+
+    // the decoder trims the whole token first: raw (LIKE) text at
+    // an edge of the token would lose its whitespace.
+    if (wire.trim() !== wire) {
+        throw AdapterError.featureUnsupported('filters:value:whitespace');
+    }
 
     return verifyRoundTrip(condition, wire, normalized);
 }

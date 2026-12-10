@@ -140,11 +140,26 @@ describe('src/parameter/filters/wire/*.ts', () => {
             ['comma string (would re-decode as in)', { operator: 'eq', value: 'a,b' }],
             ['empty string', { operator: 'eq', value: '' }],
             ['whitespace-only string', { operator: 'eq', value: ' ' }],
+            ['padded string (the decoder trims)', { operator: 'eq', value: ' John ' }],
+            ['padded list element (the decoder trims)', { operator: 'in', value: ['a', 'b '] }],
+            ['padded LIKE text at the token edge', { operator: 'startsWith', value: ' Jo' }],
+            ['padded LIKE text at the token end', { operator: 'endsWith', value: 'hn ' }],
             ['empty array', { operator: 'in', value: [] }],
             ['empty LIKE text', { operator: 'contains', value: '' }],
             ['non-scalar value', { operator: 'eq', value: { nested: true } }],
         ])('should reject %s with a typed error (subset law)', (_, condition) => {
             expect(() => encodeFilterWireValue(condition)).toThrow(AdapterError);
+        });
+
+        it('should refuse padded text for a typed field as well', () => {
+            expect(() => encodeFilterWireValue({ operator: 'eq', value: ' John' }, { coerce: false }))
+                .toThrow(AdapterError);
+        });
+
+        it('should keep whitespace inside a token or inside LIKE markers', () => {
+            expect(encodeFilterWireValue({ operator: 'eq', value: 'John Doe' })).toEqual('John Doe');
+            expect(encodeFilterWireValue({ operator: 'contains', value: ' oh ' })).toEqual('~ oh ~');
+            expect(encodeFilterWireValue({ operator: 'startsWith', value: 'Jo ' })).toEqual('Jo ~');
         });
 
         it.each([
