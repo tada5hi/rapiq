@@ -20,6 +20,7 @@ const SCALAR_TYPES : readonly string[] = [
     'string',
     'number',
     'integer',
+    'bigint',
     'boolean',
     'date',
     'uuid',
@@ -157,8 +158,9 @@ function isEnumOf(
  * equality against stored text never matches a date operand spelled
  * otherwise, so a date needs a date column); `integer`
  * and a numeric enum narrow `number`; an integer enum narrows
- * `integer`; an enum narrows an enum holding every member of it
- * (value and kind alike: `'1'` is no member of `[1, 2]`).
+ * `integer`; `integer` and an integer enum narrow `bigint`; an enum
+ * narrows an enum holding every member of it (value and kind alike:
+ * `'1'` is no member of `[1, 2]`).
  */
 export function isFieldTypeNarrowing(type: FieldType, base: FieldType) : boolean {
     if (typeof base !== 'string') {
@@ -180,6 +182,9 @@ export function isFieldTypeNarrowing(type: FieldType, base: FieldType) : boolean
                 isEnumOf(type, (member) => typeof member === 'number');
         case 'integer':
             return isEnumOf(type, (member) => Number.isSafeInteger(member));
+        case 'bigint':
+            return type === 'integer' ||
+                isEnumOf(type, (member) => Number.isSafeInteger(member));
         default:
             return false;
     }
@@ -193,7 +198,8 @@ export function isFieldTypeNarrowing(type: FieldType, base: FieldType) : boolean
  * column no field type describes, which is not checked. A declared
  * type must narrow its column's type, never widen or contradict it:
  * `uuid` and a string enum narrow `string` (`date` does not),
- * `integer` and a numeric enum narrow `number`, an enum narrows an
+ * `integer` and a numeric enum narrow `number`, `integer` and an
+ * integer enum narrow `bigint`, an enum narrows an
  * enum holding each of its members; a
  * filters `arrays` entry (a JSON array held in a string column)
  * accepts `json`, the only type core admits there.

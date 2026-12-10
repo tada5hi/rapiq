@@ -293,6 +293,16 @@ function serializeBareValue(input: unknown, options: ValueOptions) : string {
         return `${input}`;
     }
 
+    if (typeof input === 'bigint') {
+        // an untyped field reads the digits back as a number, which
+        // keeps them only within the safe integer magnitude.
+        if (options.coerce && !Number.isSafeInteger(Number(input))) {
+            throw AdapterError.featureUnsupported('filters:value:number');
+        }
+
+        return `${input}`;
+    }
+
     if (typeof input === 'boolean') {
         return input ? 'true' : 'false';
     }

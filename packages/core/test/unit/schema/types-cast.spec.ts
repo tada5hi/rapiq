@@ -57,9 +57,21 @@ describe('src/schema/field-type (castFilterValue)', () => {
         ['json', 'size', 1, 1],
         ['date', 'exists', true, true],
         ['string', 'unknownOperator', 1, 1],
+        ['bigint', 'eq', '9007199254740993', 9007199254740993n],
+        ['bigint', 'eq', '-0042', -42n],
+        ['bigint', 'eq', '+5', 5n],
+        ['bigint', 'gt', 12, 12n],
+        ['bigint', 'lte', 9223372036854775807n, 9223372036854775807n],
+        ['bigint', 'gte', '-9223372036854775808', -9223372036854775808n],
+        ['bigint', 'in', ['1', null, '9223372036854775807'], [1n, null, 9223372036854775807n]],
+        ['bigint', 'eq', null, null],
+        ['bigint', 'exists', true, true],
+        ['integer', 'eq', 7n, 7],
+        ['number', 'eq', -7n, -7],
+        ['string', 'eq', 12n, '12'],
     ];
 
-    it.each(casts)('should cast %j %s %j', (type, operator, value, expected, options) => {
+    it.each(casts)('should cast %o %s %o', (type, operator, value, expected, options) => {
         expect(castFilterValue(type, operator, value, options)).toEqual({ success: true, value: expected });
     });
 
@@ -94,9 +106,23 @@ describe('src/schema/field-type (castFilterValue)', () => {
         ['string', 'size', 1, ErrorCode.FILTER_OPERATOR_TYPE_INVALID],
         ['uuid', 'elemMatch', {}, ErrorCode.FILTER_OPERATOR_TYPE_INVALID],
         ['integer', 'startsWith', null, ErrorCode.FILTER_OPERATOR_TYPE_INVALID],
+        ['bigint', 'eq', '1.5', ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'eq', '1e3', ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'eq', '0x10', ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'eq', '', ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'eq', '9223372036854775808', ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'eq', '-9223372036854775809', ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'eq', Number.MAX_SAFE_INTEGER + 2, ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'eq', 1.5, ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'eq', true, ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'in', ['1', 'x'], ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['bigint', 'mod', [2, 0], ErrorCode.FILTER_OPERATOR_TYPE_INVALID],
+        ['bigint', 'startsWith', '1', ErrorCode.FILTER_OPERATOR_TYPE_INVALID],
+        ['integer', 'eq', 9007199254740993n, ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['number', 'eq', 10n ** 400n, ErrorCode.FILTER_VALUE_TYPE_INVALID],
     ];
 
-    it.each(refusals)('should refuse %j %s %j', (type, operator, value, code, options) => {
+    it.each(refusals)('should refuse %o %s %o', (type, operator, value, code, options) => {
         expect(castFilterValue(type, operator, value, options)).toEqual({ success: false, code });
     });
 });
@@ -105,6 +131,7 @@ describe('src/schema/field-type (readsFilterValueAsText)', () => {
     it('should read every declared type but json as text', () => {
         expect(readsFilterValueAsText('string')).toBe(true);
         expect(readsFilterValueAsText('integer')).toBe(true);
+        expect(readsFilterValueAsText('bigint')).toBe(true);
         expect(readsFilterValueAsText({ enum: ['a'] })).toBe(true);
         expect(readsFilterValueAsText('json')).toBe(false);
         expect(readsFilterValueAsText(undefined)).toBe(false);

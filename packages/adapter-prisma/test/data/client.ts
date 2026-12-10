@@ -31,6 +31,7 @@ export type TestDatabase = {
 };
 
 const DDL = [
+    'drop table if exists "Ledger"',
     'drop table if exists "UserAttribute"',
     'drop table if exists "UserSetting"',
     'drop table if exists "Item"',
@@ -70,6 +71,11 @@ const DDL = [
         "user_id" integer not null references "User"("id"),
         "name" text not null,
         "value" text
+    )`,
+    `create table "Ledger" (
+        "id" integer not null primary key,
+        "seq" bigint not null,
+        "name" text not null
     )`,
 ];
 

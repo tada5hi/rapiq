@@ -37,6 +37,7 @@ type Run = {
     priority: number,
     realmId: string | null,
     attempts: number,
+    seq: string,
     startedAt: Date,
     createdAt: Date,
     tags: string[],
@@ -58,6 +59,7 @@ function createRegistry() : SchemaRegistry {
             priority: { enum: [1, 2] },
             realmId: 'uuid',
             attempts: 'integer',
+            seq: 'bigint',
             startedAt: 'date',
             payload: 'json',
             // @ts-expect-error no record key: an entry below a JSON array column,
@@ -187,6 +189,33 @@ describe('filters: typed fields round trip', () => {
                 new Filter(FilterFieldOperator.IN, 'priority', [2]),
                 new Filter(FilterFieldOperator.GREATER_THAN, 'attempts', 5),
             ]);
+        });
+
+        it('should round trip a bigint value past the safe integer magnitude', async () => {
+            const big = 9007199254740993n;
+
+            for (const value of ['9007199254740993', big]) {
+                const query = defineQuery({ filters: gt('seq', value as string) });
+                const encoded = encoder.encode(query, { schema: 'run' });
+
+                expect(decodeURIComponent(encoded!)).toEqual('filter=gt(seq,\'9007199254740993\')');
+                expect(decodeURIComponent((await encoder.encodeAsync(query, { schema: 'run' }))!)).toEqual(
+                    'filter=gt(seq,\'9007199254740993\')',
+                );
+                expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual([
+                    new Filter(FilterFieldOperator.GREATER_THAN, 'seq', big),
+                ]);
+            }
+        });
+
+        it('should refuse an untyped BigInt the decoder would read back with lost digits', () => {
+            const unsafe = defineQuery({ filters: eq('attempts', 9007199254740993n as unknown as number) });
+
+            expect(() => encoder.encode(unsafe)).toThrowError(AdapterError);
+
+            const safe = defineQuery({ filters: eq('attempts', 5n as unknown as number) });
+
+            expect(decodeURIComponent(encoder.encode(safe)!)).toEqual('filter=eq(attempts,\'5\')');
         });
 
         it('should round trip a null check next to a uuid', async () => {
@@ -405,6 +434,27 @@ describe('filters: typed fields round trip', () => {
             ]);
         });
 
+        it('should round trip a bigint value past the safe integer magnitude', () => {
+            const big = 9007199254740993n;
+            const query = defineQuery({ filters: inArray('seq', [big as unknown as string, null]) });
+            const encoded = encoder.encode(query, { schema: 'run' });
+
+            expect(decodeURIComponent(encoded!)).toEqual('filter[seq]=9007199254740993,null');
+            expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual([
+                new Filter(FilterFieldOperator.IN, 'seq', [big, null]),
+            ]);
+        });
+
+        it('should refuse an untyped BigInt the decoder would read back with lost digits', () => {
+            const unsafe = defineQuery({ filters: eq('attempts', 9007199254740993n as unknown as number) });
+
+            expect(() => encoder.encode(unsafe)).toThrowError(AdapterError);
+
+            const safe = defineQuery({ filters: eq('attempts', 5n as unknown as number) });
+
+            expect(decodeURIComponent(encoder.encode(safe)!)).toEqual('filter[attempts]=5');
+        });
+
         it('should round trip a null check next to a uuid in the list form', async () => {
             const query = defineQuery({ filters: inArray('realmId', [UUID, null]) });
             const expected = `filter[realmId]=${UUID},null`;
@@ -454,6 +504,10 @@ describe('castFilterEncodeValue', () => {
     it('should refuse a value whose wire text the type would accept', () => {
         expect(() => castFilterEncodeValue({ enum: ['true'] }, 'eq', true)).toThrowError(AdapterError);
         expect(() => castFilterEncodeValue({ enum: ['true'] }, 'in', [true, null])).toThrowError(AdapterError);
+    });
+
+    it('should refuse a BigInt whose wire text the type would accept', () => {
+        expect(() => castFilterEncodeValue({ enum: ['5'] }, 'eq', 5n)).toThrowError(AdapterError);
     });
 
     it('should leave a refusal the decoder repeats to the decoder', () => {

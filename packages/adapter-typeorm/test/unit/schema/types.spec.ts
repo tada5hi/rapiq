@@ -134,13 +134,14 @@ class Sample {
     @Column('simple-enum', { enum: [1, 2] })
     level!: number;
 
-    // omitted
+    // 64-bit integers
     @Column('bigint')
     bigint!: string;
 
     @Column('int8')
     int8!: string;
 
+    // omitted
     @Column('decimal')
     decimal!: string;
 
@@ -208,6 +209,9 @@ const DERIVED = {
     smallint: 'integer',
     int2: 'integer',
     int4: 'integer',
+
+    bigint: 'bigint',
+    int8: 'bigint',
 
     float: 'number',
     real: 'number',
@@ -321,6 +325,39 @@ describe('src/schema (types)', () => {
             }));
     });
 
+    it('should refuse a declared type widening a bigint column', () => {
+        const schema = defineSchema<Sample>({
+            name: 'sample',
+            types: { bigint: 'string', int8: 'number' },
+        });
+
+        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource))
+            .toThrowError(expect.objectContaining({
+                code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+                mismatches: [
+                    {
+                        key: 'bigint', 
+                        type: 'string', 
+                        column: 'bigint', 
+                    },
+                    {
+                        key: 'int8', 
+                        type: 'number', 
+                        column: 'bigint', 
+                    },
+                ],
+            }));
+    });
+
+    it('should accept integer declared on a bigint column', () => {
+        const schema = defineSchema<Sample>({
+            name: 'sample',
+            types: { bigint: 'integer', int8: { enum: [1, 2] } },
+        });
+
+        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).not.toThrow();
+    });
+
     it('should refuse date declared on a string column', () => {
         const schema = defineSchema<Sample>({
             name: 'sample',
@@ -397,7 +434,6 @@ describe('src/schema (types)', () => {
         const schema = defineSchema<Sample>({
             name: 'sample',
             types: {
-                bigint: 'string',
                 decimal: 'number',
                 scores: 'json',
                 labels: 'json',

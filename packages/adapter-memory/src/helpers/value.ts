@@ -42,6 +42,40 @@ function alignDates(a: unknown, b: unknown) : [unknown, unknown] {
     return [a, b];
 }
 
+const INTEGER_TEXT = /^[-+]?\d+$/;
+
+function toBigInt(input: unknown) : bigint | undefined {
+    if (typeof input === 'number' && Number.isSafeInteger(input)) {
+        return BigInt(input);
+    }
+
+    if (typeof input === 'string' && INTEGER_TEXT.test(input)) {
+        return BigInt(input);
+    }
+
+    return undefined;
+}
+
+/**
+ * Read the other side of a `BigInt` as one. A `BigInt` only reaches
+ * the AST through a `bigint` field type, so it identifies the field as
+ * a 64-bit integer column, which a driver hydrates as a string (or a
+ * number in a range it represents exactly): integer text and a safe
+ * integer are read as the `BigInt` they spell, anything else is left
+ * alone and stays unequal and incomparable.
+ */
+function alignBigInts(a: unknown, b: unknown) : [unknown, unknown] {
+    if (typeof a === 'bigint' && typeof b !== 'bigint') {
+        return [a, toBigInt(b) ?? b];
+    }
+
+    if (typeof b === 'bigint' && typeof a !== 'bigint') {
+        return [toBigInt(a) ?? a, b];
+    }
+
+    return [a, b];
+}
+
 /**
  * Deep value equality after null-unification. `smob`'s `isEqual`
  * covers primitives, `Date` (by time) and structural object/array
@@ -49,18 +83,22 @@ function alignDates(a: unknown, b: unknown) : [unknown, unknown] {
  * value rather than by reference.
  */
 export function isValueEqual(a: unknown, b: unknown) : boolean {
-    const [left, right] = alignDates(normalizeValue(a), normalizeValue(b));
+    const [left, right] = alignBigInts(...alignDates(normalizeValue(a), normalizeValue(b)));
+
+    if (typeof left === 'bigint' || typeof right === 'bigint') {
+        return left === right;
+    }
 
     return isEqual(left, right);
 }
 
 /**
  * Compare two values of the same comparable type
- * (number, string, boolean, Date); undefined marks
+ * (number, bigint, string, boolean, Date); undefined marks
  * the pair as incomparable.
  */
 export function compareValues(a: unknown, b: unknown) : number | undefined {
-    const [first, second] = alignDates(a, b);
+    const [first, second] = alignBigInts(...alignDates(a, b));
 
     const bothDates = first instanceof Date && second instanceof Date;
     const left = bothDates ? (first as Date).getTime() : first;
@@ -79,6 +117,7 @@ export function compareValues(a: unknown, b: unknown) : number | undefined {
     }
 
     if (
+        (typeof left === 'bigint' && typeof right === 'bigint') ||
         (typeof left === 'string' && typeof right === 'string') ||
         (typeof left === 'boolean' && typeof right === 'boolean')
     ) {
@@ -102,7 +141,10 @@ export function toText(input: unknown) : string | undefined {
         return input;
     }
 
-    if (typeof input === 'number' && Number.isFinite(input)) {
+    if (
+        (typeof input === 'number' && Number.isFinite(input)) ||
+        typeof input === 'bigint'
+    ) {
         return `${input}`;
     }
 

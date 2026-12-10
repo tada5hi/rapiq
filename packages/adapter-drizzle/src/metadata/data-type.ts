@@ -54,9 +54,10 @@ export function isDateDataType(input: DataType) : boolean {
 /**
  * The field type of a drizzle `dataType`. Integer constraints (`int*`,
  * `uint*`, `year`) are `integer`; a `date`, `datetime` or `timestamp`
- * column in string mode stays a `date`. `bigint`, `buffer`, `array`,
- * `custom`, text-encoded numbers (`'string numeric'`, `'string int64'`)
- * and any other data type have none.
+ * column in string mode stays a `date`; a `bigint` column (`'bigint int64'`,
+ * `'bigint uint64'`) is a `bigint`. `buffer`, `array`, `custom`,
+ * text-encoded numbers (`'string numeric'`, `'string int64'`) and any
+ * other data type have none.
  */
 export function toFieldType(input: DataType) : FieldType | undefined {
     const { type, constraint } = input;
@@ -64,6 +65,8 @@ export function toFieldType(input: DataType) : FieldType | undefined {
     switch (type) {
         case 'boolean':
             return 'boolean';
+        case 'bigint':
+            return 'bigint';
         case 'date':
             return 'date';
         case 'json':

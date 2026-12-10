@@ -64,3 +64,9 @@ model UserAttribute {
     value   String?
     user    User    @relation(fields: [user_id], references: [id])
 }
+
+model Ledger {
+    id   Int    @id
+    seq  BigInt
+    name String
+}

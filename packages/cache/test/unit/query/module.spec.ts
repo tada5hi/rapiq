@@ -367,6 +367,18 @@ describe('src/query/module.ts', () => {
             })).toEqual(['role']);
         });
 
+        it('should spell a BigInt as the digits the writer\'s string row carries', () => {
+            const tagsOf = (value: unknown) => collectQueryTags({
+                query: defineQuery({ filters: eq('realmId', value) }),
+                schema: 'role',
+                registry,
+                value: [],
+            });
+
+            expect(tagsOf(9007199254740993n)).toEqual(['role:realmId=9007199254740993']);
+            expect(tagsOf(5n)).toEqual(tagsOf(5));
+        });
+
         it('should fall back to the collection tag for a filter on a column leading no index', () => {
             const tags = collectQueryTags({
                 query: defineQuery<Role>({ filters: { name: 'admin' } }),

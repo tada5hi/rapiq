@@ -29,12 +29,13 @@ function buildRegistry(throwOnFailure?: boolean) {
             agent: 'string',
             realmId: 'uuid',
             age: 'integer',
+            seq: 'bigint',
             kind: { enum: ['007', 'agent'] },
             payload: 'json',
             'attributes.*': 'string',
         },
         filters: {
-            allowed: ['agent', 'realmId', 'age', 'kind', 'status', 'attempts', 'payload', 'attributes.*'],
+            allowed: ['agent', 'realmId', 'age', 'seq', 'kind', 'status', 'attempts', 'payload', 'attributes.*'],
             mapping: { code: 'agent' },
         },
         relations: { allowed: ['owner'] },
@@ -73,6 +74,23 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
     const throwing = new SimpleParser(buildRegistry(true));
 
     const parseRun = async (filters: Record<string, unknown>) => leaves((await parse(parser, filters, 'run')).filters);
+
+    describe('bigint', () => {
+        it('should keep every digit past the safe integer magnitude', async () => {
+            expect(await parseRun({ seq: '>9007199254740993' })).toEqual([
+                new Filter(FilterFieldOperator.GREATER_THAN, 'seq', 9007199254740993n),
+            ]);
+            expect(await parseRun({ seq: '1,9223372036854775807,null' })).toEqual([
+                new Filter(FilterFieldOperator.IN, 'seq', [1n, 9223372036854775807n, null]),
+            ]);
+        });
+
+        it('should reject a value no 64-bit integer once the policy throws', async () => {
+            for (const seq of ['1.5', '9223372036854775808']) {
+                await expect(parse(throwing, { seq }, 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+            }
+        });
+    });
 
     describe('string', () => {
         it('should keep an all-digit value text', async () => {

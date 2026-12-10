@@ -134,11 +134,26 @@ describe('src/schema/assert.ts (types)', () => {
         expect(() => assertSchemaMatchesTable(schema, datamodel, 'samples')).not.toThrow();
     });
 
+    it('should refuse a declared type widening a bigint column', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { big: 'string' },
+        });
+
+        expect(() => assertSchemaMatchesTable(schema, datamodel, 'samples')).toThrowError(expect.objectContaining({
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches: [{
+                key: 'big', 
+                type: 'string', 
+                column: 'bigint', 
+            }],
+        }));
+    });
+
     it('should accept any declaration on a column without a checked data type', () => {
         const schema = defineSchema({
             name: 'sample',
             types: {
-                big: 'string',
                 blob: 'string',
                 tags: 'json',
                 point: 'number',
@@ -156,6 +171,7 @@ describe('src/schema/assert.ts (types)', () => {
             id: uuid('id').primaryKey(),
             count: integer('count'),
             big: bigint('big', { mode: 'number' }),
+            huge: bigint('huge', { mode: 'bigint' }),
             ratio: doublePrecision('ratio'),
             created_at: timestamp('created_at'),
             updated_at: timestamp('updated_at', { mode: 'string' }),
@@ -178,6 +194,7 @@ describe('src/schema/assert.ts (types)', () => {
         it('should read the data types of a real table', () => {
             expect(columns.id).toEqual({ dataType: 'string uuid' });
             expect(columns.count).toEqual({ dataType: 'number int32' });
+            expect(columns.huge).toEqual({ dataType: 'bigint int64' });
         });
 
         it('should accept the declarations matching the columns', () => {
@@ -187,6 +204,7 @@ describe('src/schema/assert.ts (types)', () => {
                     id: 'uuid',
                     count: 'integer',
                     big: 'integer',
+                    huge: 'bigint',
                     ratio: 'number',
                     created_at: 'date',
                     updated_at: 'date',

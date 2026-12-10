@@ -9,6 +9,7 @@ import type { FieldType } from '@rapiq/core';
 import type { EntityMetadata } from 'typeorm';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import {
+    BIGINT_COLUMN_TYPES,
     DATE_COLUMN_FORMATS,
     FLOAT_COLUMN_TYPES,
     INTEGER_COLUMN_TYPES,
@@ -24,9 +25,9 @@ const ENUM_COLUMN_TYPES : ReadonlySet<string> = new Set(['enum', 'simple-enum'])
 
 /**
  * The field type a column's values have, `undefined` for a column no
- * field type describes: 64-bit integers and exact decimals (hydrated
- * as strings), time-only and array columns (`simple-array` included)
- * and every other spelling.
+ * field type describes: exact decimals (hydrated as strings),
+ * time-only and array columns (`simple-array` included) and every
+ * other spelling. A 64-bit integer column is a `bigint`.
  *
  * A column declared by its design type (`@Column() name: string`)
  * reads `String`, `Boolean` and `Date` as such; `Number` is the
@@ -63,6 +64,10 @@ export function deriveColumnType(column: ColumnMetadata) : FieldType | undefined
 
     if (INTEGER_COLUMN_TYPES.has(type)) {
         return 'integer';
+    }
+
+    if (BIGINT_COLUMN_TYPES.has(type)) {
+        return 'bigint';
     }
 
     if (FLOAT_COLUMN_TYPES.has(type)) {
