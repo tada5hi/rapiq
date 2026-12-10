@@ -1,0 +1,210 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    ErrorCode,
+    Filter,
+    FilterCompoundOperator,
+    FilterFieldOperator,
+    Filters,
+    ParseError,
+    SchemaRegistry,
+    defineSchema,
+} from '@rapiq/core';
+import type { ObjectLiteral, Query } from '@rapiq/core';
+import { flattenIssueItems } from '@ebec/core';
+import { ExpressionParser } from '../../../src';
+
+const UUID = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
+
+function buildRegistry(throwOnFailure?: boolean) {
+    const registry = new SchemaRegistry();
+
+    registry.add(defineSchema<ObjectLiteral>({
+        name: 'run',
+        throwOnFailure,
+        types: {
+            agent: 'string',
+            realmId: 'uuid',
+            age: 'integer',
+            score: 'number',
+            'attributes.*': 'string',
+        },
+        filters: {
+            allowed: ['agent', 'realmId', 'age', 'score', 'attempts', 'createdAt', 'owner', 'attributes.*'],
+            mapping: { code: 'agent' },
+        },
+        relations: { allowed: ['owner'] },
+        schemaMapping: { owner: 'owner' },
+    }));
+
+    registry.add(defineSchema<ObjectLiteral>({
+        name: 'owner',
+        throwOnFailure,
+        types: { name: 'string' },
+    }));
+
+    return registry;
+}
+
+type Parse = (parser: ExpressionParser, filters: string, schema?: string) => Promise<Query>;
+
+const runs : [string, Parse][] = [
+    ['parse', async (parser, filters, schema) => parser.parse({ filters }, { schema })],
+    ['parseAsync', (parser, filters, schema) => parser.parseAsync({ filters }, { schema })],
+];
+
+describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
+    const parser = new ExpressionParser(buildRegistry());
+    const throwing = new ExpressionParser(buildRegistry(true));
+
+    const parseRun = async (input: string) => (await parse(parser, input, 'run')).filters;
+    const leaves = async (input: string) => (await parseRun(input)).value;
+
+    describe('string', () => {
+        it('should keep quoted and bare values text', async () => {
+            expect(await leaves('eq(agent,\'007\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
+            ]);
+            expect(await leaves('eq(agent,007)')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
+            ]);
+        });
+
+        it('should keep quoted literals verbatim', async () => {
+            expect(await leaves('eq(agent,\'null\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', 'null'),
+            ]);
+            expect(await leaves('eq(agent,\'true\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', 'true'),
+            ]);
+            expect(await leaves('eq(agent,\' 7 \')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', ' 7 '),
+            ]);
+            expect(await leaves('gt(agent,\'10\')')).toEqual([
+                new Filter(FilterFieldOperator.GREATER_THAN, 'agent', '10'),
+            ]);
+            expect(await leaves('in(agent,\'007\',\'null\')')).toEqual([
+                new Filter(FilterFieldOperator.IN, 'agent', ['007', 'null']),
+            ]);
+            expect(await leaves('not(eq(agent,\'007\'))')).toEqual([
+                new Filter(FilterFieldOperator.NOT_EQUAL, 'agent', '007'),
+            ]);
+        });
+
+        it('should keep the bare null literal null', async () => {
+            expect(await leaves('eq(agent,null)')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', null),
+            ]);
+        });
+
+        it('should keep the type of a key reached through an alias', async () => {
+            expect(await leaves('eq(code,007)')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
+            ]);
+        });
+
+        it('should type a key below a wildcard entry', async () => {
+            expect(await leaves('eq(attributes.code,\'007\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'attributes.code', '007'),
+            ]);
+        });
+
+        it('should honor the type of the schema owning a relation field', async () => {
+            expect(await leaves('eq(owner.name,\'007\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'owner.name', '007'),
+            ]);
+            expect(await leaves('elemMatch(owner,eq(name,\'007\'))')).toEqual([new Filter(
+                FilterFieldOperator.ELEM_MATCH,
+                'owner',
+                new Filter(FilterFieldOperator.EQUAL, 'name', '007'),
+            )]);
+        });
+    });
+
+    describe('uuid', () => {
+        it('should parse a uuid or a null check', async () => {
+            const expected = new Filters(FilterCompoundOperator.OR, [
+                new Filter(FilterFieldOperator.EQUAL, 'realmId', UUID),
+                new Filter(FilterFieldOperator.EQUAL, 'realmId', null),
+            ]);
+
+            expect(await parseRun(`or(eq(realmId,${UUID}),eq(realmId,null))`)).toEqual(expected);
+            expect(await parseRun(`or(eq(realmId,'${UUID.toUpperCase()}'),eq(realmId,null))`)).toEqual(expected);
+        });
+
+        it('should keep null as a member of a membership list', async () => {
+            const expected = [new Filter(FilterFieldOperator.IN, 'realmId', [UUID, null])];
+
+            expect(await leaves(`in(realmId,${UUID},null)`)).toEqual(expected);
+            expect(await leaves(`in(realmId,'${UUID}',null)`)).toEqual(expected);
+        });
+    });
+
+    describe('number', () => {
+        it('should cast quoted and bare numeric text', async () => {
+            expect(await leaves('eq(age,\'7\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'age', 7),
+            ]);
+            expect(await leaves('gte(age,7)')).toEqual([
+                new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'age', 7),
+            ]);
+            expect(await leaves('lt(score,1.5)')).toEqual([
+                new Filter(FilterFieldOperator.LESS_THAN, 'score', 1.5),
+            ]);
+        });
+
+        it('should drop a non-numeric value while the policy drops', async () => {
+            expect(await leaves('and(eq(age,abc),eq(agent,007))')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
+            ]);
+        });
+
+        it('should reject a non-numeric value once the policy throws', async () => {
+            let error : ParseError | undefined;
+
+            try {
+                await parse(throwing, 'eq(age,abc)', 'run');
+            } catch (e) {
+                error = e as ParseError;
+            }
+
+            expect(error).toBeInstanceOf(ParseError);
+            expect(error?.code).toBe(ErrorCode.INPUT_REJECTED);
+            expect(flattenIssueItems([...(error?.issues ?? [])])).toContainEqual(
+                expect.objectContaining({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID }),
+            );
+        });
+    });
+
+    describe('untyped', () => {
+        it('should keep coercing quoted values of an untyped key', async () => {
+            expect(await leaves('eq(attempts,\'007\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'attempts', 7),
+            ]);
+            expect(await leaves('eq(attempts,\'null\')')).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'attempts', null),
+            ]);
+            expect(await leaves('gte(createdAt,\'2026-01-01\')')).toEqual([
+                new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'createdAt', '2026-01-01'),
+            ]);
+        });
+
+        it('should keep refusing a bare value of an untyped key', async () => {
+            await expect(parse(parser, 'eq(attempts,7)', 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+        });
+
+        it('should not read a type without a schema of the operation', async () => {
+            const query = await parse(parser, 'and(eq(owner.name,\'007\'),eq(agent,\'null\'))');
+
+            expect(query.filters.value).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'owner.name', 7),
+                new Filter(FilterFieldOperator.EQUAL, 'agent', null),
+            ]);
+        });
+    });
+});

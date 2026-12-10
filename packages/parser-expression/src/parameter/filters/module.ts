@@ -568,7 +568,7 @@ export class ExpressionFiltersParser extends BaseParser<
 
         this.consume(FilterTokenType.COMMA);
 
-        const right = this.parseExpressionValue(this.isStringField(left, scope));
+        const right = this.parseExpressionValue(this.isTypedField(left, scope));
 
         this.consume(FilterTokenType.RPAREN);
 
@@ -677,14 +677,14 @@ export class ExpressionFiltersParser extends BaseParser<
         this.consume(FilterTokenType.LPAREN);
 
         const field = this.parseExpressionFieldChain(scope);
-        const text = this.isStringField(field, scope);
+        const typed = this.isTypedField(field, scope);
 
         const values: unknown[] = [];
 
         while (this.peek().type === FilterTokenType.COMMA) {
             this.consume(FilterTokenType.COMMA);
 
-            values.push(this.parseExpressionValue(text));
+            values.push(this.parseExpressionValue(typed));
         }
 
         this.consume(FilterTokenType.RPAREN);
@@ -837,36 +837,54 @@ export class ExpressionFiltersParser extends BaseParser<
     }
 
     /**
-     * `text` marks the value of a string field (the filters `strings`
-     * option): quoted content is kept verbatim instead of running
-     * through the scalar grammar, the bare `null` literal stays null.
+     * `typed` marks the value of a field with a declared type (the
+     * schema's `types` option): its text is handed to the filters
+     * validation, which casts it. Quoted content is kept verbatim
+     * instead of running through the scalar grammar, a bare token
+     * (`007`, `1.5`, an unquoted uuid) is read as its text, and only
+     * the bare `null` literal stays null. An untyped value must be
+     * quoted or `null`.
      */
-    private parseExpressionValue(text: boolean = false): Scalar {
+    private parseExpressionValue(typed: boolean = false): Scalar {
         const token = this.consume();
 
-        if (
-            token.type !== FilterTokenType.ESCAPED_TEXT &&
-            token.type !== FilterTokenType.NULL
-        ) {
+        if (token.type === FilterTokenType.NULL) {
+            return null;
+        }
+
+        if (typed && token.type === FilterTokenType.FIELD) {
+            // the tokenizer splits a bare value at dots ('1.5'); the
+            // chain is read back as the text it was written as.
+            const parts = [token.value!];
+
+            while (this.peek().type === FilterTokenType.DOT) {
+                this.consume(FilterTokenType.DOT);
+                parts.push(this.consume(FilterTokenType.FIELD).value!);
+            }
+
+            return parts.join('.');
+        }
+
+        if (token.type !== FilterTokenType.ESCAPED_TEXT) {
             throw FiltersParseError.syntaxInvalid(`Unexpected token in value: ${token.type}`);
         }
 
-        if (text && token.type === FilterTokenType.ESCAPED_TEXT) {
+        if (typed) {
             return token.value!.slice(1, -1).replace(/''/g, '\'');
         }
 
-        return this.normalizeValue(token.value ?? 'null');
+        return this.normalizeValue(token.value);
     }
 
     /**
-     * Whether the resolved `field` of `scope` is declared a string field
-     * by the schema owning it. The element marker and an unbound parse
-     * never are.
+     * Whether the resolved `field` of `scope` has a type declared by
+     * the schema owning it. The element marker and an unbound parse
+     * never have one.
      */
-    private isStringField(field: string, scope?: FiltersScope) : boolean {
+    private isTypedField(field: string, scope?: FiltersScope) : boolean {
         return !!scope &&
             field !== ITSELF &&
-            scope.fieldType(field) === 'string';
+            typeof scope.fieldType(field) !== 'undefined';
     }
 
     /**
