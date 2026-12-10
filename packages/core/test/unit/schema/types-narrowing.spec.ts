@@ -5,7 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { ErrorCode, SchemaError, isFieldTypeNarrowing } from '../../../src';
+import { ErrorCode, SchemaError, collectFieldTypeMismatches } from '../../../src';
+import { isFieldTypeNarrowing } from '../../../src/schema/field-type/module';
 
 describe('src/schema/field-type (narrowing)', () => {
     it('should accept the same type', () => {
@@ -16,8 +17,11 @@ describe('src/schema/field-type (narrowing)', () => {
 
     it('should accept a text type narrowing a string column', () => {
         expect(isFieldTypeNarrowing('uuid', 'string')).toBeTruthy();
-        expect(isFieldTypeNarrowing('date', 'string')).toBeTruthy();
         expect(isFieldTypeNarrowing({ enum: ['a', 'b'] }, 'string')).toBeTruthy();
+
+        // equality against stored text never matches a date operand
+        // spelled differently: a date needs a date column.
+        expect(isFieldTypeNarrowing('date', 'string')).toBeFalsy();
 
         expect(isFieldTypeNarrowing({ enum: ['a', 1] }, 'string')).toBeFalsy();
         expect(isFieldTypeNarrowing('integer', 'string')).toBeFalsy();
@@ -55,16 +59,19 @@ describe('src/schema/field-type (narrowing)', () => {
     });
 
     it('should name key, declared and column type in the mismatch error', () => {
-        const error = SchemaError.fieldTypeMismatch([{
+        const mismatches = [{
             key: 'age',
-            type: 'string',
+            type: 'string' as const,
             column: { enum: ['a', 'b'] },
-        }]);
+        }];
+        const error = SchemaError.fieldTypeMismatch(mismatches);
 
         expect(error).toBeInstanceOf(SchemaError);
-        expect(error.code).toEqual(ErrorCode.KEY_INVALID);
+        expect(error.code).toEqual(ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH);
+        expect(error.mismatches).toEqual(mismatches);
         expect(error.message).toEqual(
-            'The type declared for age is invalid: string does not narrow the column type enum(a, b).',
+            'The declared field types contradict their columns: ' +
+            'age: string does not narrow the column type enum(a, b).',
         );
     });
 
@@ -82,10 +89,66 @@ describe('src/schema/field-type (narrowing)', () => {
             },
         ]);
 
+        expect(error.mismatches!.map((item) => item.key)).toEqual(['age', 'name']);
         expect(error.message).toEqual(
-            'The type declared for age, name is invalid: ' +
+            'The declared field types contradict their columns: ' +
             'age: string does not narrow the column type integer; ' +
             'name: boolean does not narrow the column type string.',
         );
+    });
+});
+
+describe('src/schema/field-type (collectFieldTypeMismatches)', () => {
+    const columns : Record<string, 'string' | 'integer' | 'number'> = {
+        name: 'string',
+        lines: 'string',
+        age: 'integer',
+        score: 'number',
+    };
+    const columnOf = (key: string) => columns[key];
+
+    it('should collect every declared type contradicting its column', () => {
+        expect(collectFieldTypeMismatches({
+            name: 'integer',
+            age: 'string',
+            score: 'integer',
+            other: 'boolean',
+        }, columnOf)).toEqual([
+            {
+                key: 'name', 
+                type: 'integer', 
+                column: 'string', 
+            },
+            {
+                key: 'age', 
+                type: 'string', 
+                column: 'integer', 
+            },
+        ]);
+    });
+
+    it('should refuse date on a string column', () => {
+        expect(collectFieldTypeMismatches({ name: 'date' }, columnOf)).toEqual([
+            {
+                key: 'name', 
+                type: 'date', 
+                column: 'string', 
+            },
+        ]);
+    });
+
+    it('should accept json on a filters arrays entry held in a string column', () => {
+        expect(collectFieldTypeMismatches({ lines: 'json' }, columnOf, ['lines'])).toEqual([]);
+        expect(collectFieldTypeMismatches({ lines: 'json' }, columnOf)).toEqual([
+            {
+                key: 'lines', 
+                type: 'json', 
+                column: 'string', 
+            },
+        ]);
+    });
+
+    it('should collect nothing without types', () => {
+        expect(collectFieldTypeMismatches(undefined, columnOf)).toEqual([]);
     });
 });

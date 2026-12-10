@@ -7,7 +7,6 @@
 
 import { createServedKeys } from '@rapiq/adapter-kit';
 import type {
-    FieldTypeMismatch,
     ICondition,
     ObjectLiteral,
     Schema,
@@ -16,7 +15,7 @@ import {
     AdapterError,
     ErrorCode,
     SchemaError,
-    isFieldTypeNarrowing,
+    collectFieldTypeMismatches,
     isFilter,
     isFilters,
     isWildcardKey,
@@ -47,8 +46,9 @@ const RELATION_KIND = 'object';
  * sort, and a served prefix is no relation (`relations.allowed`).
  *
  * A declared field type (`types`) must narrow the type of the field
- * its key names (see `isFieldTypeNarrowing`): `uuid` on a `String`
- * passes, `string` on an `Int` throws a `SchemaError`. A field no
+ * its key names (see `collectFieldTypeMismatches`): `uuid` on a `String`
+ * passes, `string` on an `Int` and `date` on a `String` throw a
+ * `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A field no
  * field type describes (`BigInt`, `Decimal`, `Bytes`, scalar lists, an
  * enum the datamodel does not carry) accepts any declaration, and a
  * `filters.arrays` entry on a `String` accepts `json`. Every mismatch
@@ -218,30 +218,16 @@ export function assertSchemaMatchesModel<
     }
 
     // a declared type may narrow the field's type, never contradict
-    // it; a key naming no field (a relation path, a served key, a
-    // wildcard entry) and a field no field type describes are not
-    // checked.
-    // A filters arrays entry is a JSON array held in a `String` field:
-    // `json` (the only type core admits there) passes.
-    const arrays = schema.filters.arrays || [];
-    const mismatches : FieldTypeMismatch[] = [];
+    // it (see `collectFieldTypeMismatches`).
+    const mismatches = collectFieldTypeMismatches(
+        schema.types,
+        (key) => {
+            const field = target.fields.find((item) => item.name === key);
 
-    for (const [key, type] of Object.entries(schema.types || {})) {
-        const field = target.fields.find((item) => item.name === key);
-        const fieldType = field ? deriveModelFieldType(field, datamodel) : undefined;
-
-        if (
-            fieldType &&
-            !isFieldTypeNarrowing(type, fieldType) &&
-            !(type === 'json' && fieldType === 'string' && arrays.includes(key))
-        ) {
-            mismatches.push({
-                key,
-                type,
-                column: fieldType,
-            });
-        }
-    }
+            return field ? deriveModelFieldType(field, datamodel) : undefined;
+        },
+        schema.filters.arrays,
+    );
 
     if (mismatches.length > 0) {
         throw SchemaError.fieldTypeMismatch(mismatches);

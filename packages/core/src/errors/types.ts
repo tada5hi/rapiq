@@ -6,6 +6,7 @@
  */
 
 import type { IBaseError as IError, Issue } from '@ebec/core';
+import type { FieldTypeMismatch } from '../schema/field-type/types';
 import type { ErrorCode } from './code';
 
 /**
@@ -75,4 +76,13 @@ export type AdapterErrorOptions = BaseErrorOptions & {
      * without parsing the message. `undefined` for every other factory.
      */
     feature?: string,
+};
+
+export type SchemaErrorOptions = BaseErrorOptions & {
+    /**
+     * The declared field types contradicting their columns
+     * ({@link SchemaError.fieldTypeMismatch}). `undefined` for every
+     * other factory.
+     */
+    mismatches?: FieldTypeMismatch[],
 };

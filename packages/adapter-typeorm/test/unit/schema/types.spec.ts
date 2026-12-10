@@ -7,7 +7,7 @@
 
 /* eslint-disable max-classes-per-file */
 
-import { SchemaError, defineSchema } from '@rapiq/core';
+import { ErrorCode, SchemaError, defineSchema } from '@rapiq/core';
 import type { DataSource, DataSourceOptions } from 'typeorm';
 import {
     Column,
@@ -311,7 +311,30 @@ describe('src/schema (types)', () => {
         expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource))
             .toThrow(SchemaError);
         expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource))
-            .toThrow('The type declared for int is invalid: string does not narrow the column type integer.');
+            .toThrowError(expect.objectContaining({
+                code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+                mismatches: [{
+                    key: 'int', 
+                    type: 'string', 
+                    column: 'integer', 
+                }],
+            }));
+    });
+
+    it('should refuse date declared on a string column', () => {
+        const schema = defineSchema<Sample>({
+            name: 'sample',
+            types: { varchar: 'date' },
+        });
+
+        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).toThrowError(expect.objectContaining({
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches: [{
+                key: 'varchar', 
+                type: 'date', 
+                column: 'string', 
+            }],
+        }));
     });
 
     it('should report every contradicting declared type at once', () => {
@@ -320,11 +343,13 @@ describe('src/schema (types)', () => {
             types: { int: 'string', name: 'boolean' },
         });
 
-        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).toThrow(
-            'The type declared for int, name is invalid: ' +
-            'int: string does not narrow the column type integer; ' +
-            'name: boolean does not narrow the column type string.',
-        );
+        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).toThrowError(expect.objectContaining({
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches: [
+                expect.objectContaining({ key: 'int' }),
+                expect.objectContaining({ key: 'name' }),
+            ],
+        }));
     });
 
     it('should accept json declared for a filters arrays entry on a text column', () => {

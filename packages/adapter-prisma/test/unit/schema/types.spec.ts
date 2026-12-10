@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { SchemaError, defineSchema } from '@rapiq/core';
+import { ErrorCode, SchemaError, defineSchema } from '@rapiq/core';
 import type { Datamodel, DatamodelField } from '../../../src';
 import {
     assertSchemaMatchesModel,
@@ -159,7 +159,30 @@ describe('src/schema (types)', () => {
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample'))
             .toThrow(SchemaError);
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample'))
-            .toThrow('The type declared for age is invalid: string does not narrow the column type integer.');
+            .toThrowError(expect.objectContaining({
+                code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+                mismatches: [{
+                    key: 'age', 
+                    type: 'string', 
+                    column: 'integer', 
+                }],
+            }));
+    });
+
+    it('should refuse date declared on a string column', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { name: 'date' },
+        });
+
+        expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).toThrowError(expect.objectContaining({
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches: [{
+                key: 'name', 
+                type: 'date', 
+                column: 'string', 
+            }],
+        }));
     });
 
     it('should report every contradicting declared type at once', () => {
@@ -168,11 +191,13 @@ describe('src/schema (types)', () => {
             types: { age: 'string', name: 'boolean' },
         });
 
-        expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).toThrow(
-            'The type declared for age, name is invalid: ' +
-            'age: string does not narrow the column type integer; ' +
-            'name: boolean does not narrow the column type string.',
-        );
+        expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).toThrowError(expect.objectContaining({
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches: [
+                expect.objectContaining({ key: 'age' }),
+                expect.objectContaining({ key: 'name' }),
+            ],
+        }));
     });
 
     it('should accept json declared for a filters arrays entry on a String field', () => {

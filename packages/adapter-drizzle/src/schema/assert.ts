@@ -8,7 +8,6 @@
 import { createServedKeys } from '@rapiq/adapter-kit';
 import type {
     FieldType,
-    FieldTypeMismatch,
     ICondition,
     ObjectLiteral,
     Schema,
@@ -17,7 +16,7 @@ import {
     AdapterError,
     ErrorCode,
     SchemaError,
-    isFieldTypeNarrowing,
+    collectFieldTypeMismatches,
     isFilter,
     isFilters,
     isWildcardKey,
@@ -109,9 +108,10 @@ function deriveColumnType(column: DatamodelColumnInput) : FieldType | undefined 
  * of the column its key names maps to (drizzle 1.0's `'number int32'`
  * is `integer`, `'string uuid'` is `uuid`, `'object date'` and
  * `'string date'` are `date`, `'object json'` is `json`, the bare
- * spellings map to themselves; see `isFieldTypeNarrowing`): `integer`
+ * spellings map to themselves; see `collectFieldTypeMismatches`): `integer`
  * on a `number` column or `uuid` on a `string` one passes, `string`
- * on a `number` column throws a `SchemaError`. A column without a
+ * on a `number` column and `date` on a plain `string` one throw a
+ * `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A column without a
  * `dataType`, or of another one (`bigint`, `buffer`, `array`, custom),
  * accepts any declaration, and a `filters.arrays` entry on a `string`
  * column accepts `json`.
@@ -264,31 +264,18 @@ export function assertSchemaMatchesTable<
     }
 
     // a declared type may narrow the column's type, never contradict
-    // it; a key naming no column (a relation path, a served key, a
-    // wildcard entry) and a column without a checked data type are
-    // not checked. A filters arrays entry is a JSON array held in a
-    // string column: `json` (the only type core admits there) passes.
-    const arrays = schema.filters.arrays || [];
-    const mismatches : FieldTypeMismatch[] = [];
+    // it (see `collectFieldTypeMismatches`).
+    const mismatches = collectFieldTypeMismatches(
+        schema.types,
+        (key) => {
+            const column = target.columns && Object.hasOwn(target.columns, key) ?
+                target.columns[key] :
+                undefined;
 
-    for (const [key, type] of Object.entries(schema.types || {})) {
-        const column = target.columns && Object.hasOwn(target.columns, key) ?
-            target.columns[key] :
-            undefined;
-        const columnType = column ? deriveColumnType(column) : undefined;
-
-        if (
-            columnType &&
-            !isFieldTypeNarrowing(type, columnType) &&
-            !(type === 'json' && columnType === 'string' && arrays.includes(key))
-        ) {
-            mismatches.push({
-                key,
-                type,
-                column: columnType,
-            });
-        }
-    }
+            return column ? deriveColumnType(column) : undefined;
+        },
+        schema.filters.arrays,
+    );
 
     if (mismatches.length > 0) {
         throw SchemaError.fieldTypeMismatch(mismatches);

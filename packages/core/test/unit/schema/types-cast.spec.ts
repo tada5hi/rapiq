@@ -9,8 +9,8 @@ import {
     ErrorCode,
     castFilterValue,
     defineSchema,
-    findFieldType,
 } from '../../../src';
+import { findFieldType } from '../../../src/schema/field-type/module';
 import type { FieldType } from '../../../src';
 
 const UUID = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
@@ -101,7 +101,7 @@ describe('src/schema/field-type (definition)', () => {
         for (const key of ['__proto__', 'constructor', 'a.prototype', 'a.__proto__.b']) {
             const types = JSON.parse(`{ "${key}": "string" }`);
 
-            expect(() => defineSchema({ types })).toThrowError(expect.objectContaining({ code: ErrorCode.KEY_INVALID }));
+            expect(() => defineSchema({ types })).toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_FIELD_TYPE_INVALID }));
         }
     });
 });

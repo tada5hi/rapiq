@@ -6,6 +6,7 @@
  */
 
 import {
+    ErrorCode,
     Parameter,
     ResolutionScope,
     SchemaError,
@@ -81,6 +82,8 @@ describe('src/schema (types)', () => {
 
     it('should refuse an unknown type name', () => {
         expect(() => defineSchema<Run>({ types: { agent: 'text' as any } })).toThrow(SchemaError);
+        expect(() => defineSchema<Run>({ types: { agent: 'text' as any } }))
+            .toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_FIELD_TYPE_INVALID }));
     });
 
     it('should refuse an empty or malformed enum', () => {
@@ -96,7 +99,7 @@ describe('src/schema (types)', () => {
         expect(() => defineSchema<Run>({
             filters: { arrays: ['tags'] },
             types: { tags: 'string' },
-        })).toThrow(SchemaError);
+        })).toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_FIELD_TYPE_INVALID }));
 
         expect(() => defineSchema<Run>({
             filters: { arrays: ['tags'] },

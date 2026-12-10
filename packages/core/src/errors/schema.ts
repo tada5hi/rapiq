@@ -10,15 +10,19 @@ import { isObject } from '../utils';
 import { BaseError } from './base';
 import { ErrorCode } from './code';
 import { ErrorMessage } from './messages';
-import type { BaseErrorOptions } from './types';
+import type { SchemaErrorOptions } from './types';
 
 export class SchemaError extends BaseError {
-    constructor(message?: string | BaseErrorOptions) {
+    public readonly mismatches : FieldTypeMismatch[] | undefined;
+
+    constructor(message?: string | SchemaErrorOptions) {
         if (isObject(message)) {
             message.message = message.message || 'A schema error has occurred.';
         }
 
         super(message || 'A schema error has occurred.');
+
+        this.mismatches = isObject(message) ? message.mismatches : undefined;
     }
 
     static nameUndefined() {
@@ -147,36 +151,35 @@ export class SchemaError extends BaseError {
 
     /**
      * A `types` entry that cannot be honoured: a value that is no field
-     * type, or a type that contradicts the key's declaration. Thrown at
-     * definition time, never for client input.
+     * type, a reserved key segment, or a type the key cannot carry.
+     * Thrown at definition time, never for client input.
      */
     static fieldTypeInvalid(key: string, reason: string) {
         return new this({
             message: ErrorMessage.fieldTypeInvalid(key, reason),
-            code: ErrorCode.KEY_INVALID,
+            code: ErrorCode.SCHEMA_FIELD_TYPE_INVALID,
         });
     }
 
     /**
      * `types` entries contradicting the columns their keys address: a
      * declared type does not narrow its column's type. Thrown by the
-     * adapters' schema asserts with every mismatch collected, never
+     * adapters' schema asserts with every mismatch collected (see
+     * `collectFieldTypeMismatches`), carried as `mismatches`; never
      * for client input.
      */
     static fieldTypeMismatch(mismatches: FieldTypeMismatch[]) {
         const format = (input: FieldType) => (typeof input === 'string' ?
             input :
             `enum(${input.enum.join(', ')})`);
-        const reasonOf = (item: FieldTypeMismatch) => `${format(item.type)} does not narrow the column type ${format(item.column)}`;
 
-        if (mismatches.length === 1) {
-            return this.fieldTypeInvalid(mismatches[0]!.key, reasonOf(mismatches[0]!));
-        }
-
-        return this.fieldTypeInvalid(
-            mismatches.map((item) => item.key).join(', '),
-            mismatches.map((item) => `${item.key}: ${reasonOf(item)}`).join('; '),
-        );
+        return new this({
+            message: ErrorMessage.fieldTypeMismatch(mismatches.map(
+                (item) => `${item.key}: ${format(item.type)} does not narrow the column type ${format(item.column)}`,
+            )),
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches,
+        });
     }
 
     /**

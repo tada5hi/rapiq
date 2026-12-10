@@ -27,6 +27,7 @@ import {
     buildIssue,
 } from '../../../errors';
 import type { IssueInput } from '../../../errors';
+import type { Issue } from '@ebec/core';
 
 import { FiltersParseError } from './error';
 import type { FiltersResiduals } from './residual';
@@ -53,11 +54,13 @@ export function buildFiltersDefaults(schema: FiltersSchema) : ICondition[] {
 }
 
 /**
- * Why a leaf is rejected: the issue code and message recorded or thrown.
+ * Why a leaf is rejected: the issue code and message recorded, and the
+ * error thrown (carrying that issue) where no trace is collected.
  */
 type Rejection = {
     code: ErrorCode,
     message: string,
+    error: (issues: Issue[]) => FiltersParseError,
 };
 
 /**
@@ -79,6 +82,7 @@ function rejectLeaf(
     rejection: Rejection = {
         code: ErrorCode.KEY_VALIDATE_REJECTED,
         message: ErrorMessage.keyValidateRejected(leaf.field),
+        error: (issues) => FiltersParseError.keyValidateRejected(leaf.field, issues),
     },
 ) : void {
     const schemas = Array.isArray(schema) ? schema : [schema];
@@ -102,11 +106,7 @@ function rejectLeaf(
         return;
     }
 
-    throw new FiltersParseError({
-        message: rejection.message,
-        code: rejection.code,
-        issues: [buildIssue(issue)],
-    });
+    throw rejection.error([buildIssue(issue)]);
 }
 
 type FiltersScope = ResolutionScope<'filters', any>;
@@ -806,12 +806,17 @@ function castLeaf(leaf: IFilter, position: Position, options: FiltersValidationO
     if (!cast.success) {
         const label = typeof type === 'string' ? type : 'enum';
 
-        rejectLeaf(leaf, schemas, options, {
-            code: cast.code,
-            message: cast.code === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
-                ErrorMessage.filterOperatorTypeInvalid(leaf.operator, leaf.field, label) :
-                ErrorMessage.filterValueTypeInvalid(leaf.field, label),
-        });
+        rejectLeaf(leaf, schemas, options, cast.code === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
+            {
+                code: cast.code,
+                message: ErrorMessage.filterOperatorTypeInvalid(leaf.operator, leaf.field, label),
+                error: (issues) => FiltersParseError.filterOperatorTypeInvalid(leaf.operator, leaf.field, label, issues),
+            } :
+            {
+                code: cast.code,
+                message: ErrorMessage.filterValueTypeInvalid(leaf.field, label),
+                error: (issues) => FiltersParseError.filterValueTypeInvalid(leaf.field, label, issues),
+            });
 
         return undefined;
     }

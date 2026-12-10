@@ -6,7 +6,6 @@
  */
 
 import type {
-    FieldTypeMismatch,
     ICondition,
     ObjectLiteral,
     Schema,
@@ -15,7 +14,7 @@ import {
     ErrorCode,
     SchemaError,
     collectConditionFields,
-    isFieldTypeNarrowing,
+    collectFieldTypeMismatches,
     isFilter,
     isFilters,
     isWildcardKey,
@@ -46,8 +45,9 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * index it promises.
  *
  * A declared field type (`types`) must narrow the type of the column
- * its key names (see `isFieldTypeNarrowing`): `uuid` on a `varchar`
- * column passes, `string` on an `int` column throws a `SchemaError`. A
+ * its key names (see `collectFieldTypeMismatches`): `uuid` on a `varchar`
+ * column passes, `string` on an `int` column and `date` on a `varchar`
+ * one throw a `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A
  * column no field type describes (`bigint`, `decimal`, array columns)
  * accepts any declaration, and a `filters.arrays` entry on a text
  * column accepts `json`. Every mismatch is reported at once.
@@ -405,31 +405,18 @@ export function assertSchemaMatchesEntity<
     }
 
     // a declared type may narrow the column's type, never contradict
-    // it; a key naming no column (a relation path, a served key, a
-    // wildcard entry) and a column no field type describes are not
-    // checked. A filters arrays entry is a JSON array held in a text
-    // column: `json` (the only type core admits there) passes.
-    const arrays = schema.filters.arrays || [];
-    const mismatches : FieldTypeMismatch[] = [];
+    // it (see `collectFieldTypeMismatches`).
+    const mismatches = collectFieldTypeMismatches(
+        schema.types,
+        (key) => {
+            const column = metadata.columns.find(
+                (item) => item.propertyPath === key && !item.isVirtual,
+            );
 
-    for (const [key, type] of Object.entries(schema.types || {})) {
-        const column = metadata.columns.find(
-            (item) => item.propertyPath === key && !item.isVirtual,
-        );
-        const columnType = column ? deriveColumnType(column) : undefined;
-
-        if (
-            columnType &&
-            !isFieldTypeNarrowing(type, columnType) &&
-            !(type === 'json' && columnType === 'string' && arrays.includes(key))
-        ) {
-            mismatches.push({
-                key,
-                type,
-                column: columnType,
-            });
-        }
-    }
+            return column ? deriveColumnType(column) : undefined;
+        },
+        schema.filters.arrays,
+    );
 
     if (mismatches.length > 0) {
         throw SchemaError.fieldTypeMismatch(mismatches);

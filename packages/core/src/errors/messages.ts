@@ -95,6 +95,8 @@ export const ErrorMessage = {
 
     fieldTypeInvalid: (key: string, reason: string) => `The type declared for ${key} is invalid: ${reason}.`,
 
+    fieldTypeMismatch: (reasons: string[]) => `The declared field types contradict their columns: ${reasons.join('; ')}.`,
+
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +
         `relation by ${declaration}: an array column is never a relation, so a relation must not be listed in arrays.`,
 } as const;

@@ -14,7 +14,7 @@ import {
     matchWildcard,
 } from '../../utils';
 import { assertWildcardEntries } from '../wildcard';
-import type { FieldType } from './types';
+import type { FieldType, FieldTypeMismatch } from './types';
 
 const SCALAR_TYPES : readonly string[] = [
     'string',
@@ -132,7 +132,9 @@ function isEnumOf(
 /**
  * Whether declaring `type` for a column of type `base` narrows (or
  * keeps) the values the column holds, never widens or contradicts
- * them: `uuid`, `date` and a string enum narrow `string`; `integer`
+ * them: `uuid` and a string enum narrow `string` (`date` does not: an
+ * equality against stored text never matches a date operand spelled
+ * otherwise, so a date needs a date column); `integer`
  * and a numeric enum narrow `number`; an integer enum narrows
  * `integer`; an enum narrows an enum holding every member of it
  * (value and kind alike: `'1'` is no member of `[1, 2]`).
@@ -151,7 +153,6 @@ export function isFieldTypeNarrowing(type: FieldType, base: FieldType) : boolean
     switch (base) {
         case 'string':
             return type === 'uuid' ||
-                type === 'date' ||
                 isEnumOf(type, (member) => typeof member === 'string');
         case 'number':
             return type === 'integer' ||
@@ -161,4 +162,42 @@ export function isFieldTypeNarrowing(type: FieldType, base: FieldType) : boolean
         default:
             return false;
     }
+}
+
+/**
+ * The declared field types contradicting the columns their keys
+ * address, for an adapter's schema assert: `columnTypeOf` answers the
+ * field type a key's column maps to, or `undefined` for a key naming
+ * no column (a relation path, a served key, a wildcard entry) or a
+ * column no field type describes, which is not checked. A declared
+ * type must narrow its column's type (see `isFieldTypeNarrowing`); a
+ * filters `arrays` entry (a JSON array held in a string column)
+ * accepts `json`, the only type core admits there.
+ *
+ * @experimental
+ */
+export function collectFieldTypeMismatches(
+    types: Record<string, FieldType> | undefined,
+    columnTypeOf: (key: string) => FieldType | undefined,
+    arrays: readonly string[] = [],
+) : FieldTypeMismatch[] {
+    const output : FieldTypeMismatch[] = [];
+
+    for (const [key, type] of Object.entries(types || {})) {
+        const column = columnTypeOf(key);
+
+        if (
+            column &&
+            !isFieldTypeNarrowing(type, column) &&
+            !(type === 'json' && column === 'string' && arrays.includes(key))
+        ) {
+            output.push({
+                key, 
+                type, 
+                column, 
+            });
+        }
+    }
+
+    return output;
 }

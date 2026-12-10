@@ -66,6 +66,19 @@ export enum ErrorCode {
 
     SCHEMA_ENTITY_MISMATCH = 'schemaEntityMismatch',
 
+    /**
+     * A `types` entry that cannot be honoured: a value that is no field
+     * type, a reserved key segment, or a type its key cannot carry (a
+     * filters arrays entry other than `json`).
+     */
+    SCHEMA_FIELD_TYPE_INVALID = 'schemaFieldTypeInvalid',
+
+    /**
+     * `types` entries contradicting the columns their keys address (an
+     * adapter's schema assert); the error's `mismatches` lists them.
+     */
+    SCHEMA_FIELD_TYPE_MISMATCH = 'schemaFieldTypeMismatch',
+
     SCHEMA_KEY_VALIDATOR_CONFLICT = 'schemaKeyValidatorConflict',
 
     SCHEMA_NAME_INVALID = 'schemaNameInvalid',
