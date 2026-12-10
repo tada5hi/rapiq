@@ -120,6 +120,13 @@ class Sample {
     @Column('simple-json')
     simpleJson!: Record<string, any>;
 
+    // JSON arrays (`filters.arrays`), in a json and in a text column
+    @Column('json')
+    items!: string[];
+
+    @Column('text')
+    lines!: string[];
+
     // enum
     @Column('enum', { enum: ['draft', 'published'] })
     status!: string;
@@ -145,6 +152,9 @@ class Sample {
 
     @Column('int', { array: true })
     scores!: number[];
+
+    @Column('varchar', { array: true })
+    labels!: string[];
 
     @Column('simple-array')
     tags!: string[];
@@ -220,6 +230,8 @@ const DERIVED = {
     json: 'json',
     jsonb: 'json',
     simpleJson: 'json',
+    items: 'json',
+    lines: 'string',
 
     status: { enum: ['draft', 'published'] },
     level: { enum: [1, 2] },
@@ -260,6 +272,17 @@ describe('src/schema (types)', () => {
         });
     });
 
+    it('should keep only json types for the filters arrays entries', () => {
+        const schema = defineSchemaWithEntity<Sample>(Sample, dataSource, {
+            types: 'inherit',
+            filters: { arrays: ['items', 'lines'] },
+        });
+
+        expect(schema.types!.items).toEqual('json');
+        expect(schema.types!.lines).toBeUndefined();
+        expect(schema.types!.text).toEqual('string');
+    });
+
     it('should derive the field types through the registry options', () => {
         const registry = defineSchemaRegistryWithDataSource(dataSource, { schemas: { sample: { types: 'inherit' } } });
 
@@ -289,6 +312,36 @@ describe('src/schema (types)', () => {
             .toThrow(SchemaError);
         expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource))
             .toThrow('The type declared for int is invalid: string does not narrow the column type integer.');
+    });
+
+    it('should report every contradicting declared type at once', () => {
+        const schema = defineSchema<Sample>({
+            name: 'sample',
+            types: { int: 'string', name: 'boolean' },
+        });
+
+        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).toThrow(
+            'The type declared for int, name is invalid: ' +
+            'int: string does not narrow the column type integer; ' +
+            'name: boolean does not narrow the column type string.',
+        );
+    });
+
+    it('should accept json declared for a filters arrays entry on a text column', () => {
+        const schema = defineSchema<Sample>({
+            name: 'sample',
+            types: { lines: 'json' },
+            filters: { arrays: ['lines'] },
+        });
+
+        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).not.toThrow();
+
+        const unlisted = defineSchema<Sample>({
+            name: 'sample',
+            types: { lines: 'json' },
+        });
+
+        expect(() => assertSchemaMatchesEntity(unlisted, Sample, dataSource)).toThrow(SchemaError);
     });
 
     it('should refuse an enum member the column enum lacks', () => {
@@ -322,6 +375,7 @@ describe('src/schema (types)', () => {
                 bigint: 'string',
                 decimal: 'number',
                 scores: 'json',
+                labels: 'json',
                 tags: 'string',
             },
         });

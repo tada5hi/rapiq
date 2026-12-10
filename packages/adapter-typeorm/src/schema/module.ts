@@ -115,7 +115,9 @@ function buildSchemaOptions(
     }
 
     if (types) {
-        output.types = types === 'inherit' ? deriveColumnTypes(metadata) : types;
+        output.types = types === 'inherit' ?
+            deriveColumnTypes(metadata, filters?.arrays) :
+            types;
     }
 
     return output;

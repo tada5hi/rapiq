@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { ICondition, ObjectLiteral, Schema } from '@rapiq/core';
+import type {
+    FieldTypeMismatch,
+    ICondition,
+    ObjectLiteral,
+    Schema,
+} from '@rapiq/core';
 import {
     ErrorCode,
     SchemaError,
@@ -44,7 +49,8 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * its key names (see `isFieldTypeNarrowing`): `uuid` on a `varchar`
  * column passes, `string` on an `int` column throws a `SchemaError`. A
  * column no field type describes (`bigint`, `decimal`, array columns)
- * accepts any declaration.
+ * accepts any declaration, and a `filters.arrays` entry on a text
+ * column accepts `json`. Every mismatch is reported at once.
  *
  * Pass `keyResolvers` to accept the names the key table resolvers
  * registered under the schema's name serve and to verify those
@@ -59,7 +65,8 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * @throws SchemaEntityMismatchError carrying every offending key.
  * @throws SchemaEntityIndexMismatchError carrying every unbacked
  *         index sequence.
- * @throws SchemaError for a declared type contradicting its column.
+ * @throws SchemaError naming every declared type contradicting its
+ *         column.
  */
 export function assertSchemaMatchesEntity<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -400,16 +407,32 @@ export function assertSchemaMatchesEntity<
     // a declared type may narrow the column's type, never contradict
     // it; a key naming no column (a relation path, a served key, a
     // wildcard entry) and a column no field type describes are not
-    // checked.
+    // checked. A filters arrays entry is a JSON array held in a text
+    // column: `json` (the only type core admits there) passes.
+    const arrays = schema.filters.arrays || [];
+    const mismatches : FieldTypeMismatch[] = [];
+
     for (const [key, type] of Object.entries(schema.types || {})) {
         const column = metadata.columns.find(
             (item) => item.propertyPath === key && !item.isVirtual,
         );
         const columnType = column ? deriveColumnType(column) : undefined;
 
-        if (columnType && !isFieldTypeNarrowing(type, columnType)) {
-            throw SchemaError.fieldTypeMismatch(key, type, columnType);
+        if (
+            columnType &&
+            !isFieldTypeNarrowing(type, columnType) &&
+            !(type === 'json' && columnType === 'string' && arrays.includes(key))
+        ) {
+            mismatches.push({
+                key, 
+                type, 
+                column: columnType, 
+            });
         }
+    }
+
+    if (mismatches.length > 0) {
+        throw SchemaError.fieldTypeMismatch(mismatches);
     }
 
     // every declared index sequence must be a leftmost prefix of a

@@ -95,9 +95,14 @@ export function deriveColumnType(column: ColumnMetadata) : FieldType | undefined
 /**
  * The field types of the entity's columns by property path, hidden
  * (`select: false`) and virtual join columns excluded, like the
- * derived allow-lists.
+ * derived allow-lists. A `filters.arrays` entry (`arrays`) keeps only
+ * a `json` type: core admits no other one there, and the JSON array
+ * of a text column stays untyped.
  */
-export function deriveColumnTypes(metadata: EntityMetadata) : Record<string, FieldType> {
+export function deriveColumnTypes(
+    metadata: EntityMetadata,
+    arrays: readonly string[] = [],
+) : Record<string, FieldType> {
     const output : Record<string, FieldType> = {};
 
     for (const column of metadata.columns) {
@@ -107,7 +112,7 @@ export function deriveColumnTypes(metadata: EntityMetadata) : Record<string, Fie
 
         const type = deriveColumnType(column);
 
-        if (type) {
+        if (type && (type === 'json' || !arrays.includes(column.propertyPath))) {
             output[column.propertyPath] = type;
         }
     }
