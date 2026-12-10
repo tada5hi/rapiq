@@ -6,6 +6,7 @@
  */
 
 import {
+    AdapterError,
     Parameter,
     ResolutionScope,
     castFilterValue,
@@ -30,7 +31,10 @@ import type { FieldTypeLookup } from './types';
  * a key (aliases, relation aliases included) before the lookup; a key
  * that does not resolve is untyped and left to the decoder's verdict.
  * The pass after the decode encodes canonical keys (`canonical: true`),
- * which must not be mapped a second time.
+ * which must not be mapped a second time. Either way an `elemMatch`
+ * interior is entered like the decoder enters it: a registered
+ * relation binds its schema, any other target an element scope, which
+ * is untyped.
  *
  * @param registry
  * @param options
@@ -45,23 +49,76 @@ export function buildFieldTypeLookup(
         return undefined;
     }
 
-    const scope = ResolutionScope.for(registry, Parameter.FILTERS, options.schema);
+    // the call-time strict override judges keys as the decoder does.
+    const root : ResolutionScope<'filters'> = ResolutionScope.for(registry, Parameter.FILTERS, options.schema, { strict: options.strict }).silent();
 
-    const textOnly = (type: FieldType | undefined) => (readsFilterValueAsText(type) ? type : undefined);
+    const locate = (
+        scope: ResolutionScope<'filters'>,
+        key: string,
+        target: boolean,
+    ) : { scope: ResolutionScope<'filters'>, name: string } | undefined => {
+        if (canonical) {
+            return scope.lookupOwner(key);
+        }
 
-    if (canonical) {
-        return (field) => textOnly(scope.fieldType(field));
+        const resolved = scope.resolveKey(key, key, { relationTarget: target });
+
+        return resolved.success ? resolved : undefined;
+    };
+
+    return (field, targets = []) => {
+        let scope : ResolutionScope<'filters'> = root;
+
+        for (const target of targets) {
+            const located = locate(scope, target, true);
+
+            if (!located) {
+                return undefined;
+            }
+
+            const interior = located.scope.descendElement(located.name);
+
+            if (!(interior instanceof ResolutionScope)) {
+                return undefined;
+            }
+
+            scope = interior;
+        }
+
+        const located = locate(scope, field, false);
+        const type = located ? located.scope.fieldType(located.name) : undefined;
+
+        return readsFilterValueAsText(type) ? type : undefined;
+    };
+}
+
+/**
+ * The wire text of a boolean or number value, as the decoder of a
+ * typed field reads it (each element of a list); `undefined` for any
+ * other value or a list holding one.
+ */
+function toWireText(value: unknown) : unknown {
+    if (Array.isArray(value)) {
+        const output : unknown[] = [];
+
+        for (const element of value) {
+            const text = element === null ? null : toWireText(element);
+
+            if (typeof text === 'undefined') {
+                return undefined;
+            }
+
+            output.push(text);
+        }
+
+        return output;
     }
 
-    const silent = scope.silent();
+    if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
+        return `${value}`;
+    }
 
-    return (field) => {
-        const resolved = silent.resolveKey(field);
-
-        return resolved.success ?
-            textOnly(resolved.scope.fieldType(resolved.name)) :
-            undefined;
-    };
+    return undefined;
 }
 
 /**
@@ -70,6 +127,10 @@ export function buildFieldTypeLookup(
  * canonical form), so the decoder's cast reads it back unchanged. An
  * enum member matches exactly here; a value the cast refuses is written
  * as given, for the decode pass to judge under the schema's policy.
+ *
+ * A refused boolean or number whose wire text the type accepts (`true`
+ * on `{ enum: ['true'] }`) would lose its refusal on the wire: the
+ * encoder refuses it (`AdapterError`, `filters:value:type`).
  *
  * @param type
  * @param operator
@@ -82,5 +143,18 @@ export function castFilterEncodeValue(
 ) : unknown {
     const cast = castFilterValue(type, operator, value, { caseSensitive: true });
 
-    return cast.success ? cast.value : value;
+    if (cast.success) {
+        return cast.value;
+    }
+
+    const text = toWireText(value);
+
+    if (
+        typeof text !== 'undefined' &&
+        castFilterValue(type, operator, text).success
+    ) {
+        throw AdapterError.featureUnsupported('filters:value:type');
+    }
+
+    return value;
 }

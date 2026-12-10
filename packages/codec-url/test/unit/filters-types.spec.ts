@@ -20,6 +20,7 @@ import {
     inArray,
     or,
 } from '@rapiq/core';
+import type { ObjectLiteral } from '@rapiq/core';
 import { ExpressionURLDecoder, ExpressionURLEncoder } from '../../src/expression';
 import { SimpleURLDecoder, SimpleURLEncoder } from '../../src/simple';
 import { castFilterEncodeValue } from '../../src/utils';
@@ -61,7 +62,7 @@ function createRegistry() : SchemaRegistry {
             payload: 'json',
             // @ts-expect-error no record key: an entry below a JSON array column,
             // which the element scope of an elemMatch interior never reads.
-            'tags.code': 'string',
+            'tags.code': 'uuid',
         },
         filters: {
             arrays: ['tags'],
@@ -216,6 +217,47 @@ describe('filters: typed fields round trip', () => {
             ]);
             expect(() => encoder.encode(defineQuery({ filters: elemMatch('tags', eq('code', '007')) }), { schema: 'run' }))
                 .toThrowError(AdapterError);
+        });
+
+        it('should keep the interior of a JSON array column untyped on every pass', () => {
+            const upper = UUID.toUpperCase();
+            const query = defineQuery({ filters: elemMatch('tags', eq('code', upper)) });
+            const encoded = encoder.encode(query, { schema: 'run' });
+
+            expect(decodeURIComponent(encoded!)).toEqual(`filter=elemMatch(tags,eq(code,'${upper}'))`);
+            expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual(query.filters.value);
+        });
+
+        it('should not type a JSON array interior through a wildcard entry', () => {
+            const wildcards = new SchemaRegistry();
+
+            wildcards.add(defineSchema<ObjectLiteral>({
+                name: 'item',
+                types: { tags: 'json', 'tags.*': 'uuid' },
+                filters: { allowed: ['tags', 'tags.*'], arrays: ['tags'] },
+            }));
+
+            const value = UUID.replace(/-/g, '');
+            const query = defineQuery({ filters: elemMatch('tags', eq('name', value)) });
+            const encoded = new ExpressionURLEncoder(wildcards).encode(query, { schema: 'item' });
+
+            expect(new ExpressionURLDecoder(wildcards).decode(encoded!, { schema: 'item' })!.filters.value)
+                .toEqual(query.filters.value);
+        });
+
+        it('should honor the call-time strict override when looking a type up', () => {
+            const strict = new SchemaRegistry();
+
+            strict.add(defineSchema<ObjectLiteral>({
+                name: 'job',
+                strict: true,
+                types: { agent: 'string' },
+            }));
+
+            const query = defineQuery({ filters: eq('agent', '007') });
+            const encoded = new ExpressionURLEncoder(strict).encode(query, { schema: 'job', strict: false });
+
+            expect(decodeURIComponent(encoded!)).toEqual('filter=eq(agent,\'007\')');
         });
 
         it('should keep refusing a string that coerces without a declaration', () => {
@@ -407,5 +449,15 @@ describe('castFilterEncodeValue', () => {
         // the decoder fold the case (or refuse it, for a case-sensitive
         // field); folding here would accept what the decoder refuses.
         expect(castFilterEncodeValue({ enum: ['active'] }, 'eq', 'ACTIVE')).toEqual('ACTIVE');
+    });
+
+    it('should refuse a value whose wire text the type would accept', () => {
+        expect(() => castFilterEncodeValue({ enum: ['true'] }, 'eq', true)).toThrowError(AdapterError);
+        expect(() => castFilterEncodeValue({ enum: ['true'] }, 'in', [true, null])).toThrowError(AdapterError);
+    });
+
+    it('should leave a refusal the decoder repeats to the decoder', () => {
+        expect(castFilterEncodeValue('integer', 'eq', 1.5)).toEqual(1.5);
+        expect(castFilterEncodeValue('uuid', 'eq', true)).toEqual(true);
     });
 });

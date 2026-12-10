@@ -130,8 +130,9 @@ A schema that declares [field types](/guide/schemas#field-types) changes what th
 - The simple encoder refuses a string with leading or trailing whitespace (`AdapterError`, `filters:value:whitespace`), because the decoder trims it. This applies to untyped fields too, with or without a schema: before, such a value was encoded and silently decoded trimmed.
 - A `json` field is encoded and decoded exactly like an untyped one (`eq(payload, 7)` stays the number `7`).
 - Aliases resolve before a type is looked up, and the interior of a JSON array column is untyped, as on decode.
+- A boolean or number the type refuses but whose text it accepts (`true` on `{ enum: ['true'] }`) is refused (`AdapterError`, `filters:value:type`): on the wire it would arrive as an accepted member.
 
-Without a schema the encoders change nothing.
+Without a schema no field is typed, so only the whitespace refusal above applies.
 
 ## Next steps
 

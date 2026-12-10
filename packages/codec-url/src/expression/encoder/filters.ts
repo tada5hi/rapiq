@@ -50,7 +50,7 @@ export function serializeFiltersExpression(
     input: IFilters,
     typeOf?: FieldTypeLookup,
 ) : string | null {
-    const context : SerializeContext = { typeOf, prefix: '' };
+    const context : SerializeContext = { typeOf, targets: [] };
 
     if (input.value.length === 0) {
         return null;
@@ -74,12 +74,12 @@ export function serializeFiltersExpression(
 }
 
 /**
- * `prefix` is the path of the enclosing elemMatch targets, so an
- * interior field is judged by the schema owning it.
+ * `targets` are the fields of the enclosing elemMatch operators, so an
+ * interior field is looked up in its interior, as the decoder reads it.
  */
 type SerializeContext = {
     typeOf?: FieldTypeLookup,
-    prefix: string,
+    targets: readonly string[],
 };
 
 function serializeCompound(
@@ -134,7 +134,7 @@ function serializeCondition(
 
     const field = serializeField(node.field, insideElemMatch);
     const type = context.typeOf && field !== ITSELF ?
-        context.typeOf(`${context.prefix}${field}`) :
+        context.typeOf(field, context.targets) :
         undefined;
     const text = !!type;
     const value = type ?
@@ -193,7 +193,7 @@ function serializeCondition(
 
             return `elemMatch(${field},${serializeCondition(interior, true, {
                 ...context,
-                prefix: field === ITSELF ? context.prefix : `${context.prefix}${field}.`,
+                targets: field === ITSELF ? context.targets : [...context.targets, field],
             })})`;
         }
         case FilterFieldOperator.SIZE: {
