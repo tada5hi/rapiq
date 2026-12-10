@@ -32,5 +32,5 @@ export function buildStringFieldPredicate(
 
     const scope = ResolutionScope.for(registry, Parameter.FILTERS, options.schema);
 
-    return (field) => scope.isStringField(field);
+    return (field) => scope.fieldType(field) === 'string';
 }

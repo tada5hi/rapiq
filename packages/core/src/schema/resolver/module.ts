@@ -31,6 +31,7 @@ import {
     toIssuePath,
 } from '../../utils';
 import type { BaseSchema } from '../base';
+import type { FieldType } from '../field-type';
 import { Schema } from '../module';
 import {
     AggregatesSchema,
@@ -122,6 +123,7 @@ type ResolutionScopeOptions<
     bound: boolean,
     base?: Schema<RECORD>,
     rootBase?: Schema<RECORD>,
+    rootBound?: boolean,
     rootSchema?: ParameterSchema<P, RECORD>,
     ancestors?: ScopeAncestor<P, RECORD>[],
     relations?: IRelations,
@@ -216,6 +218,14 @@ export class ResolutionScope<
 
     protected bound: boolean;
 
+    /**
+     * Whether the scope chain started from a schema the operation
+     * supplied ({@link bound} of the root scope). A child scope an
+     * unbound root reached through the registry is bound itself, but
+     * its schema was never chosen for this operation.
+     */
+    protected rootBound: boolean;
+
     protected depth: number;
 
     protected throwOnFailureContext: boolean | undefined;
@@ -249,6 +259,7 @@ export class ResolutionScope<
         this.rootSchema = options.rootSchema ?? options.schema;
         this.ancestors = options.ancestors ?? [];
         this.bound = options.bound;
+        this.rootBound = options.rootBound ?? options.bound;
         this.base = options.base;
         this.rootBase = options.rootBase;
         this.relations = options.relations;
@@ -517,6 +528,7 @@ export class ResolutionScope<
             bound: this.bound,
             base: this.base,
             rootBase: this.rootBase,
+            rootBound: this.rootBound,
             relations: this.relations,
             segment: this.segment,
             path: [...this.path],
@@ -1113,30 +1125,36 @@ export class ResolutionScope<
     }
 
     /**
-     * Whether the canonical (resolved, alias-free) key `key` of this
-     * scope names a field the owning schema types `'string'`, so the
-     * URL dialects keep its values as strings instead of coercing them
-     * to scalars. The owner is found through
+     * The type the schema owning the canonical (resolved, alias-free)
+     * key `key` of this scope declares for it, found through
      * {@link lookupOwner} (no policy check, nothing recorded or thrown).
-     * An element scope (the interior of an array column) owns no string
-     * fields.
+     * `undefined` for an untyped key, outside the filters parameter, in
+     * an element scope (the interior of an array column) and when the
+     * scope chain did not start from a schema the operation supplied:
+     * an unbound parse never reads a type, not even of a schema a
+     * relation hop reached through the registry.
      *
-     * For the dialect parsers and codecs, not a stable API.
+     * For the dialect parsers, codecs and the filters validation
+     * pipeline, not a stable API.
      *
      * @experimental
      */
-    isStringField(key: string) : boolean {
-        if (this.parameter !== Parameter.FILTERS) {
-            return false;
+    fieldType(key: string) : FieldType | undefined {
+        if (
+            this.parameter !== Parameter.FILTERS ||
+            this.element ||
+            !this.rootBound
+        ) {
+            return undefined;
         }
 
         const { scope, name } = this.lookupOwner(key);
 
         if (scope.element) {
-            return false;
+            return undefined;
         }
 
-        return (scope.schema as FiltersSchema<RECORD>).typeOf(name) === 'string';
+        return (scope.schema as FiltersSchema<RECORD>).typeOf(name);
     }
 
     // ---------------------------------------------------------
@@ -1247,6 +1265,7 @@ export class ResolutionScope<
             bound: !!childBase,
             base: childBase,
             rootBase: this.rootBase,
+            rootBound: this.rootBound,
             relations,
             segment,
             path: [...this.path, segment],
@@ -1790,6 +1809,7 @@ export class ResolutionScope<
             bound: this.bound,
             base: this.base,
             rootBase: this.rootBase,
+            rootBound: this.rootBound,
             relations: this.relations,
             segment,
             path: this.path,

@@ -34,6 +34,18 @@ export enum ErrorCode {
 
     KEY_UNKNOWN = 'keyUnknown',
 
+    /**
+     * A filter value the declared type of its field cannot read
+     * (`eq(age, 'abc')` on an `integer` field).
+     */
+    FILTER_VALUE_TYPE_INVALID = 'filterValueTypeInvalid',
+
+    /**
+     * A filter operator the declared type of its field does not support
+     * (`startsWith` on an `integer` field).
+     */
+    FILTER_OPERATOR_TYPE_INVALID = 'filterOperatorTypeInvalid',
+
     KEY_AMBIGUOUS = 'keyAmbiguous',
 
     KEY_COMBINATION_NOT_INDEXED = 'keyCombinationNotIndexed',

@@ -16,8 +16,8 @@ import {
     preserve,
 } from '../../../parameter';
 import type { ICondition, IFilter, IFilters } from '../../../parameter';
-import { FilterCompoundOperator, FilterFieldOperator } from '../../../schema';
-import type { FiltersSchema, ResolutionScope } from '../../../schema';
+import { FilterCompoundOperator, FilterFieldOperator, castFilterValue } from '../../../schema';
+import type { FieldType, FiltersSchema, ResolutionScope } from '../../../schema';
 import { isPromiseLike, toIssuePath } from '../../../utils';
 import { Parameter } from '../../../constants';
 import {
@@ -53,20 +53,33 @@ export function buildFiltersDefaults(schema: FiltersSchema) : ICondition[] {
 }
 
 /**
- * A leaf the schema validator declined.
+ * Why a leaf is rejected: the issue code and message recorded or thrown.
+ */
+type Rejection = {
+    code: ErrorCode,
+    message: string,
+};
+
+/**
+ * A leaf the schema validator declined, or whose value or operator its
+ * declared field type refused.
  *
  * The hook is the filters counterpart of the fields/sorts/relations key
  * validators, so it fails the same way: nothing under a dropping policy (the
  * leaf is dropped and nothing will be raised), and `KEY_VALIDATE_REJECTED`
- * under `throwOnFailure`, recorded into the trace when the parse collects one
- * and thrown (carrying the same issue) where it does not. A hook that means
- * to drop a leaf silently under a throwing schema returns a replacement
- * condition instead of `undefined`.
+ * (or the type refusal's code) under `throwOnFailure`, recorded into the
+ * trace when the parse collects one and thrown (carrying the same issue)
+ * where it does not. A hook that means to drop a leaf silently under a
+ * throwing schema returns a replacement condition instead of `undefined`.
  */
 function rejectLeaf(
     leaf: IFilter<string, unknown>,
     schema: FiltersSchema,
     options: FiltersValidationOptions,
+    rejection: Rejection = {
+        code: ErrorCode.KEY_VALIDATE_REJECTED,
+        message: ErrorMessage.keyValidateRejected(leaf.field),
+    },
 ) : void {
     const throwOnFailure = options.throwOnFailure ?? schema.throwOnFailure ?? false;
 
@@ -75,10 +88,10 @@ function rejectLeaf(
     }
 
     const issue : IssueInput = {
-        code: ErrorCode.KEY_VALIDATE_REJECTED,
+        code: rejection.code,
         parameter: Parameter.FILTERS,
         path: appendFilterPath(options.path ?? [], leaf.field),
-        message: ErrorMessage.keyValidateRejected(leaf.field),
+        message: rejection.message,
     };
 
     if (options.issueCollector) {
@@ -87,7 +100,11 @@ function rejectLeaf(
         return;
     }
 
-    throw FiltersParseError.keyValidateRejected(leaf.field, [buildIssue(issue)]);
+    throw new FiltersParseError({
+        message: rejection.message,
+        code: rejection.code,
+        issues: [buildIssue(issue)],
+    });
 }
 
 type FiltersScope = ResolutionScope<'filters', any>;
@@ -710,6 +727,97 @@ function withInterior(input: IFilter, interior: ICondition) : IFilter {
     return new Filter(input.operator, input.field, interior, { preserved: input.preserved });
 }
 
+/**
+ * The type declared for a leaf's field, by the schema owning it (the
+ * scope's lookup, see `ResolutionScope.fieldType`), with that schema
+ * and whether the field compares case-sensitively there (listed in the
+ * owner's `caseSensitive` under its relative name, or the root's under
+ * its absolute path). An element position and the element ITSELF are
+ * untyped.
+ */
+function typeOfLeaf(leaf: IFilter, position: Position, root: FiltersScope | undefined) : {
+    type: FieldType,
+    schema: FiltersSchema,
+    caseSensitive: boolean,
+} | undefined {
+    if (position.kind === 'element' || leaf.field === ITSELF) {
+        return undefined;
+    }
+
+    if (!position.scope) {
+        const type = position.schema.typeOf(leaf.field);
+
+        return type && {
+            type,
+            schema: position.schema,
+            caseSensitive: position.schema.caseSensitive.includes(leaf.field),
+        };
+    }
+
+    const type = position.scope.fieldType(leaf.field);
+
+    if (!type) {
+        return undefined;
+    }
+
+    const owner = position.scope.lookupOwner(leaf.field);
+    const schema = owner.scope.schema as FiltersSchema;
+
+    return {
+        type,
+        schema,
+        caseSensitive: schema.caseSensitive.includes(owner.name) ||
+            !!root?.schema.caseSensitive.includes(joinPath(position.base, leaf.field)),
+    };
+}
+
+function isSameValue(a: unknown, b: unknown) : boolean {
+    if (Array.isArray(a) && Array.isArray(b)) {
+        return a.length === b.length && a.every((item, index) => Object.is(item, b[index]));
+    }
+
+    return Object.is(a, b);
+}
+
+/**
+ * Cast the value of a leaf on a typed field (see {@link castFilterValue}),
+ * before any hook sees it. A refused value or operator rejects the leaf
+ * (`undefined`) under the failure policy of the schema declaring the type.
+ */
+function castLeaf(leaf: IFilter, position: Position, options: FiltersValidationOptions) : IFilter | undefined {
+    const typed = typeOfLeaf(leaf, position, options.scope);
+
+    if (!typed) {
+        return leaf;
+    }
+
+    const {
+        type,
+        schema,
+        caseSensitive,
+    } = typed;
+    const cast = castFilterValue(type, leaf.operator, leaf.value, { caseSensitive });
+
+    if (!cast.success) {
+        const label = typeof type === 'string' ? type : 'enum';
+
+        rejectLeaf(leaf, schema, options, {
+            code: cast.code,
+            message: cast.code === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
+                ErrorMessage.filterOperatorTypeInvalid(leaf.operator, leaf.field, label) :
+                ErrorMessage.filterValueTypeInvalid(leaf.field, label),
+        });
+
+        return undefined;
+    }
+
+    if (isSameValue(cast.value, leaf.value)) {
+        return leaf;
+    }
+
+    return new Filter(leaf.operator, leaf.field, cast.value, { preserved: leaf.preserved });
+}
+
 function hooksOf(leaf: IFilter, position: Position, options: FiltersValidationOptions) : View[] {
     return viewsOf(leaf, position, options.scope)
         .filter((view) => view.schema.hasValidator());
@@ -744,6 +852,14 @@ function validateSync(
             leaf = withInterior(input, interior.condition);
             ({ hoisted } = interior);
         }
+
+        const cast = castLeaf(leaf, position, options);
+
+        if (!cast) {
+            return NOTHING;
+        }
+
+        leaf = cast;
 
         const views = hooksOf(leaf, position, options);
         const outputs : ICondition[] = [];
@@ -826,6 +942,14 @@ async function validateAsync(
             leaf = withInterior(input, interior.condition);
             ({ hoisted } = interior);
         }
+
+        const cast = castLeaf(leaf, position, options);
+
+        if (!cast) {
+            return NOTHING;
+        }
+
+        leaf = cast;
 
         const views = hooksOf(leaf, position, options);
         const outputs : ICondition[] = [];
@@ -925,7 +1049,7 @@ export function applyFiltersSchemaValidation(
     context?: unknown,
     options: FiltersValidationOptions = {},
 ) : ICondition | undefined {
-    if (!options.scope && !schema.hasValidator()) {
+    if (!options.scope && !schema.hasValidator() && !schema.types) {
         return input;
     }
 
@@ -955,7 +1079,7 @@ export async function applyFiltersSchemaValidationAsync(
     context?: unknown,
     options: FiltersValidationOptions = {},
 ) : Promise<ICondition | undefined> {
-    if (!options.scope && !schema.hasValidator()) {
+    if (!options.scope && !schema.hasValidator() && !schema.types) {
         return input;
     }
 

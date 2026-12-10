@@ -104,7 +104,7 @@ describe('src/schema (types)', () => {
         })).not.toThrow();
     });
 
-    it('should tell string fields through the schema owning a canonical key', () => {
+    it('should tell field types through the schema owning a canonical key', () => {
         const registry = new SchemaRegistry();
 
         registry.add(defineSchema<Run>({
@@ -119,14 +119,15 @@ describe('src/schema (types)', () => {
 
         const scope = ResolutionScope.for(registry, Parameter.FILTERS, 'run');
 
-        expect(scope.isStringField('agent')).toBe(true);
-        expect(scope.isStringField('attempts')).toBe(false);
-        expect(scope.isStringField('owner.name')).toBe(true);
-        expect(scope.isStringField('owner.id')).toBe(false);
-        expect(scope.isStringField('name')).toBe(false);
+        expect(scope.fieldType('agent')).toBe('string');
+        expect(scope.fieldType('attempts')).toBeUndefined();
+        expect(scope.fieldType('owner.name')).toBe('string');
+        expect(scope.fieldType('owner.id')).toBeUndefined();
+        expect(scope.fieldType('name')).toBeUndefined();
 
         const unbound = ResolutionScope.for(registry, Parameter.FILTERS);
 
-        expect(unbound.isStringField('agent')).toBe(false);
+        expect(unbound.fieldType('agent')).toBeUndefined();
+        expect(unbound.fieldType('owner.name')).toBeUndefined();
     });
 });

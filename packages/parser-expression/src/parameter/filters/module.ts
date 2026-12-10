@@ -866,7 +866,7 @@ export class ExpressionFiltersParser extends BaseParser<
     private isStringField(field: string, scope?: FiltersScope) : boolean {
         return !!scope &&
             field !== ITSELF &&
-            scope.isStringField(field);
+            scope.fieldType(field) === 'string';
     }
 
     /**

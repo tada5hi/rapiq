@@ -6,7 +6,13 @@
  */
 
 import { SchemaError } from '../../errors';
-import { isFreeFormKeyValid, isObject, matchWildcard } from '../../utils';
+import {
+    getWildcardPrefix,
+    isFreeFormKeyValid,
+    isObject,
+    isUnsafeKey,
+    matchWildcard,
+} from '../../utils';
 import { assertWildcardEntries } from '../wildcard';
 import type { FieldType } from './types';
 
@@ -40,12 +46,17 @@ export function isFieldType(input: unknown) : input is FieldType {
 
 /**
  * Refuse a `types` map at definition time: a key that is a malformed
- * wildcard entry, a value that is no {@link FieldType}.
+ * wildcard entry or carries a reserved segment (`__proto__`,
+ * `constructor`, `prototype`), a value that is no {@link FieldType}.
  */
 export function assertFieldTypes(input: Record<string, unknown>) : void {
     assertWildcardEntries(Object.keys(input));
 
     for (const [key, type] of Object.entries(input)) {
+        if (isUnsafeKey(key)) {
+            throw SchemaError.fieldTypeInvalid(key, 'a key segment must not be __proto__, constructor or prototype');
+        }
+
         if (!isFieldType(type)) {
             throw SchemaError.fieldTypeInvalid(key, 'it is neither a type name nor { enum: [...] } with at least one member');
         }
@@ -68,7 +79,8 @@ export function cloneFieldTypes(input: Record<string, FieldType>) : Record<strin
 
 /**
  * The type declared for `name`: the exact entry first, then the
- * wildcard entry (`'attributes.*'`) covering it.
+ * wildcard entry (`'attributes.*'`) covering it, the longest prefix
+ * winning.
  */
 export function findFieldType(
     types: Record<string, FieldType> | undefined,
@@ -82,11 +94,22 @@ export function findFieldType(
         return types[name];
     }
 
-    const match = matchWildcard(Object.keys(types), name);
+    let match : string | undefined;
 
-    return match && isFreeFormKeyValid(match.key) ?
-        types[`${match.prefix}.*`] :
-        undefined;
+    for (const entry of Object.keys(types)) {
+        const prefix = getWildcardPrefix(entry);
+
+        if (
+            typeof prefix !== 'undefined' &&
+            name.startsWith(`${prefix}.`) &&
+            (!match || prefix.length > match.length) &&
+            isFreeFormKeyValid(name.substring(prefix.length + 1))
+        ) {
+            match = prefix;
+        }
+    }
+
+    return typeof match === 'undefined' ? undefined : types[`${match}.*`];
 }
 
 /**

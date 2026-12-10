@@ -37,6 +37,11 @@ export const ErrorMessage = {
 
     keyValidateRejected: (key: string) => `The key ${key} was rejected by the schema validator.`,
 
+    filterValueTypeInvalid: (key: string, type: string) => `The value of the key ${key} is not a valid ${type}.`,
+
+    filterOperatorTypeInvalid: (operator: string, key: string, type: string) => `The filter operator ${operator} ` +
+        `is not supported for the ${type} key ${key}.`,
+
     keyExcludedLevelEmpty: (key: string) => `The key ${key} was excluded along with every other key of its level.`,
     keyRelationLevelEmpty: (key: string) => `The relation ${key} is read through an include, which leaves its level without a key of its own.`,
 
