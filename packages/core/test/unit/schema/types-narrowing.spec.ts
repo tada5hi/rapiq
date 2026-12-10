@@ -56,9 +56,9 @@ describe('src/schema/field-type (narrowing)', () => {
 
     it('should name key, declared and column type in the mismatch error', () => {
         const error = SchemaError.fieldTypeMismatch([{
-            key: 'age', 
-            type: 'string', 
-            column: { enum: ['a', 'b'] }, 
+            key: 'age',
+            type: 'string',
+            column: { enum: ['a', 'b'] },
         }]);
 
         expect(error).toBeInstanceOf(SchemaError);
@@ -71,14 +71,14 @@ describe('src/schema/field-type (narrowing)', () => {
     it('should name every key in one mismatch error', () => {
         const error = SchemaError.fieldTypeMismatch([
             {
-                key: 'age', 
-                type: 'string', 
-                column: 'integer', 
+                key: 'age',
+                type: 'string',
+                column: 'integer',
             },
             {
-                key: 'name', 
-                type: 'boolean', 
-                column: 'string', 
+                key: 'name',
+                type: 'boolean',
+                column: 'string',
             },
         ]);
 

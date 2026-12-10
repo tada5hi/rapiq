@@ -238,9 +238,9 @@ export function assertSchemaMatchesTable<
             !(type === 'json' && columnType === 'string' && arrays.includes(key))
         ) {
             mismatches.push({
-                key, 
-                type, 
-                column: columnType, 
+                key,
+                type,
+                column: columnType,
             });
         }
     }

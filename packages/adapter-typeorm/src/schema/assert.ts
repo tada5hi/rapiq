@@ -424,9 +424,9 @@ export function assertSchemaMatchesEntity<
             !(type === 'json' && columnType === 'string' && arrays.includes(key))
         ) {
             mismatches.push({
-                key, 
-                type, 
-                column: columnType, 
+                key,
+                type,
+                column: columnType,
             });
         }
     }
