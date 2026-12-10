@@ -755,9 +755,10 @@ export class ResolutionScope<
      * owner is the deepest schema the key provably reaches. `name` is the
      * key relative to the owner, `path` the relation segments walked.
      *
-     * Called by the filters validation driver only.
+     * Called by the filters validation driver and the schema-aware URL
+     * encoders, not a stable API.
      *
-     * @internal
+     * @experimental
      */
     lookupOwner(key: string) : {
         scope: ResolutionScope<P, RECORD>,

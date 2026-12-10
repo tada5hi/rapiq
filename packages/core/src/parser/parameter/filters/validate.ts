@@ -316,6 +316,16 @@ function interiorOf(target: string, position: Position) : Position {
     };
 }
 
+/**
+ * Whether the interior of an `elemMatch` on `target` is an array
+ * element the position cannot tell apart from its own level: without a
+ * scope, {@link interiorOf} keeps the position (its hooks judge the
+ * interior as before), but no type of that level applies to an element.
+ */
+function isUnscopedElement(target: string, position: Position) : boolean {
+    return target !== ITSELF && position.kind === 'schema' && !position.scope;
+}
+
 function containsLeaf(input: ICondition, leaf: IFilter) : boolean {
     if (input === leaf) {
         return true;
@@ -789,8 +799,13 @@ function isSameValue(a: unknown, b: unknown) : boolean {
  * (`undefined`): it throws when the parse asks for it or when the schema
  * declaring the type or the root throws, and drops only when neither does.
  */
-function castLeaf(leaf: IFilter, position: Position, options: FiltersValidationOptions) : IFilter | undefined {
-    const typed = typeOfLeaf(leaf, position, options.scope);
+function castLeaf(
+    leaf: IFilter,
+    position: Position,
+    options: FiltersValidationOptions,
+    element: boolean,
+) : IFilter | undefined {
+    const typed = element ? undefined : typeOfLeaf(leaf, position, options.scope);
 
     if (!typed) {
         return leaf;
@@ -839,6 +854,7 @@ function validateSync(
     context: unknown,
     options: FiltersValidationOptions,
     conjunctive: boolean,
+    element: boolean = false,
 ) : Result {
     if (isFilter(input)) {
         let leaf = input;
@@ -853,6 +869,7 @@ function validateSync(
                 context,
                 nested(options, input.field),
                 true,
+                element || isUnscopedElement(input.field, position),
             );
 
             if (!interior.condition) {
@@ -863,7 +880,7 @@ function validateSync(
             ({ hoisted } = interior);
         }
 
-        const cast = castLeaf(leaf, position, options);
+        const cast = castLeaf(leaf, position, options, element);
 
         if (!cast) {
             return NOTHING;
@@ -912,7 +929,7 @@ function validateSync(
     const inner = conjunctive && input.operator === FilterCompoundOperator.AND;
 
     for (const child of input.value) {
-        const validated = validateSync(child, position, context, options, inner);
+        const validated = validateSync(child, position, context, options, inner, element);
 
         if (validated.condition) {
             conditions.push(validated.condition);
@@ -929,6 +946,7 @@ async function validateAsync(
     context: unknown,
     options: FiltersValidationOptions,
     conjunctive: boolean,
+    element: boolean = false,
 ) : Promise<Result> {
     if (isFilter(input)) {
         let leaf = input;
@@ -943,6 +961,7 @@ async function validateAsync(
                 context,
                 nested(options, input.field),
                 true,
+                element || isUnscopedElement(input.field, position),
             );
 
             if (!interior.condition) {
@@ -953,7 +972,7 @@ async function validateAsync(
             ({ hoisted } = interior);
         }
 
-        const cast = castLeaf(leaf, position, options);
+        const cast = castLeaf(leaf, position, options, element);
 
         if (!cast) {
             return NOTHING;
@@ -996,7 +1015,7 @@ async function validateAsync(
     const inner = conjunctive && input.operator === FilterCompoundOperator.AND;
 
     for (const child of input.value) {
-        const validated = await validateAsync(child, position, context, options, inner);
+        const validated = await validateAsync(child, position, context, options, inner, element);
 
         if (validated.condition) {
             conditions.push(validated.condition);

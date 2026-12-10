@@ -222,6 +222,15 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
         expect(await applyFiltersSchemaValidationAsync(and(eq('age', 'x')), schema.filters)).toBeUndefined();
     });
 
+    it('should leave an elemMatch interior untyped without a scope', async () => {
+        const schema = defineSchema<ObjectLiteral>({ types: { age: 'integer', tags: 'json' } });
+        const input = and(elemMatch('tags', eq('age', 'abc')));
+
+        expect(applyFiltersSchemaValidation(input, schema.filters)).toEqual(input);
+        expect(await applyFiltersSchemaValidationAsync(input, schema.filters)).toEqual(input);
+        expect(applyFiltersSchemaValidation(and(eq('age', '7')), schema.filters)).toEqual(and(eq('age', 7)));
+    });
+
     it('should keep the fast path for an empty types map', async () => {
         const schema = defineSchema<ObjectLiteral>({ types: {} });
         const input = and(eq('age', 'x'));

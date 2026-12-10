@@ -24,7 +24,7 @@ import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
 import type { FieldType } from '../../field-type';
-import { findFieldType, isWildcardCovered } from '../../field-type/module';
+import { findFieldType, getWildcardVerdict } from '../../field-type/module';
 
 export class FiltersSchema<
     T extends ObjectLiteral = ObjectLiteral,
@@ -152,7 +152,15 @@ export class FiltersSchema<
             return !this.strict && isPropertyNameValid(key);
         }
 
-        return this.allowed.includes(key) || isWildcardCovered(this.allowed, key);
+        // a wildcard match is judged first, as the resolver does: an
+        // invalid key below a prefix is refused even when listed.
+        const wildcard = getWildcardVerdict(this.allowed, key);
+
+        if (typeof wildcard !== 'undefined') {
+            return wildcard;
+        }
+
+        return this.allowed.includes(key);
     }
 
     // ---------------------------------------------------------

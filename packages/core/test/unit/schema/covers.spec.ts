@@ -28,6 +28,7 @@ describe('src/schema (covers)', () => {
             expect(sub.covers('attributes.a.b')).toBe(true);
             expect(sub.covers('attributes.__proto__')).toBe(false);
             expect(sub.covers('attributes.')).toBe(false);
+            expect(sub.covers('attributes.*')).toBe(false);
             expect(sub.covers('other.x')).toBe(false);
             expect(sub.covers('name')).toBe(false);
         });

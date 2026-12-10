@@ -19,7 +19,7 @@ import { BaseKeyValidatableSchema } from '../../key-validatable';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
-import { isWildcardCovered } from '../../field-type/module';
+import { getWildcardVerdict } from '../../field-type/module';
 
 export class FieldsSchema<
     RECORD extends ObjectLiteral = ObjectLiteral,
@@ -226,11 +226,17 @@ export class FieldsSchema<
             return !this.strict && isPropertyNameValid(key);
         }
 
-        if (this.isValid(key)) {
-            return true;
+        // a wildcard match is judged first, as the resolver does: an
+        // invalid key below a prefix is refused even when listed.
+        const wildcard = this.allowedIsUndefined ?
+            undefined :
+            getWildcardVerdict(this.allowed, key);
+
+        if (typeof wildcard !== 'undefined') {
+            return wildcard;
         }
 
-        return !this.allowedIsUndefined && isWildcardCovered(this.allowed, key);
+        return this.isValid(key);
     }
 
     /**
