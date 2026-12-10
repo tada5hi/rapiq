@@ -38,13 +38,21 @@ describe('src/schema/module.ts', () => {
         expect(schema.aggregates.functionsIsUndefined).toBe(true);
     });
 
-    it('should pass sub-schema instances through', () => {
+    it('should adopt copies of sub-schema instances', () => {
         const groups = defineGroupsSchema<Order>({ allowed: ['status'] });
         const aggregates = defineAggregatesSchema<Order>({ functions: { count: {} } });
-        const schema = defineSchema<Order>({ groups, aggregates });
+        const schema = defineSchema<Order>({
+            name: 'order', 
+            groups, 
+            aggregates, 
+        });
 
-        expect(schema.groups).toBe(groups);
-        expect(schema.aggregates).toBe(aggregates);
+        expect(schema.groups).not.toBe(groups);
+        expect(schema.groups.allowed).toEqual(groups.allowed);
+        expect(schema.groups.name).toBe('order');
+        expect(groups.name).toBeUndefined();
+        expect(schema.aggregates).not.toBe(aggregates);
+        expect(aggregates.name).toBeUndefined();
     });
 
     it('should stamp the name on both sub-schemas, also on rename', () => {

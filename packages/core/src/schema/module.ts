@@ -115,25 +115,25 @@ export class Schema<
         );
 
         if (options.fields instanceof FieldsSchema) {
-            this.fields = options.fields;
+            this.fields = options.fields.clone();
         } else {
             this.fields = defineFieldsSchema(options.fields);
         }
 
         if (options.filters instanceof FiltersSchema) {
-            this.filters = options.filters;
+            this.filters = options.filters.clone();
         } else {
             this.filters = defineFiltersSchema(options.filters);
         }
 
         if (options.pagination instanceof PaginationSchema) {
-            this.pagination = options.pagination;
+            this.pagination = options.pagination.clone();
         } else {
             this.pagination = definePaginationSchema(options.pagination);
         }
 
         if (options.relations instanceof RelationsSchema) {
-            this.relations = options.relations;
+            this.relations = options.relations.clone();
         } else {
             this.relations = defineRelationsSchema(options.relations);
         }
@@ -146,7 +146,7 @@ export class Schema<
         ) as SortsOptions<RECORD, CONTEXT> | SortsSchema<RECORD, CONTEXT> | undefined;
 
         if (sortsInput instanceof SortsSchema) {
-            this.sorts = sortsInput;
+            this.sorts = sortsInput.clone();
         } else {
             this.sorts = defineSortsSchema(sortsInput);
         }
@@ -154,13 +154,13 @@ export class Schema<
         this.sort = this.sorts;
 
         if (options.groups instanceof GroupsSchema) {
-            this.groups = options.groups;
+            this.groups = options.groups.clone();
         } else {
             this.groups = defineGroupsSchema(options.groups);
         }
 
         if (options.aggregates instanceof AggregatesSchema) {
-            this.aggregates = options.aggregates;
+            this.aggregates = options.aggregates.clone();
         } else {
             this.aggregates = defineAggregatesSchema(options.aggregates);
         }
