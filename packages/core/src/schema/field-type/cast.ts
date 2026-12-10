@@ -40,6 +40,8 @@ const NUMERIC_TEXT = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
  */
 const UUID_TEXT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
 
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 const INVALID = Symbol('invalid');
 
 function kindOf(type: FieldType) : Kind {
@@ -137,9 +139,26 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
             return INVALID;
         }
         case 'date': {
+            // a string (the wire) or a Date (a built query); an epoch
+            // number is refused, so every dialect reads the same input.
+            if (typeof value !== 'string' && !(value instanceof Date)) {
+                return INVALID;
+            }
+
             const date = toDate(value);
 
-            return date ? date.toISOString() : INVALID;
+            if (!date) {
+                return INVALID;
+            }
+
+            // a bare calendar date names a day, not an instant: kept
+            // as written, an adapter binds it to a date column as that
+            // day instead of reading UTC midnight in the host's zone.
+            if (typeof value === 'string' && CALENDAR_DATE.test(value)) {
+                return value;
+            }
+
+            return date.toISOString();
         }
         case 'uuid': {
             if (typeof value !== 'string' || !UUID_TEXT.test(value)) {
