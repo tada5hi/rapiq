@@ -59,6 +59,8 @@ Most parser parameters throw subclasses of `ParseError` when `throwOnFailure` is
 | `KEY_INVALID` | syntactically invalid key under an open schema |
 | `KEY_PATH_INVALID` | unresolvable relation path |
 | `KEY_VALUE_INVALID` | malformed value for an operator |
+| `FILTER_VALUE_TYPE_INVALID` | a filter value the declared [field type](/guide/filters#field-types) cannot read (`eq(age,'abc')` on an `integer` field); recorded as an issue |
+| `FILTER_OPERATOR_TYPE_INVALID` | a filter operator the declared field type does not support (`startsWith` on an `integer` field); recorded as an issue |
 | `KEY_AMBIGUOUS` | both `sorts` and its deprecated alias `sort` supplied at once; a duplicate group or aggregate [output key](/guide/grouping#output-keys), or two groups of one column (recorded on the issue trace) |
 | `LIMIT_EXCEEDED` | `page[limit]` above the schema's `maxLimit` |
 | `OPERATOR_UNSUPPORTED` | a recognized dialect operator with no AST counterpart (MongoDB-style parser: known operators like `$type` / `$where` / `$text` / `$expr`, or `$not` over a bare `$regex`); a grammar error that throws regardless of the drop policy |

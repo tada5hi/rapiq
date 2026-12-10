@@ -319,6 +319,25 @@ Derivation never sets [`strict`](/guide/schemas#strict-mode): combined with `str
 The data source only needs built metadata, not an open connection; deriving schemas at startup before `dataSource.initialize()` completes is fine as long as the metadata was built.
 :::
 
+## Field types {#field-types}
+
+A schema's [`types`](/guide/schemas#field-types) map types the filter values of its fields. `types: 'inherit'` on `defineSchemaWithEntity()` and `defineSchemaRegistryWithDataSource()` derives the map from the column metadata:
+
+| Column type | Field type |
+|---|---|
+| `varchar`, `text`, `char` family, `citext`; a `String` property | `string` |
+| integer family (`int`, `smallint`, `tinyint`, ...) except `bigint` | `integer` |
+| `float`, `double`, `real` | `number` |
+| `boolean`, `bool` | `boolean` |
+| `date`, `datetime`, `timestamp` family | `date` |
+| `uuid` | `uuid` |
+| `json`, `jsonb`, `simple-json` | `json` |
+| `enum`, `simple-enum` | `{ enum: [...values] }` |
+
+`bigint`, `decimal`/`numeric`, time-only and array columns are omitted and behave as untyped; so do hidden (`select: false`) and virtual join columns. Derivation is never implicit, and an explicit `types` map is used as given (no merge with derived types), like `allowed: 'inherit'`. A `filters.arrays` entry keeps only a `json` type.
+
+`assertSchemaMatchesEntity` also checks the declared `types`: a type must **narrow** its column's type, so `integer` on a `number` column, `uuid` or `date` on a `string` column, an enum on a `string` column and `json` on a string-typed `arrays` column pass, while `string` on an `integer` column throws a `SchemaError` listing every mismatch at once. A column with no derived type accepts any declaration.
+
 ## Validating schemas against entities
 
 Hand-written schemas drift silently: a renamed column leaves a dead key in an allow-list that either never matches again or surfaces as a runtime adapter error on first client use. `assertSchemaMatchesEntity` checks every key a schema references against the entity metadata; call it at boot so drift fails the deploy, not a request:

@@ -121,6 +121,17 @@ Disallowed keys are dropped or thrown according to the schema, aliases resolve, 
 
 When validators are asynchronous, use `await codec.encodeAsync(...)` and `await codec.decodeAsync(...)`.
 
+### Typed fields {#typed-fields}
+
+A schema that declares [field types](/guide/schemas#field-types) changes what the schema-aware encoders write, so that `decode(encode(query))` stays exact:
+
+- The expression encoder writes the value of a typed field quoted (`eq(agent,'007')`), since the decoder hands quoted content of a typed field to the cast step as text. Bare values remain a syntax error for every field; only the bare `null` literal is allowed unquoted.
+- The simple encoder refuses a null on a `string` field (`AdapterError`, `filters:value:null`): the bracket dialect reads `null` there as the text `'null'`.
+- The simple encoder refuses a string with leading or trailing whitespace, typed or untyped (`AdapterError`, `filters:value:whitespace`), because the decoder trims it.
+- Aliases resolve before a type is looked up, and the interior of a JSON array column is untyped, as on decode.
+
+Without a schema the encoders change nothing.
+
 ## Next steps
 
 - [Executing Queries](/guide/executing-queries): what the receiver does with the decoded query.

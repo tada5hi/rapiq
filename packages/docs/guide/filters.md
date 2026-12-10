@@ -50,21 +50,57 @@ The URL codec writes one expression by default, preserving compound structure an
 codec=url-expression&filter=and(gte(age,'18'),or(eq(status,'active'),eq(status,'pending')))
 ```
 
-Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field is a [string field](#string-fields). The bare `null` literal (`eq(email,null)`) is always null.
+Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field has a [declared type](#field-types). The bare `null` literal (`eq(email,null)`) is always null.
 
-### String fields
+### Field types {#field-types}
 
-The URL dialects are untyped, so a filter value that reads as a scalar is coerced on decode: `007` becomes the number `7`, `true`/`false` a boolean, `null` null. For a field that holds strings, e.g. an identifier like an all-digit name, declaring the field `'string'` in the schema's `types` turns that coercion off:
+Without a declared type, the URL dialects guess: a value that reads as a scalar is coerced on decode (`007` becomes the number `7`, `true`/`false` a boolean, `null` null). A schema that declares a [`types`](/guide/schemas#field-types) entry for a field replaces the guess: the dialect hands the raw text to one cast step, which **casts the value or refuses it**, identically in the simple, expression and MongoDB-style dialects and in both schema-aware encoders. Types apply only to a parse or encode that supplies a schema; a schemaless decode keeps the guessing.
 
 ```typescript
 const runSchema = defineSchema<Run>({
     name: 'run',
-    filters: { allowed: ['agent', 'createdAt'] },
-    types: { agent: 'string' },
+    filters: { allowed: ['agent', 'realmId', 'attempts', 'createdAt'] },
+    types: { agent: 'string', realmId: 'uuid', attempts: 'integer', createdAt: 'date' },
 });
 ```
 
-| Input | Undeclared field | String field |
+| Type | Casts | Refuses |
+|---|---|---|
+| `string` | any scalar to its text (`007` stays `'007'`) | object or array values |
+| `number` | numeric text to a number | non-numeric text, magnitudes beyond the safe integer range |
+| `integer` | as `number`, and the result must be a safe integer | non-integers, unsafe magnitudes |
+| `boolean` | `true`/`false` (case-insensitive), JSON booleans | anything else |
+| `date` | ISO 8601 text to its normalized ISO string (`toISOString()`); the value stays a string | text that is no date |
+| `uuid` | any spelling Postgres reads (hyphen-less, braced, upper case) to the canonical lowercase hyphenated form | text that is no uuid |
+| `{ enum: [...] }` | a member, case-folded unless the field is listed in `filters.caseSensitive`, cast to the member's own spelling and type | a non-member |
+| `json` | unchanged | nothing |
+
+Membership lists (`in`, `nin`) cast each element. The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
+
+#### Operators per type
+
+An operator the type does not fit is refused, not rendered:
+
+| Operators | Allowed on |
+|---|---|
+| `eq`, `ne`, `in`, `nin`, `exists` | every type |
+| `gt`, `gte`, `lt`, `lte` | `string`, `number`, `integer`, `date`, `uuid`, enum (not `boolean`, `json`) |
+| `startsWith`, `endsWith`, `contains`, `regex` and their negations | `string`, `uuid`, enum; the operand stays text and is never cast |
+| `mod` | `number`, `integer` |
+| `size`, `elemMatch` | an untyped or `json` key |
+
+#### Null
+
+A null check is never cast or refused, not even as a member of a list, so a type never forbids it:
+
+```
+filter=or(eq(realmId,'4f2b8c1e-0d7a-4a43-9b8e-5a1c2d3e4f50'),eq(realmId,null))
+```
+
+- The expression dialect's bare `null` literal is null for every type. A quoted `'null'` on a typed field is the text `null`, so it is cast (and refused on, e.g., a `uuid` field).
+- The bracket dialect reads `null` as a null check on every typed field except a `string` field, where it is the text `'null'`. A null check on a `string` field is therefore not expressible there, and the simple encoder throws a typed `AdapterError` (`filters:value:null`) for `eq(agent, null)` instead of emitting text that decodes differently.
+
+| Input | Untyped | `string` field |
 |---|---|---|
 | `filter[agent]=007` | `eq(agent, 7)` | `eq(agent, '007')` |
 | `filter[agent]=null` | `eq(agent, null)` | `eq(agent, 'null')` |
@@ -72,10 +108,13 @@ const runSchema = defineSchema<Run>({
 | `filter=eq(agent,'007')` | `eq(agent, 7)` | `eq(agent, '007')` |
 | `filter=eq(agent,null)` | `eq(agent, null)` | `eq(agent, null)` |
 
-- The marker grammar of the simple dialect still applies (`!007` is `ne`, `>=10` is `gte '10'`, commas split a list); only the value stays text. A typed number or boolean in the input object becomes its text.
-- In the expression dialect the quoted content is kept verbatim (no trimming), and the bare `null` literal stays null, so a null check on a string field is expressible there. The simple dialect has no unquoted null for a string field: [schema-aware encoding](/packages/codec-url) of `eq(agent, null)` with the simple codec throws a typed `AdapterError` instead of emitting text that decodes as `'null'`.
-- Entries are resolved names (after `mapping`), like `allowed`. Each schema declares its own: `owner.name` and the interior of `elemMatch(owner, …)` follow the `types` of the related schema; the element scope of a [JSON array column](#array-columns) has no string fields.
-- The schema-aware encoders read the same declaration: the expression encoder quotes a string field's value verbatim (without a schema it refuses `'007'`, which would decode as `7`). The [MongoDB-style parser](/packages/parser-mongo) takes typed input and needs no declaration.
+The marker grammar of the simple dialect still applies (`!007` is `ne`, `>=10` is `gte`, commas split a list); only the value stays text.
+
+#### Refusals
+
+A refused value or operator follows the schema's [throw-or-drop policy](/guide/schemas#failure-behavior-drop-vs-throw) like any other rejected leaf: dropped silently, or thrown as an `INPUT_REJECTED` error whose issues carry `FILTER_VALUE_TYPE_INVALID` (`filterValueTypeInvalid`) or `FILTER_OPERATOR_TYPE_INVALID` (`filterOperatorTypeInvalid`), see [Errors](/guide/errors#issue-traces). The cast runs on resolved leaves, before the `validate` hooks, so a hook sees the cast value. For a leaf of a related schema (`owner.name`, the interior of `elemMatch(owner, ...)`), the related schema owns the type; when the root schema does not own the leaf, the strictest policy of the owner and the root wins, so either throwing makes the refusal throw. The element scope of a [JSON array column](#array-columns) is untyped.
+
+The schema-aware encoders read the same declaration and cast with the same function, so `decode(encode(query))` stays exact: the expression encoder writes a typed field's value quoted, and bare values stay a syntax error everywhere. Without a schema the encoders refuse a value the plain decode would read differently. See [Queries over the Wire](/guide/wire#typed-fields). The [MongoDB-style parser](/packages/parser-mongo) takes typed JSON input, which passes through the same cast step.
 
 ## Legacy simple input
 
@@ -90,7 +129,7 @@ filter[id]=1,2,3              in list
 filter[email]=!null           not null
 ```
 
-The v2 codec continues to decode this shape for existing clients. Multiple keys combine with **and**. Scalar coercion applies on decode: `'18'` → `18`, `'true'` → `true`, `'null'` → `null` (not for [string fields](#string-fields)). The deprecated simple codec rejects duplicate same-field conditions and compound filters; use the default expression codec whenever a query needs either shape.
+The v2 codec continues to decode this shape for existing clients. Multiple keys combine with **and**. Scalar coercion applies on decode: `'18'` → `18`, `'true'` → `true`, `'null'` → `null` (not for [typed fields](#field-types)). The deprecated simple codec rejects duplicate same-field conditions and compound filters; use the default expression codec whenever a query needs either shape.
 
 ::: info Wire strings vs. code
 The `!`/`<`/`~` prefixes are the *wire* format. In code, use typed operator objects (`{ age: { $gte: 18 } }`) or condition helpers, never magic strings.

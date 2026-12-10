@@ -86,6 +86,7 @@ packages/core/src/
 │   └── resolve/          # resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage
 ├── schema/               # Schema, defineSchema() (incl. the generic `keyResolvers` of its records), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
+│   ├── field-type/       # FieldType vocabulary, `types` validation/lookup (exact, then longest wildcard), castFilterValue (the one cast table), narrowing check for the adapters' asserts
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
 │   ├── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution, wildcard keys)
 │   └── wildcard.ts       # definition-time checks of wildcard allow-list entries ('<prefix>.*')
@@ -113,7 +114,7 @@ packages/adapter-sql/src/
 └── helpers/
 
 packages/adapter-typeorm/src/
-├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; metadata.ts walks relation paths and refuses keys below a map column (`*:map-key`); keys/ holds the generic seam types (TypeormKeyContext, TypeormKeyLoad, TypeormKeyResolver); key-value/ is keyTableResolver() over an entity target (reference from the entity's primary column, the `key-value:schema` check of the entity at a key's path incl. inheritance, column mapping, row conditions, hydrate loads, the `validate` construction checks)
+├── adapter/              # TypeormAdapter + sub-adapters targeting SelectQueryBuilder; column-type.ts holds the column type sets shared by the filters adapter and `types: 'inherit'` derivation; metadata.ts walks relation paths and refuses keys below a map column (`*:map-key`); keys/ holds the generic seam types (TypeormKeyContext, TypeormKeyLoad, TypeormKeyResolver); key-value/ is keyTableResolver() over an entity target (reference from the entity's primary column, the `key-value:schema` check of the entity at a key's path incl. inheritance, column mapping, row conditions, hydrate loads, the `validate` construction checks)
 └── schema/               # defineSchemaWithEntity, assertSchemaMatchesEntity (incl. keyResolvers, wildcard entries)
 
 packages/adapter-prisma/src/

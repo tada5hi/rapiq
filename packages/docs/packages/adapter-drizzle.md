@@ -111,6 +111,10 @@ assertSchemaMatchesTable(schema, datamodel, 'users');
 
 Plain keys must be columns of the table, dotted keys must be headed by one of its relations, `relations.allowed`/`relations.default` entries must be relations, and `filters.arrays` entries must be columns (reported as `<schema>.filters.arrays:<name>`). Pass the adapter's `keyResolvers` as a fourth argument (`{ keyResolvers }`) to accept the keys they serve (see [Key resolvers](#key-resolvers)); a served prefix is no relation, so a `relations.allowed` entry naming one is reported.
 
+### Field types {#field-types}
+
+There is no schema factory for drizzle; `assertSchemaMatchesTable` also checks declared [`types`](/guide/schemas#field-types) against the `dataType` of each column (`string`, `number`, `boolean`, `date`, `json`). A type must narrow its column's: `integer` on a `number` column, `uuid` or `date` on a `string` column, `json` on a `string` column listed in `filters.arrays` pass, `string` on a `number` column throws a `SchemaError` naming every mismatch. A column without a `dataType`, or of another one (`bigint`, `buffer`, `array`, custom), accepts any declaration, and so does a key naming no column.
+
 ## Parameter mapping
 
 | Query parameter | findMany config key |
