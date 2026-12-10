@@ -91,7 +91,9 @@ IFilterVisitor<RecordSerializer> {
         // the wire grammar (marker spelling, raw LIKE text, collision
         // verification) is owned by @rapiq/parser-simple — a Filter
         // leaf structurally satisfies the codec's condition input.
-        this.serializer.set(expr.field, encodeFilterWireValue(expr, { coerce: !this.isStringField || !this.isStringField(expr.field) }));
+        const isString = !!this.isStringField && this.isStringField(expr.field);
+
+        this.serializer.set(expr.field, encodeFilterWireValue(expr, { coerce: !isString, nullText: isString }));
 
         return this.serializer;
     }

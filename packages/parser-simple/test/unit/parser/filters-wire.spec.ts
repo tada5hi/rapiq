@@ -158,6 +158,30 @@ describe('src/parameter/filters/wire/*.ts', () => {
         });
     });
 
+    describe('value options', () => {
+        it.each([
+            ['digits stay text', '007', {}, 'eq', '007'],
+            ['null stays null', 'null', {}, 'eq', null],
+            ['null stays null in a list', 'abc,null', {}, 'in', ['abc', null]],
+            ['negated null stays null', '!null', {}, 'ne', null],
+            ['booleans stay text', 'true', {}, 'eq', 'true'],
+            ['null is text with nullText', 'null', { nullText: true }, 'eq', 'null'],
+            ['null is text in a list with nullText', 'abc,null', { nullText: true }, 'in', ['abc', 'null']],
+        ])('should decode without coercion: %s', (_, input, options, operator, value) => {
+            expect(decodeFilterWireValue(input, { coerce: false, ...options })).toEqual({
+                success: true,
+                condition: { operator, value },
+            });
+        });
+
+        it('should encode null without coercion unless null is text', () => {
+            expect(encodeFilterWireValue({ operator: 'eq', value: null }, { coerce: false })).toEqual('null');
+            expect(encodeFilterWireValue({ operator: 'in', value: ['a', null] }, { coerce: false })).toEqual('a,null');
+            expect(() => encodeFilterWireValue({ operator: 'eq', value: null }, { coerce: false, nullText: true }))
+                .toThrow(AdapterError);
+        });
+    });
+
     describe('spec-table agreement', () => {
         it('should decode every row back to its own operator (order = precedence, no shadowing)', () => {
             const operators = Object.keys(FILTER_WIRE_SPEC) as

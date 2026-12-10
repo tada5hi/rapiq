@@ -53,13 +53,17 @@ export type FilterWireEncodeInput = {
 
 /**
  * Options of a single wire value decode or encode. `coerce: false`
- * marks a string field (core's filters `strings` option): the value
- * normalization keeps every scalar as text ('007' stays '007',
- * 'null' stays 'null'); the marker grammar and the comma-split list
- * shape still apply. Defaults to `true`.
+ * marks a typed field (the schema's `types` option): the value
+ * normalization keeps every scalar as text ('007' stays '007') for
+ * the cast step; the marker grammar and the comma-split list shape
+ * still apply. Defaults to `true`.
+ *
+ * `nullText` marks a string field: the `null` literal is the text
+ * 'null' rather than the null check. Defaults to `false`.
  */
 export type FilterWireValueOptions = {
     coerce?: boolean,
+    nullText?: boolean,
 };
 
 /**

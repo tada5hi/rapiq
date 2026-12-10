@@ -53,17 +53,44 @@ for (const key of semanticKeys) {
     }
 }
 
+type ValueOptions = Required<FilterWireValueOptions>;
+
+function normalizeOptions(options: FilterWireValueOptions) : ValueOptions {
+    return {
+        coerce: options.coerce ?? true,
+        nullText: options.nullText ?? false,
+    };
+}
+
+/**
+ * Read one trimmed, non-empty wire scalar. Without `coerce` (a
+ * typed field) the text stays text for the cast step, except the
+ * `null` literal, which stays the null check unless `nullText` (a
+ * string field) makes it the text 'null'.
+ */
+function readScalar(input: string, options: ValueOptions) : Scalar {
+    if (options.coerce) {
+        return parseFilterScalar(input);
+    }
+
+    if (!options.nullText && input.toLowerCase() === 'null') {
+        return null;
+    }
+
+    return input;
+}
+
 /**
  * G2 — value-shape normalization: scalar coercion plus the
  * comma-split array convention, flattening and the frozen
  * falsy-filter quirk (drops ''/NaN, keeps 0/false/null). Without
- * `coerce` (a string field) every scalar stays text, a typed
- * number or boolean included.
+ * `coerce` (a typed field) every scalar stays text, a typed
+ * number or boolean included (see {@link readScalar} for null).
  *
  * @param input
- * @param coerce
+ * @param options
  */
-function normalizeFilterValue(input: unknown, coerce: boolean) : Scalar | Scalar[] {
+function normalizeFilterValue(input: unknown, options: ValueOptions) : Scalar | Scalar[] {
     if (typeof input === 'string') {
         const trimmed = input.trim();
 
@@ -74,24 +101,24 @@ function normalizeFilterValue(input: unknown, coerce: boolean) : Scalar | Scalar
         const parts = trimmed.split(',');
 
         if (parts.length > 1) {
-            return normalizeFilterValue(parts, coerce);
+            return normalizeFilterValue(parts, options);
         }
 
-        return coerce ? parseFilterScalar(trimmed) : trimmed;
+        return readScalar(trimmed, options);
     }
 
     if (
         typeof input === 'number' ||
         typeof input === 'boolean'
     ) {
-        return coerce ? input : `${input}`;
+        return options.coerce ? input : `${input}`;
     }
 
     if (Array.isArray(input)) {
         const output : Scalar[] = [];
 
         for (const element of input) {
-            const temp = normalizeFilterValue(element, coerce);
+            const temp = normalizeFilterValue(element, options);
 
             if (Array.isArray(temp)) {
                 output.push(...temp);
@@ -118,7 +145,7 @@ function normalizeFilterValue(input: unknown, coerce: boolean) : Scalar | Scalar
  * Total over strings — the eq row (empty markers) matches every
  * residual token.
  */
-function decodeToken(input: string, coerce: boolean) : FilterWireCondition {
+function decodeToken(input: string, options: ValueOptions) : FilterWireCondition {
     let token = input;
     let negated = false;
 
@@ -146,7 +173,7 @@ function decodeToken(input: string, coerce: boolean) : FilterWireCondition {
 
         return {
             operator: twin ?? operator,
-            value: spec.value === 'raw' ? inner : normalizeFilterValue(inner, coerce),
+            value: spec.value === 'raw' ? inner : normalizeFilterValue(inner, options),
         };
     }
 
@@ -171,12 +198,12 @@ export function decodeFilterWireValue(
     input: unknown,
     options: FilterWireValueOptions = {},
 ) : FilterWireDecodeResult {
-    const coerce = options.coerce ?? true;
+    const normalized = normalizeOptions(options);
 
     let value : Scalar | Scalar[];
 
     try {
-        value = normalizeFilterValue(input, coerce);
+        value = normalizeFilterValue(input, normalized);
     } catch {
         return { success: false, code: FilterWireDecodeFailure.VALUE_INVALID };
     }
@@ -189,7 +216,7 @@ export function decodeFilterWireValue(
         let lifted : FilterWireCondition | undefined;
 
         if (typeof first === 'string') {
-            const parsed = decodeToken(first, coerce);
+            const parsed = decodeToken(first, normalized);
 
             if (parsed.operator === FilterFieldOperator.NOT_EQUAL) {
                 lifted = {
@@ -203,7 +230,7 @@ export function decodeFilterWireValue(
     } else if (typeof value !== 'string') {
         condition = { operator: FilterFieldOperator.EQUAL, value };
     } else {
-        condition = decodeToken(value, coerce);
+        condition = decodeToken(value, normalized);
     }
 
     // The empty-value policy: a non-array condition value decoding
@@ -226,10 +253,10 @@ export function decodeFilterWireValue(
  * Values whose wire form would decode to a different condition are
  * rejected: comma-containing strings (an EQ would decode as IN),
  * empty strings and empty arrays (the condition would be dropped),
- * and, without `coerce` (a string field), null, whose wire form
+ * and, with `nullText` (a string field), null, whose wire form
  * would decode as the text 'null'.
  */
-function serializeBareValue(input: unknown, coerce: boolean) : string {
+function serializeBareValue(input: unknown, options: ValueOptions) : string {
     if (typeof input === 'string') {
         if (input.includes(',')) {
             throw AdapterError.featureUnsupported('filters:value:comma');
@@ -246,7 +273,7 @@ function serializeBareValue(input: unknown, coerce: boolean) : string {
         typeof input === 'undefined' ||
         input === null
     ) {
-        if (!coerce) {
+        if (options.nullText) {
             throw AdapterError.featureUnsupported('filters:value:null');
         }
 
@@ -267,7 +294,7 @@ function serializeBareValue(input: unknown, coerce: boolean) : string {
         }
 
         return input
-            .map((el) => serializeBareValue(el, coerce))
+            .map((el) => serializeBareValue(el, options))
             .join(',');
     }
 
@@ -279,7 +306,7 @@ function serializeBareValue(input: unknown, coerce: boolean) : string {
  * applies no scalar coercion and no comma-splitting to it. Strings
  * pass through unchanged; everything else uses the scalar wire form.
  */
-function serializeRawText(input: unknown, coerce: boolean) : string {
+function serializeRawText(input: unknown, options: ValueOptions) : string {
     if (typeof input === 'string') {
         if (input.length === 0) {
             // decodes to an empty match text, which the parser drops.
@@ -289,7 +316,7 @@ function serializeRawText(input: unknown, coerce: boolean) : string {
         return input;
     }
 
-    return serializeBareValue(input, coerce);
+    return serializeBareValue(input, options);
 }
 
 /**
@@ -376,8 +403,8 @@ function verifyRoundTrip(
  * spelling, AdapterError.featureUnsupported for inexpressible
  * values (commas, empties, marker collisions). `field` is optional
  * error-message context only — it never reaches the wire.
- * `coerce: false` encodes the value of a string field, which the
- * decoder reads with the same option.
+ * `coerce: false` (a typed field) and `nullText` (a string field)
+ * encode for a decoder reading with the same options.
  *
  * @param condition
  * @param options
@@ -386,15 +413,15 @@ export function encodeFilterWireValue(
     condition: FilterWireEncodeInput,
     options: FilterWireValueOptions = {},
 ) : string {
-    const coerce = options.coerce ?? true;
+    const normalized = normalizeOptions(options);
     const target = resolveEncodeRow(condition.operator);
 
     const body = target.spec.value === 'raw' ?
-        serializeRawText(condition.value, coerce) :
-        serializeBareValue(condition.value, coerce);
+        serializeRawText(condition.value, normalized) :
+        serializeBareValue(condition.value, normalized);
 
     const wire = (target.negated ? FILTER_WIRE_NEGATION : '') +
         target.spec.prefix + body + target.spec.suffix;
 
-    return verifyRoundTrip(condition, wire, { coerce });
+    return verifyRoundTrip(condition, wire, normalized);
 }
