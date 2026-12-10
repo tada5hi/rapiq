@@ -20,7 +20,8 @@ import {
 } from '@rapiq/core';
 
 import { URLParameter } from '../../../constants';
-import type { StringFieldPredicate } from '../../../utils';
+import type { FieldTypeLookup } from '../../../utils';
+import { castFilterEncodeValue } from '../../../utils';
 import { RecordSerializer } from '../serializer';
 
 export class FiltersVisitor implements IFiltersVisitor<RecordSerializer>,
@@ -28,10 +29,11 @@ IFilterVisitor<RecordSerializer> {
     protected serializer : RecordSerializer;
 
     /**
-     * The string fields of the schema a schema-aware encode pass
-     * decodes with; their values are encoded without scalar coercion.
+     * The field types of the schema a schema-aware encode pass decodes
+     * with; the value of a typed field is encoded as its cast value,
+     * without scalar coercion.
      */
-    protected isStringField : StringFieldPredicate | undefined;
+    protected typeOf : FieldTypeLookup | undefined;
 
     constructor(serializer? : RecordSerializer) {
         this.serializer = serializer || new RecordSerializer(
@@ -39,8 +41,8 @@ IFilterVisitor<RecordSerializer> {
         );
     }
 
-    setStringFieldPredicate(input?: StringFieldPredicate) : void {
-        this.isStringField = input;
+    setFieldTypeLookup(input?: FieldTypeLookup) : void {
+        this.typeOf = input;
     }
 
     visitFilters(expr: IFilters): RecordSerializer {
@@ -91,10 +93,43 @@ IFilterVisitor<RecordSerializer> {
         // the wire grammar (marker spelling, raw LIKE text, collision
         // verification) is owned by @rapiq/parser-simple — a Filter
         // leaf structurally satisfies the codec's condition input.
-        const isString = !!this.isStringField && this.isStringField(expr.field);
+        const type = this.typeOf ? this.typeOf(expr.field) : undefined;
 
-        this.serializer.set(expr.field, encodeFilterWireValue(expr, { coerce: !isString, nullText: isString }));
+        if (!type) {
+            this.serializer.set(expr.field, encodeFilterWireValue(expr));
+
+            return this.serializer;
+        }
+
+        // a typed field reads its value as text, the null literal as
+        // the null check except on a string field (the text 'null').
+        const value = castFilterEncodeValue(type, expr.operator, expr.value);
+
+        if (type !== 'string' && isNullText(value)) {
+            throw AdapterError.featureUnsupported('filters:value:null');
+        }
+
+        this.serializer.set(expr.field, encodeFilterWireValue({
+            operator: expr.operator,
+            field: expr.field,
+            value,
+        }, {
+            coerce: false,
+            nullText: type === 'string',
+        }));
 
         return this.serializer;
     }
+}
+
+/**
+ * The text 'null' (an enum member, say) of a typed field other than
+ * a string one, which the wire would read back as the null check.
+ */
+function isNullText(input: unknown) : boolean {
+    if (Array.isArray(input)) {
+        return input.some((element) => isNullText(element));
+    }
+
+    return typeof input === 'string' && input.trim().toLowerCase() === 'null';
 }

@@ -5,8 +5,11 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { FieldType } from '@rapiq/core';
+
 /**
- * Tells whether a canonical filter key names a string field (the
- * filters `strings` option), whose values the decoder keeps as text.
+ * The type the schema of a schema-aware encode pass declares for a
+ * filter key, `undefined` for an untyped one. The decoder reads the
+ * value of a typed field as text and casts it to the type.
  */
-export type StringFieldPredicate = (field: string) => boolean;
+export type FieldTypeLookup = (field: string) => FieldType | undefined;

@@ -19,7 +19,8 @@ import {
     FILTER_FIELD_SEGMENT_PATTERN,
 } from '@rapiq/parser-expression';
 import { parseFilterScalar } from '@rapiq/parser-simple';
-import type { StringFieldPredicate } from '../../utils';
+import type { FieldTypeLookup } from '../../utils';
+import { castFilterEncodeValue } from '../../utils';
 
 /**
  * Grammar keywords of the expression dialect — a field segment
@@ -39,16 +40,17 @@ const FIELD_SEGMENT = new RegExp(`^(?:${FILTER_FIELD_SEGMENT_PATTERN})$`);
  * only operators without a grammar production (REGEX, MOD, EXISTS)
  * and non-wire-safe names/values are rejected.
  *
- * Returns null for an empty root (nothing to emit). `isStringField`
- * names the string fields of the schema the output is decoded with
- * (the filters `strings` option): their values are quoted verbatim,
- * since the decoder keeps them as text.
+ * Returns null for an empty root (nothing to emit). `typeOf` names
+ * the field types of the schema the output is decoded with: the value
+ * of a typed field is written as its cast value, quoted verbatim,
+ * since the decoder reads quoted content of a typed field as text
+ * and casts it to the type.
  */
 export function serializeFiltersExpression(
     input: IFilters,
-    isStringField?: StringFieldPredicate,
+    typeOf?: FieldTypeLookup,
 ) : string | null {
-    const context : SerializeContext = { isStringField, prefix: '' };
+    const context : SerializeContext = { typeOf, prefix: '' };
 
     if (input.value.length === 0) {
         return null;
@@ -72,11 +74,11 @@ export function serializeFiltersExpression(
 }
 
 /**
- * `prefix` is the canonical path of the enclosing elemMatch targets,
- * so an interior field is judged by the schema owning it.
+ * `prefix` is the path of the enclosing elemMatch targets, so an
+ * interior field is judged by the schema owning it.
  */
 type SerializeContext = {
-    isStringField?: StringFieldPredicate,
+    typeOf?: FieldTypeLookup,
     prefix: string,
 };
 
@@ -131,34 +133,38 @@ function serializeCondition(
     }
 
     const field = serializeField(node.field, insideElemMatch);
-    const text = !!context.isStringField &&
-        field !== ITSELF &&
-        context.isStringField(`${context.prefix}${field}`);
+    const type = context.typeOf && field !== ITSELF ?
+        context.typeOf(`${context.prefix}${field}`) :
+        undefined;
+    const text = !!type;
+    const value = type ?
+        castFilterEncodeValue(type, node.operator, node.value) :
+        node.value;
 
     switch (node.operator) {
         case FilterFieldOperator.EQUAL: {
-            return `eq(${field},${serializeValue(node.value, text)})`;
+            return `eq(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.NOT_EQUAL: {
-            return `not(eq(${field},${serializeValue(node.value, text)}))`;
+            return `not(eq(${field},${serializeValue(value, text)}))`;
         }
         case FilterFieldOperator.LESS_THAN: {
-            return `lt(${field},${serializeValue(node.value, text)})`;
+            return `lt(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.LESS_THAN_EQUAL: {
-            return `lte(${field},${serializeValue(node.value, text)})`;
+            return `lte(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.GREATER_THAN: {
-            return `gt(${field},${serializeValue(node.value, text)})`;
+            return `gt(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.GREATER_THAN_EQUAL: {
-            return `gte(${field},${serializeValue(node.value, text)})`;
+            return `gte(${field},${serializeValue(value, text)})`;
         }
         case FilterFieldOperator.IN: {
-            return `in(${field}${serializeList(node.value, text)})`;
+            return `in(${field}${serializeList(value, text)})`;
         }
         case FilterFieldOperator.NOT_IN: {
-            return `nin(${field}${serializeList(node.value, text)})`;
+            return `nin(${field}${serializeList(value, text)})`;
         }
         case FilterFieldOperator.CONTAINS: {
             return `contains(${field},${serializeMatchText(node.value)})`;
@@ -237,8 +243,9 @@ function serializeField(input: string, insideElemMatch: boolean) : string {
 }
 
 /**
- * `text` marks the value of a string field: the decoder keeps its
- * quoted content verbatim, so quoting is all the round trip needs.
+ * `text` marks the (cast) value of a typed field: the decoder hands
+ * its quoted content verbatim to the cast, so quoting is all the
+ * round trip needs. A bare null stays the null check for every type.
  */
 function serializeValue(input: unknown, text: boolean = false) : string {
     if (
@@ -248,14 +255,22 @@ function serializeValue(input: unknown, text: boolean = false) : string {
         return 'null';
     }
 
-    if (text && typeof input === 'string') {
-        return quote(input);
+    if (
+        text &&
+        (
+            typeof input === 'string' ||
+            typeof input === 'boolean' ||
+            (typeof input === 'number' && Number.isFinite(input))
+        )
+    ) {
+        return quote(`${input}`);
     }
 
     if (typeof input === 'string') {
-        // the decoder trims and type-coerces quoted content. Only a
-        // pure type normalization ('5' → 5, 'true' → true) preserves
-        // the condition's semantics; anything else must fail loudly:
+        // on an untyped field the decoder trims and type-coerces
+        // quoted content. Only a pure type normalization ('5' → 5,
+        // 'true' → true) preserves the condition's semantics;
+        // anything else must fail loudly:
         // ' John ' decodes trimmed, 'null' becomes an IS NULL check,
         // '0xFF' becomes the number 255.
         const decoded = parseFilterScalar(input);

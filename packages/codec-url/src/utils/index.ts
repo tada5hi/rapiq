@@ -6,7 +6,7 @@
  */
 
 export * from './encode';
+export * from './field-type';
 export * from './fields';
 export * from './parse';
-export * from './strings';
 export * from './types';
