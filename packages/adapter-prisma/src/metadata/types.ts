@@ -112,6 +112,18 @@ export interface IMetadata {
     isOrderable?(path: string): boolean | undefined;
 
     /**
+     * Whether the field addressed by a dotted path is a `Json` field,
+     * whose filter has no `in`/`notIn` and reads a database null only
+     * as `Prisma.DbNull`, which this package cannot import: membership
+     * renders as an `OR` of `equals`, and a filter that has to test for
+     * a database null is refused (`filters:comparison`, a 400).
+     *
+     * Optional: an implementation that does not answer renders every
+     * field as a scalar one.
+     */
+    isJson?(path: string): boolean | undefined;
+
+    /**
      * Whether the field addressed by a dotted path can hold null.
      *
      * Load-bearing: the null-inclusive complement of a negated

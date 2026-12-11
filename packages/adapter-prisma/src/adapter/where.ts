@@ -790,6 +790,8 @@ export class WhereRenderer {
             return plan.negated;
         }
 
+        this.assertNullTestable(absolute);
+
         return plan.negated ?
             { [name]: { not: null } } :
             { [name]: null };
@@ -846,8 +848,18 @@ export class WhereRenderer {
             plan.caseFold && values.some((value) => typeof value === 'string'),
         );
 
-        const positive = { [name]: { in: values, ...mode } };
-        const negative = { [name]: { notIn: values, ...mode } };
+        let positive : Where;
+        let negative : Where;
+
+        if (this.metadata.isJson?.(absolute)) {
+            // a Json filter has no `in`/`notIn`: one `equals` (`not`)
+            // per member, which skips database nulls like `notIn`.
+            positive = { OR: values.map((value) => ({ [name]: { equals: value } })) };
+            negative = { AND: values.map((value) => ({ [name]: { not: value } })) };
+        } else {
+            positive = { [name]: { in: values, ...mode } };
+            negative = { [name]: { notIn: values, ...mode } };
+        }
 
         if (plan.includesNull) {
             if (plan.negated) {
@@ -859,6 +871,8 @@ export class WhereRenderer {
                 // prisma rejects the comparison there.
                 return positive;
             }
+
+            this.assertNullTestable(absolute);
 
             return { OR: [positive, { [name]: null }] };
         }
@@ -1081,6 +1095,8 @@ export class WhereRenderer {
             return where;
         }
 
+        this.assertNullTestable(absolute);
+
         return { OR: [where, { [name]: null }] };
     }
 
@@ -1089,6 +1105,20 @@ export class WhereRenderer {
             return where;
         }
 
+        this.assertNullTestable(absolute);
+
         return { AND: [where, { [name]: { not: null } }] };
+    }
+
+    /**
+     * Refuse a test for a database null on a `Json` field: prisma reads
+     * one there only as `Prisma.DbNull` (a plain `null` is refused, or
+     * matches the JSON `null` document), which this package cannot
+     * import. The null arm of a negated comparison is such a test too.
+     */
+    protected assertNullTestable(absolute: string) : void {
+        if (this.metadata.isJson?.(absolute)) {
+            throw AdapterError.keyComparisonUnsupported(absolute);
+        }
     }
 }

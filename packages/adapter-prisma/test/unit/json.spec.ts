@@ -12,8 +12,13 @@ import {
     Filters,
     Query,
     eq,
+    exists,
     gt,
+    inArray,
     lte,
+    ne,
+    nin,
+    not,
 } from '@rapiq/core';
 import type { Datamodel, DatamodelField } from '../../src';
 import { PrismaAdapter, defineMetadata } from '../../src';
@@ -33,7 +38,7 @@ const field = (
 
 /**
  * `plain` is postgres' `json` (`@db.Json`), `binary` the default
- * `jsonb`.
+ * `jsonb`, `document` a required one.
  */
 const datamodel : Datamodel = {
     models: [{
@@ -42,6 +47,7 @@ const datamodel : Datamodel = {
             field('id', 'Int', { isId: true, isRequired: true }),
             field('plain', 'Json', { nativeType: ['Json', []] }),
             field('binary', 'Json'),
+            field('document', 'Json', { isRequired: true }),
         ],
     }],
 };
@@ -69,5 +75,38 @@ describe('src/adapter/where.ts (json fields)', () => {
     it('should leave equality on a json field and ordering on a jsonb field to prisma', () => {
         expect(build(eq('plain', 'hello'))).toEqual({ plain: { equals: 'hello' } });
         expect(build(gt('binary', 5))).toEqual({ binary: { gt: 5 } });
+    });
+
+    it('should render membership as one equals per member', () => {
+        expect(build(inArray('binary', ['hello', 7]))).toEqual({ OR: [{ binary: { equals: 'hello' } }, { binary: { equals: 7 } }] });
+        expect(build(nin('document', ['hello', 7]))).toEqual({ AND: [{ document: { not: 'hello' } }, { document: { not: 7 } }] });
+        expect(build(not(inArray('document', ['hello'])))).toEqual({ AND: [{ document: { not: 'hello' } }] });
+    });
+
+    it('should drop the dead null member of a required json field', () => {
+        expect(build(inArray('document', ['hello', null]))).toEqual({ OR: [{ document: { equals: 'hello' } }] });
+        expect(build(ne('document', 'hello'))).toEqual({ document: { not: 'hello' } });
+    });
+
+    it('should refuse a test for a database null on a nullable json field', () => {
+        const refused = expect.objectContaining({
+            code: ErrorCode.FEATURE_UNSUPPORTED,
+            feature: 'filters:comparison',
+            issues: [expect.objectContaining({ path: ['binary'] })],
+        });
+
+        for (const condition of [
+            eq('binary', null),
+            ne('binary', null),
+            exists('binary', true),
+            exists('binary', false),
+            inArray('binary', ['hello', null]),
+            nin('binary', ['hello', null]),
+            // the null-inclusive complement needs a null arm
+            ne('binary', 'hello'),
+            nin('binary', ['hello']),
+        ]) {
+            expect(() => build(condition)).toThrowError(refused);
+        }
     });
 });
