@@ -327,7 +327,7 @@ A schema's [`types`](/guide/schemas#field-types) map types the filter values of 
 |---|---|
 | `varchar`, `text`, `char` family, `citext`; a `String` property | `string` |
 | integer family (`int`, `smallint`, `tinyint`, ...) except `bigint` | `integer` |
-| `bigint`, `int8`, `int64` (signed) | `bigint` |
+| `bigint`, `int8`, `int64`, signed or unsigned (`unsigned: true`, `unsigned big int`) | `bigint` (on an unsigned column, a value above 2^63 - 1 is refused with a 400 rather than rounded) |
 | `float`, `double`, `real` | `number` |
 | `boolean`, `bool` | `boolean` |
 | `datetime`, `timestamp` family (with or without a time zone); a `Date` property | `date` |
@@ -336,7 +336,7 @@ A schema's [`types`](/guide/schemas#field-types) map types the filter values of 
 | `json`, `jsonb`, `simple-json` | `json` |
 | `enum`, `simple-enum` | `{ type: 'string', enum: [...values] }` (`integer` or `number` for numeric members) |
 
-`decimal`/`numeric`, unsigned 64-bit (`bigint` with `unsigned: true`, `unsigned big int`: past the signed range of a `bigint`), time-only and array columns and an enum of mixed string and number members are omitted and behave as untyped; so do hidden (`select: false`) and virtual join columns. Derivation is never implicit, and an explicit `types` map is used as given (no merge with derived types), like `allowed: 'inherit'`. A `filters.arrays` entry keeps only a `json` type.
+`decimal`/`numeric`, time-only and array columns and an enum of mixed string and number members are omitted and behave as untyped; so do hidden (`select: false`) and virtual join columns. Derivation is never implicit, and an explicit `types` map is used as given (no merge with derived types), like `allowed: 'inherit'`. A `filters.arrays` entry keeps only a `json` type.
 
 An equality, ordering or membership operand on a json column (`json`, `jsonb`, `simple-json`) binds as its JSON text, typed or not: `filter[data]=hello` matches the document `"hello"` (postgres used to refuse the bare text as malformed JSON), `7` the number and `true` the boolean, while the untyped operand `"hello"` (the text with its quotes) matches no document. A `BigInt` binds as its digits, and an operand JSON cannot write (a non-finite number) is refused as an invalid value (`KEY_VALUE_INVALID`). Mysql's native `json` column reads a bare scalar as JSON itself, so an operand binds there as given. Postgres has no equality or ordering for a plain `json` column: such a filter on one is refused before the query runs (`featureUnsupported('filters:comparison')`, a 400 with an issue trace at the key; a null check still works), so declare `jsonb` to filter one.
 

@@ -198,7 +198,7 @@ describe('src/schema/assert.ts (types)', () => {
             expect(columns.huge).toEqual({ dataType: 'bigint int64' });
         });
 
-        it('should not check a declared type on an unsigned 64-bit column', () => {
+        it('should read an unsigned 64-bit column as a bigint', () => {
             const unsigned = mysqlTable('counters', { total: mysqlBigint('total', { mode: 'bigint', unsigned: true }) });
             const { total } = getColumns(unsigned);
 
@@ -206,9 +206,9 @@ describe('src/schema/assert.ts (types)', () => {
 
             const model : Datamodel = { counters: { columns: { total: { dataType: total.dataType } } } };
 
-            expect(() => assertSchemaMatchesTable(defineSchema({ name: 'counter', types: { total: 'string' } }), model, 'counters'))
+            expect(() => assertSchemaMatchesTable(defineSchema({ name: 'counter', types: { total: 'bigint' } }), model, 'counters'))
                 .not.toThrow();
-            expect(() => assertSchemaMatchesTable(defineSchema({ name: 'record', types: { huge: 'string' } }), real, 'records'))
+            expect(() => assertSchemaMatchesTable(defineSchema({ name: 'counter', types: { total: 'string' } }), model, 'counters'))
                 .toThrow(SchemaError);
         });
 

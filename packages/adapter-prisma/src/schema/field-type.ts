@@ -25,8 +25,7 @@ const SCALAR_TYPES : Readonly<Record<string, FieldType>> = {
  * a `date`, a `{ type: 'string', format: 'date' }` when its native type
  * is a calendar day (`@db.Date`); a `String` is a
  * `{ type: 'string', format: 'uuid' }` when its native type
- * (`@db.Uuid`) is visible. A `BigInt` with a visible unsigned native
- * type (`@db.UnsignedBigInt`) has none.
+ * (`@db.Uuid`) is visible.
  */
 export function deriveModelFieldType(
     field: DatamodelField,
@@ -59,12 +58,6 @@ export function deriveModelFieldType(
 
     if (field.type === 'DateTime' && field.nativeType && field.nativeType[0] === 'Date') {
         return { type: 'string', format: 'date' };
-    }
-
-    // mysql's unsigned 64-bit column holds values past the signed
-    // 64-bit range a `bigint` field type admits.
-    if (field.type === 'BigInt' && field.nativeType && field.nativeType[0] === 'UnsignedBigInt') {
-        return undefined;
     }
 
     return SCALAR_TYPES[field.type];
