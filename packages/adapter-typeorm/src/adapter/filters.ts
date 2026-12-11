@@ -21,6 +21,7 @@ import {
     DECIMAL_COLUMN_TYPES,
     FLOAT_COLUMN_TYPES,
     INTEGER_COLUMN_TYPES,
+    JSON_COLUMN_TYPES,
     TEXT_COLUMN_TYPES,
     UUID_COLUMN_TYPES,
 } from './column-type';
@@ -83,6 +84,45 @@ function isNumericColumnType(type: ColumnType) : boolean {
  * form a client sends for one.
  */
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The connection types whose native `json` column compares with a SQL
+ * scalar as the JSON scalar it denotes (mysql reads `'hello'` as the
+ * JSON string `"hello"`), so an operand binds there as given.
+ */
+const SCALAR_JSON_DRIVERS = new Set<string>(['mysql', 'mariadb', 'aurora-mysql']);
+
+/**
+ * The JSON text of a json column operand: a document compares with
+ * the JSON it is written as (`"hello"`, `7`, `true`), never with the
+ * bare text, which postgres refuses as malformed JSON. A `BigInt` is
+ * written as its digits (a JSON number). A value JSON cannot write (a
+ * non-finite number, a cyclic object, a function) is refused as an
+ * invalid operand, never handed on as a server error.
+ */
+function encodeJsonOperand(field: string, value: unknown) : string {
+    if (typeof value === 'bigint') {
+        return `${value}`;
+    }
+
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+        throw AdapterError.keyValueInvalid(field);
+    }
+
+    let output : string | undefined;
+
+    try {
+        output = JSON.stringify(value);
+    } catch {
+        throw AdapterError.keyValueInvalid(field);
+    }
+
+    if (typeof output !== 'string') {
+        throw AdapterError.keyValueInvalid(field);
+    }
+
+    return output;
+}
 
 function resolveDateColumnFormat(type: ColumnType) : TemporalKind | undefined {
     if (type === Date) {
@@ -327,6 +367,12 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * driver does unconditionally, and what a UTC-configured
      * connection does elsewhere), so that is the zone the operand is
      * spelled in.
+     *
+     * A json column (`json`, `jsonb`, `simple-json`) holds a document:
+     * the operand binds as its JSON text (`'hello'` as `'"hello"'`),
+     * which postgres reads as a document of the column's type and
+     * sqlite compares with the stored text. Mysql's native `json`
+     * column reads a bare scalar as JSON itself and binds it as given.
      */
     override bindValue(field: string, value: unknown) : unknown {
         if (value === null || typeof value === 'undefined') {
@@ -354,6 +400,17 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
             }
 
             return uuid;
+        }
+
+        if (typeof column.type === 'string' && JSON_COLUMN_TYPES.has(column.type)) {
+            if (
+                column.type === 'json' &&
+                SCALAR_JSON_DRIVERS.has(this.queryBuilder.connection.options.type)
+            ) {
+                return value;
+            }
+
+            return encodeJsonOperand(field, value);
         }
 
         const format = resolveDateColumnFormat(column.type);
