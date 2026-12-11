@@ -391,6 +391,22 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
+        it('should not cast by the types of the schema an adopted filters schema came from', async () => {
+            const registry = buildRegistry(true);
+
+            registry.add(defineSchema<ObjectLiteral>({
+                name: 'adopting',
+                throwOnFailure: true,
+                filters: registry.getOrFail('run').filters,
+            }));
+
+            const output = leaves((await parse(new SimpleParser(registry), { age: 'x' }, 'adopting')).filters);
+
+            expect(output).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'age', 'x'),
+            ]);
+        });
+
         it('should not read a type without a schema of the operation', async () => {
             const output = leaves((await parse(parser, { 'owner.name': '007' })).filters);
 

@@ -11,6 +11,7 @@ import {
     ResolutionScope,
     SchemaError,
     SchemaRegistry,
+    defineFiltersSchema,
     defineSchema,
 } from '../../../src';
 import type { FieldType } from '../../../src';
@@ -126,6 +127,31 @@ describe('src/schema (types)', () => {
 
         expect(schema.types).toBeUndefined();
         expect(schema.filters.typeOf('id')).toBeUndefined();
+    });
+
+    it('should not keep the types of the schema an adopted filters schema came from', () => {
+        const source = defineSchema<Run>({ types: { attempts: 'integer' } });
+        const adopting = defineSchema<Run>({ filters: source.filters });
+
+        expect(adopting.filters.types).toBeUndefined();
+        expect(adopting.filters.typeOf('attempts')).toBeUndefined();
+        expect(source.filters.typeOf('attempts')).toEqual({ type: 'integer' });
+
+        const retyped = defineSchema<Run>({ types: { agent: 'string' }, filters: source.filters });
+
+        expect(retyped.filters.typeOf('attempts')).toBeUndefined();
+        expect(retyped.filters.typeOf('agent')).toEqual({ type: 'string' });
+    });
+
+    it('should clear types set on a standalone filters schema once a schema adopts it', () => {
+        const filters = defineFiltersSchema<Run>({});
+
+        filters.setTypes({ attempts: { type: 'integer' } });
+
+        const schema = defineSchema<Run>({ filters });
+
+        expect(schema.filters.types).toBeUndefined();
+        expect(schema.filters.typeOf('attempts')).toBeUndefined();
     });
 
     it('should refuse an unknown type name', () => {

@@ -465,9 +465,10 @@ export class Schema<
             this.aggregates.name = this.options.name;
         }
 
-        if (this.types) {
-            this.filters.setTypes(this.types);
-        }
+        // the types are the schema's own declaration: an adopted
+        // filters sub-schema never keeps those of the schema it came
+        // from, so an untyped schema clears them.
+        this.filters.setTypes(this.types);
 
         if (this.indexesIsUndefined) {
             return;
