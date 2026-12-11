@@ -23,8 +23,10 @@ import {
     isParseError,
     ne,
     nin,
+    not,
     notStartsWith,
     or,
+    planCondition,
 } from '../../../src';
 import type {
     FiltersValidationOptions,
@@ -120,6 +122,19 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
         expect(await run(and(nin('age', ['abc'])), scope)).toEqual(and(nin('age', [])));
         expect(await run(or(ne('age', 'abc'), eq('name', 'x')), scope)).toEqual(or(nin('age', []), eq('name', 'x')));
         expect(await run(and(notStartsWith('age', '1')), scope)).toEqual(and(nin('age', [])));
+    });
+
+    it('should answer both spellings of a refused negation alike', async () => {
+        const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+        // ne(age, 'abc') holds for every row, and so does not(and(eq(age, 'abc'), ...)):
+        // its conjunction holds for no row
+        expect(await run(and(ne('age', 'abc')), scope)).toEqual(and(nin('age', [])));
+        expect(await run(and(not(and(eq('age', 'abc'), eq('name', 'x')))), scope))
+            .toEqual(and(not(and(inArray('age', []), eq('name', 'x')))));
+
+        expect(planCondition(nin('age', []))).toEqual({ kind: 'constant', verdict: true });
+        expect(planCondition(inArray('age', []))).toEqual({ kind: 'constant', verdict: false });
     });
 
     it('should drop only the refused elements of a membership list', async () => {
