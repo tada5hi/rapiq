@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.7](https://github.com/tada5hi/rapiq/compare/cache-v0.2.6...cache-v0.2.7) (2026-12-11)
+
+
+### Features
+
+* **core:** add a bigint field type ([#1115](https://github.com/tada5hi/rapiq/issues/1115)) ([398f7bf](https://github.com/tada5hi/rapiq/commit/398f7bfb61ec7378cb6e17470e0fb507eba246bc))
+* declare a type per schema field and cast filter values by it ([#1113](https://github.com/tada5hi/rapiq/issues/1113)) ([3fa93ea](https://github.com/tada5hi/rapiq/commit/3fa93eaeb9e2a1ddafd426f202654b031d6ff2ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.9.0 to ^2.10.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.9.0 to ^2.10.0
+
 ## [0.2.6](https://github.com/tada5hi/rapiq/compare/cache-v0.2.5...cache-v0.2.6) (2026-12-08)
 
 

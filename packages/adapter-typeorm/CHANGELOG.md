@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.10.0](https://github.com/tada5hi/rapiq/compare/adapter-typeorm-v2.9.0...adapter-typeorm-v2.10.0) (2026-12-11)
+
+
+### Features
+
+* **core:** add a bigint field type ([#1115](https://github.com/tada5hi/rapiq/issues/1115)) ([398f7bf](https://github.com/tada5hi/rapiq/commit/398f7bfb61ec7378cb6e17470e0fb507eba246bc))
+* declare a type per schema field and cast filter values by it ([#1113](https://github.com/tada5hi/rapiq/issues/1113)) ([3fa93ea](https://github.com/tada5hi/rapiq/commit/3fa93eaeb9e2a1ddafd426f202654b031d6ff2ff))
+* describe field types as openapi-style type and format ([#1116](https://github.com/tada5hi/rapiq/issues/1116)) ([4396a1e](https://github.com/tada5hi/rapiq/commit/4396a1e831e599ddb934743a35daa1dcaf3e5e90))
+
+
+### Bug Fixes
+
+* harden field types and json/timestamp binding before the 2.10 release ([#1117](https://github.com/tada5hi/rapiq/issues/1117)) ([11be10f](https://github.com/tada5hi/rapiq/commit/11be10f5791d99313b26412bc923fcdb4075aaaa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.9.0 to ^2.10.0
+    * @rapiq/parser-simple bumped from ^2.9.0 to ^2.10.0
+    * @rapiq/adapter-sql bumped from ^2.9.0 to ^2.10.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.9.0 to ^2.10.0
+    * @rapiq/adapter-kit bumped from ^0.1.3 to ^0.1.4
+    * @rapiq/adapter-memory bumped from ^2.9.0 to ^2.10.0
+    * @rapiq/adapter-sql bumped from ^2.9.0 to ^2.10.0
+
 ## [2.9.0](https://github.com/tada5hi/rapiq/compare/adapter-typeorm-v2.8.1...adapter-typeorm-v2.9.0) (2026-12-08)
 
 
