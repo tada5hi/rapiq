@@ -8,9 +8,14 @@
 import { destr } from 'destr';
 
 /**
- * Write a value as text `deserialize` reads back: a boolean, a number,
- * `null` and `undefined` as their literal, anything else as JSON, a
- * `RegExp` and a `BigInt` as their string.
+ * Write a value as text: a boolean, a number, `null` and `undefined` as
+ * their literal, anything else as JSON, in which a `RegExp` and a
+ * `BigInt` are written as a JSON string (`serialize(5n)` is `'"5"'`).
+ * `deserialize` reads a boolean, a number, `null`, `undefined` and JSON
+ * back as the value written, but a `RegExp` or a `BigInt` only as that
+ * string (`'5'`, not `5n`).
+ *
+ * @throws TypeError for a value JSON cannot write (a cyclic object).
  */
 export function serialize(input: unknown) : string {
     if (typeof input === 'boolean') {
