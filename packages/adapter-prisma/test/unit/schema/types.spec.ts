@@ -87,6 +87,7 @@ const DERIVED = {
     items: 'json',
     lines: 'string',
     status: { enum: ['draft', 'published'] },
+    big: 'bigint',
     realm_id: 'integer',
 };
 
@@ -241,11 +242,35 @@ describe('src/schema (types)', () => {
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).not.toThrow();
     });
 
+    it('should refuse a declared type widening a BigInt field', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { big: 'string' },
+        });
+
+        expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).toThrowError(expect.objectContaining({
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches: [{
+                key: 'big', 
+                type: 'string', 
+                column: 'bigint', 
+            }],
+        }));
+    });
+
+    it('should accept integer declared on a BigInt field', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { big: 'integer' },
+        });
+
+        expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).not.toThrow();
+    });
+
     it('should accept any declaration on a field without a derived type', () => {
         const schema = defineSchema({
             name: 'sample',
             types: {
-                big: 'string',
                 price: 'number',
                 blob: 'string',
                 tags: 'json',

@@ -75,6 +75,8 @@ The package aims for **SQL parity**: the same query should select the same recor
 
 A record value that is a `Date` reads a string operand as the instant it denotes, so `gte('created_at', '2026-08-23T00:00:00.000Z')` selects the window it describes rather than nothing. No metadata is needed: a `Date` never crosses the wire, so the pair identifies itself. Two strings stay strings (a column may well hold ISO text), and a number stays incomparable against a `Date`, since this backend infers temporality from the value alone. See [date values](/guide/filters#date-values) for the fleet-wide contract.
 
+A `BigInt` operand (a [`bigint` field type](/guide/filters#field-types)) marks its field as a 64-bit integer column in the same way: integer text and a safe integer on the record side (a driver hydrates such a column as a string) are compared as the `BigInt` they spell, numerically, so `'9'` sorts below `'10'` and `'9007199254740993'` equals `9007199254740993n` exactly. Any other value stays unequal and incomparable.
+
 ### String matching
 
 `contains`, `startsWith`, `endsWith` (and their negations) are **case-insensitive by default** and treat the filter value as a literal: the compiler escapes it into an anchored regular expression, so metacharacters match themselves. Numbers are matched by their decimal string form; other value types never match. (`@rapiq/adapter-sql` renders the same operators as an escaped `LIKE` pattern rather than a regex; the selected records are the same, the spelling is not.)

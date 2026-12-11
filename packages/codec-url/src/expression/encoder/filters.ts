@@ -260,6 +260,7 @@ function serializeValue(input: unknown, text: boolean = false) : string {
         (
             typeof input === 'string' ||
             typeof input === 'boolean' ||
+            typeof input === 'bigint' ||
             (typeof input === 'number' && Number.isFinite(input))
         )
     ) {
@@ -293,6 +294,16 @@ function serializeValue(input: unknown, text: boolean = false) : string {
         }
 
         // quoted; the decoder coerces the scalar type back.
+        return quote(`${input}`);
+    }
+
+    if (typeof input === 'bigint') {
+        // an untyped field reads the digits back as a number, which
+        // keeps them only within the safe integer magnitude.
+        if (!Number.isSafeInteger(Number(input))) {
+            throw AdapterError.featureUnsupported('filters:value:number');
+        }
+
         return quote(`${input}`);
     }
 

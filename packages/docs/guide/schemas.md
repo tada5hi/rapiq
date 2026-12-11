@@ -130,7 +130,7 @@ defineSchema<User>({
 });
 ```
 
-- **Vocabulary.** `'string'`, `'number'`, `'integer'`, `'boolean'`, `'date'`, `'uuid'`, `'json'` or `{ enum: [...] }` (one or more string or number members).
+- **Vocabulary.** `'string'`, `'number'`, `'integer'`, `'bigint'`, `'boolean'`, `'date'`, `'uuid'`, `'json'` or `{ enum: [...] }` (one or more string or number members). A `bigint` value is a JS `BigInt` in the parsed query: the adapters bind it as a 64-bit integer, and the URL encoders write it as its digits (on an untyped field only within the safe integer range, which the decoder reads back exactly).
 - **Keys** are the resolved names after `mapping`, typed against the record, like the allow-lists: every column key `fields.allowed` takes, an object or record-array JSON column (`payload: { k: string }`, `args: { k: string }[]`) included. A [wildcard entry](#wildcards) (`'attributes.*'`) types every key below its prefix. For a key, the exact entry wins over a wildcard, and among wildcards the longest prefix wins.
 - **Each schema owns its map.** `author.name` is typed by the related schema reached through `schemaMapping`, not by the root; the interior of a JSON array column has no types.
 - **Arrays.** A key listed in `filters.arrays` may only be typed `'json'`; any other type is refused at definition time.

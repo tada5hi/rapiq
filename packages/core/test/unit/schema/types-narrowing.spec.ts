@@ -10,7 +10,7 @@ import { isFieldTypeNarrowing } from '../../../src/schema/field-type/module';
 
 describe('src/schema/field-type (narrowing)', () => {
     it('should accept the same type', () => {
-        for (const type of ['string', 'number', 'integer', 'boolean', 'date', 'uuid', 'json'] as const) {
+        for (const type of ['string', 'number', 'integer', 'bigint', 'boolean', 'date', 'uuid', 'json'] as const) {
             expect(isFieldTypeNarrowing(type, type)).toBeTruthy();
         }
     });
@@ -35,6 +35,18 @@ describe('src/schema/field-type (narrowing)', () => {
 
         expect(isFieldTypeNarrowing({ enum: [1.5] }, 'integer')).toBeFalsy();
         expect(isFieldTypeNarrowing({ enum: ['1'] }, 'number')).toBeFalsy();
+    });
+
+    it('should accept an integer or an integer enum narrowing a bigint column', () => {
+        expect(isFieldTypeNarrowing('integer', 'bigint')).toBeTruthy();
+        expect(isFieldTypeNarrowing({ enum: [1, 2] }, 'bigint')).toBeTruthy();
+
+        expect(isFieldTypeNarrowing({ enum: [1.5] }, 'bigint')).toBeFalsy();
+        expect(isFieldTypeNarrowing('number', 'bigint')).toBeFalsy();
+        expect(isFieldTypeNarrowing('string', 'bigint')).toBeFalsy();
+        expect(isFieldTypeNarrowing('bigint', 'integer')).toBeFalsy();
+        expect(isFieldTypeNarrowing('bigint', 'number')).toBeFalsy();
+        expect(isFieldTypeNarrowing('bigint', 'string')).toBeFalsy();
     });
 
     it('should refuse a type widening or contradicting the column', () => {

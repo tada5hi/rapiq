@@ -31,13 +31,14 @@ function buildRegistry(throwOnFailure?: boolean) {
             agent: 'string',
             realmId: 'uuid',
             age: 'integer',
+            seq: 'bigint',
             score: 'number',
             payload: 'json',
             status: { enum: [' pending ', 'active'] },
             'attributes.*': 'string',
         },
         filters: {
-            allowed: ['agent', 'realmId', 'age', 'score', 'attempts', 'payload', 'status', 'createdAt', 'owner', 'attributes.*'],
+            allowed: ['agent', 'realmId', 'age', 'seq', 'score', 'attempts', 'payload', 'status', 'createdAt', 'owner', 'attributes.*'],
             mapping: { code: 'agent' },
         },
         relations: { allowed: ['owner'] },
@@ -66,6 +67,33 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
 
     const parseRun = async (input: string) => (await parse(parser, input, 'run')).filters;
     const leaves = async (input: string) => (await parseRun(input)).value;
+
+    describe('bigint', () => {
+        it('should keep every digit past the safe integer magnitude', async () => {
+            expect(await leaves('gt(seq,\'9007199254740993\')')).toEqual([
+                new Filter(FilterFieldOperator.GREATER_THAN, 'seq', 9007199254740993n),
+            ]);
+            expect(await leaves('in(seq,\'1\',\'9223372036854775807\',null)')).toEqual([
+                new Filter(FilterFieldOperator.IN, 'seq', [1n, 9223372036854775807n, null]),
+            ]);
+        });
+
+        it('should reject a value no 64-bit integer once the policy throws', async () => {
+            for (const input of ['eq(seq,\'1.5\')', 'eq(seq,\'9223372036854775808\')']) {
+                let error : ParseError | undefined;
+
+                try {
+                    await parse(throwing, input, 'run');
+                } catch (e) {
+                    error = e as ParseError;
+                }
+
+                expect(flattenIssueItems([...(error?.issues ?? [])])).toContainEqual(
+                    expect.objectContaining({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID }),
+                );
+            }
+        });
+    });
 
     describe('string', () => {
         it('should keep a quoted all-digit value text', async () => {

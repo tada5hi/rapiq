@@ -11,6 +11,7 @@ import type { Datamodel, DatamodelField, DatamodelModel } from '../metadata';
 const SCALAR_TYPES : Readonly<Record<string, FieldType>> = {
     String: 'string',
     Int: 'integer',
+    BigInt: 'bigint',
     Float: 'number',
     Boolean: 'boolean',
     DateTime: 'date',
@@ -19,8 +20,8 @@ const SCALAR_TYPES : Readonly<Record<string, FieldType>> = {
 
 /**
  * The field type a field's values have, `undefined` for a field no
- * field type describes: a relation, a scalar list, `BigInt`, `Decimal`
- * and `Bytes`, and an enum the datamodel does not carry. A `String`
+ * field type describes: a relation, a scalar list, `Decimal` and
+ * `Bytes`, and an enum the datamodel does not carry. A `String`
  * is a `uuid` when its native type (`@db.Uuid`) is visible.
  */
 export function deriveModelFieldType(

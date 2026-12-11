@@ -1122,6 +1122,7 @@ function isComparableValue(input: unknown) : boolean {
     return input === null ||
         typeof input === 'string' ||
         typeof input === 'number' ||
+        typeof input === 'bigint' ||
         typeof input === 'boolean' ||
         input instanceof Date;
 }
@@ -1129,6 +1130,7 @@ function isComparableValue(input: unknown) : boolean {
 function isOrderableValue(input: unknown) : boolean {
     return typeof input === 'string' ||
         typeof input === 'number' ||
+        typeof input === 'bigint' ||
         input instanceof Date;
 }
 

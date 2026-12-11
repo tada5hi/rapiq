@@ -31,11 +31,12 @@ function buildRegistry(throwOnFailure?: boolean) {
             agent: 'string',
             realmId: 'uuid',
             age: 'integer',
+            seq: 'bigint',
             active: 'boolean',
             startedAt: 'date',
             payload: 'json',
         },
-        filters: { allowed: ['agent', 'realmId', 'age', 'active', 'startedAt', 'attempts', 'payload'] },
+        filters: { allowed: ['agent', 'realmId', 'age', 'seq', 'active', 'startedAt', 'attempts', 'payload'] },
     }));
 
     return registry;
@@ -70,6 +71,32 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
 
     const parseRun = async (input: Record<string, unknown>) => (await parse(parser, input)).filters;
     const leaves = async (input: Record<string, unknown>) => (await parseRun(input)).value;
+
+    it('should keep every digit of bigint text past the safe integer magnitude', async () => {
+        expect(await leaves({ seq: { $gt: '9007199254740993' } })).toEqual([
+            new Filter(FilterFieldOperator.GREATER_THAN, 'seq', 9007199254740993n),
+        ]);
+        expect(await leaves({ seq: 7 })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'seq', 7n),
+        ]);
+    });
+
+    it('should keep a native BigInt exact in equality, ordering and membership', async () => {
+        expect(await leaves({ seq: 9007199254740993n })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'seq', 9007199254740993n),
+        ]);
+        expect(await leaves({ seq: { $gt: 9007199254740993n } })).toEqual([
+            new Filter(FilterFieldOperator.GREATER_THAN, 'seq', 9007199254740993n),
+        ]);
+        expect(await leaves({ seq: { $in: [1n, 9007199254740993n] } })).toEqual([
+            new Filter(FilterFieldOperator.IN, 'seq', [1n, 9007199254740993n]),
+        ]);
+    });
+
+    it('should reject a bigint number past the safe integer magnitude once the policy throws', async () => {
+        // a JSON number that large has already lost digits.
+        await expectRejected(parse(throwing, { seq: Number.MAX_SAFE_INTEGER + 2 }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+    });
 
     it('should cast a number on a string field to text', async () => {
         expect(await leaves({ agent: 7 })).toEqual([

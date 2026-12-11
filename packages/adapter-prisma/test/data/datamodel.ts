@@ -128,3 +128,20 @@ export const keyValueDatamodel : Datamodel = {
         },
     ],
 };
+
+/**
+ * A model holding a `BigInt` column, kept apart from the parity
+ * fixture: the bigint field type spec only.
+ */
+export const ledgerDatamodel : Datamodel = {
+    models: [
+        {
+            name: 'Ledger',
+            fields: [
+                scalar('id', 'Int'),
+                scalar('seq', 'BigInt'),
+                scalar('name', 'String'),
+            ],
+        },
+    ],
+};

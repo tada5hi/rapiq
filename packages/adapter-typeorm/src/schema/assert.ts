@@ -48,7 +48,7 @@ import type { AssertSchemaMatchesEntityOptions } from './types';
  * its key names (see `collectFieldTypeMismatches`): `uuid` on a `varchar`
  * column passes, `string` on an `int` column and `date` on a `varchar`
  * one throw a `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A
- * column no field type describes (`bigint`, `decimal`, array columns)
+ * column no field type describes (`decimal`, array columns)
  * accepts any declaration, and a `filters.arrays` entry on a text
  * column accepts `json`. Every mismatch is reported at once.
  *

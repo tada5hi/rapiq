@@ -55,7 +55,7 @@ function deriveColumnType(column: DatamodelColumnInput) : FieldType | undefined 
  * on a `number` column or `uuid` on a `string` one passes, `string`
  * on a `number` column and `date` on a plain `string` one throw a
  * `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A column without a
- * `dataType`, or of another one (`bigint`, `buffer`, `array`, custom),
+ * `dataType`, or of another one (`buffer`, `array`, custom),
  * accepts any declaration, and a `filters.arrays` entry on a `string`
  * column accepts `json`.
  * Every mismatch is reported at once.

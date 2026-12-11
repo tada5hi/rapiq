@@ -93,7 +93,7 @@ export function buildFieldTypeLookup(
 }
 
 /**
- * The wire text of a boolean or number value, as the decoder of a
+ * The wire text of a boolean, number or `BigInt` value, as the decoder of a
  * typed field reads it (each element of a list); `undefined` for any
  * other value or a list holding one.
  */
@@ -114,7 +114,11 @@ function toWireText(value: unknown) : unknown {
         return output;
     }
 
-    if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
+    if (
+        typeof value === 'boolean' ||
+        typeof value === 'bigint' ||
+        (typeof value === 'number' && Number.isFinite(value))
+    ) {
         return `${value}`;
     }
 

@@ -49,7 +49,7 @@ const RELATION_KIND = 'object';
  * its key names (see `collectFieldTypeMismatches`): `uuid` on a `String`
  * passes, `string` on an `Int` and `date` on a `String` throw a
  * `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A field no
- * field type describes (`BigInt`, `Decimal`, `Bytes`, scalar lists, an
+ * field type describes (`Decimal`, `Bytes`, scalar lists, an
  * enum the datamodel does not carry) accepts any declaration, and a
  * `filters.arrays` entry on a `String` accepts `json`. Every mismatch
  * is reported at once.

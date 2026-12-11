@@ -27,6 +27,7 @@ describe('src/tag.ts', () => {
         expect(buildScopedTag('userRole', 'userId', 'u1')).toEqual('userRole:userId=u1');
         expect(buildScopedTag('userRole', 'userId', 7)).toEqual('userRole:userId=7');
         expect(buildScopedTag('role', 'realmId', null)).toEqual('role:realmId=null');
+        expect(buildScopedTag('role', 'id', 9007199254740993n)).toEqual('role:id=9007199254740993');
     });
 
     it('should spell a boolean as the number a filter may carry for it', () => {
@@ -43,9 +44,10 @@ describe('src/tag.ts', () => {
         expect(buildScopedTag('event', 'createdAt', date)).toEqual(buildScopedTag('event', 'createdAt', date.getTime()));
     });
 
-    it('should accept only string, number, boolean, a valid Date and null as a scoped value', () => {
+    it('should accept only string, number, BigInt, boolean, a valid Date and null as a scoped value', () => {
         expect(isScopedTagValue('a')).toBeTruthy();
         expect(isScopedTagValue(1)).toBeTruthy();
+        expect(isScopedTagValue(1n)).toBeTruthy();
         expect(isScopedTagValue(false)).toBeTruthy();
         expect(isScopedTagValue(null)).toBeTruthy();
         expect(isScopedTagValue(new Date(0))).toBeTruthy();

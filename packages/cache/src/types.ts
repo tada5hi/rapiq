@@ -108,7 +108,7 @@ export interface ITaggedCache {
  * so it never produces a scoped tag and the reader falls back to the
  * collection.
  */
-export type ScopedTagValue = string | number | boolean | Date | null;
+export type ScopedTagValue = string | number | bigint | boolean | Date | null;
 
 /**
  * Canonical spelling of a scoped tag value, applied by reader and writer

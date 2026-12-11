@@ -17,6 +17,7 @@ export function isScopedTagValue(value: unknown) : value is ScopedTagValue {
     return value === null ||
         typeof value === 'string' ||
         typeof value === 'number' ||
+        typeof value === 'bigint' ||
         typeof value === 'boolean';
 }
 
@@ -42,8 +43,9 @@ export function buildRecordTag(schema: string, id: string | number) : string {
  * `userRole:userId=<value>`. `null` is spelled `null`.
  *
  * The spelling is canonical, so the types a database treats as equal meet:
- * a boolean is spelled `1` or `0` (as the number a filter may carry for it)
- * and a Date as its epoch milliseconds. Within one column `true` and `1`
+ * a boolean is spelled `1` or `0` (as the number a filter may carry for it),
+ * a Date as its epoch milliseconds, and a `BigInt` as its digits (the
+ * string a driver hydrates a 64-bit integer column as). Within one column `true` and `1`
  * therefore share a tag, which can only over-invalidate.
  */
 export function buildScopedTag(schema: string, column: string, value: ScopedTagValue) : string {

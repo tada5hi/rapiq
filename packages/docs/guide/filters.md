@@ -69,6 +69,7 @@ const runSchema = defineSchema<Run>({
 | `string` | any scalar to its text (`007` stays `'007'`) | object or array values |
 | `number` | numeric text to a number | non-numeric text, magnitudes beyond the safe integer range |
 | `integer` | as `number`, and the result must be a safe integer | non-integers, unsafe magnitudes |
+| `bigint` | integer text, a safe integer or a `BigInt` to a `BigInt`, keeping every digit past 2^53 (`'9007199254740993'`), so a 64-bit id matches its own row | decimals, exponents, values outside the signed 64-bit range, a number past the safe integer range (it has already lost digits) |
 | `boolean` | `true`/`false` (case-insensitive), JSON booleans | anything else |
 | `date` | a bare calendar date (`2024-01-01`) as written, so a date column matches that day in every time zone; a timestamp to its normalized UTC ISO string (`toISOString()`, keeping fractional seconds past milliseconds as written); the value stays a string | text that is no date, a non-string value (an epoch number) |
 | `uuid` | any spelling Postgres reads (hyphen-less, braced, upper case) to the canonical lowercase hyphenated form | text that is no uuid |
@@ -84,7 +85,7 @@ An operator the type does not fit is refused, not rendered:
 | Operators | Allowed on |
 |---|---|
 | `eq`, `ne`, `in`, `nin`, `exists` | every type |
-| `gt`, `gte`, `lt`, `lte` | `string`, `number`, `integer`, `date`, `uuid`, enum (not `boolean`, `json`) |
+| `gt`, `gte`, `lt`, `lte` | `string`, `number`, `integer`, `bigint`, `date`, `uuid`, enum (not `boolean`, `json`) |
 | `startsWith`, `endsWith`, `contains`, `regex` and their negations | `string`, `uuid`, enum; the operand stays text and is never cast |
 | `mod` | `number`, `integer` |
 | `size`, `elemMatch` | an untyped or `json` key |

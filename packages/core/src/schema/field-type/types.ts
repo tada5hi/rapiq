@@ -14,6 +14,7 @@ import type { ErrorCode } from '../../errors';
 export type FieldType = 'string' |
     'number' |
     'integer' |
+    'bigint' |
     'boolean' |
     'date' |
     'uuid' |

@@ -22,7 +22,7 @@ const TEXT_KINDS : readonly Kind[] = ['string', 'uuid', 'enum'];
 const FAMILY_KINDS : Partial<Record<FilterOperatorFamily, readonly Kind[]>> = {
     anchored: TEXT_KINDS,
     regex: TEXT_KINDS,
-    ordering: ['string', 'number', 'integer', 'date', 'uuid', 'enum'],
+    ordering: ['string', 'number', 'integer', 'bigint', 'date', 'uuid', 'enum'],
     arithmetic: ['number', 'integer'],
     cardinality: ['json'],
     structural: ['json'],
@@ -32,6 +32,12 @@ const FAMILY_KINDS : Partial<Record<FilterOperatorFamily, readonly Kind[]>> = {
 const CAST_FAMILIES : readonly FilterOperatorFamily[] = ['equality', 'ordering', 'membership'];
 
 const NUMERIC_TEXT = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
+
+const INTEGER_TEXT = /^[-+]?\d+$/;
+
+/** The range of a signed 64-bit integer, what a bigint column holds. */
+const BIGINT_MIN = -(2n ** 63n);
+const BIGINT_MAX = (2n ** 63n) - 1n;
 
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -49,6 +55,13 @@ function toNumber(value: unknown) : number | typeof INVALID {
 
     if (typeof value === 'number') {
         output = value;
+    } else if (typeof value === 'bigint') {
+        output = Number(value);
+
+        // a BigInt past the double range reads Infinity, which BigInt() refuses.
+        if (!Number.isFinite(output) || BigInt(output) !== value) {
+            return INVALID;
+        }
     } else if (typeof value === 'string' && NUMERIC_TEXT.test(value)) {
         output = Number(value);
     } else {
@@ -60,6 +73,27 @@ function toNumber(value: unknown) : number | typeof INVALID {
     }
 
     return output;
+}
+
+function toBigInt(value: unknown) : bigint | typeof INVALID {
+    let output : bigint;
+
+    if (typeof value === 'bigint') {
+        output = value;
+    } else if (typeof value === 'number') {
+        // a number past the safe magnitude no longer names one integer.
+        if (!Number.isSafeInteger(value)) {
+            return INVALID;
+        }
+
+        output = BigInt(value);
+    } else if (typeof value === 'string' && INTEGER_TEXT.test(value)) {
+        output = BigInt(value);
+    } else {
+        return INVALID;
+    }
+
+    return output >= BIGINT_MIN && output <= BIGINT_MAX ? output : INVALID;
 }
 
 function toEnumMember(
@@ -127,6 +161,8 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
 
             return output !== INVALID && Number.isSafeInteger(output) ? output : INVALID;
         }
+        case 'bigint':
+            return toBigInt(value);
         case 'boolean': {
             if (typeof value === 'boolean') {
                 return value;
@@ -191,6 +227,9 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
  * an element of a list neither: a type never forbids the null check.
  * An empty string is read by the type like any other text: a `string`
  * (and an enum holding `''`) keeps it, every other type refuses it. A
+ * `bigint` reads integer text, a safe integer or a `BigInt` within
+ * the signed 64-bit range and casts it to a `BigInt`, so a value past
+ * 2^53 keeps every digit. A
  * `date` reads a string or a `Date` (an epoch number is refused): a
  * bare calendar date (`YYYY-MM-DD`) stays as written, a timestamp
  * becomes its UTC ISO string, keeping fractional seconds past

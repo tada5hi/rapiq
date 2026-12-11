@@ -48,7 +48,7 @@ export type EntitySchemaOptions<
      * The field types, keyed like the allow-lists. `'inherit'` derives
      * them from the entity's column types (hidden `select: false` and
      * virtual join columns excluded); a column no field type describes
-     * (`bigint`, `decimal`, time-only and array columns) stays
+     * (`decimal`, time-only and array columns) stays
      * untyped. An explicit map is used as given.
      */
     types?: SchemaOptions<RECORD>['types'] | InheritSentinel,
