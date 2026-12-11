@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.0](https://github.com/tada5hi/rapiq/compare/core-v2.10.0...core-v2.11.0) (2026-12-11)
+
+
+### Features
+
+* **core:** replace a filter leaf its field type refuses instead of dropping it ([#1119](https://github.com/tada5hi/rapiq/issues/1119)) ([f3d2f42](https://github.com/tada5hi/rapiq/commit/f3d2f42b8aca210f0f86a525df04260c5cbe2c45))
+
 ## [2.10.0](https://github.com/tada5hi/rapiq/compare/core-v2.9.0...core-v2.10.0) (2026-12-11)
 
 
