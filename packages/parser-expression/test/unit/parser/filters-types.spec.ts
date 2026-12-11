@@ -226,6 +226,7 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
                 new Filter(FilterFieldOperator.EQUAL, 'agent', ''),
             ]);
             expect(await leaves('and(eq(age,\'\'),eq(agent,\'007\'))')).toEqual([
+                new Filter(FilterFieldOperator.IN, 'age', []),
                 new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
             ]);
 
@@ -234,8 +235,9 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             }
         });
 
-        it('should drop a non-numeric value while the policy drops', async () => {
+        it('should fail a non-numeric value closed while the policy drops', async () => {
             expect(await leaves('and(eq(age,\'abc\'),eq(agent,\'007\'))')).toEqual([
+                new Filter(FilterFieldOperator.IN, 'age', []),
                 new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
             ]);
         });

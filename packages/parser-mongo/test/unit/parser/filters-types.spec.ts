@@ -133,8 +133,9 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         ]);
     });
 
-    it('should drop an ordering on a boolean field while the policy drops', async () => {
+    it('should fail an ordering on a boolean field closed while the policy drops', async () => {
         expect(await leaves({ active: { $gt: 'true' }, age: 7 })).toEqual([
+            new Filter(FilterFieldOperator.IN, 'active', []),
             new Filter(FilterFieldOperator.EQUAL, 'age', 7),
         ]);
     });
