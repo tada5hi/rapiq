@@ -52,8 +52,8 @@ const datamodel : Datamodel = {
     }],
 };
 
-function build(condition: Condition) {
-    const adapter = new PrismaAdapter({ provider: 'postgresql', metadata: defineMetadata(datamodel, 'Document') });
+function build(condition: Condition, provider: 'postgresql' | 'mysql' = 'postgresql') {
+    const adapter = new PrismaAdapter({ provider, metadata: defineMetadata(datamodel, 'Document') });
     const { args } = adapter.execute(new Query({ filters: new Filters(FilterCompoundOperator.AND, [condition]) }));
 
     return args.where;
@@ -70,6 +70,20 @@ describe('src/adapter/where.ts (json fields)', () => {
                 issues: [expect.objectContaining({ path: ['plain'] })],
             }));
         }
+    });
+
+    it('should leave ordering a native json field to mysql, whose JSON orders', () => {
+        expect(build(gt('plain', 5), 'mysql')).toEqual({ plain: { gt: 5 } });
+        expect(build(lte('plain', 5), 'mysql')).toEqual({ plain: { lte: 5 } });
+    });
+
+    // prisma's Json filter has no `in` and reads a database null only
+    // as `Prisma.DbNull` on every provider (mysql's generated client
+    // included).
+    it('should render membership and refuse a null test on mysql alike', () => {
+        expect(build(inArray('binary', ['hello', 7]), 'mysql')).toEqual({ OR: [{ binary: { equals: 'hello' } }, { binary: { equals: 7 } }] });
+        expect(() => build(eq('binary', null), 'mysql'))
+            .toThrowError(expect.objectContaining({ feature: 'filters:comparison' }));
     });
 
     it('should leave equality on a json field and ordering on a jsonb field to prisma', () => {

@@ -811,7 +811,10 @@ export class WhereRenderer {
 
             // postgres answers `json > ...` with 42883, a server error
             // for a client's filter: refuse it typed.
-            if (this.metadata.isOrderable?.(absolute) === false) {
+            if (
+                this.provider.jsonNativeOrdering === false &&
+                this.metadata.isNativeJson?.(absolute)
+            ) {
                 throw AdapterError.keyComparisonUnsupported(absolute);
             }
 
