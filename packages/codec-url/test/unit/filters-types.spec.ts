@@ -119,6 +119,21 @@ describe('filters: typed fields round trip', () => {
             }
         });
 
+        it('should round trip a json string whose deserialized form is refused', () => {
+            for (const filters of [
+                eq('payload', 'NaN'),
+                eq('payload', 'undefined'),
+                eq('payload', '{"a":1}'),
+                eq('payload', '[1]'),
+                inArray('payload', ['Infinity', '[2]']),
+            ]) {
+                const query = defineQuery({ filters });
+                const encoded = encoder.encode(query, { schema: 'run' });
+
+                expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual(query.filters.value);
+            }
+        });
+
         it('should round trip a Date on a date field and on a date-time field', async () => {
             const date = new Date('2026-01-01T10:00:00.000Z');
             const query = defineQuery({ filters: and(gte('startedAt', date), eq('at', date as unknown as string)) });
@@ -383,6 +398,21 @@ describe('filters: typed fields round trip', () => {
             }
         });
 
+        it('should round trip a json string whose deserialized form is refused', () => {
+            for (const filters of [
+                eq('payload', 'NaN'),
+                eq('payload', 'undefined'),
+                eq('payload', '{"a":1}'),
+                eq('payload', '[1]'),
+                inArray('payload', ['Infinity', '[2]']),
+            ]) {
+                const query = defineQuery({ filters });
+                const encoded = encoder.encode(query, { schema: 'run' });
+
+                expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual(query.filters.value);
+            }
+        });
+
         it('should round trip a Date on a date field and on a date-time field', () => {
             const date = new Date('2026-01-01T10:00:00.000Z');
             const query = defineQuery({ filters: and(gte('startedAt', date), eq('at', date as unknown as string)) });
@@ -590,6 +620,8 @@ describe('castFilterEncodeValue', () => {
     it('should quote a json string deserialize would misread', () => {
         expect(castFilterEncodeValue('json', 'eq', '7')).toEqual('"7"');
         expect(castFilterEncodeValue('json', 'eq', 'John')).toEqual('John');
+        expect(castFilterEncodeValue('json', 'eq', 'NaN')).toEqual('"NaN"');
+        expect(castFilterEncodeValue('json', 'eq', '{"a":1}')).toEqual(JSON.stringify('{"a":1}'));
         expect(castFilterEncodeValue('json', 'in', ['false', 1, null])).toEqual(['"false"', '1', null]);
     });
 });

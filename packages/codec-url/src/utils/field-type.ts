@@ -199,7 +199,10 @@ export function castFilterEncodeValue(
     operator: string,
     value: unknown,
 ) : unknown {
-    const cast = castFilterValue(type, operator, value, { caseSensitive: true });
+    // an operand of a built query is a native value, not wire text: a
+    // json string (`'NaN'`, `'{"a":1}'`) is judged as the string it is,
+    // then quoted so the decoder's `deserialize` reads it back.
+    const cast = castFilterValue(type, operator, value, { caseSensitive: true, native: true });
 
     if (cast.success) {
         if (normalizeFieldType(type).type === 'json' && isCastOperator(operator)) {
