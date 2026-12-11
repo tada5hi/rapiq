@@ -202,6 +202,21 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
         expect(seen).toEqual([7]);
     });
 
+    it('should not hand a leaf that failed closed to the validate hook', async () => {
+        const seen : unknown[] = [];
+        const scope = ResolutionScope.for(buildRegistry({
+            validate: (leaf) => {
+                seen.push(leaf.field);
+
+                // a hook allowing only equality would refuse the synthesized in(field, [])
+                return leaf.operator === FilterFieldOperator.EQUAL ? leaf : undefined;
+            },
+        }), Parameter.FILTERS, 'user');
+
+        expect(await run(and(eq('age', 'abc'), eq('name', 'x')), scope)).toEqual(and(inArray('age', []), eq('name', 'x')));
+        expect(seen).toEqual(['name']);
+    });
+
     it('should never refuse or cast a null check', async () => {
         const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
         const nullable = and(or(eq('realmId', UUID), eq('realmId', null)));

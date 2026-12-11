@@ -810,16 +810,22 @@ function isSameValue(a: unknown, b: unknown) : boolean {
  * and a value no row holds, so dropping the condition would widen the
  * read.
  */
+type CastLeafResult = {
+    leaf: IFilter,
+    /** The leaf failed closed: the client never wrote it, so no hook judges it. */
+    denied?: boolean,
+};
+
 function castLeaf(
     leaf: IFilter,
     position: Position,
     options: FiltersValidationOptions,
     element: boolean,
-) : IFilter | undefined {
+) : CastLeafResult | undefined {
     const typed = element ? undefined : typeOfLeaf(leaf, position, options.scope);
 
     if (!typed) {
-        return leaf;
+        return { leaf };
     }
 
     const {
@@ -848,14 +854,17 @@ function castLeaf(
             return undefined;
         }
 
-        return new Filter(FilterFieldOperator.IN, leaf.field, [], { preserved: leaf.preserved });
+        return {
+            leaf: new Filter(FilterFieldOperator.IN, leaf.field, [], { preserved: leaf.preserved }),
+            denied: true,
+        };
     }
 
     if (isSameValue(cast.value, leaf.value)) {
-        return leaf;
+        return { leaf };
     }
 
-    return new Filter(leaf.operator, leaf.field, cast.value, { preserved: leaf.preserved });
+    return { leaf: new Filter(leaf.operator, leaf.field, cast.value, { preserved: leaf.preserved }) };
 }
 
 function hooksOf(leaf: IFilter, position: Position, options: FiltersValidationOptions) : View[] {
@@ -901,7 +910,11 @@ function validateSync(
             return NOTHING;
         }
 
-        leaf = cast;
+        leaf = cast.leaf;
+
+        if (cast.denied) {
+            return leave(leaf, attach(leaf, hoisted, position), options, conjunctive);
+        }
 
         const views = hooksOf(leaf, position, options);
         const outputs : ICondition[] = [];
@@ -993,7 +1006,11 @@ async function validateAsync(
             return NOTHING;
         }
 
-        leaf = cast;
+        leaf = cast.leaf;
+
+        if (cast.denied) {
+            return leave(leaf, attach(leaf, hoisted, position), options, conjunctive);
+        }
 
         const views = hooksOf(leaf, position, options);
         const outputs : ICondition[] = [];
