@@ -163,6 +163,18 @@ export class SchemaError extends BaseError {
     }
 
     /**
+     * A source `types` are derived from that is no such source: a JSON
+     * Schema that describes no object. Thrown at definition time, never
+     * for client input.
+     */
+    static fieldTypeSourceInvalid(reason: string) {
+        return new this({
+            message: ErrorMessage.fieldTypeSourceInvalid(reason),
+            code: ErrorCode.SCHEMA_FIELD_TYPE_INVALID,
+        });
+    }
+
+    /**
      * `types` entries contradicting the columns their keys address: a
      * declared type does not narrow its column's type. Thrown by the
      * adapters' schema asserts with every mismatch collected (see
