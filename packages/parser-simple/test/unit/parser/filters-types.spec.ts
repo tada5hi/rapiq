@@ -380,6 +380,17 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
+        it('should keep a Date of an untyped field as the value', async () => {
+            const date = new Date('2024-01-01T00:00:00Z');
+
+            const output = leaves((await parse(throwing, { attempts: date, status: [date] }, 'run')).filters);
+
+            expect(output).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'attempts', date),
+                new Filter(FilterFieldOperator.IN, 'status', [date]),
+            ]);
+        });
+
         it('should not read a type without a schema of the operation', async () => {
             const output = leaves((await parse(parser, { 'owner.name': '007' })).filters);
 
