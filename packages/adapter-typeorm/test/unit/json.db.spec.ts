@@ -178,3 +178,62 @@ describe('src/adapter/filters (json columns)', () => {
         }
     });
 });
+
+type Snapshot = {
+    id: number,
+    name: string,
+    entries: Record<string, any>[],
+};
+
+const SnapshotEntity = new EntitySchema<Snapshot>({
+    name: 'json_snapshot',
+    columns: {
+        id: {
+            type: 'int',
+            primary: true,
+            generated: true,
+        },
+        name: { type: 'varchar', length: 32 },
+        entries: {
+            type: 'jsonb',
+            array: true,
+            nullable: true,
+        },
+    },
+});
+
+describe.runIf(process.env.DB_TYPE === 'postgres')('src/adapter/filters (jsonb[] columns)', () => {
+    let dataSource : DataSource;
+
+    beforeAll(async () => {
+        dataSource = createDataSource({ ...createDataSourceOptions(), entities: [SnapshotEntity] } as never);
+        await dataSource.initialize();
+        await dataSource.synchronize();
+
+        await dataSource.query(
+            'insert into json_snapshot (name, entries) values ' +
+            '(\'one\', array[\'{"a":1}\'::jsonb]), (\'two\', array[\'{"a":2}\'::jsonb, \'7\'::jsonb])',
+        );
+    });
+
+    afterAll(async () => {
+        await dataSource.destroy();
+    });
+
+    const run = async (filter: Filter) => {
+        const queryBuilder = dataSource.getRepository(SnapshotEntity).createQueryBuilder('snapshot');
+
+        new TypeormAdapter({ queryBuilder })
+            .execute(new Query({ filters: new Filters(FilterCompoundOperator.AND, [filter]) }));
+
+        const rows = await queryBuilder.orderBy('snapshot.id', 'ASC').getMany();
+
+        return rows.map((row) => row.name);
+    };
+
+    it('should bind an array of documents as an array, not as JSON text', async () => {
+        expect(await run(new Filter(FilterFieldOperator.EQUAL, 'entries', [{ a: 1 }]))).toEqual(['one']);
+        expect(await run(new Filter(FilterFieldOperator.NOT_EQUAL, 'entries', [{ a: 1 }]))).toEqual(['two']);
+        expect(await run(new Filter(FilterFieldOperator.IN, 'entries', [[{ a: 2 }, 7]]))).toEqual(['two']);
+    });
+});

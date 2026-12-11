@@ -110,9 +110,12 @@ function readSubMilliseconds(value: unknown) : string {
 /**
  * The connection types whose native `json` column compares with a SQL
  * scalar as the JSON scalar it denotes (mysql reads `'hello'` as the
- * JSON string `"hello"`), so an operand binds there as given.
+ * JSON string `"hello"`), so an operand binds there as given. MariaDB
+ * is absent: its `json` is a `LONGTEXT` compared as text, like
+ * `simple-json`, and typeorm tells it apart by the connection type
+ * (`'mariadb'`) only.
  */
-const SCALAR_JSON_DRIVERS = new Set<string>(['mysql', 'mariadb', 'aurora-mysql']);
+const SCALAR_JSON_DRIVERS = new Set<string>(['mysql', 'aurora-mysql']);
 
 /**
  * The connection types whose `json` column (unlike `jsonb`) has no
@@ -399,9 +402,11 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * A json column (`json`, `jsonb`, `simple-json`) holds a document:
      * the operand binds as its JSON text (`'hello'` as `'"hello"'`),
      * which postgres reads as a document of the column's type and
-     * sqlite compares with the stored text. Mysql's native `json`
-     * column reads a bare scalar as JSON itself and binds it as given.
-     * Postgres' plain `json` column has no equality or ordering at all:
+     * sqlite and MariaDB (whose `json` is text) compare with the stored
+     * text. Mysql's native `json` column reads a bare scalar as JSON
+     * itself and binds it as given; a non-finite number, which no JSON
+     * spells, is refused there too. A native array of documents
+     * (`jsonb[]`) binds as the array it is. Postgres' plain `json` column has no equality or ordering at all:
      * such a filter is refused (`filters:comparison`), a null check
      * still works.
      */
@@ -440,6 +445,16 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
                 // postgres answers `json = ...` with 42883, a server
                 // error for a client's filter: refuse it typed.
                 throw AdapterError.keyComparisonUnsupported(field);
+            }
+
+            // a native array of documents (`jsonb[]`) binds as an
+            // array, which the driver writes as an array literal.
+            if (column.isArray) {
+                return value;
+            }
+
+            if (typeof value === 'number' && !Number.isFinite(value)) {
+                throw AdapterError.keyValueInvalid(field);
             }
 
             if (column.type === 'json' && SCALAR_JSON_DRIVERS.has(driver)) {
