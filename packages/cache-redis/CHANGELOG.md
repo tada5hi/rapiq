@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.9](https://github.com/tada5hi/rapiq/compare/cache-redis-v0.1.8...cache-redis-v0.1.9) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/cache bumped from ^0.2.6 to ^0.2.7
+    * @rapiq/core bumped from ^2.9.0 to ^2.10.0
+  * peerDependencies
+    * @rapiq/cache bumped from ^0.2.6 to ^0.2.7
+
 ## [0.1.8](https://github.com/tada5hi/rapiq/compare/cache-redis-v0.1.7...cache-redis-v0.1.8) (2026-12-08)
 
 

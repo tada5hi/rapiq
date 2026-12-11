@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.4](https://github.com/tada5hi/rapiq/compare/adapter-kit-v0.1.3...adapter-kit-v0.1.4) (2026-12-11)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.9.0 to ^2.10.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.9.0 to ^2.10.0
+
 ## [0.1.3](https://github.com/tada5hi/rapiq/compare/adapter-kit-v0.1.2...adapter-kit-v0.1.3) (2026-12-08)
 
 
