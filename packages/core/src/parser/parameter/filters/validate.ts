@@ -34,6 +34,7 @@ import {
 import type { IssueInput } from '../../../errors';
 import type { Issue } from '@ebec/core';
 
+import { FILTER_OPERATOR_SEMANTICS } from '../../../parameter/filters/plan/constants';
 import { FiltersParseError } from './error';
 import type { FiltersResiduals } from './residual';
 import type { FiltersValidationOptions } from './types';
@@ -68,23 +69,24 @@ type Rejection = {
     error: (issues: Issue[]) => FiltersParseError,
 };
 
+function isThrowing(schemas: FiltersSchema[], options: FiltersValidationOptions) : boolean {
+    return options.throwOnFailure ??
+        schemas.some((item) => item.throwOnFailure ?? false);
+}
+
 /**
  * A leaf the schema validator declined, or whose value or operator its
  * declared field type refused.
  *
  * The hook is the filters counterpart of the fields/sorts/relations key
  * validators, so it fails the same way: nothing under a dropping policy (the
- * leaf is dropped and nothing will be raised), and `KEY_VALIDATE_REJECTED`
+ * leaf is dropped, or replaced for a type refusal, see {@link castLeaf}, and
+ * nothing will be raised), and `KEY_VALIDATE_REJECTED`
  * (or the type refusal's code) under `throwOnFailure`, recorded into the
  * trace when the parse collects one and thrown (carrying the same issue)
  * where it does not. A hook that means to drop a leaf silently under a
  * throwing schema returns a replacement condition instead of `undefined`.
  */
-function isThrowing(schemas: FiltersSchema[], options: FiltersValidationOptions) : boolean {
-    return options.throwOnFailure ??
-        schemas.some((item) => item.throwOnFailure ?? false);
-}
-
 function rejectLeaf(
     leaf: IFilter<string, unknown>,
     schema: FiltersSchema | FiltersSchema[],
@@ -801,21 +803,73 @@ function isSameValue(a: unknown, b: unknown) : boolean {
     return Object.is(a, b);
 }
 
+type CastLeafResult = {
+    leaf: IFilter,
+    /** The leaf was put in place of a refused one: the client never wrote it, so no hook judges it. */
+    synthesized?: boolean,
+};
+
+/**
+ * The leaf a refused cast is replaced by where the policy drops, see
+ * {@link castLeaf}.
+ */
+function replaceRefused(
+    leaf: IFilter,
+    type: FieldTypeNormalized,
+    code: string,
+    options: { caseSensitive?: boolean, native?: boolean },
+) : CastLeafResult {
+    const semantics = Object.hasOwn(FILTER_OPERATOR_SEMANTICS, leaf.operator) ?
+        FILTER_OPERATOR_SEMANTICS[leaf.operator as keyof typeof FILTER_OPERATOR_SEMANTICS] :
+        undefined;
+
+    if (
+        code === ErrorCode.FILTER_VALUE_TYPE_INVALID &&
+        semantics?.family === 'membership' &&
+        Array.isArray(leaf.value)
+    ) {
+        const kept : unknown[] = [];
+
+        for (const element of leaf.value) {
+            const cast = castFilterValue(type, leaf.operator, [element], options);
+
+            if (cast.success) {
+                kept.push(...(cast.value as unknown[]));
+            }
+        }
+
+        if (kept.length > 0) {
+            return { leaf: new Filter(leaf.operator, leaf.field, kept, { preserved: leaf.preserved }) };
+        }
+    }
+
+    const operator = semantics && 'complementOf' in semantics ?
+        FilterFieldOperator.NOT_IN :
+        FilterFieldOperator.IN;
+
+    return {
+        leaf: new Filter(operator, leaf.field, [], { preserved: leaf.preserved }),
+        synthesized: true,
+    };
+}
+
 /**
  * Cast the value of a leaf on a typed field (see {@link castFilterValue}),
  * before any hook sees it. A refused value or operator rejects the leaf:
  * it throws when the parse asks for it or when the schema declaring the
- * type or the root throws. When neither does, the leaf fails closed as
- * `in(field, [])`, which matches no row: the client named a real field
- * and a value no row holds, so dropping the condition would widen the
- * read.
+ * type or the root throws. When neither does, the leaf is replaced by
+ * the answer its refused part has, since dropping it would widen an
+ * `and` and narrow an `or`:
+ *
+ * - a membership list loses only its refused elements: no row holds
+ *   them, so `in(age, [7, 'abc'])` reads `in(age, [7])` and
+ *   `nin(age, [7, 'abc'])` reads `nin(age, [7])`;
+ * - any other leaf matches no row as `in(field, [])`, or every row as
+ *   `nin(field, [])` when its operator is a complement (`ne`, `nin`,
+ *   the negated anchored operators): no row holds the value, and an
+ *   operator the type refuses holds for no row, so its complement
+ *   holds for every row.
  */
-type CastLeafResult = {
-    leaf: IFilter,
-    /** The leaf failed closed: the client never wrote it, so no hook judges it. */
-    denied?: boolean,
-};
-
 function castLeaf(
     leaf: IFilter,
     position: Position,
@@ -854,10 +908,7 @@ function castLeaf(
             return undefined;
         }
 
-        return {
-            leaf: new Filter(FilterFieldOperator.IN, leaf.field, [], { preserved: leaf.preserved }),
-            denied: true,
-        };
+        return replaceRefused(leaf, type, cast.code, { caseSensitive, native: options.native });
     }
 
     if (isSameValue(cast.value, leaf.value)) {
@@ -912,7 +963,7 @@ function validateSync(
 
         leaf = cast.leaf;
 
-        if (cast.denied) {
+        if (cast.synthesized) {
             return leave(leaf, attach(leaf, hoisted, position), options, conjunctive);
         }
 
@@ -1008,7 +1059,7 @@ async function validateAsync(
 
         leaf = cast.leaf;
 
-        if (cast.denied) {
+        if (cast.synthesized) {
             return leave(leaf, attach(leaf, hoisted, position), options, conjunctive);
         }
 

@@ -21,6 +21,9 @@ import {
     eq,
     inArray,
     isParseError,
+    ne,
+    nin,
+    notStartsWith,
     or,
 } from '../../../src';
 import type {
@@ -108,6 +111,23 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
         expect(await run(and(eq('age', 'abc'), eq('name', 'x')), scope)).toEqual(and(inArray('age', []), eq('name', 'x')));
         expect(await run(and(eq('age', 'abc')), scope)).toEqual(and(inArray('age', [])));
         expect(await run(or(eq('age', 'abc'), eq('name', 'x')), scope)).toEqual(or(inArray('age', []), eq('name', 'x')));
+    });
+
+    it('should fail a refused complement open: no row holds the value', async () => {
+        const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+        expect(await run(and(ne('age', 'abc'), eq('name', 'x')), scope)).toEqual(and(nin('age', []), eq('name', 'x')));
+        expect(await run(and(nin('age', ['abc'])), scope)).toEqual(and(nin('age', [])));
+        expect(await run(or(ne('age', 'abc'), eq('name', 'x')), scope)).toEqual(or(nin('age', []), eq('name', 'x')));
+        expect(await run(and(notStartsWith('age', '1')), scope)).toEqual(and(nin('age', [])));
+    });
+
+    it('should drop only the refused elements of a membership list', async () => {
+        const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+        expect(await run(and(inArray('age', ['7', 'abc', null])), scope)).toEqual(and(inArray('age', [7, null])));
+        expect(await run(and(nin('age', ['7', 'abc'])), scope)).toEqual(and(nin('age', [7])));
+        expect(await run(and(inArray('age', ['abc', 'x'])), scope)).toEqual(and(inArray('age', [])));
     });
 
     it('should refuse an operator the type does not support', async () => {
@@ -215,6 +235,20 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
 
         expect(await run(and(eq('age', 'abc'), eq('name', 'x')), scope)).toEqual(and(inArray('age', []), eq('name', 'x')));
         expect(seen).toEqual(['name']);
+    });
+
+    it('should hand the kept elements of a membership list to the validate hook', async () => {
+        const seen : unknown[] = [];
+        const scope = ResolutionScope.for(buildRegistry({
+            validate: (leaf) => {
+                seen.push(leaf.value);
+
+                return leaf;
+            },
+        }), Parameter.FILTERS, 'user');
+
+        expect(await run(and(inArray('age', ['7', 'abc'])), scope)).toEqual(and(inArray('age', [7])));
+        expect(seen).toEqual([[7]]);
     });
 
     it('should never refuse or cast a null check', async () => {
