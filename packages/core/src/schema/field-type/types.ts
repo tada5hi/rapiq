@@ -31,9 +31,11 @@ export type FieldTypeName = 'string' |
 export type FieldTypeObject = {
     type: 'string',
     format?: StringFormat,
+    enum?: never,
 } | {
     type: 'string',
     enum: [string, ...string[]],
+    format?: never,
 } | {
     type: 'number' | 'integer',
     enum?: [number, ...number[]],

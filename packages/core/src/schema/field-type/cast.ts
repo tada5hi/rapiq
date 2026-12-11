@@ -229,7 +229,17 @@ function toDateValue(value: unknown) : Date | typeof INVALID {
  * number, an object or an array.
  */
 function toJsonScalar(value: unknown, native: boolean) : unknown {
-    const output = typeof value === 'string' && !native ? deserialize(value) : value;
+    let output = typeof value === 'string' && !native ? deserialize(value) : value;
+
+    // JSON has no BigInt: a safe one is its number, any other would be
+    // read back rounded.
+    if (typeof output === 'bigint') {
+        if (!Number.isSafeInteger(Number(output))) {
+            return INVALID;
+        }
+
+        output = Number(output);
+    }
 
     if (
         typeof output === 'undefined' ||

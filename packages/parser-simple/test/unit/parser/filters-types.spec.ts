@@ -298,6 +298,17 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             ]);
         });
 
+        it('should place a Date at an indexed key like any other scalar', async () => {
+            const date = new Date('2024-01-01T00:00:00.000Z');
+
+            expect(leaves((await parse(throwing, { 'created.0': date, 'created.1': '2024-01-03' }, 'run')).filters)).toEqual([
+                new Filter(FilterFieldOperator.IN, 'created', [date, new Date('2024-01-03T00:00:00.000Z')]),
+            ]);
+            expect(leaves((await parse(throwing, { 'created.0': date, created: ['2024-01-02'] }, 'run')).filters)).toEqual([
+                new Filter(FilterFieldOperator.IN, 'created', [new Date('2024-01-02T00:00:00.000Z')]),
+            ]);
+        });
+
         it('should reject an epoch number or digits past milliseconds once the policy throws', async () => {
             for (const created of ['1704164645000', '2024-01-02T03:04:05.1234Z']) {
                 await expect(parse(throwing, { created }, 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });

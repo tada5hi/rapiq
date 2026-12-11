@@ -258,7 +258,9 @@ export abstract class BaseParser<
 
             const path = prefix ? `${prefix}.${key}` : key;
 
-            if (isObject(input[key])) {
+            // a `Date` is a value (a `date` field's operand), not a
+            // nested object to expand.
+            if (isObject(input[key]) && !(input[key] instanceof Date)) {
                 this.expandObject(input[key], output, path);
             } else {
                 setPathValue(output, path, input[key]);
@@ -326,7 +328,7 @@ export abstract class BaseParser<
                 throw ParseError.inputInvalid();
             }
 
-            if (isObject(input[key])) {
+            if (isObject(input[key]) && !(input[key] instanceof Date)) {
                 output.relations[key] = this.groupObject(input[key]);
             } else {
                 output.attributes[key] = input[key];

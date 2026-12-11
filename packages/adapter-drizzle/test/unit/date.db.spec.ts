@@ -97,8 +97,11 @@ suite('engine: date field types (postgres)', () => {
             return;
         }
 
-        await pool.query('drop table if exists date_events');
-        await pool.end();
+        try {
+            await pool.query('drop table if exists date_events');
+        } finally {
+            await pool.end();
+        }
     });
 
     const select = async (filter: Record<string, unknown>) => {

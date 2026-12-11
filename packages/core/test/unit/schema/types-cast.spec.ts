@@ -37,6 +37,7 @@ describe('src/schema/field-type (castFilterValue)', () => {
         ['boolean', 'eq', 'false', false],
         ['boolean', 'ne', false, false],
         [DATE, 'eq', '2024-01-01', '2024-01-01'],
+        [DATE, 'eq', '0099-01-01', '0099-01-01'],
         [DATE, 'in', ['2024-01-01', '2024-02-29'], ['2024-01-01', '2024-02-29']],
         [DATE, 'gte', '2024-01-01', '2024-01-01'],
         [DATE_TIME, 'gte', '2026-12-10T08:00:00+02:00', '2026-12-10T06:00:00.000Z'],
@@ -70,6 +71,7 @@ describe('src/schema/field-type (castFilterValue)', () => {
         ['json', 'eq', 'null', null],
         ['json', 'eq', '', ''],
         ['json', 'eq', 7, 7],
+        ['json', 'eq', 7n, 7],
         ['json', 'in', ['1', 'a', null], [1, 'a', null]],
         [UUID_TYPE, 'startsWith', '3f2a', '3f2a'],
         ['string', 'contains', 'x', 'x'],
@@ -108,6 +110,10 @@ describe('src/schema/field-type (castFilterValue)', () => {
         expect(kept).toEqual({ success: true, value: input });
         expect(kept.success && kept.value).toBe(input);
         expect(read.success && read.value).toBeInstanceOf(Date);
+
+        const early = castFilterValue('date', 'eq', '0099-06-01T10:00:00Z');
+
+        expect(early.success && (early.value as Date).toISOString()).toBe('0099-06-01T10:00:00.000Z');
     });
 
     const refusals : Row[] = [
@@ -154,6 +160,8 @@ describe('src/schema/field-type (castFilterValue)', () => {
         ['json', 'eq', 'Infinity', ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['json', 'eq', 'undefined', ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['json', 'eq', { a: 1 }, ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        ['json', 'eq', 9007199254740993n, ErrorCode.FILTER_VALUE_TYPE_INVALID],
+        [DATE, 'eq', '0099-02-30', ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['json', 'in', ['1', '[2]'], ErrorCode.FILTER_VALUE_TYPE_INVALID],
         ['integer', 'startsWith', '1', ErrorCode.FILTER_OPERATOR_TYPE_INVALID],
         ['date', 'regex', '^2026', ErrorCode.FILTER_OPERATOR_TYPE_INVALID],

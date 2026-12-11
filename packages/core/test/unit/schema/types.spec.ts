@@ -13,6 +13,7 @@ import {
     SchemaRegistry,
     defineSchema,
 } from '../../../src';
+import type { FieldType } from '../../../src';
 
 type Owner = {
     id: string,
@@ -53,6 +54,15 @@ describe('src/schema (types)', () => {
 
         // @ts-expect-error an unknown key stays a type error.
         defineSchema<Job>({ types: { missing: 'string' } });
+
+        const declared : FieldType = {
+            type: 'string',
+            format: 'uuid',
+            // @ts-expect-error a format and an enum never go together.
+            enum: ['x'],
+        };
+
+        expect(() => defineSchema<Job>({ types: { id: declared } })).toThrow();
     });
 
     it('should describe the declared types', () => {

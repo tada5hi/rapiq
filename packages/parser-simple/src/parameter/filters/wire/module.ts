@@ -331,16 +331,6 @@ function serializeBareValue(input: unknown, options: ValueOptions) : string {
         return input ? 'true' : 'false';
     }
 
-    if (input instanceof Date) {
-        // the ISO string, which a `date` or `date-time` field reads
-        // back as the same instant.
-        if (Number.isNaN(input.getTime())) {
-            throw AdapterError.featureUnsupported('filters:value:date');
-        }
-
-        return input.toISOString();
-    }
-
     if (Array.isArray(input)) {
         if (input.length === 0) {
             throw AdapterError.featureUnsupported('filters:value:empty');

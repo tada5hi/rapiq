@@ -875,7 +875,7 @@ export class ExpressionFiltersParser extends BaseParser<
         }
 
         if (type.type === 'string') {
-            if ('enum' in type) {
+            if (type.enum) {
                 if (type.enum.includes(content)) {
                     return content;
                 }

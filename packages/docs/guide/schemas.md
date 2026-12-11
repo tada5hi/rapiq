@@ -154,7 +154,7 @@ type FieldType =
 | `{ type: 'number' \| 'integer', enum: [...] }` | the member | a member, by value |
 | `'bigint'` | a `BigInt` | integer text, a safe integer or a `BigInt` in the signed 64-bit range |
 | `'boolean'` | `true` or `false` | `true`/`false`, case-insensitive |
-| `'date'` | a `Date` | a `Date`, an ISO timestamp (offset applied, zone-less is UTC) or a bare date (UTC midnight); digits past milliseconds and epoch numbers are refused |
+| `'date'` | a `Date` | a `Date`, an ISO timestamp (offset applied, zone-less is UTC) or a bare date (UTC midnight); digits past milliseconds (unless all zeros) and epoch numbers are refused |
 | `'json'` | the operand read with `deserialize` (destr): `'7'` is `7`, `'"7"'` the string `'7'`, `'John'` stays `'John'` | a scalar; an object, an array or a non-finite number is refused in equality, ordering and membership |
 
 - **`date` or `format: 'date'`.** The `'date'` type gives the adapters a `Date` to bind; `{ type: 'string', format: 'date' }` keeps a calendar day as a string, so a date-only column matches that day in every time zone. A string format stays a string in the AST: read one into a `Date` with `toDate()` from `@rapiq/core` where the application needs an instant.

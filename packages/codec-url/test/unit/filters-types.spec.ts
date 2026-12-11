@@ -119,6 +119,12 @@ describe('filters: typed fields round trip', () => {
             }
         });
 
+        it('should refuse a json BigInt the number reading would round', () => {
+            const query = defineQuery({ filters: eq('payload', 9007199254740993n as unknown as number) });
+
+            expect(() => encoder.encode(query, { schema: 'run' })).toThrowError(AdapterError);
+        });
+
         it('should round trip a json string whose deserialized form is refused', () => {
             for (const filters of [
                 eq('payload', 'NaN'),
@@ -398,6 +404,12 @@ describe('filters: typed fields round trip', () => {
             }
         });
 
+        it('should refuse a json BigInt the number reading would round', () => {
+            const query = defineQuery({ filters: eq('payload', 9007199254740993n as unknown as number) });
+
+            expect(() => encoder.encode(query, { schema: 'run' })).toThrowError(AdapterError);
+        });
+
         it('should round trip a json string whose deserialized form is refused', () => {
             for (const filters of [
                 eq('payload', 'NaN'),
@@ -425,6 +437,17 @@ describe('filters: typed fields round trip', () => {
                 new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'startedAt', date),
                 new Filter(FilterFieldOperator.EQUAL, 'at', '2026-01-01T10:00:00.000Z'),
             ]);
+        });
+
+        it('should refuse a Date the field type refuses or an untyped field reads as text', () => {
+            const date = new Date('2026-01-01T10:00:00.000Z');
+
+            for (const filters of [eq('agent', date as unknown as string), eq('payload', date as unknown as string)]) {
+                expect(() => encoder.encode(defineQuery({ filters }), { schema: 'run' })).toThrowError(AdapterError);
+            }
+
+            expect(() => encoder.encode(defineQuery({ filters: eq('created', date as unknown as string) })))
+                .toThrowError(AdapterError);
         });
 
         it('should round trip an all-digit string of a string field', () => {
