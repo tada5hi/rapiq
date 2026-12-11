@@ -31,7 +31,7 @@ import {
     toIssuePath,
 } from '../../utils';
 import type { BaseSchema } from '../base';
-import type { FieldType } from '../field-type';
+import type { FieldTypeNormalized } from '../field-type';
 import { Schema } from '../module';
 import {
     AggregatesSchema,
@@ -1140,7 +1140,7 @@ export class ResolutionScope<
      *
      * @experimental
      */
-    fieldType(key: string) : FieldType | undefined {
+    fieldType(key: string) : FieldTypeNormalized | undefined {
         return this.lookupFieldType(key)?.type;
     }
 
@@ -1154,7 +1154,7 @@ export class ResolutionScope<
      * @internal
      */
     lookupFieldType(key: string) : {
-        type: FieldType,
+        type: FieldTypeNormalized,
         scope: ResolutionScope<P, RECORD>,
         name: string,
     } | undefined {

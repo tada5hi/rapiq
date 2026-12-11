@@ -18,3 +18,4 @@ export * from './parameter';
 export * from './promise';
 export * from './wildcard';
 export * from './uuid';
+export * from './serialize';

@@ -68,7 +68,7 @@ describe('src/schema/*.ts', () => {
             });
             const b = defineSchema<User>({
                 name: 'b',
-                types: { name: 'uuid' },
+                types: { name: { type: 'string', format: 'uuid' } },
                 filters,
                 sorts,
             });
@@ -76,14 +76,14 @@ describe('src/schema/*.ts', () => {
             expect(a.filters.name).toBe('a');
             expect(a.filters.throwOnFailure).toBe(true);
             expect(a.filters.strict).toBe(true);
-            expect(a.filters.typeOf('name')).toBe('string');
+            expect(a.filters.typeOf('name')).toEqual({ type: 'string' });
             expect(a.filters.indexes).toEqual([['id']]);
             expect(a.sorts.indexes).toEqual([['id']]);
 
             expect(b.filters.name).toBe('b');
             expect(b.filters.throwOnFailure).toBeUndefined();
             expect(b.filters.strict).toBeUndefined();
-            expect(b.filters.typeOf('name')).toBe('uuid');
+            expect(b.filters.typeOf('name')).toEqual({ type: 'string', format: 'uuid' });
             expect(b.filters.indexes).toEqual([]);
 
             expect(filters.name).toBeUndefined();

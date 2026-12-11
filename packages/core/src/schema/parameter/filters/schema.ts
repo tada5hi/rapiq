@@ -23,7 +23,7 @@ import { BaseSchema } from '../../base';
 import { KeyResolutionErrorCode } from '../../resolver/constants';
 import { NAME_VERDICT } from '../../resolver/verdict';
 import { assertWildcardEntries } from '../../wildcard';
-import type { FieldType } from '../../field-type';
+import type { FieldTypeNormalized } from '../../field-type';
 import { findFieldType, getWildcardVerdict } from '../../field-type/module';
 
 export class FiltersSchema<
@@ -48,7 +48,7 @@ export class FiltersSchema<
 
     public indexed : IndexedMode | false;
 
-    protected fieldTypes : Record<string, FieldType> | undefined;
+    protected fieldTypes : Record<string, FieldTypeNormalized> | undefined;
 
     // ---------------------------------------------------------
 
@@ -123,7 +123,7 @@ export class FiltersSchema<
      * The declared field types, keyed like `allowed`; `undefined` when
      * the owning schema declares none.
      */
-    get types() : Record<string, FieldType> | undefined {
+    get types() : Record<string, FieldTypeNormalized> | undefined {
         return this.fieldTypes;
     }
 
@@ -131,7 +131,7 @@ export class FiltersSchema<
      * The type declared for `name`: the exact entry, then the wildcard
      * entry covering it.
      */
-    typeOf(name: string) : FieldType | undefined {
+    typeOf(name: string) : FieldTypeNormalized | undefined {
         return findFieldType(this.fieldTypes, name);
     }
 
@@ -251,7 +251,7 @@ export class FiltersSchema<
         this.caseSensitiveIsUndefined = false;
     }
 
-    setTypes(input?: Record<string, FieldType>) {
+    setTypes(input?: Record<string, FieldTypeNormalized>) {
         // an empty map types nothing: keep the untyped fast paths.
         this.fieldTypes = input && Object.keys(input).length > 0 ? input : undefined;
     }

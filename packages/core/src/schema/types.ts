@@ -39,7 +39,7 @@ import type {
     WildcardKeys,
 } from '../types';
 import type { GenericKeyResolver } from '../key-resolver';
-import type { FieldType } from './field-type';
+import type { FieldType, FieldTypeNormalized } from './field-type';
 import type { IndexesOption } from './indexes';
 
 export type BaseSchemaOptions = {
@@ -267,7 +267,7 @@ export type SchemaDescription = {
     name: string | null,
     strict: boolean,
     indexes: string[][] | null,
-    types: Record<string, FieldType> | null,
+    types: Record<string, FieldTypeNormalized> | null,
     fields?: FieldsSchemaDescription,
     filters?: FiltersSchemaDescription,
     pagination?: PaginationSchemaDescription,
