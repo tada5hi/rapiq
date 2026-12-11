@@ -86,6 +86,36 @@ describe('src/schema/field-type/json-schema.ts', () => {
         });
     });
 
+    it('should unwrap a single allOf branch at the root', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            allOf: [{ $ref: '#/$defs/User' }],
+            description: 'a user',
+            $defs: { User: { type: 'object', properties: { age: { type: 'integer' } } } },
+        })).toEqual({ age: { type: 'integer' } });
+    });
+
+    it('should merge the keywords next to a reference or allOf branch', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            type: 'object',
+            properties: {
+                createdAt: { $ref: '#/$defs/Text', format: 'date-time' },
+                id: {
+                    allOf: [{ $ref: '#/$defs/Text' }], 
+                    format: 'uuid', 
+                    nullable: true, 
+                },
+                name: { $ref: '#/$defs/Text', description: 'the name' },
+                conflict: { $ref: '#/$defs/Text', type: 'integer' },
+                constrained: { anyOf: [{ type: 'string' }, { type: 'null' }], format: 'uuid' },
+            },
+            $defs: { Text: { type: 'string' } },
+        })).toEqual({
+            createdAt: { type: 'string', format: 'date-time' },
+            id: { type: 'string', format: 'uuid' },
+            name: { type: 'string' },
+        });
+    });
+
     it('should leave a property no field type describes untyped', () => {
         expect(deriveFieldTypesFromJsonSchema({
             type: 'object',

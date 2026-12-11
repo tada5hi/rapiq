@@ -13,6 +13,27 @@ import type { FieldTypeNormalized } from './types';
 
 const STRING_FORMATS : readonly string[] = ['date', 'date-time', 'uuid'];
 
+/** The keywords that restrict which values a node admits. */
+const TYPE_KEYWORDS : readonly string[] = ['type', 'enum', 'const', 'format'];
+
+/** The keywords a node may carry next to `$ref` or `allOf` without changing its type. */
+const ANNOTATION_KEYWORDS : readonly string[] = [
+    '$schema',
+    '$id',
+    '$anchor',
+    '$comment',
+    '$defs',
+    'definitions',
+    'title',
+    'description',
+    'default',
+    'examples',
+    'example',
+    'deprecated',
+    'readOnly',
+    'writeOnly',
+];
+
 /**
  * The field types of the top-level `properties` of an object JSON
  * Schema (draft 2020-12, draft-07 or OpenAPI 3.x), as plain data for
@@ -24,7 +45,8 @@ const STRING_FORMATS : readonly string[] = ['date', 'date-time', 'uuid'];
  * enum of their type, `object` and `array` become `json`. A `null`
  * alternative (`['x', 'null']`, `nullable`, a `{ type: 'null' }` branch
  * of `anyOf`/`oneOf`, a `null` member) is skipped, local `$ref`s and a
- * single `allOf` branch are followed. A property no field type
+ * single `allOf` branch are followed (at the root too), merged with the
+ * keywords next to them. A property no field type
  * describes (a real union, a remote or cyclic `$ref`, several `allOf`
  * branches, an enum of mixed types) or whose name carries a dot or a
  * reserved segment gets no entry and stays untyped. JSON Schema has no
@@ -68,15 +90,23 @@ function readNode(
         return undefined;
     }
 
+    // a single allOf branch is merged by resolveNode: what is left
+    // here is an intersection no field type describes.
     if (Array.isArray(node.allOf)) {
-        return node.allOf.length === 1 ?
-            readNode(root, node.allOf[0], seen) :
-            undefined;
+        return undefined;
     }
 
     const alternatives = Array.isArray(node.anyOf) ? node.anyOf : node.oneOf;
 
     if (Array.isArray(alternatives)) {
+        // a type keyword next to the alternatives applies to each of
+        // them: describing that intersection is left untyped.
+        const constrained = TYPE_KEYWORDS.some((keyword) => Object.hasOwn(node, keyword));
+
+        if (constrained) {
+            return undefined;
+        }
+
         const branches = alternatives.filter((branch) => !isNullNode(resolveNode(root, branch, new Set(seen))));
 
         return branches.length === 1 ?
@@ -196,24 +226,69 @@ function isNullNode(input: unknown) : boolean {
 }
 
 /**
- * Follow the local `$ref`s (`#/...` JSON pointers into `root`) of a
- * node: `undefined` for a remote, dangling or cyclic reference.
+ * Follow the local `$ref`s (`#/...` JSON pointers into `root`) and the
+ * single `allOf` branch of a node: the target is merged with the
+ * keywords next to it, since both apply (draft 2020-12, OpenAPI 3.1).
+ * `undefined` for a remote, dangling or cyclic reference, and for a
+ * keyword the node and its target both set to different values.
  */
 function resolveNode(root: ObjectLiteral, input: unknown, seen: Set<string>) : unknown {
     let node = input;
 
-    while (isObject(node) && typeof node.$ref === 'string') {
-        const ref : string = node.$ref;
+    while (isObject(node)) {
+        let target : unknown;
+        let keyword : string;
 
-        if (seen.has(ref) || !ref.startsWith('#/')) {
-            return undefined;
+        if (typeof node.$ref === 'string') {
+            const ref : string = node.$ref;
+
+            if (seen.has(ref) || !ref.startsWith('#/')) {
+                return undefined;
+            }
+
+            seen.add(ref);
+            target = readPointer(root, ref.substring(2));
+            keyword = '$ref';
+        } else if (Array.isArray(node.allOf) && node.allOf.length === 1) {
+            [target] = node.allOf;
+            keyword = 'allOf';
+        } else {
+            break;
         }
 
-        seen.add(ref);
-        node = readPointer(root, ref.substring(2));
+        node = mergeNode(target, node, keyword);
     }
 
     return node;
+}
+
+/**
+ * The keywords of `target` and those of `node` besides `keyword` and
+ * the annotations, or `undefined` when both set one differently.
+ */
+function mergeNode(target: unknown, node: ObjectLiteral, keyword: string) : unknown {
+    const siblings = Object.keys(node)
+        .filter((key) => key !== keyword && !ANNOTATION_KEYWORDS.includes(key));
+
+    if (siblings.length === 0) {
+        return target;
+    }
+
+    if (!isObject(target)) {
+        return undefined;
+    }
+
+    const output : ObjectLiteral = { ...target };
+
+    for (const key of siblings) {
+        if (Object.hasOwn(output, key) && JSON.stringify(output[key]) !== JSON.stringify(node[key])) {
+            return undefined;
+        }
+
+        output[key] = node[key];
+    }
+
+    return output;
 }
 
 function readPointer(root: ObjectLiteral, pointer: string) : unknown {

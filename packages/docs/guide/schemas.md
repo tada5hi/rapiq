@@ -193,8 +193,8 @@ defineSchema<User>({
 
 - **Only the top-level `properties`** are read; a nested object is a `json` column, and the keys of a relation are typed by the related schema.
 - **`null` is skipped** in every spelling (`['string', 'null']`, `nullable: true`, a `{ type: 'null' }` branch of `anyOf`/`oneOf`, a `null` enum member): a null check needs no type.
-- **Local `$ref`s** (`#/$defs/...`, `#/definitions/...`) and a single `allOf` branch are followed.
-- **Untyped, not refused.** A property no field type describes (a union of types, a remote or cyclic `$ref`, several `allOf` branches, an enum of mixed types) or whose name carries a dot gets no entry, as if it were not declared. An input describing no object with `properties` throws a `SchemaError` (`SCHEMA_FIELD_TYPE_INVALID`).
+- **Local `$ref`s** (`#/$defs/...`, `#/definitions/...`) and a single `allOf` branch are followed, at the root too. Keywords next to them apply as well (`{ $ref: '#/$defs/Text', format: 'date-time' }` is a date-time string); a keyword both set differently leaves the property untyped.
+- **Untyped, not refused.** A property no field type describes (a union of types, a remote or cyclic `$ref`, several `allOf` branches, a type keyword next to `anyOf`/`oneOf`, an enum of mixed types) or whose name carries a dot gets no entry, as if it were not declared. An input describing no object with `properties` throws a `SchemaError` (`SCHEMA_FIELD_TYPE_INVALID`).
 - **Not derivable.** JSON Schema describes the wire, so it has no `bigint` and no `date` (a JS `Date`): a timestamp comes out as `{ type: 'string', format: 'date-time' }`. Spread an override where the column needs one of them.
 - **Write models are fine.** A validation schema usually describes the create or update body; a key a client cannot filter on is harmless in `types`.
 
