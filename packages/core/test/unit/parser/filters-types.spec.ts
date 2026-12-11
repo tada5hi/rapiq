@@ -92,7 +92,7 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
 
         expect(await run(and(eq('createdAt', '2024-01-01'), eq('meta', '7'), eq('name', 7)), scope))
             .toEqual(and(eq('createdAt', new Date('2024-01-01T00:00:00.000Z')), eq('meta', 7), eq('name', '7')));
-        expect(await run(and(eq('meta', '{"a":1}')), scope)).toBeUndefined();
+        expect(await run(and(eq('meta', '{"a":1}')), scope)).toEqual(and(inArray('meta', [])));
     });
 
     it('should name the declared type in a refusal', async () => {
@@ -102,18 +102,19 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
         await expect(run(and(eq('age', 'abc')), scope)).rejects.toMatchObject({ message: 'The value of the key age is not a valid integer.' });
     });
 
-    it('should drop a refused leaf and keep its sibling', async () => {
+    it('should fail a refused leaf closed and keep its sibling', async () => {
         const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
 
-        expect(await run(and(eq('age', 'abc'), eq('name', 'x')), scope)).toEqual(and(eq('name', 'x')));
-        expect(await run(and(eq('age', 'abc')), scope)).toBeUndefined();
+        expect(await run(and(eq('age', 'abc'), eq('name', 'x')), scope)).toEqual(and(inArray('age', []), eq('name', 'x')));
+        expect(await run(and(eq('age', 'abc')), scope)).toEqual(and(inArray('age', [])));
+        expect(await run(or(eq('age', 'abc'), eq('name', 'x')), scope)).toEqual(or(inArray('age', []), eq('name', 'x')));
     });
 
     it('should refuse an operator the type does not support', async () => {
         const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
 
         expect(await run(and(new Filter(FilterFieldOperator.STARTS_WITH, 'age', '1'), eq('name', 'x')), scope))
-            .toEqual(and(eq('name', 'x')));
+            .toEqual(and(inArray('age', []), eq('name', 'x')));
         expect(await run(and(new Filter(FilterFieldOperator.STARTS_WITH, 'realmId', '3F2A')), scope))
             .toEqual(and(new Filter(FilterFieldOperator.STARTS_WITH, 'realmId', '3F2A')));
 
@@ -159,7 +160,7 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
 
         await expect(run(and(eq('owner.age', 'abc')), ownerThrows)).rejects.toMatchObject({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID });
         expect(await run(and(eq('owner.age', 'abc'), eq('name', 'x')), neither, { issueCollector: collector }))
-            .toEqual(and(eq('name', 'x')));
+            .toEqual(and(inArray('owner.age', []), eq('name', 'x')));
         expect(collector.issues).toHaveLength(0);
         await expect(run(and(eq('owner.age', 'abc')), neither, { throwOnFailure: true })).rejects.toMatchObject({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID });
     });
@@ -173,7 +174,7 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
         const { name } = resolved as { name: string };
 
         expect(await run(and(eq(name, '7')), scope)).toEqual(and(eq('age', 7)));
-        expect(await run(and(eq(name, 'abc')), scope)).toBeUndefined();
+        expect(await run(and(eq(name, 'abc')), scope)).toEqual(and(inArray('age', [])));
     });
 
     it('should cast inside an elemMatch bound to a typed related schema', async () => {
@@ -181,9 +182,9 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
 
         expect(await run(and(elemMatch('members', eq('age', '7'))), scope))
             .toEqual(and(elemMatch('members', eq('age', 7))));
-        expect(await run(and(elemMatch('members', eq('age', 'abc'))), scope)).toBeUndefined();
+        expect(await run(and(elemMatch('members', eq('age', 'abc'))), scope)).toEqual(and(elemMatch('members', inArray('age', []))));
         expect(await run(and(elemMatch('members', and(eq('age', 'abc'), eq('name', 1)))), scope))
-            .toEqual(and(elemMatch('members', and(eq('name', '1')))));
+            .toEqual(and(elemMatch('members', and(inArray('age', []), eq('name', '1')))));
     });
 
     it('should hand the cast value to the validate hook', async () => {
@@ -213,7 +214,7 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
     it('should honor caseSensitive for an enum', async () => {
         const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
 
-        expect(await run(and(eq('status', 'ACTIVE')), scope)).toBeUndefined();
+        expect(await run(and(eq('status', 'ACTIVE')), scope)).toEqual(and(inArray('status', [])));
         expect(await run(and(eq('status', 'active')), scope)).toEqual(and(eq('status', 'active')));
     });
 
@@ -236,7 +237,7 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
         const schema = defineSchema<ObjectLiteral>({ types: { age: 'integer' } });
 
         expect(applyFiltersSchemaValidation(and(eq('age', '7')), schema.filters)).toEqual(and(eq('age', 7)));
-        expect(await applyFiltersSchemaValidationAsync(and(eq('age', 'x')), schema.filters)).toBeUndefined();
+        expect(await applyFiltersSchemaValidationAsync(and(eq('age', 'x')), schema.filters)).toEqual(and(inArray('age', [])));
     });
 
     it('should leave an elemMatch interior untyped without a scope', async () => {

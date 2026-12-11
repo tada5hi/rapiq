@@ -80,6 +80,11 @@ type Rejection = {
  * where it does not. A hook that means to drop a leaf silently under a
  * throwing schema returns a replacement condition instead of `undefined`.
  */
+function isThrowing(schemas: FiltersSchema[], options: FiltersValidationOptions) : boolean {
+    return options.throwOnFailure ??
+        schemas.some((item) => item.throwOnFailure ?? false);
+}
+
 function rejectLeaf(
     leaf: IFilter<string, unknown>,
     schema: FiltersSchema | FiltersSchema[],
@@ -91,10 +96,8 @@ function rejectLeaf(
     },
 ) : void {
     const schemas = Array.isArray(schema) ? schema : [schema];
-    const throwOnFailure = options.throwOnFailure ??
-        schemas.some((item) => item.throwOnFailure ?? false);
 
-    if (!throwOnFailure) {
+    if (!isThrowing(schemas, options)) {
         return;
     }
 
@@ -800,9 +803,12 @@ function isSameValue(a: unknown, b: unknown) : boolean {
 
 /**
  * Cast the value of a leaf on a typed field (see {@link castFilterValue}),
- * before any hook sees it. A refused value or operator rejects the leaf
- * (`undefined`): it throws when the parse asks for it or when the schema
- * declaring the type or the root throws, and drops only when neither does.
+ * before any hook sees it. A refused value or operator rejects the leaf:
+ * it throws when the parse asks for it or when the schema declaring the
+ * type or the root throws. When neither does, the leaf fails closed as
+ * `in(field, [])`, which matches no row: the client named a real field
+ * and a value no row holds, so dropping the condition would widen the
+ * read.
  */
 function castLeaf(
     leaf: IFilter,
@@ -838,7 +844,11 @@ function castLeaf(
                 error: (issues) => FiltersParseError.filterValueTypeInvalid(leaf.field, label, issues),
             });
 
-        return undefined;
+        if (isThrowing(schemas, options)) {
+            return undefined;
+        }
+
+        return new Filter(FilterFieldOperator.IN, leaf.field, [], { preserved: leaf.preserved });
     }
 
     if (isSameValue(cast.value, leaf.value)) {
