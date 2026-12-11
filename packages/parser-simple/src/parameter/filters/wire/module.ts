@@ -119,9 +119,9 @@ function normalizeFilterValue(input: unknown, options: ValueOptions) : WireScala
     }
 
     if (typeof input === 'number') {
-        // a typed field hands the number itself to the cast, which
-        // refuses one past the safe integer magnitude: as text it
-        // would read as the integer it was rounded to.
+        // a typed field hands the number itself to the cast, whose
+        // `integer` refuses one past the safe integer magnitude: as
+        // text it would read as the integer it was rounded to.
         return input;
     }
 

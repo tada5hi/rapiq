@@ -76,7 +76,7 @@ const runSchema = defineSchema<Run>({
 | `{ type: 'string', format: 'date-time' }` | a timestamp or a `Date` to its UTC ISO string (`toISOString()`, keeping fractional seconds past milliseconds as written); the value stays a string | a bare date, text that is no timestamp, a non-string value other than a `Date` (an epoch number) |
 | `{ type: 'string', format: 'uuid' }` | any spelling Postgres reads (hyphen-less, braced, upper case) to the canonical lowercase hyphenated form | text that is no uuid |
 | `{ type: 'string', enum: [...] }` | a member, case-folded unless the field is listed in `filters.caseSensitive`, cast to the member's own spelling | a non-member |
-| `number` | numeric text to a number | non-numeric text, magnitudes beyond the safe integer range |
+| `number` | numeric text, a number or a `BigInt` to a number (past 2^53 the nearest double) | non-numeric text, a non-finite result |
 | `integer` | as `number`, and the result must be a safe integer | non-integers, unsafe magnitudes |
 | `{ type: 'number' \| 'integer', enum: [...] }` | a member, by value | a non-member |
 | `bigint` | integer text, a safe integer or a `BigInt` to a `BigInt`, keeping every digit past 2^53 (`'9007199254740993'`), so a 64-bit id matches its own row | decimals, exponents, values outside the signed 64-bit range, a number past the safe integer range (it has already lost digits) |
