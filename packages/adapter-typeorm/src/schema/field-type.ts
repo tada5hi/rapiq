@@ -54,8 +54,9 @@ function deriveEnumType(members: readonly (string | number)[]) : FieldTypeNormal
  * The field type a column's values have, `undefined` for a column no
  * field type describes: exact decimals (hydrated as strings),
  * time-only and array columns (`simple-array` included), an enum of
- * mixed string and number members and every other spelling. A 64-bit
- * integer column is a `bigint`, a timestamp column (with or without a
+ * mixed string and number members, an unsigned 64-bit integer column
+ * and every other spelling. A signed 64-bit integer column is a
+ * `bigint`, a timestamp column (with or without a
  * zone) a `date`, a date-only column a `{ type: 'string', format: 'date' }`
  * and a uuid column a `{ type: 'string', format: 'uuid' }`.
  *
@@ -97,6 +98,12 @@ export function deriveColumnType(column: ColumnMetadata) : FieldType | undefined
     }
 
     if (BIGINT_COLUMN_TYPES.has(type)) {
+        // an unsigned 64-bit column holds values past the signed
+        // 64-bit range a `bigint` field type admits.
+        if (column.unsigned || type === 'unsigned big int') {
+            return undefined;
+        }
+
         return 'bigint';
     }
 

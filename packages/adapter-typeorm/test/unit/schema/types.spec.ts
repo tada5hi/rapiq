@@ -199,6 +199,13 @@ class MysqlSample {
 
     @Column()
     active!: boolean;
+
+    @Column('int', { unsigned: true })
+    uint!: number;
+
+    // an unsigned 64-bit column: past the signed range of a `bigint`
+    @Column('bigint', { unsigned: true })
+    ubig!: string;
 }
 
 function normalize(input: Record<string, FieldType>) {
@@ -283,7 +290,17 @@ describe('src/schema (types)', () => {
             double: 'number',
             datetime: 'date',
             active: 'boolean',
+            uint: 'integer',
         }));
+    });
+
+    it('should not check a declared type on an unsigned 64-bit column', () => {
+        const schema = defineSchema<MysqlSample>({
+            name: 'mysqlSample',
+            types: { ubig: 'string' },
+        });
+
+        expect(() => assertSchemaMatchesEntity(schema, MysqlSample, mysqlDataSource)).not.toThrow();
     });
 
     it('should keep only json types for the filters arrays entries', () => {

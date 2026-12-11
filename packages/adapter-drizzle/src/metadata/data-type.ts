@@ -59,8 +59,9 @@ export function isDateDataType(input: DataType) : boolean {
  * (`'string date'`) a `{ type: 'string', format: 'date' }`; a timestamp
  * or datetime column in string mode (`'string timestamp'`,
  * `'string datetime'`) a `{ type: 'string', format: 'date-time' }`; a
- * uuid column a `{ type: 'string', format: 'uuid' }`; a `bigint` column
- * (`'bigint int64'`, `'bigint uint64'`) a `bigint`. `buffer`, `array`,
+ * uuid column a `{ type: 'string', format: 'uuid' }`; a signed `bigint`
+ * column (`'bigint int64'`) a `bigint`. An unsigned one
+ * (`'bigint uint64'`), `buffer`, `array`,
  * `custom`, text-encoded numbers (`'string numeric'`, `'string int64'`)
  * and any other data type have none.
  */
@@ -71,7 +72,9 @@ export function toFieldType(input: DataType) : FieldType | undefined {
         case 'boolean':
             return 'boolean';
         case 'bigint':
-            return 'bigint';
+            // an unsigned 64-bit column holds values past the signed
+            // 64-bit range a `bigint` field type admits.
+            return constraint === 'uint64' ? undefined : 'bigint';
         case 'date':
             return 'date';
         case 'json':

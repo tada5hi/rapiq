@@ -327,7 +327,7 @@ A schema's [`types`](/guide/schemas#field-types) map types the filter values of 
 |---|---|
 | `varchar`, `text`, `char` family, `citext`; a `String` property | `string` |
 | integer family (`int`, `smallint`, `tinyint`, ...) except `bigint` | `integer` |
-| `bigint`, `int8`, `int64` | `bigint` |
+| `bigint`, `int8`, `int64` (signed) | `bigint` |
 | `float`, `double`, `real` | `number` |
 | `boolean`, `bool` | `boolean` |
 | `datetime`, `timestamp` family (with or without a time zone); a `Date` property | `date` |
@@ -336,7 +336,7 @@ A schema's [`types`](/guide/schemas#field-types) map types the filter values of 
 | `json`, `jsonb`, `simple-json` | `json` |
 | `enum`, `simple-enum` | `{ type: 'string', enum: [...values] }` (`integer` or `number` for numeric members) |
 
-`decimal`/`numeric`, time-only and array columns and an enum of mixed string and number members are omitted and behave as untyped; so do hidden (`select: false`) and virtual join columns. Derivation is never implicit, and an explicit `types` map is used as given (no merge with derived types), like `allowed: 'inherit'`. A `filters.arrays` entry keeps only a `json` type.
+`decimal`/`numeric`, unsigned 64-bit (`bigint` with `unsigned: true`, `unsigned big int`: past the signed range of a `bigint`), time-only and array columns and an enum of mixed string and number members are omitted and behave as untyped; so do hidden (`select: false`) and virtual join columns. Derivation is never implicit, and an explicit `types` map is used as given (no merge with derived types), like `allowed: 'inherit'`. A `filters.arrays` entry keeps only a `json` type.
 
 `assertSchemaMatchesEntity` also checks the declared `types`: a type must **narrow** its column's type, so `integer` on a `number` or a `bigint` column, `{ type: 'string', format: 'uuid' }` or an enum on a `string` column, `{ type: 'string', format: 'date-time' }` on a timestamp column, `{ type: 'string', format: 'date' }` on a timestamp or a `date` column and `json` on a string-typed `arrays` column pass, while `string` on an `integer` column or `date` on a `varchar` column throws a `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`) listing every mismatch at once in its `mismatches`. A bare calendar date on a `date` column binds as that day, whatever the host's time zone. A column with no derived type accepts any declaration.
 

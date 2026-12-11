@@ -56,6 +56,8 @@ const datamodel : Datamodel = {
                 field('status', 'Status', { kind: 'enum' }),
                 field('flavor', 'Flavor', { kind: 'enum' }),
                 field('big', 'BigInt'),
+                // mysql's unsigned 64-bit column: past the signed range of a `bigint`
+                field('ubig', 'BigInt', { nativeType: ['UnsignedBigInt', []] }),
                 field('price', 'Decimal'),
                 field('blob', 'Bytes'),
                 field('tags', 'String', { isList: true }),

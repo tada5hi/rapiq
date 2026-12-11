@@ -7,6 +7,7 @@
 
 import { ErrorCode, SchemaError, defineSchema } from '@rapiq/core';
 import { getColumns } from 'drizzle-orm';
+import { bigint as mysqlBigint, mysqlTable } from 'drizzle-orm/mysql-core';
 import {
     bigint,
     boolean,
@@ -195,6 +196,20 @@ describe('src/schema/assert.ts (types)', () => {
             expect(columns.id).toEqual({ dataType: 'string uuid' });
             expect(columns.count).toEqual({ dataType: 'number int32' });
             expect(columns.huge).toEqual({ dataType: 'bigint int64' });
+        });
+
+        it('should not check a declared type on an unsigned 64-bit column', () => {
+            const unsigned = mysqlTable('counters', { total: mysqlBigint('total', { mode: 'bigint', unsigned: true }) });
+            const { total } = getColumns(unsigned);
+
+            expect(total.dataType).toEqual('bigint uint64');
+
+            const model : Datamodel = { counters: { columns: { total: { dataType: total.dataType } } } };
+
+            expect(() => assertSchemaMatchesTable(defineSchema({ name: 'counter', types: { total: 'string' } }), model, 'counters'))
+                .not.toThrow();
+            expect(() => assertSchemaMatchesTable(defineSchema({ name: 'record', types: { huge: 'string' } }), real, 'records'))
+                .toThrow(SchemaError);
         });
 
         it('should accept the declarations matching the columns', () => {
