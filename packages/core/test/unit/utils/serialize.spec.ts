@@ -19,8 +19,8 @@ describe('src/utils/serialize.ts', () => {
         [{ a: 1, b: [1, 'x'] }, '{"a":1,"b":[1,"x"]}'],
         [{ id: 9007199254740993n }, '{"id":"9007199254740993"}'],
         [{ pattern: /^a/i }, '{"pattern":"/^a/i"}'],
-        [Symbol('x'), 'undefined'],
-        [() => 1, 'undefined'],
+        [Symbol('x'), 'null'],
+        [() => 1, 'null'],
     ])('should serialize %o', (input, expected) => {
         expect(serialize(input)).toEqual(expected);
     });
