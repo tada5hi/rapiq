@@ -10,10 +10,17 @@ import { destr } from 'destr';
 /**
  * Write a value as text: a boolean, a number, `null` and `undefined` as
  * their literal, anything else as JSON, in which a `RegExp` and a
- * `BigInt` are written as a JSON string (`serialize(5n)` is `'"5"'`).
+ * `BigInt` are written as a JSON string (`serialize(5n)` is `'"5"'`). A
+ * value JSON has no text for (a symbol, a function) is written like
+ * `undefined`, as `'undefined'`.
+ *
  * `deserialize` reads a boolean, a number, `null`, `undefined` and JSON
- * back as the value written, but a `RegExp` or a `BigInt` only as that
- * string (`'5'`, not `5n`).
+ * back as the value written, with these exceptions: a `RegExp` or a
+ * `BigInt` comes back only as that string (`'5'`, not `5n`); a number
+ * written with more than 16 digits (`serialize(1e16)` is
+ * `'10000000000000000'`) comes back as that string, since `destr`
+ * reads no number it could not keep exact; and a `__proto__` key of an
+ * object is dropped.
  *
  * @throws TypeError for a value JSON cannot write (a cyclic object).
  */
@@ -34,7 +41,7 @@ export function serialize(input: unknown) : string {
         return `${input}`;
     }
 
-    return JSON.stringify(input, (_key, value) => {
+    const output : string | undefined = JSON.stringify(input, (_key, value) => {
         if (value instanceof RegExp) {
             return value.toString();
         }
@@ -45,6 +52,9 @@ export function serialize(input: unknown) : string {
 
         return value;
     });
+
+    // JSON.stringify answers undefined for a symbol or a function.
+    return typeof output === 'string' ? output : 'undefined';
 }
 
 /**
