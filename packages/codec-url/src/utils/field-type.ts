@@ -7,10 +7,14 @@
 
 import {
     AdapterError,
+    FILTER_OPERATOR_SEMANTICS,
     Parameter,
     ResolutionScope,
     castFilterValue,
+    deserialize,
+    normalizeFieldType,
     readsFilterValueAsText,
+    serialize,
 } from '@rapiq/core';
 import type {
     FieldType,
@@ -24,8 +28,7 @@ import type { FieldTypeLookup } from './types';
  * The field-type lookup of a schema-aware encode pass: the encoder
  * must spell a typed field's value the way the schema-bound decoder
  * reads it, or the round trip changes the value. `undefined` without
- * a schema: every value is encoded for scalar coercion. A `json`
- * field reads untyped on decode, so the lookup does not type it.
+ * a schema: every value is encoded for scalar coercion.
  *
  * The first pass encodes client keys, so `canonical` unset resolves
  * a key (aliases, relation aliases included) before the lookup; a key
@@ -126,15 +129,66 @@ function toWireText(value: unknown) : unknown {
 }
 
 /**
+ * The wire text of a `json` operand, which the decoder reads back with
+ * `deserialize`: a string `deserialize` would read as another value
+ * (`'7'`, `'true'`, `'null'`, `'"x"'`) is written as its JSON string
+ * literal, a number or a boolean as its literal (each element of a
+ * list); any other value as given.
+ */
+function toJsonWireValue(value: unknown) : unknown {
+    if (Array.isArray(value)) {
+        return value.map((element) => toJsonWireValue(element));
+    }
+
+    if (typeof value === 'string') {
+        return deserialize(value) === value ? value : JSON.stringify(value);
+    }
+
+    if (typeof value === 'number' || typeof value === 'boolean') {
+        return serialize(value);
+    }
+
+    return value;
+}
+
+/**
+ * The cast value as the decoder reads it back: a `Date` (the `date`
+ * type) as its ISO string, each element of a list alike.
+ */
+function toWireValue(value: unknown) : unknown {
+    if (Array.isArray(value)) {
+        return value.map((element) => toWireValue(element));
+    }
+
+    return value instanceof Date ? value.toISOString() : value;
+}
+
+/**
+ * Whether the operand of `operator` is read as a value of the field's
+ * type (equality, ordering, membership).
+ */
+function isCastOperator(operator: string) : boolean {
+    if (!Object.hasOwn(FILTER_OPERATOR_SEMANTICS, operator)) {
+        return false;
+    }
+
+    const { family } = FILTER_OPERATOR_SEMANTICS[operator as keyof typeof FILTER_OPERATOR_SEMANTICS];
+
+    return family === 'equality' || family === 'ordering' || family === 'membership';
+}
+
+/**
  * The value an encoder writes for a filter on a field of the declared
- * `type`: the cast value (e.g. a Date as its ISO string, a uuid in its
- * canonical form), so the decoder's cast reads it back unchanged. An
- * enum member matches exactly here; a value the cast refuses is written
- * as given, for the decode pass to judge under the schema's policy.
+ * `type`: the cast value (e.g. a `Date` as its ISO string, a uuid in
+ * its canonical form), so the decoder's cast reads it back unchanged.
+ * A `json` operand is written as text `deserialize` reads back to the
+ * same value (`'7'` as `'"7"'`). An enum member matches exactly here;
+ * a value the cast refuses is written as given, for the decode pass to
+ * judge under the schema's policy.
  *
  * A refused boolean or number whose wire text the type accepts (`true`
- * on `{ enum: ['true'] }`) would lose its refusal on the wire: the
- * encoder refuses it (`AdapterError`, `filters:value:type`).
+ * on `{ type: 'string', enum: ['true'] }`) would lose its refusal on
+ * the wire: the encoder refuses it (`AdapterError`, `filters:value:type`).
  *
  * @param type
  * @param operator
@@ -148,7 +202,11 @@ export function castFilterEncodeValue(
     const cast = castFilterValue(type, operator, value, { caseSensitive: true });
 
     if (cast.success) {
-        return cast.value;
+        if (normalizeFieldType(type).type === 'json' && isCastOperator(operator)) {
+            return toJsonWireValue(value);
+        }
+
+        return toWireValue(cast.value);
     }
 
     const text = toWireText(value);

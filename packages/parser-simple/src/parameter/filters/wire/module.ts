@@ -70,10 +70,11 @@ function normalizeOptions(options: FilterWireValueOptions) : ValueOptions {
  * type, a string one included.
  */
 /**
- * A normalized wire value: a scalar, or a `BigInt` an object input
- * carried (the URL never does), kept exact for the cast.
+ * A normalized wire value: a scalar, or a `BigInt` or (on a typed
+ * field) a `Date` an object input carried (the URL never does), kept
+ * as given for the cast.
  */
-type WireScalar = Scalar | bigint;
+type WireScalar = Scalar | bigint | Date;
 
 function readScalar(input: string, options: ValueOptions) : Scalar {
     if (options.coerce) {
@@ -92,9 +93,10 @@ function readScalar(input: string, options: ValueOptions) : Scalar {
  * comma-split array convention, flattening and the frozen
  * falsy-filter quirk (drops ''/NaN, keeps 0/0n/false/null). Without
  * `coerce` (a typed field) wire text stays text and a boolean becomes
- * its text (see {@link readScalar} for null); a number and a `BigInt`
- * an object input carries stay as they are, so the cast refuses a
- * number that already lost digits instead of reading its rounded text.
+ * its text (see {@link readScalar} for null); a number, a `BigInt` and
+ * a `Date` an object input carries stay as they are, so the cast
+ * refuses a number that already lost digits instead of reading its
+ * rounded text.
  *
  * @param input
  * @param options
@@ -124,6 +126,12 @@ function normalizeFilterValue(input: unknown, options: ValueOptions) : WireScala
     }
 
     if (typeof input === 'bigint') {
+        return input;
+    }
+
+    if (input instanceof Date && !options.coerce) {
+        // the cast of a typed field reads a `Date` (a `date` or a
+        // `date-time` field) or refuses it.
         return input;
     }
 
@@ -321,6 +329,16 @@ function serializeBareValue(input: unknown, options: ValueOptions) : string {
 
     if (typeof input === 'boolean') {
         return input ? 'true' : 'false';
+    }
+
+    if (input instanceof Date) {
+        // the ISO string, which a `date` or `date-time` field reads
+        // back as the same instant.
+        if (Number.isNaN(input.getTime())) {
+            throw AdapterError.featureUnsupported('filters:value:date');
+        }
+
+        return input.toISOString();
     }
 
     if (Array.isArray(input)) {

@@ -5,18 +5,21 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { Condition } from '@rapiq/core';
+import type { Condition, Filter } from '@rapiq/core';
 import {
     AdapterError,
     ErrorCode,
     FilterCompoundOperator,
     Filters,
     Query,
+    SchemaRegistry,
+    defineSchema,
     eq,
     gte,
     inArray,
     ne,
 } from '@rapiq/core';
+import { SimpleParser } from '@rapiq/parser-simple';
 import Database from 'better-sqlite3';
 import { defineRelations } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -132,5 +135,32 @@ describe('engine: date columns', () => {
         const rows = await run(eq('created_at', INSTANT));
 
         expect(rows.map((row) => row.name)).toEqual(['late']);
+    });
+
+    it('should bind the Date a date-typed field casts to', async () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema({
+            name: 'event',
+            types: { created_at: 'date' },
+            filters: { allowed: ['created_at'] },
+        }));
+
+        const parser = new SimpleParser(registry);
+        const cases : [string, string[]][] = [
+            ['>=2026-08-23T02:00:00+02:00', ['late']],
+            ['<2026-08-23', ['early']],
+            [INSTANT, ['late']],
+        ];
+
+        for (const [value, expected] of cases) {
+            const { filters } = parser.parse({ filters: { created_at: value } }, { schema: 'event' });
+
+            expect((filters.value[0] as Filter).value).toBeInstanceOf(Date);
+
+            const rows = await run(filters);
+
+            expect(rows.map((row) => row.name)).toEqual(expected);
+        }
     });
 });

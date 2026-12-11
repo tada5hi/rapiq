@@ -6,7 +6,7 @@
  */
 
 import type {
-    FieldType,
+    FieldTypeNormalized,
     FiltersParseOptions,
     FiltersSchema,
     ICondition,
@@ -841,13 +841,15 @@ export class ExpressionFiltersParser extends BaseParser<
     /**
      * `type` is the declared type of the value's field (the schema's
      * `types` option): its quoted content skips the scalar grammar and
-     * reaches the filters validation, which casts it. A `string` keeps
-     * the content verbatim, as does an enum the content is a member of;
-     * any other type trims it, as an untyped value is. The value grammar itself does not depend on the type:
+     * reaches the filters validation, which casts it (`json` included,
+     * read with `deserialize` there). A plain `string` and `json` keep
+     * the content verbatim, as does an enum the content is a member of; any other
+     * type (a string format among them) trims it, as an untyped value
+     * is. The value grammar itself does not depend on the type:
      * a value is quoted text or the bare `null` literal, which stays
      * null.
      */
-    private parseExpressionValue(type?: FieldType): Scalar {
+    private parseExpressionValue(type?: FieldTypeNormalized): Scalar {
         const token = this.consume();
 
         if (token.type === FilterTokenType.NULL) {
@@ -864,12 +866,22 @@ export class ExpressionFiltersParser extends BaseParser<
 
         const content = token.value!.slice(1, -1).replace(/''/g, '\'');
 
-        // an enum member carrying whitespace is matched as written.
-        if (
-            type === 'string' ||
-            (typeof type !== 'string' && type.enum.includes(content))
-        ) {
+        // a plain string and json keep their content (JSON reads
+        // whitespace around a literal, text that is no JSON stays as
+        // written), an enum member carrying whitespace is matched as
+        // written.
+        if (type.type === 'json') {
             return content;
+        }
+
+        if (type.type === 'string') {
+            if ('enum' in type) {
+                if (type.enum.includes(content)) {
+                    return content;
+                }
+            } else if (typeof type.format === 'undefined') {
+                return content;
+            }
         }
 
         return content.trim();
@@ -877,11 +889,10 @@ export class ExpressionFiltersParser extends BaseParser<
 
     /**
      * The type the schema owning the resolved `field` of `scope`
-     * declares for it, when its value is read as text for the cast
-     * (`json` reads untyped). The element marker and an unbound parse
-     * never have one.
+     * declares for it, when its value is read as text for the cast.
+     * The element marker and an unbound parse never have one.
      */
-    private typeOfField(field: string, scope?: FiltersScope) : FieldType | undefined {
+    private typeOfField(field: string, scope?: FiltersScope) : FieldTypeNormalized | undefined {
         if (!scope || field === ITSELF) {
             return undefined;
         }

@@ -5,7 +5,13 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { ErrorCode, SchemaError, defineSchema } from '@rapiq/core';
+import {
+    ErrorCode,
+    SchemaError,
+    defineSchema,
+    normalizeFieldType,
+} from '@rapiq/core';
+import type { FieldType } from '@rapiq/core';
 import type { Datamodel, DatamodelField } from '../../../src';
 import {
     assertSchemaMatchesModel,
@@ -43,6 +49,7 @@ const datamodel : Datamodel = {
                 field('score', 'Float'),
                 field('active', 'Boolean'),
                 field('created_at', 'DateTime'),
+                field('born_on', 'DateTime', { nativeType: ['Date', []] }),
                 field('payload', 'Json'),
                 field('items', 'Json'),
                 field('lines', 'String'),
@@ -74,22 +81,27 @@ const datamodel : Datamodel = {
     ],
 };
 
-const DERIVED = {
+function normalize(input: Record<string, FieldType>) {
+    return Object.fromEntries(Object.entries(input).map(([key, type]) => [key, normalizeFieldType(type)]));
+}
+
+const DERIVED = normalize({
     id: 'integer',
     name: 'string',
-    token: 'uuid',
+    token: { type: 'string', format: 'uuid' },
     code: 'string',
     age: 'integer',
     score: 'number',
     active: 'boolean',
     created_at: 'date',
+    born_on: { type: 'string', format: 'date' },
     payload: 'json',
     items: 'json',
     lines: 'string',
-    status: { enum: ['draft', 'published'] },
+    status: { type: 'string', enum: ['draft', 'published'] },
     big: 'bigint',
     realm_id: 'integer',
-};
+});
 
 describe('src/schema (types)', () => {
     it('should derive the field types of the model fields', () => {
@@ -118,7 +130,7 @@ describe('src/schema (types)', () => {
         );
 
         expect(schema.types!.status).toBeUndefined();
-        expect(schema.types!.name).toEqual('string');
+        expect(schema.types!.name).toEqual({ type: 'string' });
     });
 
     it('should keep only json types for the filters arrays entries', () => {
@@ -127,9 +139,9 @@ describe('src/schema (types)', () => {
             filters: { arrays: ['items', 'lines'] },
         });
 
-        expect(schema.types!.items).toEqual('json');
+        expect(schema.types!.items).toEqual({ type: 'json' });
         expect(schema.types!.lines).toBeUndefined();
-        expect(schema.types!.name).toEqual('string');
+        expect(schema.types!.name).toEqual({ type: 'string' });
     });
 
     it('should derive the field types through the registry options', () => {
@@ -146,9 +158,9 @@ describe('src/schema (types)', () => {
     });
 
     it('should use an explicit map as given', () => {
-        const schema = defineSchemaWithModel(datamodel, 'Sample', { types: { name: 'uuid' } });
+        const schema = defineSchemaWithModel(datamodel, 'Sample', { types: { name: { type: 'string', format: 'uuid' } } });
 
-        expect(schema.types).toEqual({ name: 'uuid' });
+        expect(schema.types).toEqual({ name: { type: 'string', format: 'uuid' } });
     });
 
     it('should refuse a declared type contradicting the field', () => {
@@ -164,8 +176,8 @@ describe('src/schema (types)', () => {
                 code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
                 mismatches: [{
                     key: 'age',
-                    type: 'string',
-                    column: 'integer',
+                    type: { type: 'string' },
+                    column: { type: 'integer' },
                 }],
             }));
     });
@@ -180,8 +192,8 @@ describe('src/schema (types)', () => {
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches: [{
                 key: 'name',
-                type: 'date',
-                column: 'string',
+                type: { type: 'date' },
+                column: { type: 'string' },
             }],
         }));
     });
@@ -221,7 +233,7 @@ describe('src/schema (types)', () => {
     it('should refuse an enum member the datamodel enum lacks', () => {
         const schema = defineSchema({
             name: 'sample',
-            types: { status: { enum: ['draft', 'archived'] } },
+            types: { status: { type: 'string', enum: ['draft', 'archived'] } },
         });
 
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample'))
@@ -234,12 +246,30 @@ describe('src/schema (types)', () => {
             types: {
                 age: 'integer',
                 score: 'integer',
-                name: 'uuid',
-                status: { enum: ['draft'] },
+                name: { type: 'string', format: 'uuid' },
+                status: { type: 'string', enum: ['draft'] },
+                created_at: { type: 'string', format: 'date-time' },
+                born_on: { type: 'string', format: 'date' },
             },
         });
 
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).not.toThrow();
+    });
+
+    it('should refuse date declared on a calendar day field', () => {
+        const schema = defineSchema({
+            name: 'sample',
+            types: { born_on: 'date' },
+        });
+
+        expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).toThrowError(expect.objectContaining({
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches: [{
+                key: 'born_on',
+                type: { type: 'date' },
+                column: { type: 'string', format: 'date' },
+            }],
+        }));
     });
 
     it('should refuse a declared type widening a BigInt field', () => {
@@ -251,9 +281,9 @@ describe('src/schema (types)', () => {
         expect(() => assertSchemaMatchesModel(schema, datamodel, 'Sample')).toThrowError(expect.objectContaining({
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches: [{
-                key: 'big', 
-                type: 'string', 
-                column: 'bigint', 
+                key: 'big',
+                type: { type: 'string' },
+                column: { type: 'bigint' },
             }],
         }));
     });
@@ -274,7 +304,7 @@ describe('src/schema (types)', () => {
                 price: 'number',
                 blob: 'string',
                 tags: 'json',
-                flavor: { enum: ['vanilla'] },
+                flavor: { type: 'string', enum: ['vanilla'] },
             },
         });
 

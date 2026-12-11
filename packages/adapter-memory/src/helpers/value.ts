@@ -22,8 +22,10 @@ export function normalizeValue(input: unknown) : unknown {
  * A `Date` never crosses the wire, so a record value that *is* a Date
  * meeting a *string* operand identifies that operand as a serialized
  * date and nothing else — which is the one thing this backend knows
- * that the serializing adapters have to ask their metadata for. Only
- * that asymmetric pair coerces: two strings stay strings (a varchar
+ * that the serializing adapters have to ask their metadata for. The
+ * reverse pair (a `Date` operand, which a `date` field type casts to,
+ * meeting an ISO string the record holds) aligns alike. Only these
+ * asymmetric pairs coerce: two strings stay strings (a varchar
  * column may well hold ISO text), and a number stays incomparable
  * against a date (unlike the adapters which are *told* the field is
  * temporal, this one only infers it from the value, so an epoch number

@@ -27,15 +27,31 @@ function buildRegistry(throwOnFailure?: boolean) {
         throwOnFailure,
         types: {
             agent: 'string',
-            realmId: 'uuid',
+            realmId: { type: 'string', format: 'uuid' },
             age: 'integer',
             seq: 'bigint',
-            kind: { enum: ['007', 'agent'] },
+            kind: { type: 'string', enum: ['007', 'agent'] },
             payload: 'json',
+            created: 'date',
+            day: { type: 'string', format: 'date' },
+            at: { type: 'string', format: 'date-time' },
             'attributes.*': 'string',
         },
         filters: {
-            allowed: ['agent', 'realmId', 'age', 'seq', 'kind', 'status', 'attempts', 'payload', 'attributes.*'],
+            allowed: [
+                'agent',
+                'realmId',
+                'age',
+                'seq',
+                'kind',
+                'status',
+                'attempts',
+                'payload',
+                'created',
+                'day',
+                'at',
+                'attributes.*',
+            ],
             mapping: { code: 'agent' },
         },
         relations: { allowed: ['owner'] },
@@ -257,10 +273,68 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         });
     });
 
+    describe('date', () => {
+        it('should read a timestamp or a calendar date as a Date', async () => {
+            const [leaf] = await parseRun({ created: '>2024-01-02T03:04:05+02:00' });
+
+            expect(leaf).toBeInstanceOf(Filter);
+            expect((leaf as Filter).operator).toBe(FilterFieldOperator.GREATER_THAN);
+            expect((leaf as Filter).value).toBeInstanceOf(Date);
+            expect(((leaf as Filter).value as Date).toISOString()).toBe('2024-01-02T01:04:05.000Z');
+
+            expect(await parseRun({ created: '2024-01-02' })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'created', new Date('2024-01-02T00:00:00.000Z')),
+            ]);
+        });
+
+        it('should keep a native Date', async () => {
+            const date = new Date('2024-01-02T03:04:05.000Z');
+
+            expect(await parseRun({ created: date })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'created', date),
+            ]);
+            expect(await parseRun({ created: [date, null] })).toEqual([
+                new Filter(FilterFieldOperator.IN, 'created', [date, null]),
+            ]);
+        });
+
+        it('should reject an epoch number or digits past milliseconds once the policy throws', async () => {
+            for (const created of ['1704164645000', '2024-01-02T03:04:05.1234Z']) {
+                await expect(parse(throwing, { created }, 'run')).rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+            }
+        });
+    });
+
+    describe('date formats', () => {
+        it('should keep a calendar date as written and refuse a timestamp', async () => {
+            expect(await parseRun({ day: '2024-01-02' })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'day', '2024-01-02'),
+            ]);
+
+            await expect(parse(throwing, { day: '2024-01-02T00:00:00Z' }, 'run'))
+                .rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+        });
+
+        it('should read a date-time as its UTC ISO string and refuse a calendar date', async () => {
+            expect(await parseRun({ at: '2024-01-02T03:04:05+02:00' })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'at', '2024-01-02T01:04:05.000Z'),
+            ]);
+
+            await expect(parse(throwing, { at: '2024-01-02' }, 'run'))
+                .rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
+        });
+    });
+
     describe('json', () => {
-        it('should read a json field like an untyped one', async () => {
+        it('should read the text with deserialize', async () => {
             expect(await parseRun({ payload: '7' })).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'payload', 7),
+            ]);
+            expect(await parseRun({ payload: '"7"' })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'payload', '7'),
+            ]);
+            expect(await parseRun({ payload: 'John' })).toEqual([
+                new Filter(FilterFieldOperator.EQUAL, 'payload', 'John'),
             ]);
             expect(await parseRun({ payload: 'true' })).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'payload', true),
@@ -268,6 +342,11 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
             expect(await parseRun({ payload: '1,a' })).toEqual([
                 new Filter(FilterFieldOperator.IN, 'payload', [1, 'a']),
             ]);
+        });
+
+        it('should reject an object literal once the policy throws', async () => {
+            await expect(parse(throwing, { payload: '{"a":1}' }, 'run'))
+                .rejects.toMatchObject({ code: ErrorCode.INPUT_REJECTED });
         });
     });
 

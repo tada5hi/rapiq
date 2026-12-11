@@ -40,6 +40,8 @@ type Run = {
     seq: string,
     startedAt: Date,
     createdAt: Date,
+    day: string,
+    at: string,
     tags: string[],
     payload: Record<string, any>,
     owner: Owner,
@@ -53,18 +55,20 @@ function createRegistry() : SchemaRegistry {
     registry.add(defineSchema<Run>({
         name: 'run',
         types: {
-            id: 'uuid',
+            id: { type: 'string', format: 'uuid' },
             agent: 'string',
-            status: { enum: ['active', 'inactive'] },
-            priority: { enum: [1, 2] },
-            realmId: 'uuid',
+            status: { type: 'string', enum: ['active', 'inactive'] },
+            priority: { type: 'integer', enum: [1, 2] },
+            realmId: { type: 'string', format: 'uuid' },
             attempts: 'integer',
             seq: 'bigint',
             startedAt: 'date',
+            day: { type: 'string', format: 'date' },
+            at: { type: 'string', format: 'date-time' },
             payload: 'json',
             // @ts-expect-error no record key: an entry below a JSON array column,
             // which the element scope of an elemMatch interior never reads.
-            'tags.code': 'uuid',
+            'tags.code': { type: 'string', format: 'uuid' },
         },
         filters: {
             arrays: ['tags'],
@@ -93,14 +97,49 @@ describe('filters: typed fields round trip', () => {
         const encoder = new ExpressionURLEncoder(registry);
         const decoder = new ExpressionURLDecoder(registry);
 
-        it('should read a json field like an untyped one', () => {
-            for (const filters of [eq('payload', 7), eq('payload', true), inArray('payload', [1, 'a'])]) {
+        it('should round trip json values, quoting a string deserialize would misread', () => {
+            const cases : [ReturnType<typeof eq> | ReturnType<typeof inArray>, string][] = [
+                [eq('payload', 7), 'eq(payload,\'7\')'],
+                [eq('payload', true), 'eq(payload,\'true\')'],
+                [eq('payload', 'John'), 'eq(payload,\'John\')'],
+                [eq('payload', '7'), 'eq(payload,\'"7"\')'],
+                [eq('payload', 'true'), 'eq(payload,\'"true"\')'],
+                [eq('payload', 'null'), 'eq(payload,\'"null"\')'],
+                [eq('payload', '"x"'), 'eq(payload,\'"\\"x\\""\')'],
+                [eq('payload', null), 'eq(payload,null)'],
+                [inArray('payload', [1, 'a', '1']), 'in(payload,\'1\',\'a\',\'"1"\')'],
+            ];
+
+            for (const [filters, wire] of cases) {
                 const query = defineQuery({ filters });
                 const encoded = encoder.encode(query, { schema: 'run' });
 
-                expect(encoded).toEqual(encoder.encode(query));
+                expect(decodeURIComponent(encoded!)).toEqual(`filter=${wire}`);
                 expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual(query.filters.value);
             }
+        });
+
+        it('should round trip a Date on a date field and on a date-time field', async () => {
+            const date = new Date('2026-01-01T10:00:00.000Z');
+            const query = defineQuery({ filters: and(gte('startedAt', date), eq('at', date as unknown as string)) });
+            const expected = 'filter=and(gte(startedAt,\'2026-01-01T10:00:00.000Z\'),eq(at,\'2026-01-01T10:00:00.000Z\'))';
+
+            const encoded = encoder.encode(query, { schema: 'run' });
+
+            expect(decodeURIComponent(encoded!)).toEqual(expected);
+            expect(decodeURIComponent((await encoder.encodeAsync(query, { schema: 'run' }))!)).toEqual(expected);
+            expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual([
+                new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'startedAt', date),
+                new Filter(FilterFieldOperator.EQUAL, 'at', '2026-01-01T10:00:00.000Z'),
+            ]);
+        });
+
+        it('should round trip a calendar date of a date format as written', () => {
+            const query = defineQuery({ filters: eq('day', '2026-01-01') });
+            const encoded = encoder.encode(query, { schema: 'run' });
+
+            expect(decodeURIComponent(encoded!)).toEqual('filter=eq(day,\'2026-01-01\')');
+            expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual(query.filters.value);
         });
 
         it('should encode an all-digit string of a string field quoted and decode it back', () => {
@@ -184,7 +223,7 @@ describe('filters: typed fields round trip', () => {
 
             expect(decoded!.filters.value).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'id', UUID),
-                new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'startedAt', '2026-01-01T00:00:00.000Z'),
+                new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'startedAt', new Date('2026-01-01T00:00:00.000Z')),
                 new Filter(FilterFieldOperator.EQUAL, 'status', 'active'),
                 new Filter(FilterFieldOperator.IN, 'priority', [2]),
                 new Filter(FilterFieldOperator.GREATER_THAN, 'attempts', 5),
@@ -262,7 +301,7 @@ describe('filters: typed fields round trip', () => {
 
             wildcards.add(defineSchema<ObjectLiteral>({
                 name: 'item',
-                types: { tags: 'json', 'tags.*': 'uuid' },
+                types: { tags: 'json', 'tags.*': { type: 'string', format: 'uuid' } },
                 filters: { allowed: ['tags', 'tags.*'], arrays: ['tags'] },
             }));
 
@@ -322,14 +361,40 @@ describe('filters: typed fields round trip', () => {
         const encoder = new SimpleURLEncoder(registry);
         const decoder = new SimpleURLDecoder(registry);
 
-        it('should read a json field like an untyped one', () => {
-            for (const filters of [eq('payload', 7), eq('payload', true), inArray('payload', [1, 'a'])]) {
+        it('should round trip json values, quoting a string deserialize would misread', () => {
+            const cases : [ReturnType<typeof eq> | ReturnType<typeof inArray>, string][] = [
+                [eq('payload', 7), '7'],
+                [eq('payload', true), 'true'],
+                [eq('payload', 'John'), 'John'],
+                [eq('payload', '7'), '"7"'],
+                [eq('payload', 'true'), '"true"'],
+                [eq('payload', 'null'), '"null"'],
+                [eq('payload', '"x"'), '"\\"x\\""'],
+                [eq('payload', null), 'null'],
+                [inArray('payload', [1, 'a', '1']), '1,a,"1"'],
+            ];
+
+            for (const [filters, wire] of cases) {
                 const query = defineQuery({ filters });
                 const encoded = encoder.encode(query, { schema: 'run' });
 
-                expect(encoded).toEqual(encoder.encode(query));
+                expect(decodeURIComponent(encoded!)).toEqual(`filter[payload]=${wire}`);
                 expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual(query.filters.value);
             }
+        });
+
+        it('should round trip a Date on a date field and on a date-time field', () => {
+            const date = new Date('2026-01-01T10:00:00.000Z');
+            const query = defineQuery({ filters: and(gte('startedAt', date), eq('at', date as unknown as string)) });
+            const encoded = encoder.encode(query, { schema: 'run' });
+
+            expect(decodeURIComponent(encoded!)).toEqual(
+                'filter[startedAt]=>=2026-01-01T10:00:00.000Z&filter[at]=2026-01-01T10:00:00.000Z',
+            );
+            expect(decoder.decode(encoded!, { schema: 'run' })!.filters.value).toEqual([
+                new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'startedAt', date),
+                new Filter(FilterFieldOperator.EQUAL, 'at', '2026-01-01T10:00:00.000Z'),
+            ]);
         });
 
         it('should round trip an all-digit string of a string field', () => {
@@ -427,7 +492,7 @@ describe('filters: typed fields round trip', () => {
 
             expect(decoded!.filters.value).toEqual([
                 new Filter(FilterFieldOperator.EQUAL, 'id', UUID),
-                new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'startedAt', '2026-01-01T00:00:00.000Z'),
+                new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'startedAt', new Date('2026-01-01T00:00:00.000Z')),
                 new Filter(FilterFieldOperator.EQUAL, 'status', 'active'),
                 new Filter(FilterFieldOperator.IN, 'priority', [1, 2]),
                 new Filter(FilterFieldOperator.GREATER_THAN, 'attempts', 5),
@@ -498,20 +563,33 @@ describe('castFilterEncodeValue', () => {
         // deliberate: the encoder matches enum members exactly and lets
         // the decoder fold the case (or refuse it, for a case-sensitive
         // field); folding here would accept what the decoder refuses.
-        expect(castFilterEncodeValue({ enum: ['active'] }, 'eq', 'ACTIVE')).toEqual('ACTIVE');
+        expect(castFilterEncodeValue({ type: 'string', enum: ['active'] }, 'eq', 'ACTIVE')).toEqual('ACTIVE');
     });
 
     it('should refuse a value whose wire text the type would accept', () => {
-        expect(() => castFilterEncodeValue({ enum: ['true'] }, 'eq', true)).toThrowError(AdapterError);
-        expect(() => castFilterEncodeValue({ enum: ['true'] }, 'in', [true, null])).toThrowError(AdapterError);
+        expect(() => castFilterEncodeValue({ type: 'string', enum: ['true'] }, 'eq', true)).toThrowError(AdapterError);
+        expect(() => castFilterEncodeValue({ type: 'string', enum: ['true'] }, 'in', [true, null])).toThrowError(AdapterError);
     });
 
     it('should refuse a BigInt whose wire text the type would accept', () => {
-        expect(() => castFilterEncodeValue({ enum: ['5'] }, 'eq', 5n)).toThrowError(AdapterError);
+        expect(() => castFilterEncodeValue({ type: 'string', enum: ['5'] }, 'eq', 5n)).toThrowError(AdapterError);
     });
 
     it('should leave a refusal the decoder repeats to the decoder', () => {
         expect(castFilterEncodeValue('integer', 'eq', 1.5)).toEqual(1.5);
-        expect(castFilterEncodeValue('uuid', 'eq', true)).toEqual(true);
+        expect(castFilterEncodeValue({ type: 'string', format: 'uuid' }, 'eq', true)).toEqual(true);
+    });
+
+    it('should write a Date of a date field as its ISO string', () => {
+        const date = new Date('2026-01-01T10:00:00.000Z');
+
+        expect(castFilterEncodeValue('date', 'eq', date)).toEqual('2026-01-01T10:00:00.000Z');
+        expect(castFilterEncodeValue('date', 'in', [date, null])).toEqual(['2026-01-01T10:00:00.000Z', null]);
+    });
+
+    it('should quote a json string deserialize would misread', () => {
+        expect(castFilterEncodeValue('json', 'eq', '7')).toEqual('"7"');
+        expect(castFilterEncodeValue('json', 'eq', 'John')).toEqual('John');
+        expect(castFilterEncodeValue('json', 'in', ['false', 1, null])).toEqual(['"false"', '1', null]);
     });
 });

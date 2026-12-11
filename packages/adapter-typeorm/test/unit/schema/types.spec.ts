@@ -7,7 +7,13 @@
 
 /* eslint-disable max-classes-per-file */
 
-import { ErrorCode, SchemaError, defineSchema } from '@rapiq/core';
+import {
+    ErrorCode,
+    SchemaError,
+    defineSchema,
+    normalizeFieldType,
+} from '@rapiq/core';
+import type { FieldType } from '@rapiq/core';
 import type { DataSource, DataSourceOptions } from 'typeorm';
 import {
     Column,
@@ -195,7 +201,11 @@ class MysqlSample {
     active!: boolean;
 }
 
-const DERIVED = {
+function normalize(input: Record<string, FieldType>) {
+    return Object.fromEntries(Object.entries(input).map(([key, type]) => [key, normalizeFieldType(type)]));
+}
+
+const DERIVED = normalize({
     id: 'integer',
 
     name: 'string',
@@ -223,13 +233,13 @@ const DERIVED = {
     bool: 'boolean',
 
     seen: 'date',
-    date: 'date',
+    date: { type: 'string', format: 'date' },
     timestamp: 'date',
     timestamptz: 'date',
     timestampWithTimeZone: 'date',
     timestampWithoutTimeZone: 'date',
 
-    uuid: 'uuid',
+    uuid: { type: 'string', format: 'uuid' },
 
     json: 'json',
     jsonb: 'json',
@@ -237,9 +247,9 @@ const DERIVED = {
     items: 'json',
     lines: 'string',
 
-    status: { enum: ['draft', 'published'] },
-    level: { enum: [1, 2] },
-};
+    status: { type: 'string', enum: ['draft', 'published'] },
+    level: { type: 'integer', enum: [1, 2] },
+});
 
 describe('src/schema (types)', () => {
     let dataSource : DataSource;
@@ -265,7 +275,7 @@ describe('src/schema (types)', () => {
     it('should derive the field types of the mysql spellings', () => {
         const schema = defineSchemaWithEntity(MysqlSample, mysqlDataSource, { types: 'inherit' });
 
-        expect(schema.types).toEqual({
+        expect(schema.types).toEqual(normalize({
             id: 'integer',
             nvarchar: 'string',
             tinyint: 'integer',
@@ -273,7 +283,7 @@ describe('src/schema (types)', () => {
             double: 'number',
             datetime: 'date',
             active: 'boolean',
-        });
+        }));
     });
 
     it('should keep only json types for the filters arrays entries', () => {
@@ -282,9 +292,9 @@ describe('src/schema (types)', () => {
             filters: { arrays: ['items', 'lines'] },
         });
 
-        expect(schema.types!.items).toEqual('json');
+        expect(schema.types!.items).toEqual({ type: 'json' });
         expect(schema.types!.lines).toBeUndefined();
-        expect(schema.types!.text).toEqual('string');
+        expect(schema.types!.text).toEqual({ type: 'string' });
     });
 
     it('should derive the field types through the registry options', () => {
@@ -301,9 +311,9 @@ describe('src/schema (types)', () => {
     });
 
     it('should use an explicit map as given', () => {
-        const schema = defineSchemaWithEntity<Sample>(Sample, dataSource, { types: { name: 'uuid' } });
+        const schema = defineSchemaWithEntity<Sample>(Sample, dataSource, { types: { name: { type: 'string', format: 'uuid' } } });
 
-        expect(schema.types).toEqual({ name: 'uuid' });
+        expect(schema.types).toEqual({ name: { type: 'string', format: 'uuid' } });
     });
 
     it('should refuse a declared type contradicting the column', () => {
@@ -319,8 +329,8 @@ describe('src/schema (types)', () => {
                 code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
                 mismatches: [{
                     key: 'int',
-                    type: 'string',
-                    column: 'integer',
+                    type: { type: 'string' },
+                    column: { type: 'integer' },
                 }],
             }));
     });
@@ -336,14 +346,14 @@ describe('src/schema (types)', () => {
                 code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
                 mismatches: [
                     {
-                        key: 'bigint', 
-                        type: 'string', 
-                        column: 'bigint', 
+                        key: 'bigint',
+                        type: { type: 'string' },
+                        column: { type: 'bigint' },
                     },
                     {
-                        key: 'int8', 
-                        type: 'number', 
-                        column: 'bigint', 
+                        key: 'int8',
+                        type: { type: 'number' },
+                        column: { type: 'bigint' },
                     },
                 ],
             }));
@@ -352,7 +362,7 @@ describe('src/schema (types)', () => {
     it('should accept integer declared on a bigint column', () => {
         const schema = defineSchema<Sample>({
             name: 'sample',
-            types: { bigint: 'integer', int8: { enum: [1, 2] } },
+            types: { bigint: 'integer', int8: { type: 'integer', enum: [1, 2] } },
         });
 
         expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).not.toThrow();
@@ -368,8 +378,8 @@ describe('src/schema (types)', () => {
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches: [{
                 key: 'varchar',
-                type: 'date',
-                column: 'string',
+                type: { type: 'date' },
+                column: { type: 'string' },
             }],
         }));
     });
@@ -409,7 +419,7 @@ describe('src/schema (types)', () => {
     it('should refuse an enum member the column enum lacks', () => {
         const schema = defineSchema<Sample>({
             name: 'sample',
-            types: { status: { enum: ['draft', 'archived'] } },
+            types: { status: { type: 'string', enum: ['draft', 'archived'] } },
         });
 
         expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource))
@@ -422,8 +432,8 @@ describe('src/schema (types)', () => {
             types: {
                 int: 'integer',
                 float: 'integer',
-                varchar: 'uuid',
-                status: { enum: ['draft'] },
+                varchar: { type: 'string', format: 'uuid' },
+                status: { type: 'string', enum: ['draft'] },
             },
         });
 
@@ -442,6 +452,43 @@ describe('src/schema (types)', () => {
         });
 
         expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).not.toThrow();
+    });
+
+    it('should narrow a timestamp column by a date-time format and a date-only column by a date format', () => {
+        const schema = defineSchema<Sample>({
+            name: 'sample',
+            types: {
+                timestamp: { type: 'string', format: 'date-time' },
+                timestamptz: { type: 'string', format: 'date' },
+                date: { type: 'string', format: 'date' },
+            },
+        });
+
+        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource)).not.toThrow();
+
+        const widening = defineSchema<Sample>({
+            name: 'sample',
+            types: { date: 'date' },
+        });
+
+        expect(() => assertSchemaMatchesEntity(widening, Sample, dataSource)).toThrowError(expect.objectContaining({
+            code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+            mismatches: [{
+                key: 'date',
+                type: { type: 'date' },
+                column: { type: 'string', format: 'date' },
+            }],
+        }));
+    });
+
+    it('should name both types of a mismatch in the message', () => {
+        const schema = defineSchema<Sample>({
+            name: 'sample',
+            types: { date: 'date' },
+        });
+
+        expect(() => assertSchemaMatchesEntity(schema, Sample, dataSource))
+            .toThrowError(/date: date does not narrow the column type \{ type: 'string', format: 'date' \}/);
     });
 
     it('should accept the derived types', () => {
