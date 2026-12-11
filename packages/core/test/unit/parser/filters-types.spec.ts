@@ -48,9 +48,11 @@ function buildRegistry(options: RegistryOptions = {}) {
         types: {
             age: 'integer',
             name: 'string',
-            realmId: 'uuid',
-            status: { enum: ['active', 'inactive'] },
+            realmId: { type: 'string', format: 'uuid' },
+            status: { type: 'string', enum: ['active', 'inactive'] },
             tags: 'json',
+            createdAt: 'date',
+            meta: 'json',
         },
         filters: {
             arrays: ['tags'],
@@ -83,6 +85,21 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
 
         expect(await run(and(eq('age', '007'), eq('owner.age', '12'), eq('other', '1')), scope))
             .toEqual(and(eq('age', 7), eq('owner.age', 12), eq('other', '1')));
+    });
+
+    it('should cast a date to a Date and a json operand with destr', async () => {
+        const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
+
+        expect(await run(and(eq('createdAt', '2024-01-01'), eq('meta', '7'), eq('name', 7)), scope))
+            .toEqual(and(eq('createdAt', new Date('2024-01-01T00:00:00.000Z')), eq('meta', 7), eq('name', '7')));
+        expect(await run(and(eq('meta', '{"a":1}')), scope)).toBeUndefined();
+    });
+
+    it('should name the declared type in a refusal', async () => {
+        const scope = ResolutionScope.for(buildRegistry({ throwOnFailure: true }), Parameter.FILTERS, 'user');
+
+        await expect(run(and(eq('status', 'other')), scope)).rejects.toMatchObject({ message: "The value of the key status is not a valid { type: 'string', enum: ['active', 'inactive'] }." });
+        await expect(run(and(eq('age', 'abc')), scope)).rejects.toMatchObject({ message: 'The value of the key age is not a valid integer.' });
     });
 
     it('should drop a refused leaf and keep its sibling', async () => {
@@ -244,8 +261,9 @@ describe('src/schema/resolver (fieldType)', () => {
     it('should look a type up through the owning schema', () => {
         const scope = ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user');
 
-        expect(scope.fieldType('age')).toBe('integer');
-        expect(scope.fieldType('owner.name')).toBe('string');
+        expect(scope.fieldType('age')).toEqual({ type: 'integer' });
+        expect(scope.fieldType('owner.name')).toEqual({ type: 'string' });
+        expect(scope.fieldType('realmId')).toEqual({ type: 'string', format: 'uuid' });
         expect(scope.fieldType('owner.id')).toBeUndefined();
         expect(scope.fieldType('other')).toBeUndefined();
         expect(ResolutionScope.for(buildRegistry(), Parameter.SORTS, 'user').fieldType('age')).toBeUndefined();

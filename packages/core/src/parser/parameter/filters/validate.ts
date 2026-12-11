@@ -16,8 +16,13 @@ import {
     preserve,
 } from '../../../parameter';
 import type { ICondition, IFilter, IFilters } from '../../../parameter';
-import { FilterCompoundOperator, FilterFieldOperator, castFilterValue } from '../../../schema';
-import type { FieldType, FiltersSchema, ResolutionScope } from '../../../schema';
+import {
+    FilterCompoundOperator,
+    FilterFieldOperator,
+    castFilterValue,
+    stringifyFieldType,
+} from '../../../schema';
+import type { FieldTypeNormalized, FiltersSchema, ResolutionScope } from '../../../schema';
 import { isPromiseLike, toIssuePath } from '../../../utils';
 import { Parameter } from '../../../constants';
 import {
@@ -750,7 +755,7 @@ function withInterior(input: IFilter, interior: ICondition) : IFilter {
  * untyped.
  */
 function typeOfLeaf(leaf: IFilter, position: Position, root: FiltersScope | undefined) : {
-    type: FieldType,
+    type: FieldTypeNormalized,
     schemas: FiltersSchema[],
     caseSensitive: boolean,
 } | undefined {
@@ -816,10 +821,10 @@ function castLeaf(
         schemas,
         caseSensitive,
     } = typed;
-    const cast = castFilterValue(type, leaf.operator, leaf.value, { caseSensitive });
+    const cast = castFilterValue(type, leaf.operator, leaf.value, { caseSensitive, native: options.native });
 
     if (!cast.success) {
-        const label = typeof type === 'string' ? type : 'enum';
+        const label = stringifyFieldType(type);
 
         rejectLeaf(leaf, schemas, options, cast.code === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
             {

@@ -50,7 +50,7 @@ The URL codec writes one expression by default, preserving compound structure an
 codec=url-expression&filter=and(gte(age,'18'),or(eq(status,'active'),eq(status,'pending')))
 ```
 
-Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field has a [declared type](#field-types) other than `json`: then the quoted content goes to the type's cast as text (verbatim for a `string` field, trimmed for any other type). A `json` field reads like an untyped one. The bare `null` literal (`eq(email,null)`) is always null.
+Most function names match the condition helpers in the table above; `in` keeps its wire spelling (`inArray` is only the code helper name). The negated leaf operators are the exception: `nin` has its own keyword, but `ne`, `notContains`, `notStartsWith` and `notEndsWith` are not expression keywords. On the wire they are spelled `not(...)` around the positive form, e.g. `not(eq(name,'John'))` for `ne`; decoding normalizes such a single twin-able leaf back to its negated twin (see [Negation](#negation)). Values are single-quoted; quote characters escape by doubling (`'it''s'`). Quoting does not make a value a string: the scalar grammar applies to the quoted content (`eq(age,'18')` decodes the number `18`, `eq(name,'null')` an `IS NULL` check), unless the field has a [declared type](#field-types): then the quoted content goes to the type's cast as text (verbatim for a plain `string` and a `json` field, trimmed for any other type). A `json` field reads its content with `deserialize`, so a string that reads as another value is quoted as JSON inside the quotes: `eq(payload,'"7"')` is the string `'7'`, `eq(payload,'7')` the number `7`. The bare `null` literal (`eq(email,null)`) is always null.
 
 ### Field types {#field-types}
 
@@ -60,23 +60,31 @@ Without a declared type, the URL dialects guess: a value that reads as a scalar 
 const runSchema = defineSchema<Run>({
     name: 'run',
     filters: { allowed: ['agent', 'realmId', 'attempts', 'createdAt'] },
-    types: { agent: 'string', realmId: 'uuid', attempts: 'integer', createdAt: 'date' },
+    types: {
+        agent: 'string',
+        realmId: { type: 'string', format: 'uuid' },
+        attempts: 'integer',
+        createdAt: 'date',
+    },
 });
 ```
 
 | Type | Casts | Refuses |
 |---|---|---|
 | `string` | any scalar to its text (`007` stays `'007'`) | object or array values |
+| `{ type: 'string', format: 'date' }` | a bare calendar date (`2024-01-01`), kept as written, so a date column matches that day in every time zone | a timestamp, a `Date`, text that is no date |
+| `{ type: 'string', format: 'date-time' }` | a timestamp or a `Date` to its UTC ISO string (`toISOString()`, keeping fractional seconds past milliseconds as written); the value stays a string | a bare date, text that is no timestamp, a non-string value other than a `Date` (an epoch number) |
+| `{ type: 'string', format: 'uuid' }` | any spelling Postgres reads (hyphen-less, braced, upper case) to the canonical lowercase hyphenated form | text that is no uuid |
+| `{ type: 'string', enum: [...] }` | a member, case-folded unless the field is listed in `filters.caseSensitive`, cast to the member's own spelling | a non-member |
 | `number` | numeric text to a number | non-numeric text, magnitudes beyond the safe integer range |
 | `integer` | as `number`, and the result must be a safe integer | non-integers, unsafe magnitudes |
+| `{ type: 'number' \| 'integer', enum: [...] }` | a member, by value | a non-member |
 | `bigint` | integer text, a safe integer or a `BigInt` to a `BigInt`, keeping every digit past 2^53 (`'9007199254740993'`), so a 64-bit id matches its own row | decimals, exponents, values outside the signed 64-bit range, a number past the safe integer range (it has already lost digits) |
 | `boolean` | `true`/`false` (case-insensitive), JSON booleans | anything else |
-| `date` | a bare calendar date (`2024-01-01`) as written, so a date column matches that day in every time zone; a timestamp to its normalized UTC ISO string (`toISOString()`, keeping fractional seconds past milliseconds as written); the value stays a string | text that is no date, a non-string value (an epoch number) |
-| `uuid` | any spelling Postgres reads (hyphen-less, braced, upper case) to the canonical lowercase hyphenated form | text that is no uuid |
-| `{ enum: [...] }` | a member, case-folded unless the field is listed in `filters.caseSensitive`, cast to the member's own spelling and type | a non-member |
-| `json` | nothing: the value keeps the untyped wire reading (`eq(payload,'7')` is the number `7`) and passes unchanged | nothing |
+| `date` | a `Date` as given, an ISO timestamp (offset applied, a zone-less one UTC) or a bare date (UTC midnight) to a `Date` | text that is no date, digits past milliseconds (unless all zeros: a `Date` cannot hold them), an epoch number |
+| `json` | a string read with `deserialize` (destr): `'7'` is `7`, `'true'` is `true`, `'"7"'` the string `'7'`, text that is no JSON (`John`) stays as written; a non-string, and any value of the mongo dialect, passes as given | `undefined`, a non-finite number, an object or an array (in equality, ordering and membership) |
 
-Membership lists (`in`, `nin`) cast each element. An empty value reaching the cast (the bracket dialect drops it earlier) stays `''` on a `string` field and on an enum holding `''` (a `json` field reads it untyped); any other type refuses it (`FILTER_VALUE_TYPE_INVALID`). The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
+Membership lists (`in`, `nin`) cast each element. An empty value reaching the cast (the bracket dialect drops it earlier) stays `''` on a plain `string` field, on an enum holding `''` and on a `json` field; any other type refuses it (`FILTER_VALUE_TYPE_INVALID`). The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
 
 #### Operators per type
 
@@ -85,9 +93,9 @@ An operator the type does not fit is refused, not rendered:
 | Operators | Allowed on |
 |---|---|
 | `eq`, `ne`, `in`, `nin`, `exists` | every type |
-| `gt`, `gte`, `lt`, `lte` | `string`, `number`, `integer`, `bigint`, `date`, `uuid`, enum (not `boolean`, `json`) |
-| `startsWith`, `endsWith`, `contains`, `regex` and their negations | `string`, `uuid`, enum; the operand stays text and is never cast |
-| `mod` | `number`, `integer` |
+| `gt`, `gte`, `lt`, `lte` | `string` (every format, an enum), `number`, `integer` (an enum of either), `bigint`, `date` (not `boolean`, `json`) |
+| `startsWith`, `endsWith`, `contains`, `regex` and their negations | a plain `string`, `format: 'uuid'`, a string enum; the operand stays text and is never cast |
+| `mod` | a plain `number`, `integer` |
 | `size`, `elemMatch` | an untyped or `json` key |
 
 #### Null
@@ -98,7 +106,7 @@ A null check is never cast or refused, not even as a member of a list, so a type
 filter=or(eq(realmId,'4f2b8c1e-0d7a-4a43-9b8e-5a1c2d3e4f50'),eq(realmId,null))
 ```
 
-- The expression dialect's bare `null` literal is null for every type. A quoted `'null'` on a typed field is the text `null`, so it is cast (kept on a `string` field, refused on, e.g., a `uuid` field).
+- The expression dialect's bare `null` literal is null for every type. A quoted `'null'` on a typed field is the text `null`, so it is cast (kept on a `string` field, refused on, e.g., a `uuid` format field).
 - The bracket dialect reads `null` (any case) as a null check on every field, a `string` field included: `filter[name]=null` is `eq(name, null)`, `filter[name]=!null` is `ne(name, null)`. The text `'null'` of a typed field is therefore not expressible there, and the simple encoder throws a typed `AdapterError` (`filters:value:null-text`) for `eq(name, 'null')` instead of emitting text that decodes as a null check. Use the expression dialect (`eq(name,'null')`) for that text.
 
 | Input | Untyped | `string` field |

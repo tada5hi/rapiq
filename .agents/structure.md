@@ -86,7 +86,7 @@ packages/core/src/
 │   └── resolve/          # resolveKey (longest relation path first, the resolvers of each path's schema), assertKeyUsage
 ├── schema/               # Schema, defineSchema() (incl. the generic `keyResolvers` of its records), per-parameter sub-schemas
 │   ├── parameter/        # FieldsSchema, FiltersSchema, ... + define* factories; call/ normalizes groups/aggregates function declarations (resolveCallTerm)
-│   ├── field-type/       # FieldType vocabulary, `types` validation/lookup (exact, then longest wildcard), castFilterValue (the one cast table), collectFieldTypeMismatches (the adapters' asserts), readsFilterValueAsText; those three and the types are exported
+│   ├── field-type/       # FieldType vocabulary, `types` validation/lookup (exact, then longest wildcard), castFilterValue (the one cast table), collectFieldTypeMismatches (the adapters' asserts), readsFilterValueAsText, normalizeFieldType/isFieldType, stringifyFieldType (stringify.ts, the message spelling); these and the types are exported
 │   ├── registry/         # SchemaRegistry (named schemas, cross-schema resolution)
 │   ├── resolver/         # ResolutionScope (key/alias/allow-list/relation-path resolution, wildcard keys)
 │   └── wildcard.ts       # definition-time checks of wildcard allow-list entries ('<prefix>.*')

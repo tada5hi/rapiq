@@ -77,4 +77,10 @@ export type FiltersValidationOptions = {
      * a root hook's residual.
      */
     residuals?: FiltersResiduals,
+    /**
+     * The leaf values are native values of the input document, not
+     * wire text (the mongo dialect): a `json` field's string operand
+     * is kept as given (see `FilterValueCastOptions.native`).
+     */
+    native?: boolean,
 };

@@ -47,7 +47,7 @@ describe('src/types.ts', () => {
                 sorts: { allowed: ['seq'] },
             });
 
-            expect(schema.types).toEqual({ id: 'bigint', seq: 'bigint' });
+            expect(schema.types).toEqual({ id: { type: 'bigint' }, seq: { type: 'bigint' } });
 
             const query = defineQuery<Ledger>({ filters: { id: 9007199254740993n, seq: { $gt: 1n } } });
 

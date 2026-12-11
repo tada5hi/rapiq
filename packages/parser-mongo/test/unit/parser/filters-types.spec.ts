@@ -29,14 +29,16 @@ function buildRegistry(throwOnFailure?: boolean) {
         throwOnFailure,
         types: {
             agent: 'string',
-            realmId: 'uuid',
+            realmId: { type: 'string', format: 'uuid' },
             age: 'integer',
             seq: 'bigint',
             active: 'boolean',
             startedAt: 'date',
+            day: { type: 'string', format: 'date' },
+            at: { type: 'string', format: 'date-time' },
             payload: 'json',
         },
-        filters: { allowed: ['agent', 'realmId', 'age', 'seq', 'active', 'startedAt', 'attempts', 'payload'] },
+        filters: { allowed: ['agent', 'realmId', 'age', 'seq', 'active', 'startedAt', 'day', 'at', 'attempts', 'payload'] },
     }));
 
     return registry;
@@ -148,12 +150,44 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         await expectRejected(parse(throwing, { age: 'abc' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
     });
 
-    it('should keep a calendar date and refuse an epoch number on a date field', async () => {
+    it('should read a calendar date or a timestamp as a Date and refuse an epoch number on a date field', async () => {
         expect(await leaves({ startedAt: '2026-01-01' })).toEqual([
-            new Filter(FilterFieldOperator.EQUAL, 'startedAt', '2026-01-01'),
+            new Filter(FilterFieldOperator.EQUAL, 'startedAt', new Date('2026-01-01T00:00:00.000Z')),
+        ]);
+        expect(await leaves({ startedAt: { $lt: '2026-01-01T02:00:00+02:00' } })).toEqual([
+            new Filter(FilterFieldOperator.LESS_THAN, 'startedAt', new Date('2026-01-01T00:00:00.000Z')),
         ]);
 
         await expectRejected(parse(throwing, { startedAt: 1767225600000 }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+        await expectRejected(parse(throwing, { startedAt: '2026-01-01T00:00:00.1234Z' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+    });
+
+    it('should keep a native Date literal on a date field', async () => {
+        const date = new Date('2026-01-01T10:00:00.000Z');
+
+        expect(await leaves({ startedAt: { $gte: date } })).toEqual([
+            new Filter(FilterFieldOperator.GREATER_THAN_EQUAL, 'startedAt', date),
+        ]);
+    });
+
+    it('should keep a calendar date as written and refuse a timestamp or a Date on a date format', async () => {
+        expect(await leaves({ day: '2026-01-01' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'day', '2026-01-01'),
+        ]);
+
+        await expectRejected(parse(throwing, { day: '2026-01-01T00:00:00Z' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+        await expectRejected(parse(throwing, { day: new Date('2026-01-01T00:00:00Z') }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+    });
+
+    it('should read a date-time or a Date as its UTC ISO string and refuse a calendar date on a date-time format', async () => {
+        expect(await leaves({ at: '2026-01-01T02:00:00+02:00' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'at', '2026-01-01T00:00:00.000Z'),
+        ]);
+        expect(await leaves({ at: new Date('2026-01-01T00:00:00Z') })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'at', '2026-01-01T00:00:00.000Z'),
+        ]);
+
+        await expectRejected(parse(throwing, { at: '2026-01-01' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
     });
 
     it('should keep an empty value on a string field and refuse it on another type', async () => {
@@ -164,10 +198,22 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         await expectRejected(parse(throwing, { age: '' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
     });
 
-    it('should read a json field like an untyped one', async () => {
-        expect(await leaves({ payload: 7 })).toEqual(await leaves({ attempts: 7 }).then((items) => items.map(
-            (leaf) => new Filter((leaf as Filter).operator, 'payload', (leaf as Filter).value),
-        )));
+    it('should keep a native json value as given', async () => {
+        expect(await leaves({ payload: 7 })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'payload', 7),
+        ]);
+        expect(await leaves({ payload: '7' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'payload', '7'),
+        ]);
+        expect(await leaves({ payload: 'true' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'payload', 'true'),
+        ]);
+        expect(await leaves({ payload: '"7"' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'payload', '"7"'),
+        ]);
+        expect(await leaves({ payload: 'John' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'payload', 'John'),
+        ]);
         expect(await leaves({ payload: { $in: [1, 'a'] } })).toEqual([
             new Filter(FilterFieldOperator.IN, 'payload', [1, 'a']),
         ]);

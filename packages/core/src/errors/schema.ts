@@ -5,7 +5,8 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { FieldType, FieldTypeMismatch } from '../schema/field-type/types';
+import { stringifyFieldType } from '../schema/field-type/stringify';
+import type { FieldTypeMismatch } from '../schema/field-type/types';
 import { isObject } from '../utils';
 import { BaseError } from './base';
 import { ErrorCode } from './code';
@@ -169,13 +170,9 @@ export class SchemaError extends BaseError {
      * for client input.
      */
     static fieldTypeMismatch(mismatches: FieldTypeMismatch[]) {
-        const format = (input: FieldType) => (typeof input === 'string' ?
-            input :
-            `enum(${input.enum.join(', ')})`);
-
         return new this({
             message: ErrorMessage.fieldTypeMismatch(mismatches.map(
-                (item) => `${item.key}: ${format(item.type)} does not narrow the column type ${format(item.column)}`,
+                (item) => `${item.key}: ${stringifyFieldType(item.type)} does not narrow the column type ${stringifyFieldType(item.column)}`,
             )),
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches,

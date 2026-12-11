@@ -43,7 +43,7 @@ import {
 } from '../utils';
 import { BaseSchema } from './base';
 import { assertFieldTypes, cloneFieldTypes } from './field-type/module';
-import type { FieldType } from './field-type';
+import type { FieldType, FieldTypeNormalized } from './field-type';
 import { assertWildcardEntries } from './wildcard';
 
 const SCHEMA_INPUT_KEYS : string[] = [
@@ -96,7 +96,7 @@ export class Schema<
      * The declared field types, keyed like the allow-lists; `undefined`
      * when undeclared.
      */
-    public readonly types : Record<string, FieldType> | undefined;
+    public readonly types : Record<string, FieldTypeNormalized> | undefined;
 
     /**
      * The generic key resolvers declared for the schema's records.
@@ -398,7 +398,7 @@ export class Schema<
         for (const name of this.filters.arrays) {
             const type = this.filters.typeOf(name);
 
-            if (typeof type !== 'undefined' && type !== 'json') {
+            if (typeof type !== 'undefined' && type.type !== 'json') {
                 throw SchemaError.fieldTypeInvalid(name, 'it is a filters array column, which only the type json describes');
             }
         }

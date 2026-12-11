@@ -8,21 +8,55 @@
 import { ErrorCode } from '../../errors';
 import { FILTER_OPERATOR_SEMANTICS } from '../../parameter/filters/plan/constants';
 import type { FilterOperatorFamily } from '../../parameter/filters/plan/types';
-import { toCanonicalUuid, toDate } from '../../utils';
-import type { FieldType, FilterValueCastOptions, FilterValueCastResult } from './types';
-
-type Kind = Exclude<FieldType, { enum: unknown }> | 'enum';
-
-const TEXT_KINDS : readonly Kind[] = ['string', 'uuid', 'enum'];
+import { deserialize, toCanonicalUuid, toDate } from '../../utils';
+import { normalizeFieldType } from './module';
+import type {
+    FieldType,
+    FieldTypeNormalized,
+    FilterValueCastOptions,
+    FilterValueCastResult,
+} from './types';
 
 /**
- * The types an operator family applies to; a family not listed
- * applies to every type.
+ * What a cast and an operator family tell apart in a normalized field
+ * type: the type, its format or its enum.
+ */
+type Kind = 'string' |
+    'string:date' |
+    'string:date-time' |
+    'string:uuid' |
+    'string:enum' |
+    'number' |
+    'number:enum' |
+    'integer' |
+    'integer:enum' |
+    'bigint' |
+    'boolean' |
+    'date' |
+    'json';
+
+const TEXT_KINDS : readonly Kind[] = ['string', 'string:uuid', 'string:enum'];
+
+/**
+ * The kinds an operator family applies to; a family not listed
+ * applies to every kind.
  */
 const FAMILY_KINDS : Partial<Record<FilterOperatorFamily, readonly Kind[]>> = {
     anchored: TEXT_KINDS,
     regex: TEXT_KINDS,
-    ordering: ['string', 'number', 'integer', 'bigint', 'date', 'uuid', 'enum'],
+    ordering: [
+        'string',
+        'string:date',
+        'string:date-time',
+        'string:uuid',
+        'string:enum',
+        'number',
+        'number:enum',
+        'integer',
+        'integer:enum',
+        'bigint',
+        'date',
+    ],
     arithmetic: ['number', 'integer'],
     cardinality: ['json'],
     structural: ['json'],
@@ -46,8 +80,16 @@ const SUB_MILLISECOND = /:\d{2}\.(\d{4,})/;
 
 const INVALID = Symbol('invalid');
 
-function kindOf(type: FieldType) : Kind {
-    return typeof type === 'string' ? type : 'enum';
+function kindOf(type: FieldTypeNormalized) : Kind {
+    if ('enum' in type && typeof type.enum !== 'undefined') {
+        return `${type.type as 'string' | 'number' | 'integer'}:enum`;
+    }
+
+    if ('format' in type && typeof type.format !== 'undefined') {
+        return `string:${type.format}`;
+    }
+
+    return type.type;
 }
 
 function toNumber(value: unknown) : number | typeof INVALID {
@@ -132,16 +174,94 @@ function toEnumMember(
     return INVALID;
 }
 
-function castScalar(type: FieldType, value: unknown, options: FilterValueCastOptions) : unknown {
+/**
+ * A timestamp string or a `Date` as its UTC ISO string, keeping digits
+ * past milliseconds as written (a `Date` holds milliseconds only, and
+ * an equality would miss the row a timestamp(6) column stored with
+ * them).
+ */
+function toDateTimeString(value: unknown) : string | typeof INVALID {
+    if (typeof value === 'string' && CALENDAR_DATE.test(value)) {
+        return INVALID;
+    }
+
+    if (typeof value !== 'string' && !(value instanceof Date)) {
+        return INVALID;
+    }
+
+    const date = toDate(value);
+
+    if (!date) {
+        return INVALID;
+    }
+
+    const iso = date.toISOString();
+    const fraction = typeof value === 'string' ? SUB_MILLISECOND.exec(value) : null;
+
+    return fraction ? `${iso.slice(0, -5)}.${fraction[1]}Z` : iso;
+}
+
+/**
+ * A `Date` or an ISO date or date-time string as a `Date`: a bare
+ * calendar date is UTC midnight, a zone-less timestamp UTC. Digits
+ * past milliseconds are refused unless they are all zeros (a `Date`
+ * cannot hold them, and rounding would select other rows).
+ */
+function toDateValue(value: unknown) : Date | typeof INVALID {
+    if (typeof value !== 'string' && !(value instanceof Date)) {
+        return INVALID;
+    }
+
+    if (typeof value === 'string') {
+        const extra = SUB_MILLISECOND.exec(value)?.[1]?.substring(3);
+
+        if (extra && !/^0+$/.test(extra)) {
+            return INVALID;
+        }
+    }
+
+    return toDate(value) || INVALID;
+}
+
+/**
+ * A json operand read with `deserialize` (a string) or as given: a
+ * scalar a comparison can match, never `undefined`, a non-finite
+ * number, an object or an array.
+ */
+function toJsonScalar(value: unknown, native: boolean) : unknown {
+    let output = typeof value === 'string' && !native ? deserialize(value) : value;
+
+    // JSON has no BigInt: a safe one is its number, any other would be
+    // read back rounded.
+    if (typeof output === 'bigint') {
+        if (!Number.isSafeInteger(Number(output))) {
+            return INVALID;
+        }
+
+        output = Number(output);
+    }
+
+    if (
+        typeof output === 'undefined' ||
+        (typeof output === 'number' && !Number.isFinite(output)) ||
+        (typeof output === 'object' && output !== null)
+    ) {
+        return INVALID;
+    }
+
+    return output;
+}
+
+function castScalar(type: FieldTypeNormalized, value: unknown, options: FilterValueCastOptions) : unknown {
     if (value === null || typeof value === 'undefined') {
         return value;
     }
 
-    if (typeof type !== 'string') {
+    if ('enum' in type && typeof type.enum !== 'undefined') {
         return toEnumMember(type.enum, value, options.caseSensitive ?? false);
     }
 
-    switch (type) {
+    switch (kindOf(type)) {
         case 'string': {
             if (
                 typeof value === 'string' ||
@@ -154,6 +274,15 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
 
             return INVALID;
         }
+        case 'string:date':
+            // a `Date` names an instant, no calendar day without a zone.
+            return typeof value === 'string' && CALENDAR_DATE.test(value) && toDate(value) ?
+                value :
+                INVALID;
+        case 'string:date-time':
+            return toDateTimeString(value);
+        case 'string:uuid':
+            return (typeof value === 'string' && toCanonicalUuid(value)) || INVALID;
         case 'number':
             return toNumber(value);
         case 'integer': {
@@ -178,37 +307,10 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
 
             return INVALID;
         }
-        case 'date': {
-            // a string (the wire) or a Date (a built query); an epoch
-            // number is refused, so every dialect reads the same input.
-            if (typeof value !== 'string' && !(value instanceof Date)) {
-                return INVALID;
-            }
-
-            const date = toDate(value);
-
-            if (!date) {
-                return INVALID;
-            }
-
-            // a bare calendar date names a day, not an instant: kept
-            // as written, an adapter binds it to a date column as that
-            // day instead of reading UTC midnight in the host's zone.
-            if (typeof value === 'string' && CALENDAR_DATE.test(value)) {
-                return value;
-            }
-
-            const iso = date.toISOString();
-
-            // a Date holds milliseconds only: digits past them (a
-            // timestamp(6) column) are kept, or an equality misses
-            // the row stored with them.
-            const fraction = typeof value === 'string' ? SUB_MILLISECOND.exec(value) : null;
-
-            return fraction ? `${iso.slice(0, -5)}.${fraction[1]}Z` : iso;
-        }
-        case 'uuid':
-            return (typeof value === 'string' && toCanonicalUuid(value)) || INVALID;
+        case 'date':
+            return toDateValue(value);
+        case 'json':
+            return toJsonScalar(value, options.native ?? false);
         default:
             return value;
     }
@@ -218,7 +320,34 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
  * Read the operand of a filter on a field of the declared `type`:
  * cast it to the type, or refuse it (`FILTER_VALUE_TYPE_INVALID`), or
  * refuse the operator itself where the type does not support it
- * (`FILTER_OPERATOR_TYPE_INVALID`).
+ * (`FILTER_OPERATOR_TYPE_INVALID`). A short name reads as
+ * `{ type: name }`.
+ *
+ * The rule: `type` is the JS value the AST carries, `format` and
+ * `enum` only restrict it.
+ *
+ * - `string` keeps text (a number, a boolean or a `BigInt` becomes its
+ *   text); `format: 'date'` admits an RFC 3339 full-date only, kept as
+ *   written (a `Date` is refused: it names an instant, no calendar
+ *   day); `format: 'date-time'` admits a timestamp string or a `Date`
+ *   and yields its UTC ISO string, keeping digits past milliseconds as
+ *   written (a bare date is refused); `format: 'uuid'` yields the
+ *   canonical lowercase uuid.
+ * - `number` and `integer` yield a number within the safe integer
+ *   magnitude; `bigint` reads integer text, a safe integer or a
+ *   `BigInt` within the signed 64-bit range and yields a `BigInt`, so
+ *   a value past 2^53 keeps every digit; `boolean` reads `true` or
+ *   `false` (case-folded).
+ * - `date` yields a `Date`: it reads a `Date` (kept as given), an ISO
+ *   timestamp (an offset applied, a zone-less one UTC) or a bare
+ *   calendar date (UTC midnight). Digits past milliseconds are refused
+ *   unless all zeros, an epoch number is refused.
+ * - `json` reads a string with `deserialize` (destr: `'7'` is `7`,
+ *   `'"7"'` the string `'7'`, text that is no JSON stays as written);
+ *   a result that is `undefined`, a non-finite number, an object or an
+ *   array is refused. A non-string operand is judged as given.
+ * - An enum yields the member the operand names: a string member
+ *   case-folded unless `caseSensitive`, a number member by value.
  *
  * Equality, ordering and membership operands are cast (each element of
  * a membership list); anchored, regex, arithmetic, existence,
@@ -226,21 +355,14 @@ function castScalar(type: FieldType, value: unknown, options: FilterValueCastOpt
  * fits the type. `null` (and `undefined`) is never cast or refused, as
  * an element of a list neither: a type never forbids the null check.
  * An empty string is read by the type like any other text: a `string`
- * (and an enum holding `''`) keeps it, every other type refuses it. A
- * `bigint` reads integer text, a safe integer or a `BigInt` within
- * the signed 64-bit range and casts it to a `BigInt`, so a value past
- * 2^53 keeps every digit. A
- * `date` reads a string or a `Date` (an epoch number is refused): a
- * bare calendar date (`YYYY-MM-DD`) stays as written, a timestamp
- * becomes its UTC ISO string, keeping fractional seconds past
- * milliseconds as written.
+ * (and an enum holding `''`) keeps it, every other type refuses it.
  * An operator outside the semantics table passes unchanged (the planner
  * refuses it later).
  *
  * @experimental
  */
 export function castFilterValue(
-    type: FieldType,
+    input: FieldType,
     operator: string,
     value: unknown,
     options: FilterValueCastOptions = {},
@@ -249,6 +371,7 @@ export function castFilterValue(
         return { success: true, value };
     }
 
+    const type = normalizeFieldType(input);
     const { family } = FILTER_OPERATOR_SEMANTICS[operator as keyof typeof FILTER_OPERATOR_SEMANTICS];
     const kinds = FAMILY_KINDS[family];
 
@@ -256,7 +379,7 @@ export function castFilterValue(
         return { success: false, code: ErrorCode.FILTER_OPERATOR_TYPE_INVALID };
     }
 
-    if (!CAST_FAMILIES.includes(family) || type === 'json') {
+    if (!CAST_FAMILIES.includes(family)) {
         return { success: true, value };
     }
 
@@ -288,12 +411,12 @@ export function castFilterValue(
 /**
  * Whether a dialect or an encoder reads the filter value of a field of
  * the declared `type` as text for the cast step, instead of through
- * its untyped scalar grammar: every type but `json`, which is never
- * cast and so keeps the untyped wire reading (`7` stays a number).
- * An undeclared type reads untyped too.
+ * its untyped scalar grammar: every declared type, `json` included (its
+ * cast reads the raw text with `deserialize`). An undeclared type reads
+ * untyped.
  *
  * @experimental
  */
 export function readsFilterValueAsText(type: FieldType | undefined) : type is FieldType {
-    return typeof type !== 'undefined' && type !== 'json';
+    return typeof type !== 'undefined';
 }

@@ -119,24 +119,53 @@ A key segment named `__proto__`, `constructor` or `prototype` is never a key: as
 ```typescript
 defineSchema<User>({
     name: 'user',
-    filters: { allowed: ['id', 'name', 'age', 'role', 'attributes.*'] },
+    filters: { allowed: ['id', 'name', 'age', 'role', 'birthday', 'createdAt', 'attributes.*'] },
     types: {
-        id: 'uuid',
+        id: { type: 'string', format: 'uuid' },
         name: 'string',
         age: 'integer',
-        role: { enum: ['admin', 'member'] },
+        role: { type: 'string', enum: ['admin', 'member'] },
+        birthday: { type: 'string', format: 'date' },
+        createdAt: 'date',
         'attributes.*': 'string',
     },
 });
 ```
 
-- **Vocabulary.** `'string'`, `'number'`, `'integer'`, `'bigint'`, `'boolean'`, `'date'`, `'uuid'`, `'json'` or `{ enum: [...] }` (one or more string or number members). A `bigint` value is a JS `BigInt` in the parsed query: the adapters bind it as a 64-bit integer, and the URL encoders write it as its digits (on an untyped field only within the safe integer range, which the decoder reads back exactly).
+A field type follows OpenAPI: `type` names the JS value a filter operand carries in the parsed query, `format` and `enum` only restrict it. A short name is the object `{ type: name }`.
+
+```typescript
+type FieldType =
+    | 'string' | 'number' | 'integer' | 'bigint' | 'boolean' | 'date' | 'json'
+    | { type: 'string', format?: 'date' | 'date-time' | 'uuid' }
+    | { type: 'string', enum: [string, ...string[]] }
+    | { type: 'number' | 'integer', enum?: [number, ...number[]] }
+    | { type: 'bigint' | 'boolean' | 'date' | 'json' };
+```
+
+| Declaration | Value in the AST | Check |
+|---|---|---|
+| `'string'` | the text, as written | none |
+| `{ type: 'string', format: 'date' }` | an RFC 3339 full-date string (`'2024-01-01'`), as written | a calendar day; a time or a `Date` is refused |
+| `{ type: 'string', format: 'date-time' }` | the UTC ISO string (`'2024-01-01T10:00:00.000Z'`), digits past milliseconds kept as written | a timestamp or a `Date`; a bare date is refused |
+| `{ type: 'string', format: 'uuid' }` | the canonical lowercase uuid | any spelling Postgres reads |
+| `{ type: 'string', enum: [...] }` | the member, in its own spelling | a member, case-folded unless `filters.caseSensitive` |
+| `'number'`, `'integer'` | a number | numeric text within the safe integer magnitude; `integer` a safe integer |
+| `{ type: 'number' \| 'integer', enum: [...] }` | the member | a member, by value |
+| `'bigint'` | a `BigInt` | integer text, a safe integer or a `BigInt` in the signed 64-bit range |
+| `'boolean'` | `true` or `false` | `true`/`false`, case-insensitive |
+| `'date'` | a `Date` | a `Date`, an ISO timestamp (offset applied, zone-less is UTC) or a bare date (UTC midnight); digits past milliseconds (unless all zeros) and epoch numbers are refused |
+| `'json'` | the operand read with `deserialize` (destr): `'7'` is `7`, `'"7"'` the string `'7'`, `'John'` stays `'John'` | a scalar; an object, an array or a non-finite number is refused in equality, ordering and membership |
+
+- **`date` or `format: 'date'`.** The `'date'` type gives the adapters a `Date` to bind; `{ type: 'string', format: 'date' }` keeps a calendar day as a string, so a date-only column matches that day in every time zone. A string format stays a string in the AST: read one into a `Date` with `toDate()` from `@rapiq/core` where the application needs an instant.
+- **`json` quoting.** A string `deserialize` would read as another value (`'7'`, `'true'`, `'null'`) has to travel as a JSON string literal (`'"7"'`); the schema-aware URL encoders quote it that way. The mongo dialect is the exception: its values are already typed JSON, so a string there (`{ payload: '7' }`) stays the string as given. `@rapiq/core` exports `serialize` and `deserialize`, the pair the cast and the encoders use.
+- **Bigint.** A `bigint` value is a JS `BigInt` in the parsed query: the adapters bind it as a 64-bit integer, and the URL encoders write it as its digits (on an untyped field only within the safe integer range, which the decoder reads back exactly).
 - **Keys** are the resolved names after `mapping`, typed against the record, like the allow-lists: every column key `fields.allowed` takes, an object or record-array JSON column (`payload: { k: string }`, `args: { k: string }[]`) included. A [wildcard entry](#wildcards) (`'attributes.*'`) types every key below its prefix. For a key, the exact entry wins over a wildcard, and among wildcards the longest prefix wins.
 - **Each schema owns its map.** `author.name` is typed by the related schema reached through `schemaMapping`, not by the root; the interior of a JSON array column has no types.
 - **Arrays.** A key listed in `filters.arrays` may only be typed `'json'`; any other type is refused at definition time.
-- **Checked at definition time.** An unknown type name, an empty enum, a reserved segment or a non-`json` type on an arrays entry throws a `SchemaError` (`SCHEMA_FIELD_TYPE_INVALID`); a malformed wildcard key throws `SCHEMA_WILDCARD_INVALID`.
+- **Checked at definition time.** An unknown type name or format, an empty enum, a member of another type than the enum's, `format` next to `enum`, an unknown key in the object, a reserved segment or a non-`json` type on an arrays entry throws a `SchemaError` (`SCHEMA_FIELD_TYPE_INVALID`); a malformed wildcard key throws `SCHEMA_WILDCARD_INVALID`.
 - **Optional.** A schema without `types` behaves exactly as before, and a parse or encode that supplies no schema never reads a type.
-- **Described.** `describe().types` is the declared map (or `null`), cloned like every other list.
+- **Described.** `describe().types` is the declared map in the object form (`'integer'` is published as `{ type: 'integer' }`), or `null`, cloned like every other list. `normalizeFieldType()` gives the same form, `stringifyFieldType()` the spelling messages use.
 
 `defineSchemaWithEntity`, `defineSchemaWithModel` and `defineSchemaRegistryWithDatamodel` derive the map from column metadata with `types: 'inherit'`, and the schema asserts check a declared map against the columns: see the [TypeORM](/packages/adapter-typeorm#field-types), [Prisma](/packages/adapter-prisma#field-types) and [Drizzle](/packages/adapter-drizzle#field-types) pages.
 

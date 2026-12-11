@@ -53,11 +53,16 @@ export function isDateDataType(input: DataType) : boolean {
 
 /**
  * The field type of a drizzle `dataType`. Integer constraints (`int*`,
- * `uint*`, `year`) are `integer`; a `date`, `datetime` or `timestamp`
- * column in string mode stays a `date`; a `bigint` column (`'bigint int64'`,
- * `'bigint uint64'`) is a `bigint`. `buffer`, `array`, `custom`,
- * text-encoded numbers (`'string numeric'`, `'string int64'`) and any
- * other data type have none.
+ * `uint*`, `year`) are `integer`; a column handing a `Date` to the
+ * driver (`'object date'`: a timestamp or datetime, or a date column in
+ * `date` mode) is a `date`; a date column in string mode
+ * (`'string date'`) a `{ type: 'string', format: 'date' }`; a timestamp
+ * or datetime column in string mode (`'string timestamp'`,
+ * `'string datetime'`) a `{ type: 'string', format: 'date-time' }`; a
+ * uuid column a `{ type: 'string', format: 'uuid' }`; a `bigint` column
+ * (`'bigint int64'`, `'bigint uint64'`) a `bigint`. `buffer`, `array`,
+ * `custom`, text-encoded numbers (`'string numeric'`, `'string int64'`)
+ * and any other data type have none.
  */
 export function toFieldType(input: DataType) : FieldType | undefined {
     const { type, constraint } = input;
@@ -83,11 +88,15 @@ export function toFieldType(input: DataType) : FieldType | undefined {
             }
 
             if (constraint === 'uuid') {
-                return 'uuid';
+                return { type: 'string', format: 'uuid' };
             }
 
-            if (constraint === 'date' || constraint === 'datetime' || constraint === 'timestamp') {
-                return 'date';
+            if (constraint === 'date') {
+                return { type: 'string', format: 'date' };
+            }
+
+            if (constraint === 'datetime' || constraint === 'timestamp') {
+                return { type: 'string', format: 'date-time' };
             }
 
             return undefined;

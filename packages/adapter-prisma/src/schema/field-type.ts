@@ -21,8 +21,11 @@ const SCALAR_TYPES : Readonly<Record<string, FieldType>> = {
 /**
  * The field type a field's values have, `undefined` for a field no
  * field type describes: a relation, a scalar list, `Decimal` and
- * `Bytes`, and an enum the datamodel does not carry. A `String`
- * is a `uuid` when its native type (`@db.Uuid`) is visible.
+ * `Bytes`, and an enum the datamodel does not carry. A `DateTime` is
+ * a `date`, a `{ type: 'string', format: 'date' }` when its native type
+ * is a calendar day (`@db.Date`); a `String` is a
+ * `{ type: 'string', format: 'uuid' }` when its native type
+ * (`@db.Uuid`) is visible.
  */
 export function deriveModelFieldType(
     field: DatamodelField,
@@ -39,7 +42,10 @@ export function deriveModelFieldType(
             return undefined;
         }
 
-        return { enum: item.values.map((value) => value.name) };
+        return {
+            type: 'string',
+            enum: item.values.map((value) => value.name) as [string, ...string[]],
+        };
     }
 
     if (field.kind !== 'scalar' || !Object.hasOwn(SCALAR_TYPES, field.type)) {
@@ -47,7 +53,11 @@ export function deriveModelFieldType(
     }
 
     if (field.type === 'String' && field.nativeType && field.nativeType[0] === 'Uuid') {
-        return 'uuid';
+        return { type: 'string', format: 'uuid' };
+    }
+
+    if (field.type === 'DateTime' && field.nativeType && field.nativeType[0] === 'Date') {
+        return { type: 'string', format: 'date' };
     }
 
     return SCALAR_TYPES[field.type];

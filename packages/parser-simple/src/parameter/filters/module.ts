@@ -426,7 +426,9 @@ export class SimpleFiltersParser extends BaseParser<
 
             const path = prefix ? `${prefix}.${key}` : key;
 
-            if (isObject(value)) {
+            // a `Date` is a value (of a `date` or `date-time` field),
+            // never a nested object.
+            if (isObject(value) && !(value instanceof Date)) {
                 if (this.hasReservedSegment(key)) {
                     throw ParseError.inputInvalid();
                 }
@@ -503,7 +505,7 @@ export class SimpleFiltersParser extends BaseParser<
             // the wire grammar owns value decoding, including the
             // empty-value verdict; the parser only applies the
             // schema drop-vs-throw policy. A typed field (`json`
-            // aside) skips scalar coercion (the filters validation
+            // included) skips scalar coercion (the filters validation
             // casts its text); `null` stays the null check on every
             // type.
             const decoded = decodeFilterWireValue(attributes[key_], { coerce: !readsFilterValueAsText(resolved.scope.fieldType(resolved.name)) });

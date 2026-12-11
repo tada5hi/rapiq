@@ -15,6 +15,7 @@ export * from './schema';
 export * from './types';
 
 export {
+    deserialize,
     isEmptyParameterInput,
     isFreeFormKeyValid,
     isObject,
@@ -25,6 +26,7 @@ export {
     normalizeParameter,
     parseKey,
     resolveAliasedKey,
+    serialize,
     stringifyKey,
     toCanonicalUuid,
     toDate,

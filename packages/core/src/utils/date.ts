@@ -47,6 +47,9 @@ function parseISO(input: string) : Date | undefined {
         milliseconds,
     ));
 
+    // `Date.UTC` reads a year below 100 as 19xx: set it explicitly.
+    date.setUTCFullYear(year, month - 1, day);
+
     // `Date.UTC` normalizes an impossible calendar date (February 30th
     // becomes March 2nd) instead of refusing it, so compare the parts
     // back. The offset is applied afterwards, keeping this check on

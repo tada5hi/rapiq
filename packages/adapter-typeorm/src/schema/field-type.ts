@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { FieldType } from '@rapiq/core';
+import type { FieldType, FieldTypeNormalized } from '@rapiq/core';
 import type { EntityMetadata } from 'typeorm';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata.js';
 import {
@@ -24,10 +24,40 @@ const JSON_COLUMN_TYPES : ReadonlySet<string> = new Set(['json', 'jsonb', 'simpl
 const ENUM_COLUMN_TYPES : ReadonlySet<string> = new Set(['enum', 'simple-enum']);
 
 /**
+ * The enum type of a column's members: a string enum, an integer enum
+ * when every member is a safe integer, a number enum when every member
+ * is a finite number; `undefined` for mixed members.
+ */
+function deriveEnumType(members: readonly (string | number)[]) : FieldTypeNormalized | undefined {
+    const strings = members.every((member) => typeof member === 'string');
+
+    if (strings) {
+        return { type: 'string', enum: [...members] as [string, ...string[]] };
+    }
+
+    const integers = members.every((member) => Number.isSafeInteger(member));
+
+    if (integers) {
+        return { type: 'integer', enum: [...members] as [number, ...number[]] };
+    }
+
+    const numbers = members.every((member) => typeof member === 'number' && Number.isFinite(member));
+
+    if (numbers) {
+        return { type: 'number', enum: [...members] as [number, ...number[]] };
+    }
+
+    return undefined;
+}
+
+/**
  * The field type a column's values have, `undefined` for a column no
  * field type describes: exact decimals (hydrated as strings),
- * time-only and array columns (`simple-array` included) and every
- * other spelling. A 64-bit integer column is a `bigint`.
+ * time-only and array columns (`simple-array` included), an enum of
+ * mixed string and number members and every other spelling. A 64-bit
+ * integer column is a `bigint`, a timestamp column (with or without a
+ * zone) a `date`, a date-only column a `{ type: 'string', format: 'date' }`
+ * and a uuid column a `{ type: 'string', format: 'uuid' }`.
  *
  * A column declared by its design type (`@Column() name: string`)
  * reads `String`, `Boolean` and `Date` as such; `Number` is the
@@ -79,11 +109,13 @@ export function deriveColumnType(column: ColumnMetadata) : FieldType | undefined
     }
 
     if (Object.hasOwn(DATE_COLUMN_FORMATS, type)) {
-        return 'date';
+        return DATE_COLUMN_FORMATS[type] === 'date' ?
+            { type: 'string', format: 'date' } :
+            'date';
     }
 
     if (UUID_COLUMN_TYPES.has(type)) {
-        return 'uuid';
+        return { type: 'string', format: 'uuid' };
     }
 
     if (JSON_COLUMN_TYPES.has(type)) {
@@ -91,7 +123,7 @@ export function deriveColumnType(column: ColumnMetadata) : FieldType | undefined
     }
 
     if (ENUM_COLUMN_TYPES.has(type) && column.enum && column.enum.length > 0) {
-        return { enum: [...column.enum] };
+        return deriveEnumType(column.enum);
     }
 
     return undefined;

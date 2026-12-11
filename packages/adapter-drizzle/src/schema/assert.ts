@@ -49,10 +49,12 @@ function deriveColumnType(column: DatamodelColumnInput) : FieldType | undefined 
  *
  * A declared field type (`types`) must narrow the type the `dataType`
  * of the column its key names maps to (drizzle 1.0's `'number int32'`
- * is `integer`, `'string uuid'` is `uuid`, `'object date'` and
- * `'string date'` are `date`, `'object json'` is `json`, the bare
- * spellings map to themselves; see `collectFieldTypeMismatches`): `integer`
- * on a `number` column or `uuid` on a `string` one passes, `string`
+ * is `integer`, `'string uuid'` is `{ type: 'string', format: 'uuid' }`,
+ * `'object date'` is `date`, `'string date'` is
+ * `{ type: 'string', format: 'date' }`, `'object json'` is `json`, the
+ * bare spellings map to themselves; see `collectFieldTypeMismatches`):
+ * `integer` on a `number` column or `{ type: 'string', format: 'uuid' }`
+ * on a `string` one passes, `string`
  * on a `number` column and `date` on a plain `string` one throw a
  * `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A column without a
  * `dataType`, or of another one (`buffer`, `array`, custom),

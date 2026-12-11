@@ -55,8 +55,8 @@ describe('src/schema/assert.ts (types)', () => {
                 code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
                 mismatches: [{
                     key: 'name',
-                    type: 'integer',
-                    column: 'string',
+                    type: { type: 'integer' },
+                    column: { type: 'string' },
                 }],
             }));
     });
@@ -71,8 +71,8 @@ describe('src/schema/assert.ts (types)', () => {
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches: [{
                 key: 'name',
-                type: 'date',
-                column: 'string',
+                type: { type: 'date' },
+                column: { type: 'string' },
             }],
         }));
     });
@@ -124,7 +124,7 @@ describe('src/schema/assert.ts (types)', () => {
             name: 'sample',
             types: {
                 id: 'integer',
-                name: 'uuid',
+                name: { type: 'string', format: 'uuid' },
                 active: 'boolean',
                 created_at: 'date',
                 payload: 'json',
@@ -143,9 +143,9 @@ describe('src/schema/assert.ts (types)', () => {
         expect(() => assertSchemaMatchesTable(schema, datamodel, 'samples')).toThrowError(expect.objectContaining({
             code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
             mismatches: [{
-                key: 'big', 
-                type: 'string', 
-                column: 'bigint', 
+                key: 'big',
+                type: { type: 'string' },
+                column: { type: 'bigint' },
             }],
         }));
     });
@@ -201,23 +201,43 @@ describe('src/schema/assert.ts (types)', () => {
             const schema = defineSchema({
                 name: 'record',
                 types: {
-                    id: 'uuid',
+                    id: { type: 'string', format: 'uuid' },
                     count: 'integer',
                     big: 'integer',
                     huge: 'bigint',
                     ratio: 'number',
                     created_at: 'date',
                     updated_at: 'date',
-                    born_on: 'date',
+                    born_on: { type: 'string', format: 'date' },
                     payload: 'json',
                     active: 'boolean',
                     name: 'string',
-                    status: { enum: ['active', 'inactive'] },
+                    status: { type: 'string', enum: ['active', 'inactive'] },
                     amount: 'number',
                 },
             });
 
             expect(() => assertSchemaMatchesTable(schema, real, 'records')).not.toThrow();
+        });
+
+        it('should derive a date-time format for a string-mode timestamp and a date format for a string-mode date', () => {
+            const schema = defineSchema({
+                name: 'record',
+                types: {
+                    created_at: { type: 'string', format: 'date-time' },
+                    updated_at: { type: 'string', format: 'date-time' },
+                    born_on: 'date',
+                },
+            });
+
+            expect(() => assertSchemaMatchesTable(schema, real, 'records')).toThrowError(expect.objectContaining({
+                code: ErrorCode.SCHEMA_FIELD_TYPE_MISMATCH,
+                mismatches: [{
+                    key: 'born_on',
+                    type: { type: 'date' },
+                    column: { type: 'string', format: 'date' },
+                }],
+            }));
         });
 
         it.each([

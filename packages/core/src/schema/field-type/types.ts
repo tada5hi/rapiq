@@ -8,18 +8,53 @@
 import type { ErrorCode } from '../../errors';
 
 /**
- * The type a schema declares for one field key: what a filter value of
- * that field is read as, and what `describe()` publishes.
+ * A format restricting a `string` field: an RFC 3339 full-date
+ * (`'date'`), an RFC 3339 date-time (`'date-time'`) or a uuid.
  */
-export type FieldType = 'string' |
+export type StringFormat = 'date' | 'date-time' | 'uuid';
+
+/**
+ * A type name, the short form of `{ type: name }`.
+ */
+export type FieldTypeName = 'string' |
     'number' |
     'integer' |
     'bigint' |
     'boolean' |
     'date' |
-    'uuid' |
-    'json' |
-    { enum: (string | number)[] };
+    'json';
+
+/**
+ * The full form of a field type: `type` names the JS value a filter
+ * operand carries in the AST, `format` and `enum` only restrict it.
+ */
+export type FieldTypeObject = {
+    type: 'string',
+    format?: StringFormat,
+    enum?: never,
+} | {
+    type: 'string',
+    enum: [string, ...string[]],
+    format?: never,
+} | {
+    type: 'number' | 'integer',
+    enum?: [number, ...number[]],
+} | {
+    type: 'bigint' | 'boolean' | 'date' | 'json',
+};
+
+/**
+ * The type a schema declares for one field key: what a filter value of
+ * that field is read as, and what `describe()` publishes. A short name
+ * is `{ type: name }`; a schema stores the object form
+ * ({@link FieldTypeNormalized}).
+ */
+export type FieldType = FieldTypeName | FieldTypeObject;
+
+/**
+ * A field type in the object form a schema stores and publishes.
+ */
+export type FieldTypeNormalized = FieldTypeObject;
 
 /**
  * A declared field type and the type of the column its key names,
@@ -29,8 +64,8 @@ export type FieldType = 'string' |
  */
 export type FieldTypeMismatch = {
     key: string,
-    type: FieldType,
-    column: FieldType,
+    type: FieldTypeNormalized,
+    column: FieldTypeNormalized,
 };
 
 /**
@@ -42,6 +77,12 @@ export type FilterValueCastOptions = {
      * (the field is listed in `filters.caseSensitive`).
      */
     caseSensitive?: boolean,
+    /**
+     * The operand is a native value of the input document (the mongo
+     * dialect), not wire text: a `json` string is kept as given instead
+     * of being read with `deserialize`.
+     */
+    native?: boolean,
 };
 
 /**

@@ -181,8 +181,8 @@ describe('src/adapter/filters (date columns)', () => {
         }
     });
 
-    it('should bind a calendar date parsed through a date-typed field verbatim', async () => {
-        // the declared `date` type must keep a bare calendar date as
+    it('should bind a calendar date parsed through a date-format field verbatim', async () => {
+        // the declared `date` format must keep a bare calendar date as
         // it is: rewritten to UTC midnight it reaches the date column
         // as an instant, read back in local calendar parts, which is
         // the previous day on a negative-offset host.
@@ -191,7 +191,7 @@ describe('src/adapter/filters (date columns)', () => {
         registry.add(defineSchema<User>({
             name: 'user',
             filters: { allowed: ['birth_date'] },
-            types: { birth_date: 'date' },
+            types: { birth_date: { type: 'string', format: 'date' } },
         }));
 
         const timezone = process.env.TZ;
@@ -218,6 +218,37 @@ describe('src/adapter/filters (date columns)', () => {
             } else {
                 process.env.TZ = timezone;
             }
+        }
+    });
+
+    it('should bind the Date a date-typed field casts to', async () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchema<User>({
+            name: 'user',
+            filters: { allowed: ['created_at'] },
+            types: { created_at: 'date' },
+        }));
+
+        const parser = new SimpleParser(registry);
+        const cases : [string, string[]][] = [
+            ['>=2026-08-23T02:00:00+02:00', ['Aston']],
+            ['<2026-08-23', ['Caleb']],
+            [LATE, ['Aston']],
+        ];
+
+        for (const [value, expected] of cases) {
+            const query = parser.parse({ filters: { created_at: value } }, { schema: 'user' });
+
+            expect((query.filters.value[0] as Filter).value).toBeInstanceOf(Date);
+
+            const queryBuilder = dataSource.getRepository(User).createQueryBuilder('user');
+
+            new TypeormAdapter({ queryBuilder }).execute(query);
+
+            const data = await queryBuilder.getMany();
+
+            expect(data.map((user) => user.first_name)).toEqual(expected);
         }
     });
 

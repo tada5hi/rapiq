@@ -46,8 +46,8 @@ const RELATION_KIND = 'object';
  * sort, and a served prefix is no relation (`relations.allowed`).
  *
  * A declared field type (`types`) must narrow the type of the field
- * its key names (see `collectFieldTypeMismatches`): `uuid` on a `String`
- * passes, `string` on an `Int` and `date` on a `String` throw a
+ * its key names (see `collectFieldTypeMismatches`):
+ * `{ type: 'string', format: 'uuid' }` on a `String` passes, `string` on an `Int` and `date` on a `String` throw a
  * `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`). A field no
  * field type describes (`Decimal`, `Bytes`, scalar lists, an
  * enum the datamodel does not carry) accepts any declaration, and a
