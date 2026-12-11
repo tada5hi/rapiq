@@ -86,6 +86,28 @@ function isNumericColumnType(type: ColumnType) : boolean {
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * The fractional second digits of a timestamp string past the
+ * milliseconds a `Date` holds.
+ */
+const SUB_MILLISECONDS = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}\.\d{3}(\d+)/;
+
+/**
+ * The digits of a timestamp string past its milliseconds, trailing
+ * zeros dropped (`'.123450'` has `'45'`), or `''`. A `format:
+ * 'date-time'` cast keeps them, and a `timestamp(6)` column compares
+ * them, so binding the operand through a `Date` must not drop them.
+ */
+function readSubMilliseconds(value: unknown) : string {
+    if (typeof value !== 'string') {
+        return '';
+    }
+
+    const digits = SUB_MILLISECONDS.exec(value)?.[1];
+
+    return digits ? digits.replace(/0+$/, '') : '';
+}
+
+/**
  * The connection types whose native `json` column compares with a SQL
  * scalar as the JSON scalar it denotes (mysql reads `'hello'` as the
  * JSON string `"hello"`), so an operand binds there as given.
@@ -428,7 +450,10 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         }
 
         if (format === 'instant') {
-            return date.toISOString();
+            // `toISOString()` always ends in `.SSSZ`.
+            const output = date.toISOString();
+
+            return `${output.slice(0, -1)}${readSubMilliseconds(value)}Z`;
         }
 
         if (format === 'date') {
@@ -447,7 +472,8 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
             return DateUtils.mixedDateToDateString(date, { utc: column.utc });
         }
 
-        return DateUtils.mixedDateToUtcDatetimeString(date);
+        // the datetime string always ends in `.SSS`.
+        return `${DateUtils.mixedDateToUtcDatetimeString(date)}${readSubMilliseconds(value)}`;
     }
 
     /**
