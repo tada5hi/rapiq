@@ -47,7 +47,10 @@ function alignDates(a: unknown, b: unknown) : [unknown, unknown] {
 const INTEGER_TEXT = /^[-+]?\d+$/;
 
 function toBigInt(input: unknown) : bigint | undefined {
-    if (typeof input === 'number' && Number.isSafeInteger(input)) {
+    // an integer-valued number is read by its exact value, also past
+    // 2^53 (`1e20` is 100000000000000000000n).
+    // eslint-disable-next-line unicorn/prefer-number-is-safe-integer
+    if (typeof input === 'number' && Number.isInteger(input)) {
         return BigInt(input);
     }
 
@@ -62,9 +65,11 @@ function toBigInt(input: unknown) : bigint | undefined {
  * Read the other side of a `BigInt` as one. A `BigInt` only reaches
  * the AST through a `bigint` field type, so it identifies the field as
  * a 64-bit integer column, which a driver hydrates as a string (or a
- * number in a range it represents exactly): integer text and a safe
- * integer are read as the `BigInt` they spell, anything else is left
- * alone and stays unequal and incomparable.
+ * number): integer text and an integer-valued number are read as the
+ * `BigInt` they spell exactly. A number with a fraction stays a number,
+ * compared with the `BigInt` by exact value (never equal to it, see
+ * {@link compareBigIntNumber}); anything else is left alone and stays
+ * unequal and incomparable.
  */
 function alignBigInts(a: unknown, b: unknown) : [unknown, unknown] {
     if (typeof a === 'bigint' && typeof b !== 'bigint') {
@@ -76,6 +81,20 @@ function alignBigInts(a: unknown, b: unknown) : [unknown, unknown] {
     }
 
     return [a, b];
+}
+
+/**
+ * Order a `BigInt` against a finite number with a fraction by exact
+ * value: the number lies strictly between its floor and the next
+ * integer, so the `BigInt` is below it exactly when it is at most
+ * that floor. A non-finite number is incomparable.
+ */
+function compareBigIntNumber(left: bigint, right: number) : number | undefined {
+    if (!Number.isFinite(right)) {
+        return undefined;
+    }
+
+    return left <= BigInt(Math.floor(right)) ? -1 : 1;
 }
 
 /**
@@ -116,6 +135,16 @@ export function compareValues(a: unknown, b: unknown) : number | undefined {
         }
 
         return left < right ? -1 : 1;
+    }
+
+    if (typeof left === 'bigint' && typeof right === 'number') {
+        return compareBigIntNumber(left, right);
+    }
+
+    if (typeof left === 'number' && typeof right === 'bigint') {
+        const output = compareBigIntNumber(right, left);
+
+        return typeof output === 'undefined' ? output : -output;
     }
 
     if (
