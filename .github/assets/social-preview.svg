@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="sp-title">
+    <!-- GitHub social preview (Settings → Social preview), rendered to social-preview.png at 1280 × 640.
+         The ghost's shapes come from logo.svg: keep them in sync. -->
+    <title id="sp-title">rapiq: typed REST queries. Build, transport, validate, execute.</title>
+    <defs>
+        <radialGradient id="sp-glow" cx="0.27" cy="0.52" r="0.55">
+            <stop offset="0" stop-color="#6d5cff" stop-opacity="0.32"/>
+            <stop offset="1" stop-color="#6d5cff" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="sp-glow-2" cx="0.92" cy="0.05" r="0.5">
+            <stop offset="0" stop-color="#2563eb" stop-opacity="0.22"/>
+            <stop offset="1" stop-color="#2563eb" stop-opacity="0"/>
+        </radialGradient>
+        <pattern id="sp-dots" width="32" height="32" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="1.4" fill="#ffffff" fill-opacity="0.05"/>
+        </pattern>
+    </defs>
+
+    <rect width="1280" height="640" fill="#0e0c1d"/>
+    <rect width="1280" height="640" fill="url(#sp-dots)"/>
+    <rect width="1280" height="640" fill="url(#sp-glow)"/>
+    <rect width="1280" height="640" fill="url(#sp-glow-2)"/>
+
+    <!-- the ghost, logo.svg scaled 3.4× -->
+    <g transform="translate(150 120) scale(3.4)">
+        <path d="M58 31V18" stroke="#6d5cff" stroke-width="6" stroke-linecap="round"/>
+        <circle cx="58" cy="12" r="7" fill="#6d5cff"/>
+        <path d="M18 70A40 40 0 0 1 98 70V100a10 10 0 0 1-20 0a10 10 0 0 1-20 0a10 10 0 0 1-20 0a10 10 0 0 1-20 0Z" fill="#6d5cff"/>
+        <path d="M94 102c4 10 12 16 20 10" stroke="#6d5cff" stroke-width="10" stroke-linecap="round" fill="none"/>
+        <circle cx="45" cy="66" r="8" fill="#ffffff"/>
+        <circle cx="71" cy="66" r="8" fill="#ffffff"/>
+        <circle cx="46" cy="62" r="3.6" fill="#14141f"/>
+        <circle cx="72" cy="62" r="3.6" fill="#14141f"/>
+    </g>
+
+    <!-- signal arcs off the antenna -->
+    <g fill="none" stroke="#a49bff" stroke-linecap="round" transform="translate(0 15)">
+        <path d="M376 118a40 40 0 0 1 0 56" stroke-width="5" stroke-opacity="0.7"/>
+        <path d="M398 98a68 68 0 0 1 0 96" stroke-width="5" stroke-opacity="0.4"/>
+        <path d="M310 118a40 40 0 0 0 0 56" stroke-width="5" stroke-opacity="0.7"/>
+        <path d="M288 98a68 68 0 0 0 0 96" stroke-width="5" stroke-opacity="0.4"/>
+    </g>
+
+    <g font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+        <text x="600" y="268" font-size="132" font-weight="800" fill="#ffffff" letter-spacing="-4">rapiq</text>
+        <text x="604" y="336" font-size="36" font-weight="600" fill="#e7e4ff">Typed REST queries</text>
+        <text x="604" y="384" font-size="28" font-weight="400" fill="#a9a3d6">build · transport · validate · execute</text>
+    </g>
+
+    <!-- a real query string in the expression dialect -->
+    <rect x="600" y="428" width="584" height="104" rx="16" fill="#ffffff" fill-opacity="0.06" stroke="#a49bff" stroke-opacity="0.35"/>
+    <g font-family="'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace" font-size="20">
+        <text x="628" y="470"><tspan fill="#6b9bff">filter</tspan><tspan fill="#a9a3d6">=</tspan><tspan fill="#ffffff">and(gte(age,'18'),eq(active,'true'))</tspan></text>
+        <text x="628" y="506"><tspan fill="#a9a3d6">&amp;</tspan><tspan fill="#6b9bff">sort</tspan><tspan fill="#a9a3d6">=</tspan><tspan fill="#ffffff">-age</tspan><tspan fill="#a9a3d6">&amp;</tspan><tspan fill="#6b9bff">page</tspan><tspan fill="#a9a3d6">[limit]=</tspan><tspan fill="#ffffff">25</tspan></text>
+    </g>
+
+    <text x="1184" y="596" text-anchor="end" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="24" font-weight="600" fill="#a49bff">rapiq.dev</text>
+</svg>
