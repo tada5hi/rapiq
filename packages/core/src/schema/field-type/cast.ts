@@ -228,8 +228,8 @@ function toDateValue(value: unknown) : Date | typeof INVALID {
  * scalar a comparison can match, never `undefined`, a non-finite
  * number, an object or an array.
  */
-function toJsonScalar(value: unknown) : unknown {
-    const output = typeof value === 'string' ? deserialize(value) : value;
+function toJsonScalar(value: unknown, native: boolean) : unknown {
+    const output = typeof value === 'string' && !native ? deserialize(value) : value;
 
     if (
         typeof output === 'undefined' ||
@@ -300,7 +300,7 @@ function castScalar(type: FieldTypeNormalized, value: unknown, options: FilterVa
         case 'date':
             return toDateValue(value);
         case 'json':
-            return toJsonScalar(value);
+            return toJsonScalar(value, options.native ?? false);
         default:
             return value;
     }

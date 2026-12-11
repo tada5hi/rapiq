@@ -12,11 +12,11 @@ import {
     readsFilterValueAsText,
 } from '../../../src';
 import { findFieldType } from '../../../src/schema/field-type/module';
-import type { FieldType } from '../../../src';
+import type { FieldType, FilterValueCastOptions } from '../../../src';
 
 const UUID = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
 
-type Row = [FieldType, string, unknown, unknown, { caseSensitive?: boolean }?];
+type Row = [FieldType, string, unknown, unknown, FilterValueCastOptions?];
 
 const DATE = { type: 'string', format: 'date' } as const;
 const DATE_TIME = { type: 'string', format: 'date-time' } as const;
@@ -91,6 +91,9 @@ describe('src/schema/field-type (castFilterValue)', () => {
         ['integer', 'eq', 7n, 7],
         ['number', 'eq', -7n, -7],
         ['string', 'eq', 12n, '12'],
+        ['json', 'eq', '7', '7', { native: true }],
+        ['json', 'eq', '"7"', '"7"', { native: true }],
+        ['json', 'in', ['1', 2], ['1', 2], { native: true }],
     ];
 
     it.each(casts)('should cast %o %s %o', (type, operator, value, expected, options) => {

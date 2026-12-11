@@ -75,6 +75,12 @@ export type FilterValueCastOptions = {
      * (the field is listed in `filters.caseSensitive`).
      */
     caseSensitive?: boolean,
+    /**
+     * The operand is a native value of the input document (the mongo
+     * dialect), not wire text: a `json` string is kept as given instead
+     * of being read with `deserialize`.
+     */
+    native?: boolean,
 };
 
 /**

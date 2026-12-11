@@ -821,7 +821,7 @@ function castLeaf(
         schemas,
         caseSensitive,
     } = typed;
-    const cast = castFilterValue(type, leaf.operator, leaf.value, { caseSensitive });
+    const cast = castFilterValue(type, leaf.operator, leaf.value, { caseSensitive, native: options.native });
 
     if (!cast.success) {
         const label = stringifyFieldType(type);

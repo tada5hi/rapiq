@@ -198,15 +198,18 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         await expectRejected(parse(throwing, { age: '' }), ErrorCode.FILTER_VALUE_TYPE_INVALID);
     });
 
-    it('should read a json string with deserialize and keep other values', async () => {
+    it('should keep a native json value as given', async () => {
         expect(await leaves({ payload: 7 })).toEqual([
             new Filter(FilterFieldOperator.EQUAL, 'payload', 7),
         ]);
         expect(await leaves({ payload: '7' })).toEqual([
-            new Filter(FilterFieldOperator.EQUAL, 'payload', 7),
+            new Filter(FilterFieldOperator.EQUAL, 'payload', '7'),
+        ]);
+        expect(await leaves({ payload: 'true' })).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'payload', 'true'),
         ]);
         expect(await leaves({ payload: '"7"' })).toEqual([
-            new Filter(FilterFieldOperator.EQUAL, 'payload', '7'),
+            new Filter(FilterFieldOperator.EQUAL, 'payload', '"7"'),
         ]);
         expect(await leaves({ payload: 'John' })).toEqual([
             new Filter(FilterFieldOperator.EQUAL, 'payload', 'John'),

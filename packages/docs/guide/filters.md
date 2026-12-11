@@ -82,7 +82,7 @@ const runSchema = defineSchema<Run>({
 | `bigint` | integer text, a safe integer or a `BigInt` to a `BigInt`, keeping every digit past 2^53 (`'9007199254740993'`), so a 64-bit id matches its own row | decimals, exponents, values outside the signed 64-bit range, a number past the safe integer range (it has already lost digits) |
 | `boolean` | `true`/`false` (case-insensitive), JSON booleans | anything else |
 | `date` | a `Date` as given, an ISO timestamp (offset applied, a zone-less one UTC) or a bare date (UTC midnight) to a `Date` | text that is no date, digits past milliseconds (unless all zeros: a `Date` cannot hold them), an epoch number |
-| `json` | a string read with `deserialize` (destr): `'7'` is `7`, `'true'` is `true`, `'"7"'` the string `'7'`, text that is no JSON (`John`) stays as written; a non-string passes as given | `undefined`, a non-finite number, an object or an array (in equality, ordering and membership) |
+| `json` | a string read with `deserialize` (destr): `'7'` is `7`, `'true'` is `true`, `'"7"'` the string `'7'`, text that is no JSON (`John`) stays as written; a non-string, and any value of the mongo dialect, passes as given | `undefined`, a non-finite number, an object or an array (in equality, ordering and membership) |
 
 Membership lists (`in`, `nin`) cast each element. An empty value reaching the cast (the bracket dialect drops it earlier) stays `''` on a plain `string` field and on an enum holding `''`; any other type refuses it (`FILTER_VALUE_TYPE_INVALID`). The wildcard and exact-entry rules for finding a field's type are on the [schema page](/guide/schemas#field-types).
 

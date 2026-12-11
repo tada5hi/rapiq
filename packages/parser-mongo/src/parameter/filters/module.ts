@@ -66,6 +66,7 @@ function validation(
         throwOnFailure: options.throwOnFailure,
         scope,
         residuals: options.residuals,
+        native: true,
     };
 }
 
