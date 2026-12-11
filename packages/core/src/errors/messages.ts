@@ -97,6 +97,8 @@ export const ErrorMessage = {
 
     fieldTypeInvalid: (key: string, reason: string) => `The type declared for ${key} is invalid: ${reason}.`,
 
+    fieldTypeSourceInvalid: (reason: string) => `The field types cannot be derived: ${reason}.`,
+
     fieldTypeMismatch: (reasons: string[]) => `The declared field types contradict their columns: ${reasons.join('; ')}.`,
 
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +

@@ -167,6 +167,37 @@ type FieldType =
 - **Optional.** A schema without `types` behaves exactly as before, and a parse or encode that supplies no schema never reads a type.
 - **Described.** `describe().types` is the declared map in the object form (`'integer'` is published as `{ type: 'integer' }`), or `null`, cloned like every other list. `normalizeFieldType()` gives the same form, `stringifyFieldType()` the spelling messages use.
 
+### From a JSON Schema {#field-types-json-schema}
+
+When a validation schema already describes the record, `deriveFieldTypesFromJsonSchema()` reads the map off its JSON Schema (draft 2020-12, draft-07 or OpenAPI 3.x), so the output of validup, zod (`toJSONSchema`), TypeBox or valibot works alike. It is plain data in and out, so a spread entry overrides a derived one:
+
+```typescript
+import { defineSchema, deriveFieldTypesFromJsonSchema } from '@rapiq/core';
+
+defineSchema<User>({
+    name: 'user',
+    types: {
+        ...deriveFieldTypesFromJsonSchema(userJsonSchema),
+        createdAt: 'date',
+    },
+});
+```
+
+| JSON Schema | Field type |
+|---|---|
+| `string` | `'string'` |
+| `string` with `format: 'date' \| 'date-time' \| 'uuid'` | `{ type: 'string', format }`; any other format is a plain `'string'` |
+| `number`, `integer`, `boolean` | the same name; `number` next to `integer` is `'number'` |
+| `enum`, `const` | `{ type, enum }` of the named type, or of the type the members share |
+| `object`, `array` | `'json'` |
+
+- **Only the top-level `properties`** are read; a nested object is a `json` column, and the keys of a relation are typed by the related schema.
+- **`null` is skipped** in every spelling (`['string', 'null']`, `nullable: true`, a `{ type: 'null' }` branch of `anyOf`/`oneOf`, a `null` enum member): a null check needs no type.
+- **Local `$ref`s** (`#/$defs/...`, `#/definitions/...`) and a single `allOf` branch are followed.
+- **Untyped, not refused.** A property no field type describes (a union of types, a remote or cyclic `$ref`, several `allOf` branches, an enum of mixed types) or whose name carries a dot gets no entry, as if it were not declared. An input describing no object with `properties` throws a `SchemaError` (`SCHEMA_FIELD_TYPE_INVALID`).
+- **Not derivable.** JSON Schema describes the wire, so it has no `bigint` and no `date` (a JS `Date`): a timestamp comes out as `{ type: 'string', format: 'date-time' }`. Spread an override where the column needs one of them.
+- **Write models are fine.** A validation schema usually describes the create or update body; a key a client cannot filter on is harmless in `types`.
+
 `defineSchemaWithEntity`, `defineSchemaWithModel` and `defineSchemaRegistryWithDatamodel` derive the map from column metadata with `types: 'inherit'`, and the schema asserts check a declared map against the columns: see the [TypeORM](/packages/adapter-typeorm#field-types), [Prisma](/packages/adapter-prisma#field-types) and [Drizzle](/packages/adapter-drizzle#field-types) pages.
 
 ## Defaults
