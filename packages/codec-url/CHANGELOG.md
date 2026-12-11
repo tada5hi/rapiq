@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.11.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.10.0...codec-url-v2.11.0) (2026-12-11)
+
+
+### Miscellaneous Chores
+
+* **codec-url:** Synchronize rapiq versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.10.0 to ^2.11.0
+    * @rapiq/parser-expression bumped from ^2.10.0 to ^2.11.0
+    * @rapiq/parser-simple bumped from ^2.10.0 to ^2.11.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.10.0 to ^2.11.0
+    * @rapiq/parser-expression bumped from ^2.10.0 to ^2.11.0
+    * @rapiq/parser-simple bumped from ^2.10.0 to ^2.11.0
+
 ## [2.10.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.9.0...codec-url-v2.10.0) (2026-12-11)
 
 
