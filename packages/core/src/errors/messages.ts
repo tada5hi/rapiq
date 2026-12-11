@@ -63,6 +63,8 @@ export const ErrorMessage = {
     keyResolverPrefixUnsupported: (key: string) => `The key ${key} is the prefix of the keys a key resolver serves: ` +
         'filter on a key below it.',
 
+    keyComparisonUnsupported: (key: string) => `The database cannot compare the key ${key} with this operator.`,
+
     keyResolverRelationSelected: (key: string) => `The key ${key} reads the relation a key resolver loads its keys from.`,
 
 

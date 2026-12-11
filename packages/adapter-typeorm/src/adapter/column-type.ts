@@ -116,6 +116,12 @@ export const DATE_COLUMN_FORMATS : Readonly<Record<string, TemporalKind>> = {
 };
 
 /**
+ * Column types holding a JSON document: a native json column, or the
+ * JSON text typeorm writes for `simple-json`.
+ */
+export const JSON_COLUMN_TYPES : ReadonlySet<string> = new Set<string>(['json', 'jsonb', 'simple-json']);
+
+/**
  * `uniqueidentifier` is the mssql spelling; typeorm keeps whichever
  * one the column was declared with.
  */

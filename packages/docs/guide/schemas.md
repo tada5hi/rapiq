@@ -150,7 +150,7 @@ type FieldType =
 | `{ type: 'string', format: 'date-time' }` | the UTC ISO string (`'2024-01-01T10:00:00.000Z'`), digits past milliseconds kept as written | a timestamp or a `Date`; a bare date is refused |
 | `{ type: 'string', format: 'uuid' }` | the canonical lowercase uuid | any spelling Postgres reads |
 | `{ type: 'string', enum: [...] }` | the member, in its own spelling | a member, case-folded unless `filters.caseSensitive` |
-| `'number'`, `'integer'` | a number | numeric text within the safe integer magnitude; `integer` a safe integer |
+| `'number'`, `'integer'` | a number | finite numeric text, a number or a `BigInt`; `integer` a safe integer |
 | `{ type: 'number' \| 'integer', enum: [...] }` | the member | a member, by value |
 | `'bigint'` | a `BigInt` | integer text, a safe integer or a `BigInt` in the signed 64-bit range |
 | `'boolean'` | `true` or `false` | `true`/`false`, case-insensitive |

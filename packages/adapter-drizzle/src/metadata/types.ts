@@ -15,6 +15,13 @@
  */
 export type DatamodelColumn = {
     dataType?: string,
+    /**
+     * The drizzle column's `columnType` (`'PgJson'`, `'PgJsonb'`, ...),
+     * where `dataType` cannot tell two column types apart: postgres'
+     * `json` and `jsonb` both spell `'object json'`, but only `jsonb`
+     * has equality and ordering.
+     */
+    columnType?: string,
     nullable?: boolean,
     /**
      * The column is (part of) the table's primary key, like a drizzle
@@ -84,6 +91,18 @@ export interface IMetadata {
      * question existed.
      */
     isDate?(path: string): boolean | undefined;
+
+    /**
+     * Whether the database can compare the field addressed by a dotted
+     * path for equality, order and membership: `false` for a postgres
+     * `json` column (`columnType: 'PgJson'`), which has no such
+     * operator, so such a filter is refused before it reaches the
+     * driver (`filters:comparison`, a 400).
+     *
+     * Optional: an implementation that does not answer leaves every
+     * comparison to the database.
+     */
+    isComparable?(path: string): boolean | undefined;
 
     /**
      * Whether the field addressed by a dotted path can hold null.

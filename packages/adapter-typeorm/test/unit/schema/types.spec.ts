@@ -9,11 +9,15 @@
 
 import {
     ErrorCode,
+    Filter,
+    FilterFieldOperator,
     SchemaError,
+    SchemaRegistry,
     defineSchema,
     normalizeFieldType,
 } from '@rapiq/core';
 import type { FieldType } from '@rapiq/core';
+import { SimpleParser } from '@rapiq/parser-simple';
 import type { DataSource, DataSourceOptions } from 'typeorm';
 import {
     Column,
@@ -199,6 +203,13 @@ class MysqlSample {
 
     @Column()
     active!: boolean;
+
+    @Column('int', { unsigned: true })
+    uint!: number;
+
+    // an unsigned 64-bit column: exact as a `bigint` up to 2^63 - 1
+    @Column('bigint', { unsigned: true })
+    ubig!: string;
 }
 
 function normalize(input: Record<string, FieldType>) {
@@ -283,7 +294,30 @@ describe('src/schema (types)', () => {
             double: 'number',
             datetime: 'date',
             active: 'boolean',
+            uint: 'integer',
+            ubig: 'bigint',
         }));
+    });
+
+    it('should keep a value past 2^53 of an unsigned 64-bit column exact and refuse one past 2^63 - 1', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchemaWithEntity(MysqlSample, mysqlDataSource, {
+            name: 'mysqlSample',
+            types: 'inherit',
+            throwOnFailure: true,
+            filters: { allowed: ['ubig'] },
+        }));
+
+        const parser = new SimpleParser(registry);
+
+        expect(parser.parse({ filters: { ubig: '9007199254740993' } }, { schema: 'mysqlSample' }).filters.value)
+            .toEqual([new Filter(FilterFieldOperator.EQUAL, 'ubig', 9007199254740993n)]);
+        expect(() => parser.parse({ filters: { ubig: '18446744073709551615' } }, { schema: 'mysqlSample' }))
+            .toThrowError(expect.objectContaining({
+                code: ErrorCode.INPUT_REJECTED,
+                issues: [expect.objectContaining({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID })],
+            }));
     });
 
     it('should keep only json types for the filters arrays entries', () => {

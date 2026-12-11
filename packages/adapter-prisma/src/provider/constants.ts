@@ -34,7 +34,11 @@ export enum Provider {
  * divergence.
  */
 export const PROVIDERS : Record<`${Provider}`, ProviderOptions> = {
-    [Provider.POSTGRESQL]: { caseInsensitiveMode: true, escapeMatch: escapeLike },
+    [Provider.POSTGRESQL]: {
+        caseInsensitiveMode: true,
+        escapeMatch: escapeLike,
+        jsonNativeOrdering: false,
+    },
     [Provider.COCKROACHDB]: { caseInsensitiveMode: true, escapeMatch: escapeLike },
     [Provider.MONGODB]: { caseInsensitiveMode: true, escapeMatch: createFilterRegexPattern },
     [Provider.MYSQL]: { caseInsensitiveMode: false, escapeMatch: escapeLike },

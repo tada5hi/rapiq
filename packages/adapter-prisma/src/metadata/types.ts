@@ -99,6 +99,31 @@ export interface IMetadata {
     isDate?(path: string): boolean | undefined;
 
     /**
+     * Whether the field addressed by a dotted path is a `Json` field
+     * declared with the native type `@db.Json`: postgres' `json`, which
+     * has no ordering operator (unlike the default `jsonb`), so on a
+     * provider whose `jsonNativeOrdering` is `false` an ordering filter
+     * on it is refused before it reaches the database
+     * (`filters:comparison`, a 400). Mysql's native JSON orders.
+     *
+     * Optional: an implementation that does not answer leaves every
+     * ordering to the database.
+     */
+    isNativeJson?(path: string): boolean | undefined;
+
+    /**
+     * Whether the field addressed by a dotted path is a `Json` field,
+     * whose filter has no `in`/`notIn` and reads a database null only
+     * as `Prisma.DbNull`, which this package cannot import: membership
+     * renders as an `OR` of `equals`, and a filter that has to test for
+     * a database null is refused (`filters:comparison`, a 400).
+     *
+     * Optional: an implementation that does not answer renders every
+     * field as a scalar one.
+     */
+    isJson?(path: string): boolean | undefined;
+
+    /**
      * Whether the field addressed by a dotted path can hold null.
      *
      * Load-bearing: the null-inclusive complement of a negated

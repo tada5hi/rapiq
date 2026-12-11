@@ -7,11 +7,15 @@
 
 import {
     ErrorCode,
+    Filter,
+    FilterFieldOperator,
     SchemaError,
+    SchemaRegistry,
     defineSchema,
     normalizeFieldType,
 } from '@rapiq/core';
 import type { FieldType } from '@rapiq/core';
+import { SimpleParser } from '@rapiq/parser-simple';
 import type { Datamodel, DatamodelField } from '../../../src';
 import {
     assertSchemaMatchesModel,
@@ -56,6 +60,8 @@ const datamodel : Datamodel = {
                 field('status', 'Status', { kind: 'enum' }),
                 field('flavor', 'Flavor', { kind: 'enum' }),
                 field('big', 'BigInt'),
+                // mysql's unsigned 64-bit column: exact as a `bigint` up to 2^63 - 1
+                field('ubig', 'BigInt', { nativeType: ['UnsignedBigInt', []] }),
                 field('price', 'Decimal'),
                 field('blob', 'Bytes'),
                 field('tags', 'String', { isList: true }),
@@ -100,6 +106,7 @@ const DERIVED = normalize({
     lines: 'string',
     status: { type: 'string', enum: ['draft', 'published'] },
     big: 'bigint',
+    ubig: 'bigint',
     realm_id: 'integer',
 });
 
@@ -108,6 +115,27 @@ describe('src/schema (types)', () => {
         const schema = defineSchemaWithModel(datamodel, 'Sample', { types: 'inherit' });
 
         expect(schema.types).toEqual(DERIVED);
+    });
+
+    it('should keep a value past 2^53 of an unsigned 64-bit column exact and refuse one past 2^63 - 1', () => {
+        const registry = new SchemaRegistry();
+
+        registry.add(defineSchemaWithModel(datamodel, 'Sample', {
+            name: 'sample',
+            types: 'inherit',
+            throwOnFailure: true,
+            filters: { allowed: ['ubig'] },
+        }));
+
+        const parser = new SimpleParser(registry);
+
+        expect(parser.parse({ filters: { ubig: '9007199254740993' } }, { schema: 'sample' }).filters.value)
+            .toEqual([new Filter(FilterFieldOperator.EQUAL, 'ubig', 9007199254740993n)]);
+        expect(() => parser.parse({ filters: { ubig: '18446744073709551615' } }, { schema: 'sample' }))
+            .toThrowError(expect.objectContaining({
+                code: ErrorCode.INPUT_REJECTED,
+                issues: [expect.objectContaining({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID })],
+            }));
     });
 
     it('should derive the enum types of a runtime datamodel', () => {

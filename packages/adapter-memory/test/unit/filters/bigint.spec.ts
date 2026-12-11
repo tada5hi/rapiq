@@ -45,8 +45,28 @@ describe('filters: bigint operands', () => {
         expect(compileFilters(gt('id', big(7n)))({ id: 8n })).toBeTruthy();
     });
 
-    it('should keep a value no integer unequal and incomparable', () => {
-        for (const id of ['7.0', 'abc', 7.5]) {
+    it('should read an integer number past 2^53 by its exact value', () => {
+        expect(compileFilters(gt('id', big(5n)))({ id: 1e20 })).toBeTruthy();
+        expect(compileFilters(eq('id', big(100000000000000000000n)))({ id: 1e20 })).toBeTruthy();
+        expect(compileFilters(eq('id', big(9007199254740992n)))({ id: 9007199254740992 })).toBeTruthy();
+        expect(compileFilters(gt('id', big(9007199254740991n)))({ id: 9007199254740992 })).toBeTruthy();
+        // 2^53 + 1 is no double: the number spells 2^53 exactly.
+        expect(compileFilters(eq('id', big(9007199254740993n)))({ id: 9007199254740992 })).toBeFalsy();
+        expect(compileFilters(lt('id', big(9007199254740993n)))({ id: 9007199254740992 })).toBeTruthy();
+    });
+
+    it('should order a number with a fraction against a BigInt by exact value, never equal', () => {
+        expect(compileFilters(gt('id', big(7n)))({ id: 7.5 })).toBeTruthy();
+        expect(compileFilters(lt('id', big(8n)))({ id: 7.5 })).toBeTruthy();
+        expect(compileFilters(lt('id', big(-7n)))({ id: -7.5 })).toBeTruthy();
+        expect(compileFilters(gt('id', big(-8n)))({ id: -7.5 })).toBeTruthy();
+        expect(compileFilters(eq('id', big(7n)))({ id: 7.5 })).toBeFalsy();
+        expect(compileFilters(gt('id', big(1n)))({ id: NaN })).toBeFalsy();
+        expect(compileFilters(lt('id', big(1n)))({ id: NaN })).toBeFalsy();
+    });
+
+    it('should keep a value no number nor integer text unequal and incomparable', () => {
+        for (const id of ['7.0', 'abc']) {
             expect(compileFilters(eq('id', big(7n)))({ id })).toBeFalsy();
             expect(compileFilters(gt('id', big(1n)))({ id })).toBeFalsy();
         }

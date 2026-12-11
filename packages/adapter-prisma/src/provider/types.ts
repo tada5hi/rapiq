@@ -25,4 +25,13 @@ export type ProviderOptions = {
      * Omit to refuse operands carrying SQL or regex pattern characters.
      */
     escapeMatch?: (input: string) => string,
+
+    /**
+     * Whether the connector orders a `Json` field declared with the
+     * native type `@db.Json`. `false` on postgres, whose `json` (unlike
+     * the default `jsonb`) has no ordering operator: an ordering filter
+     * on one is refused (`filters:comparison`, a 400). Omit to leave
+     * ordering to the database (mysql's native JSON orders).
+     */
+    jsonNativeOrdering?: boolean,
 };

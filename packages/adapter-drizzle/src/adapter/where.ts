@@ -1049,15 +1049,24 @@ export class WhereRenderer {
      * ("value.getTime is not a function"); a value denoting no instant
      * is refused here rather than answered with a server error.
      *
+     * A column the database cannot compare (`isComparable`, a postgres
+     * `json` column) refuses any operand (`filters:comparison`).
+     *
      * Patterns and modulo operands never pass through: they are not
      * values of the column's own domain.
      */
     protected bindValue(absolute: string, value: unknown) : unknown {
-        if (
-            value === null ||
-            typeof value === 'undefined' ||
-            !this.metadata.isDate?.(absolute)
-        ) {
+        if (value === null || typeof value === 'undefined') {
+            return value;
+        }
+
+        if (this.metadata.isComparable?.(absolute) === false) {
+            // postgres answers `json = ...` with 42883, a server error
+            // for a client's filter: refuse it typed.
+            throw AdapterError.keyComparisonUnsupported(absolute);
+        }
+
+        if (!this.metadata.isDate?.(absolute)) {
             return value;
         }
 

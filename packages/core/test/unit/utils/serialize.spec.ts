@@ -19,6 +19,8 @@ describe('src/utils/serialize.ts', () => {
         [{ a: 1, b: [1, 'x'] }, '{"a":1,"b":[1,"x"]}'],
         [{ id: 9007199254740993n }, '{"id":"9007199254740993"}'],
         [{ pattern: /^a/i }, '{"pattern":"/^a/i"}'],
+        [Symbol('x'), 'null'],
+        [() => 1, 'null'],
     ])('should serialize %o', (input, expected) => {
         expect(serialize(input)).toEqual(expected);
     });
@@ -54,5 +56,10 @@ describe('src/utils/serialize.ts', () => {
         for (const input of [true, null, 7, 'John', '7', { a: [1, 'x'] }]) {
             expect(deserialize(serialize(input))).toEqual(input);
         }
+    });
+
+    it('should read a number past 16 digits back as its text and drop a __proto__ key', () => {
+        expect(deserialize(serialize(1e16))).toEqual('10000000000000000');
+        expect(deserialize(serialize(JSON.parse('{"__proto__":{"x":1},"a":1}')))).toEqual({ a: 1 });
     });
 });

@@ -13,13 +13,12 @@ import {
     DATE_COLUMN_FORMATS,
     FLOAT_COLUMN_TYPES,
     INTEGER_COLUMN_TYPES,
+    JSON_COLUMN_TYPES,
     TEXT_COLUMN_TYPES,
     UUID_COLUMN_TYPES,
 } from '../adapter/column-type';
 
 const BOOLEAN_COLUMN_TYPES : ReadonlySet<string> = new Set(['boolean', 'bool']);
-
-const JSON_COLUMN_TYPES : ReadonlySet<string> = new Set(['json', 'jsonb', 'simple-json']);
 
 const ENUM_COLUMN_TYPES : ReadonlySet<string> = new Set(['enum', 'simple-enum']);
 

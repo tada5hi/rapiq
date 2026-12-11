@@ -97,20 +97,19 @@ function toNumber(value: unknown) : number | typeof INVALID {
 
     if (typeof value === 'number') {
         output = value;
-    } else if (typeof value === 'bigint') {
-        output = Number(value);
-
-        // a BigInt past the double range reads Infinity, which BigInt() refuses.
-        if (!Number.isFinite(output) || BigInt(output) !== value) {
-            return INVALID;
-        }
-    } else if (typeof value === 'string' && NUMERIC_TEXT.test(value)) {
+    } else if (
+        typeof value === 'bigint' ||
+        (typeof value === 'string' && NUMERIC_TEXT.test(value))
+    ) {
         output = Number(value);
     } else {
         return INVALID;
     }
 
-    if (!Number.isFinite(output) || Math.abs(output) > Number.MAX_SAFE_INTEGER) {
+    // a number is a double: finite is all it takes (text or a BigInt
+    // past 2^53 reads as the nearest double, as a JS number does).
+    // Only `integer` caps the magnitude at the safe integer range.
+    if (!Number.isFinite(output)) {
         return INVALID;
     }
 
@@ -333,8 +332,8 @@ function castScalar(type: FieldTypeNormalized, value: unknown, options: FilterVa
  *   and yields its UTC ISO string, keeping digits past milliseconds as
  *   written (a bare date is refused); `format: 'uuid'` yields the
  *   canonical lowercase uuid.
- * - `number` and `integer` yield a number within the safe integer
- *   magnitude; `bigint` reads integer text, a safe integer or a
+ * - `number` yields a finite number, `integer` a safe integer;
+ *   `bigint` reads integer text, a safe integer or a
  *   `BigInt` within the signed 64-bit range and yields a `BigInt`, so
  *   a value past 2^53 keeps every digit; `boolean` reads `true` or
  *   `false` (case-folded).

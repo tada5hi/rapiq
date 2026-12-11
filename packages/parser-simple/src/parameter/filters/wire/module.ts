@@ -70,9 +70,9 @@ function normalizeOptions(options: FilterWireValueOptions) : ValueOptions {
  * type, a string one included.
  */
 /**
- * A normalized wire value: a scalar, or a `BigInt` or (on a typed
- * field) a `Date` an object input carried (the URL never does), kept
- * as given for the cast.
+ * A normalized wire value: a scalar, or a `BigInt` or a `Date` an
+ * object input carried (the URL never does), kept as given (for the
+ * cast of a typed field).
  */
 type WireScalar = Scalar | bigint | Date;
 
@@ -119,9 +119,9 @@ function normalizeFilterValue(input: unknown, options: ValueOptions) : WireScala
     }
 
     if (typeof input === 'number') {
-        // a typed field hands the number itself to the cast, which
-        // refuses one past the safe integer magnitude: as text it
-        // would read as the integer it was rounded to.
+        // a typed field hands the number itself to the cast, whose
+        // `integer` refuses one past the safe integer magnitude: as
+        // text it would read as the integer it was rounded to.
         return input;
     }
 
@@ -129,9 +129,10 @@ function normalizeFilterValue(input: unknown, options: ValueOptions) : WireScala
         return input;
     }
 
-    if (input instanceof Date && !options.coerce) {
+    if (input instanceof Date) {
         // the cast of a typed field reads a `Date` (a `date` or a
-        // `date-time` field) or refuses it.
+        // `date-time` field) or refuses it; an untyped field keeps
+        // it as the value, as the mongo dialect does.
         return input;
     }
 

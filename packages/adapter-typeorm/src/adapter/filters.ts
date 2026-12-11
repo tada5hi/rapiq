@@ -21,6 +21,7 @@ import {
     DECIMAL_COLUMN_TYPES,
     FLOAT_COLUMN_TYPES,
     INTEGER_COLUMN_TYPES,
+    JSON_COLUMN_TYPES,
     TEXT_COLUMN_TYPES,
     UUID_COLUMN_TYPES,
 } from './column-type';
@@ -83,6 +84,76 @@ function isNumericColumnType(type: ColumnType) : boolean {
  * form a client sends for one.
  */
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The fractional second digits of a timestamp string past the
+ * milliseconds a `Date` holds.
+ */
+const SUB_MILLISECONDS = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}\.\d{3}(\d+)/;
+
+/**
+ * The digits of a timestamp string past its milliseconds, trailing
+ * zeros dropped (`'.123450'` has `'45'`), or `''`. A `format:
+ * 'date-time'` cast keeps them, and a `timestamp(6)` column compares
+ * them, so binding the operand through a `Date` must not drop them.
+ */
+function readSubMilliseconds(value: unknown) : string {
+    if (typeof value !== 'string') {
+        return '';
+    }
+
+    const digits = SUB_MILLISECONDS.exec(value)?.[1];
+
+    return digits ? digits.replace(/0+$/, '') : '';
+}
+
+/**
+ * The connection types whose native `json` column compares with a SQL
+ * scalar as the JSON scalar it denotes (mysql reads `'hello'` as the
+ * JSON string `"hello"`), so an operand binds there as given. MariaDB
+ * is absent: its `json` is a `LONGTEXT` compared as text, like
+ * `simple-json`, and typeorm tells it apart by the connection type
+ * (`'mariadb'`) only.
+ */
+const SCALAR_JSON_DRIVERS = new Set<string>(['mysql', 'aurora-mysql']);
+
+/**
+ * The connection types whose `json` column (unlike `jsonb`) has no
+ * equality or ordering operator at all.
+ */
+const INCOMPARABLE_JSON_DRIVERS = new Set<string>(['postgres', 'aurora-postgres']);
+
+/**
+ * The JSON text of a json column operand: a document compares with
+ * the JSON it is written as (`"hello"`, `7`, `true`), never with the
+ * bare text, which postgres refuses as malformed JSON. A `BigInt` is
+ * written as its digits (a JSON number). A value JSON cannot write (a
+ * non-finite number, a cyclic object, a function) is refused as an
+ * invalid operand, never handed on as a server error.
+ */
+function encodeJsonOperand(field: string, value: unknown) : string {
+    if (typeof value === 'bigint') {
+        return `${value}`;
+    }
+
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+        throw AdapterError.keyValueInvalid(field);
+    }
+
+    let output : string | undefined;
+
+    try {
+        output = JSON.stringify(value);
+    } catch {
+        throw AdapterError.keyValueInvalid(field);
+    }
+
+    if (typeof output !== 'string') {
+        throw AdapterError.keyValueInvalid(field);
+    }
+
+    return output;
+}
 
 function resolveDateColumnFormat(type: ColumnType) : TemporalKind | undefined {
     if (type === Date) {
@@ -327,6 +398,17 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * driver does unconditionally, and what a UTC-configured
      * connection does elsewhere), so that is the zone the operand is
      * spelled in.
+     *
+     * A json column (`json`, `jsonb`, `simple-json`) holds a document:
+     * the operand binds as its JSON text (`'hello'` as `'"hello"'`),
+     * which postgres reads as a document of the column's type and
+     * sqlite and MariaDB (whose `json` is text) compare with the stored
+     * text. Mysql's native `json` column reads a bare scalar as JSON
+     * itself and binds it as given; a non-finite number, which no JSON
+     * spells, is refused there too. A native array of documents
+     * (`jsonb[]`) binds as the array it is. Postgres' plain `json` column has no equality or ordering at all:
+     * such a filter is refused (`filters:comparison`), a null check
+     * still works.
      */
     override bindValue(field: string, value: unknown) : unknown {
         if (value === null || typeof value === 'undefined') {
@@ -356,6 +438,32 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
             return uuid;
         }
 
+        if (typeof column.type === 'string' && JSON_COLUMN_TYPES.has(column.type)) {
+            const driver = this.queryBuilder.connection.options.type;
+
+            if (column.type === 'json' && INCOMPARABLE_JSON_DRIVERS.has(driver)) {
+                // postgres answers `json = ...` with 42883, a server
+                // error for a client's filter: refuse it typed.
+                throw AdapterError.keyComparisonUnsupported(field);
+            }
+
+            // a native array of documents (`jsonb[]`) binds as an
+            // array, which the driver writes as an array literal.
+            if (column.isArray) {
+                return value;
+            }
+
+            if (typeof value === 'number' && !Number.isFinite(value)) {
+                throw AdapterError.keyValueInvalid(field);
+            }
+
+            if (column.type === 'json' && SCALAR_JSON_DRIVERS.has(driver)) {
+                return value;
+            }
+
+            return encodeJsonOperand(field, value);
+        }
+
         const format = resolveDateColumnFormat(column.type);
 
         if (!format) {
@@ -371,7 +479,10 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         }
 
         if (format === 'instant') {
-            return date.toISOString();
+            // `toISOString()` always ends in `.SSSZ`.
+            const output = date.toISOString();
+
+            return `${output.slice(0, -1)}${readSubMilliseconds(value)}Z`;
         }
 
         if (format === 'date') {
@@ -390,7 +501,8 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
             return DateUtils.mixedDateToDateString(date, { utc: column.utc });
         }
 
-        return DateUtils.mixedDateToUtcDatetimeString(date);
+        // the datetime string always ends in `.SSS`.
+        return `${DateUtils.mixedDateToUtcDatetimeString(date)}${readSubMilliseconds(value)}`;
     }
 
     /**
