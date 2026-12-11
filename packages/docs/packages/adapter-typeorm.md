@@ -330,14 +330,15 @@ A schema's [`types`](/guide/schemas#field-types) map types the filter values of 
 | `bigint`, `int8`, `int64` | `bigint` |
 | `float`, `double`, `real` | `number` |
 | `boolean`, `bool` | `boolean` |
-| `date`, `datetime`, `timestamp` family | `date` |
-| `uuid` | `uuid` |
+| `datetime`, `timestamp` family (with or without a time zone); a `Date` property | `date` |
+| `date` | `{ type: 'string', format: 'date' }` |
+| `uuid`, `uniqueidentifier` | `{ type: 'string', format: 'uuid' }` |
 | `json`, `jsonb`, `simple-json` | `json` |
-| `enum`, `simple-enum` | `{ enum: [...values] }` |
+| `enum`, `simple-enum` | `{ type: 'string', enum: [...values] }` (`integer` or `number` for numeric members) |
 
-`decimal`/`numeric`, time-only and array columns are omitted and behave as untyped; so do hidden (`select: false`) and virtual join columns. Derivation is never implicit, and an explicit `types` map is used as given (no merge with derived types), like `allowed: 'inherit'`. A `filters.arrays` entry keeps only a `json` type.
+`decimal`/`numeric`, time-only and array columns and an enum of mixed string and number members are omitted and behave as untyped; so do hidden (`select: false`) and virtual join columns. Derivation is never implicit, and an explicit `types` map is used as given (no merge with derived types), like `allowed: 'inherit'`. A `filters.arrays` entry keeps only a `json` type.
 
-`assertSchemaMatchesEntity` also checks the declared `types`: a type must **narrow** its column's type, so `integer` on a `number` or a `bigint` column, `uuid` on a `string` column, an enum on a `string` column and `json` on a string-typed `arrays` column pass, while `string` on an `integer` column or `date` on a `varchar` column throws a `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`) listing every mismatch at once in its `mismatches`. A bare calendar date on a `date` column binds as that day, whatever the host's time zone. A column with no derived type accepts any declaration.
+`assertSchemaMatchesEntity` also checks the declared `types`: a type must **narrow** its column's type, so `integer` on a `number` or a `bigint` column, `{ type: 'string', format: 'uuid' }` or an enum on a `string` column, `{ type: 'string', format: 'date-time' }` on a timestamp column, `{ type: 'string', format: 'date' }` on a timestamp or a `date` column and `json` on a string-typed `arrays` column pass, while `string` on an `integer` column or `date` on a `varchar` column throws a `SchemaError` (`SCHEMA_FIELD_TYPE_MISMATCH`) listing every mismatch at once in its `mismatches`. A bare calendar date on a `date` column binds as that day, whatever the host's time zone. A column with no derived type accepts any declaration.
 
 ## Validating schemas against entities
 
