@@ -26,11 +26,13 @@ type Document = {
     // a document of any shape; typed as its scalar case for the keys
     data: string,
     text: string,
+    plain: string,
 };
 
 /**
  * `data` is the dialect's native json column (sqlite has none and
- * stores `simple-json` text), `text` the JSON text of `simple-json`.
+ * stores `simple-json` text), `text` the JSON text of `simple-json`,
+ * `plain` postgres' `json` column (no equality, unlike `jsonb`).
  */
 function resolveJsonType() {
     switch (process.env.DB_TYPE) {
@@ -54,6 +56,7 @@ const DocumentEntity = new EntitySchema<Document>({
         name: { type: 'varchar', length: 32 },
         data: { type: resolveJsonType(), nullable: true },
         text: { type: 'simple-json', nullable: true },
+        plain: { type: process.env.DB_TYPE === 'postgres' ? 'json' : resolveJsonType(), nullable: true },
     },
 });
 
@@ -81,6 +84,7 @@ describe('src/adapter/filters (json columns)', () => {
                 name,
                 data: value as string,
                 text: value as string,
+                plain: value as string,
             });
         }
 
@@ -89,11 +93,11 @@ describe('src/adapter/filters (json columns)', () => {
         registry.add(defineSchemaWithEntity<Document>(DocumentEntity, dataSource, {
             name: 'typed',
             types: 'inherit',
-            filters: { allowed: ['data', 'text'] },
+            filters: { allowed: ['data', 'text', 'plain'] },
         }));
         registry.add(defineSchemaWithEntity<Document>(DocumentEntity, dataSource, {
             name: 'untyped',
-            filters: { allowed: ['data', 'text'] },
+            filters: { allowed: ['data', 'text', 'plain'] },
         }));
 
         parser = new SimpleParser(registry);
@@ -135,6 +139,27 @@ describe('src/adapter/filters (json columns)', () => {
             expect(await select('untyped', { [column]: 'hello,7' })).toEqual(['string', 'number']);
             expect(await select('untyped', { [column]: '!hello' })).toEqual(['number', 'digits', 'boolean', 'object']);
         });
+    });
+
+    it.runIf(process.env.DB_TYPE === 'postgres')('should refuse comparing a postgres json column before the query runs', async () => {
+        const refused = expect.objectContaining({
+            code: ErrorCode.FEATURE_UNSUPPORTED,
+            feature: 'filters:comparison',
+            issues: [expect.objectContaining({ path: ['plain'] })],
+        });
+
+        for (const filters of [{ plain: 'hello' }, { plain: '!hello' }, { plain: 'hello,7' }, { plain: '!hello,7' }]) {
+            for (const schema of ['typed', 'untyped']) {
+                await expect(select(schema, filters)).rejects.toEqual(refused);
+            }
+        }
+
+        // the json type refuses ordering at parse time already
+        await expect(select('untyped', { plain: '>5' })).rejects.toEqual(refused);
+
+        // a null check needs no operator of the column type
+        expect(await select('typed', { plain: 'null' })).toEqual([]);
+        expect(await select('typed', { plain: '!null' })).toEqual(['string', 'number', 'digits', 'boolean', 'object']);
     });
 
     it('should refuse an operand JSON cannot write as an invalid value', async () => {

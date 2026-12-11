@@ -807,6 +807,12 @@ export class WhereRenderer {
                 throw AdapterError.featureUnsupported('filters:negation');
             }
 
+            // postgres answers `json > ...` with 42883, a server error
+            // for a client's filter: refuse it typed.
+            if (this.metadata.isOrderable?.(absolute) === false) {
+                throw AdapterError.keyComparisonUnsupported(absolute);
+            }
+
             return { [name]: { [plan.op]: value } };
         }
 

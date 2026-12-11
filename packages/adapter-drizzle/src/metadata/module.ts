@@ -92,6 +92,16 @@ export class Metadata implements IMetadata {
         return isDateDataType(parseDataType(resolved.column.dataType));
     }
 
+    isComparable(path: string) : boolean | undefined {
+        const resolved = this.resolve(path);
+
+        if (!resolved || resolved.kind !== 'column') {
+            return undefined;
+        }
+
+        return resolved.column.columnType !== 'PgJson';
+    }
+
     isNullable(path: string) : boolean | undefined {
         const resolved = this.resolve(path);
 

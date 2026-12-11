@@ -115,6 +115,12 @@ function readSubMilliseconds(value: unknown) : string {
 const SCALAR_JSON_DRIVERS = new Set<string>(['mysql', 'mariadb', 'aurora-mysql']);
 
 /**
+ * The connection types whose `json` column (unlike `jsonb`) has no
+ * equality or ordering operator at all.
+ */
+const INCOMPARABLE_JSON_DRIVERS = new Set<string>(['postgres', 'aurora-postgres']);
+
+/**
  * The JSON text of a json column operand: a document compares with
  * the JSON it is written as (`"hello"`, `7`, `true`), never with the
  * bare text, which postgres refuses as malformed JSON. A `BigInt` is
@@ -395,6 +401,9 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
      * which postgres reads as a document of the column's type and
      * sqlite compares with the stored text. Mysql's native `json`
      * column reads a bare scalar as JSON itself and binds it as given.
+     * Postgres' plain `json` column has no equality or ordering at all:
+     * such a filter is refused (`filters:comparison`), a null check
+     * still works.
      */
     override bindValue(field: string, value: unknown) : unknown {
         if (value === null || typeof value === 'undefined') {
@@ -425,10 +434,15 @@ export class FiltersAdapter extends FiltersBaseAdapter<RelationsAdapter> {
         }
 
         if (typeof column.type === 'string' && JSON_COLUMN_TYPES.has(column.type)) {
-            if (
-                column.type === 'json' &&
-                SCALAR_JSON_DRIVERS.has(this.queryBuilder.connection.options.type)
-            ) {
+            const driver = this.queryBuilder.connection.options.type;
+
+            if (column.type === 'json' && INCOMPARABLE_JSON_DRIVERS.has(driver)) {
+                // postgres answers `json = ...` with 42883, a server
+                // error for a client's filter: refuse it typed.
+                throw AdapterError.keyComparisonUnsupported(field);
+            }
+
+            if (column.type === 'json' && SCALAR_JSON_DRIVERS.has(driver)) {
                 return value;
             }
 

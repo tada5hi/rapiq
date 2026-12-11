@@ -94,6 +94,16 @@ export class Metadata implements IMetadata {
         return field.type === DATE_TYPE;
     }
 
+    isOrderable(path: string) : boolean | undefined {
+        const field = this.resolve(path);
+
+        if (!field || field.kind === RELATION_KIND) {
+            return undefined;
+        }
+
+        return !(field.type === 'Json' && !!field.nativeType && field.nativeType[0] === 'Json');
+    }
+
     isNullable(path: string) : boolean | undefined {
         const field = this.resolve(path);
 

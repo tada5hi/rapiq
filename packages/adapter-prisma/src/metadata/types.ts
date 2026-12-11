@@ -99,6 +99,19 @@ export interface IMetadata {
     isDate?(path: string): boolean | undefined;
 
     /**
+     * Whether the database can order the field addressed by a dotted
+     * path: `false` for a `Json` field with the native type `@db.Json`
+     * (postgres' `json`, which has no ordering operator, unlike the
+     * default `jsonb`), so an ordering filter on it is refused before
+     * it reaches the database (`filters:comparison`, a 400). Prisma
+     * renders its equality itself.
+     *
+     * Optional: an implementation that does not answer leaves every
+     * ordering to the database.
+     */
+    isOrderable?(path: string): boolean | undefined;
+
+    /**
      * Whether the field addressed by a dotted path can hold null.
      *
      * Load-bearing: the null-inclusive complement of a negated

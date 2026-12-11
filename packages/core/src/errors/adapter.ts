@@ -185,6 +185,23 @@ export class AdapterError extends BaseError {
     }
 
     /**
+     * An equality, ordering or membership filter on `key`, a column the
+     * database has no such operator for (`featureUnsupported('filters:comparison')`),
+     * for example a postgres `json` column, which has no `=` (unlike
+     * `jsonb`). Refused before the query runs, which would otherwise
+     * answer the client's filter with a server error. Traced at the
+     * key, like {@link keyResolverUnsupported}.
+     */
+    static keyComparisonUnsupported(key: string) {
+        return new this(buildKeyRefusal(
+            'filters:comparison',
+            'filters',
+            key,
+            ErrorMessage.keyComparisonUnsupported(key),
+        ));
+    }
+
+    /**
      * A capability the adapter lacks (`feature`, a tag such as
      * `sorts:key-resolver`), or a server configuration it refuses;
      * `message` names the cause when the tag alone does not.
