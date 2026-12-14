@@ -424,9 +424,9 @@ describe('src/parameter/filters (types option)', () => {
         const types = { agent: 'string', 'attributes.*': 'integer' } as const;
 
         expect(parser.parse({
-            agent: '007', 
-            other: '007', 
-            attributes: { size: '7', age: 'abc' }, 
+            agent: '007',
+            other: '007',
+            attributes: { size: '7', age: 'abc' },
         }, { types }).value).toEqual([
             new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
             new Filter(FilterFieldOperator.EQUAL, 'other', 7),

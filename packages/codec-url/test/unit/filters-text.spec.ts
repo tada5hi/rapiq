@@ -79,9 +79,9 @@ describe('src/module.ts (text / coerce)', () => {
 
         it('should write the simple dialect without scalar coercion', () => {
             expect(encode({
-                a: '007', 
-                b: '1e3', 
-                c: ['007', 'true'], 
+                a: '007',
+                b: '1e3',
+                c: ['007', 'true'],
             }, SIMPLE))
                 .toBe('filter[a]=007&filter[b]=1e3&filter[c]=007,true');
         });

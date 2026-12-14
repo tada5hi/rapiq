@@ -53,7 +53,11 @@ export function serializeFiltersExpression(
     typeOf?: FieldTypeLookup,
     text: boolean = false,
 ) : string | null {
-    const context : SerializeContext = { typeOf, text, targets: [] };
+    const context : SerializeContext = {
+        typeOf,
+        text,
+        targets: [],
+    };
 
     if (input.value.length === 0) {
         return null;

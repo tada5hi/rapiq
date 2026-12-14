@@ -249,16 +249,16 @@ describe.each(filterRuns)('src/parameter/filters (types option, %s)', (_, parse)
         },
     });
     const strict = {
-        types: schema.types, 
-        typesStrict: true, 
-        throwOnFailure: true, 
+        types: schema.types,
+        typesStrict: true,
+        throwOnFailure: true,
     };
 
     it('should apply the types and no key rule', async () => {
         expect((await parse({
-            'attributes.size': '7', 
-            active: 'true', 
-            other: '1', 
+            'attributes.size': '7',
+            active: 'true',
+            other: '1',
         }, { types: schema.types })).value).toEqual([
             new Filter(FilterFieldOperator.EQUAL, 'attributes.size', 7),
             new Filter(FilterFieldOperator.EQUAL, 'active', true),
@@ -271,9 +271,9 @@ describe.each(filterRuns)('src/parameter/filters (types option, %s)', (_, parse)
         await expectRejected(parse({ 'attributes.size': '7' }, strict), ErrorCode.FILTER_VALUE_TYPE_INVALID);
 
         expect((await parse({
-            team: 'ops', 
-            active: true, 
-            'attributes.size': 7, 
+            team: 'ops',
+            active: true,
+            'attributes.size': 7,
         }, strict)).value).toEqual([
             new Filter(FilterFieldOperator.EQUAL, 'team', 'ops'),
             new Filter(FilterFieldOperator.EQUAL, 'active', true),

@@ -62,9 +62,9 @@ type FiltersScope = ResolutionScope<`${Parameter.FILTERS}`>;
  */
 function validation(
     options: {
-        throwOnFailure?: boolean, 
-        residuals?: FiltersResiduals, 
-        typesStrict?: boolean 
+        throwOnFailure?: boolean,
+        residuals?: FiltersResiduals,
+        typesStrict?: boolean
     },
     issueCollector: IIssueCollector,
     scope: FiltersScope,
