@@ -108,6 +108,44 @@ describe('src/pagination/index.ts', () => {
         expectRejected(() => parser.parse({ limit: false }, { schema }), error);
     });
 
+    it.each([
+        ['10', 10],
+        [10, 10],
+        ['10.0', 10],
+        ['1e1', 10],
+        ['007', 7],
+    ])('should read %j as a whole number', (value, expected) => {
+        const output = parser.parse({ limit: value, offset: value });
+
+        expect(interpreter.interpret(output)).toEqual({ limit: expected, offset: expected });
+    });
+
+    it.each([
+        '1.5',
+        1.5,
+        '5abc',
+        ' 5',
+        '1_000',
+        '0x10',
+        '99999999999999999999',
+        ['5', '9'],
+        '',
+    ])('should refuse %j as limit and offset', (value) => {
+        const schema = defineSchema({ pagination: { throwOnFailure: true } });
+
+        expectRejected(
+            () => parser.parse({ limit: value }, { schema }),
+            PaginationParseError.keyValueInvalid('limit'),
+        );
+        expectRejected(
+            () => parser.parse({ offset: value }, { schema }),
+            PaginationParseError.keyValueInvalid('offset'),
+        );
+
+        // without throwOnFailure the value is dropped, not misread.
+        expect(interpreter.interpret(parser.parse({ limit: value, offset: value }))).toEqual({});
+    });
+
     it('should throw on invalid offset', async () => {
         const schema = defineSchema({ pagination: { throwOnFailure: true } });
 

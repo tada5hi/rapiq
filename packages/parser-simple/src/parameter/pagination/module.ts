@@ -12,6 +12,7 @@ import {
     Pagination,
     Parameter,
     ResolutionScope,
+    castInteger,
     isObject,
 } from '@rapiq/core';
 import type {
@@ -123,12 +124,14 @@ export class SimplePaginationParser<
         this.assertSafeObjectKeys(input);
 
         const source = input as Record<string, any>;
+        // read like an `integer` field: `parseInt` would take the leading
+        // digits of `1.5`, `1e1` or `5abc` and call the rest a page.
         let { limit, offset } = source;
 
         if (typeof limit !== 'undefined') {
-            limit = Number.parseInt(limit, 10);
+            limit = castInteger(limit);
 
-            if (!Number.isNaN(limit) && limit > 0) {
+            if (typeof limit !== 'undefined' && limit > 0) {
                 output.limit = limit;
             } else {
                 scope.refuse({
@@ -141,9 +144,9 @@ export class SimplePaginationParser<
         }
 
         if (typeof offset !== 'undefined') {
-            offset = Number.parseInt(offset, 10);
+            offset = castInteger(offset);
 
-            if (!Number.isNaN(offset) && offset >= 0) {
+            if (typeof offset !== 'undefined' && offset >= 0) {
                 output.offset = offset;
             } else {
                 scope.refuse({

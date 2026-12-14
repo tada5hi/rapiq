@@ -8,6 +8,7 @@
 import {
     ErrorCode,
     castFilterValue,
+    castInteger,
     defineSchema,
     readsFilterValueAsText,
 } from '../../../src';
@@ -278,5 +279,34 @@ describe('src/schema/field-type (definition)', () => {
 
             expect(() => defineSchema({ types })).toThrowError(expect.objectContaining({ code: ErrorCode.SCHEMA_FIELD_TYPE_INVALID }));
         }
+    });
+});
+
+describe('src/schema/field-type (castInteger)', () => {
+    it.each([
+        [10, 10],
+        ['10', 10],
+        ['-3', -3],
+        ['10.0', 10],
+        ['1e1', 10],
+        [10n, 10],
+    ])('should read %s', (value, expected) => {
+        expect(castInteger(value)).toBe(expected);
+    });
+
+    it.each([
+        1.5,
+        '1.5',
+        '5abc',
+        ' 5',
+        '',
+        '99999999999999999999',
+        NaN,
+        true,
+        null,
+        undefined,
+        ['5'],
+    ])('should refuse %j', (value) => {
+        expect(castInteger(value)).toBeUndefined();
     });
 });

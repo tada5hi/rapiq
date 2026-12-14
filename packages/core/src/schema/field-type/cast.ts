@@ -116,6 +116,21 @@ function toNumber(value: unknown) : number | typeof INVALID {
     return output;
 }
 
+/**
+ * The safe integer a value names, `undefined` when it names none: a
+ * number or a `BigInt` as given, a string by the numeric text grammar
+ * (`'10'`, `'10.0'` and `'1e1'` are ten; `'1.5'`, `'5abc'` and padded
+ * text are refused). The read of an `integer` field, and of the limit
+ * and offset of a page.
+ *
+ * @experimental
+ */
+export function castInteger(value: unknown) : number | undefined {
+    const output = toNumber(value);
+
+    return output !== INVALID && Number.isSafeInteger(output) ? output : undefined;
+}
+
 function toBigInt(value: unknown) : bigint | typeof INVALID {
     let output : bigint;
 
@@ -313,11 +328,8 @@ function readScalar(type: FieldTypeNormalized, value: unknown, options: FilterVa
             return (typeof value === 'string' && toCanonicalUuid(value)) || INVALID;
         case 'number':
             return toNumber(value);
-        case 'integer': {
-            const output = toNumber(value);
-
-            return output !== INVALID && Number.isSafeInteger(output) ? output : INVALID;
-        }
+        case 'integer':
+            return castInteger(value) ?? INVALID;
         case 'bigint':
             return toBigInt(value);
         case 'boolean': {

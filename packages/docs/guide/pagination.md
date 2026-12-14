@@ -25,7 +25,7 @@ Parser input shape:
 }
 ```
 
-Both keys are optional. Values are coerced to integers; `limit` must be positive, `offset` non-negative. When a limit applies (requested, or set via `maxLimit`) and no offset was sent, the offset defaults to `0`.
+Both keys are optional. A value must name a whole number, read like an [`integer` field](/guide/filters#field-types): `10`, `10.0` and `1e1` are ten, while `1.5`, `5abc`, padded text and a number past the safe integer range are invalid. `limit` must be positive, `offset` non-negative. When a limit applies (requested, or set via `maxLimit`) and no offset was sent, the offset defaults to `0`.
 
 ## Building in code
 
