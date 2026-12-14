@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.12.0](https://github.com/tada5hi/rapiq/compare/adapter-sql-v2.11.0...adapter-sql-v2.12.0) (2026-12-14)
+
+
+### Miscellaneous Chores
+
+* **adapter-sql:** Synchronize rapiq versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.11.0 to ^2.12.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.11.0 to ^2.12.0
+    * @rapiq/adapter-kit bumped from ^0.1.5 to ^0.1.6
+    * @rapiq/adapter-memory bumped from ^2.11.0 to ^2.12.0
+
 ## [2.11.0](https://github.com/tada5hi/rapiq/compare/adapter-sql-v2.10.0...adapter-sql-v2.11.0) (2026-12-11)
 
 

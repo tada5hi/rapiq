@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.12.0](https://github.com/tada5hi/rapiq/compare/core-v2.11.0...core-v2.12.0) (2026-12-14)
+
+
+### Features
+
+* **core:** derive field types from a JSON Schema ([#1122](https://github.com/tada5hi/rapiq/issues/1122)) ([03e25f2](https://github.com/tada5hi/rapiq/commit/03e25f2d9ae2f6b285eb295dd1f23cddc4b403c5))
+* strict pagination numbers, toSafeInteger and a generic Result type ([#1129](https://github.com/tada5hi/rapiq/issues/1129)) ([6a979dd](https://github.com/tada5hi/rapiq/commit/6a979dde4e1ff5325da3d050bd8beef508914ddc))
+* typed-receiver codec options and a strict, types-only filter check ([#1128](https://github.com/tada5hi/rapiq/issues/1128)) ([7eff54a](https://github.com/tada5hi/rapiq/commit/7eff54ab2dfc30d1cf545dd91dda97d060d2c66a))
+
 ## [2.11.0](https://github.com/tada5hi/rapiq/compare/core-v2.10.0...core-v2.11.0) (2026-12-11)
 
 

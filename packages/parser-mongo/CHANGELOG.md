@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.12.0](https://github.com/tada5hi/rapiq/compare/parser-mongo-v2.11.0...parser-mongo-v2.12.0) (2026-12-14)
+
+
+### Features
+
+* typed-receiver codec options and a strict, types-only filter check ([#1128](https://github.com/tada5hi/rapiq/issues/1128)) ([7eff54a](https://github.com/tada5hi/rapiq/commit/7eff54ab2dfc30d1cf545dd91dda97d060d2c66a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.11.0 to ^2.12.0
+    * @rapiq/parser-simple bumped from ^2.11.0 to ^2.12.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.11.0 to ^2.12.0
+    * @rapiq/parser-simple bumped from ^2.11.0 to ^2.12.0
+
 ## [2.11.0](https://github.com/tada5hi/rapiq/compare/parser-mongo-v2.10.0...parser-mongo-v2.11.0) (2026-12-11)
 
 
