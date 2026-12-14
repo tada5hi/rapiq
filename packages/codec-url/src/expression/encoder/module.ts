@@ -28,6 +28,7 @@ import {
     includesParameter,
     intersectQueryParameters,
     isSchemaAware,
+    isTextEncode,
     stripQueryFieldConditions,
 } from '../../utils';
 import { ExpressionURLDecoder } from '../decoder';
@@ -70,7 +71,7 @@ export class ExpressionURLEncoder {
      */
     encode(input: IQuery, options: URLEncodeOptions = {}): string | null {
         const typeOf = buildFieldTypeLookup(this.registry, options);
-        const encoded = this.encodeParts(input, options.parameters, typeOf, options.text);
+        const encoded = this.encodeParts(input, options.parameters, typeOf, isTextEncode(options));
 
         if (encoded === null || !isSchemaAware(options)) {
             return encoded;
@@ -93,7 +94,7 @@ export class ExpressionURLEncoder {
             stripQueryFieldConditions(decoded),
             parameters,
             buildFieldTypeLookup(this.registry, options, true),
-            options.text,
+            isTextEncode(options),
         );
     }
 
@@ -102,7 +103,7 @@ export class ExpressionURLEncoder {
         options: URLEncodeOptions = {},
     ) : Promise<string | null> {
         const typeOf = buildFieldTypeLookup(this.registry, options);
-        const encoded = this.encodeParts(input, options.parameters, typeOf, options.text);
+        const encoded = this.encodeParts(input, options.parameters, typeOf, isTextEncode(options));
 
         if (encoded === null || !isSchemaAware(options)) {
             return encoded;
@@ -123,7 +124,7 @@ export class ExpressionURLEncoder {
             stripQueryFieldConditions(decoded),
             parameters,
             buildFieldTypeLookup(this.registry, options, true),
-            options.text,
+            isTextEncode(options),
         );
     }
 

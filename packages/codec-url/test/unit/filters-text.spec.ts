@@ -145,6 +145,15 @@ describe('src/module.ts (text / coerce)', () => {
             expect(leaves(decoded)).toEqual(leaves(query));
         });
 
+        it('should write text for coerce: false alone, with and without a schema', () => {
+            expect(encode({ code: '007' }, { coerce: false, stamp: false })).toBe("filter=eq(code,'007')");
+            expect(encode({ code: '007' }, {
+                coerce: false,
+                stamp: false,
+                schema: 'run',
+            })).toBe("filter=eq(code,'007')");
+        });
+
         it('should return the string operands of the simple dialect unchanged', () => {
             const query = defineQuery({ filters: { a: '007', c: '1e3' } });
 

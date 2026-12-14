@@ -25,6 +25,7 @@ import {
     buildSchemaPassOptions,
     intersectQueryParameters,
     isSchemaAware,
+    isTextEncode,
     stripFieldConditions,
     stripQueryFieldConditions,
 } from '../../utils';
@@ -61,7 +62,7 @@ export class SimpleURLEncoder {
      * @param options
      */
     encode(input: IQuery, options: URLEncodeOptions = {}): string | null {
-        this.visitor.reset(buildFieldTypeLookup(this.registry, options), options.text);
+        this.visitor.reset(buildFieldTypeLookup(this.registry, options), isTextEncode(options));
 
         const encoded = this.runSerializer(this.visitor.visitQuery(input, options.parameters));
 
@@ -82,7 +83,7 @@ export class SimpleURLEncoder {
             return null;
         }
 
-        this.visitor.reset(buildFieldTypeLookup(this.registry, options, true), options.text);
+        this.visitor.reset(buildFieldTypeLookup(this.registry, options, true), isTextEncode(options));
 
         return this.runSerializer(
             this.visitor.visitQuery(stripQueryFieldConditions(decoded), parameters),
@@ -93,7 +94,7 @@ export class SimpleURLEncoder {
         input: IQuery,
         options: URLEncodeOptions = {},
     ) : Promise<string | null> {
-        this.visitor.reset(buildFieldTypeLookup(this.registry, options), options.text);
+        this.visitor.reset(buildFieldTypeLookup(this.registry, options), isTextEncode(options));
 
         const encoded = this.runSerializer(this.visitor.visitQuery(input, options.parameters));
 
@@ -112,7 +113,7 @@ export class SimpleURLEncoder {
             return null;
         }
 
-        this.visitor.reset(buildFieldTypeLookup(this.registry, options, true), options.text);
+        this.visitor.reset(buildFieldTypeLookup(this.registry, options, true), isTextEncode(options));
 
         return this.runSerializer(
             this.visitor.visitQuery(stripQueryFieldConditions(decoded), parameters),

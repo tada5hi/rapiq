@@ -86,7 +86,7 @@ export function buildSchemaPassOptions(
     } = options;
 
     if (text) {
-        rest.coerce = false;
+        rest.coerce ??= false;
     }
 
     return { ...rest, parameters };
@@ -131,6 +131,18 @@ export function includesParameter(
     return mask
         .map((item) => normalizeParameter(item))
         .includes(normalized);
+}
+
+/**
+ * Whether filter operands are written as text: the `text` option, or
+ * a `coerce: false` given without it. A sender whose own schema pass
+ * reads text describes a receiver that does, and the scalar round-trip
+ * refusal (`filters:value:text`) guards a coercing decode only.
+ *
+ * @param options
+ */
+export function isTextEncode(options: URLEncodeOptions) : boolean {
+    return options.text ?? options.coerce === false;
 }
 
 /**
