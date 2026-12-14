@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.12.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.11.0...codec-url-v2.12.0) (2026-12-14)
+
+
+### Features
+
+* strict pagination numbers, toSafeInteger and a generic Result type ([#1129](https://github.com/tada5hi/rapiq/issues/1129)) ([6a979dd](https://github.com/tada5hi/rapiq/commit/6a979dde4e1ff5325da3d050bd8beef508914ddc))
+* typed-receiver codec options and a strict, types-only filter check ([#1128](https://github.com/tada5hi/rapiq/issues/1128)) ([7eff54a](https://github.com/tada5hi/rapiq/commit/7eff54ab2dfc30d1cf545dd91dda97d060d2c66a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.11.0 to ^2.12.0
+    * @rapiq/parser-expression bumped from ^2.11.0 to ^2.12.0
+    * @rapiq/parser-simple bumped from ^2.11.0 to ^2.12.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.11.0 to ^2.12.0
+    * @rapiq/parser-expression bumped from ^2.11.0 to ^2.12.0
+    * @rapiq/parser-simple bumped from ^2.11.0 to ^2.12.0
+
 ## [2.11.0](https://github.com/tada5hi/rapiq/compare/codec-url-v2.10.0...codec-url-v2.11.0) (2026-12-11)
 
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.12.0](https://github.com/tada5hi/rapiq/compare/adapter-memory-v2.11.0...adapter-memory-v2.12.0) (2026-12-14)
+
+
+### Features
+
+* strict pagination numbers, toSafeInteger and a generic Result type ([#1129](https://github.com/tada5hi/rapiq/issues/1129)) ([6a979dd](https://github.com/tada5hi/rapiq/commit/6a979dde4e1ff5325da3d050bd8beef508914ddc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @rapiq/core bumped from ^2.11.0 to ^2.12.0
+  * peerDependencies
+    * @rapiq/core bumped from ^2.11.0 to ^2.12.0
+    * @rapiq/adapter-kit bumped from ^0.1.5 to ^0.1.6
+
 ## [2.11.0](https://github.com/tada5hi/rapiq/compare/adapter-memory-v2.10.0...adapter-memory-v2.11.0) (2026-12-11)
 
 

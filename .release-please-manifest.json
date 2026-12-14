@@ -1,15 +1,15 @@
 {
-    "packages/core": "2.11.0",
-    "packages/parser-simple": "2.11.0",
-    "packages/parser-expression": "2.11.0",
-    "packages/parser-mongo": "2.11.0",
-    "packages/codec-url": "2.11.0",
-    "packages/adapter-sql": "2.11.0",
-    "packages/adapter-typeorm": "2.11.0",
-    "packages/adapter-prisma": "2.11.0",
-    "packages/adapter-drizzle": "2.11.0",
-    "packages/adapter-memory": "2.11.0",
-    "packages/adapter-kit": "0.1.5",
-    "packages/cache": "0.2.8",
-    "packages/cache-redis": "0.1.10"
+    "packages/core": "2.12.0",
+    "packages/parser-simple": "2.12.0",
+    "packages/parser-expression": "2.12.0",
+    "packages/parser-mongo": "2.12.0",
+    "packages/codec-url": "2.12.0",
+    "packages/adapter-sql": "2.12.0",
+    "packages/adapter-typeorm": "2.12.0",
+    "packages/adapter-prisma": "2.12.0",
+    "packages/adapter-drizzle": "2.12.0",
+    "packages/adapter-memory": "2.12.0",
+    "packages/adapter-kit": "0.1.6",
+    "packages/cache": "0.2.9",
+    "packages/cache-redis": "0.1.11"
 }
