@@ -124,6 +124,20 @@ export function includesParameter(
 }
 
 /**
+ * Whether filter operands are written as text: an encode given
+ * `coerce: false` describes a receiver that reads them as text (it
+ * types the values, or decodes with `coerce: false` itself), and the
+ * scalar round-trip refusal (`filters:value:text`) guards a coercing
+ * decode only. The schema pass of the same encode reads text too, so
+ * its second pass writes what the first one wrote.
+ *
+ * @param options
+ */
+export function isTextEncode(options: ParseQueryOptions) : boolean {
+    return options.coerce === false;
+}
+
+/**
  * The schema pass only runs on request — a registry alone
  * imposes no constraints (unbound scopes), matching the parsers.
  *

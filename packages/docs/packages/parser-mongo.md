@@ -96,6 +96,29 @@ Only the `filters` parameter uses the mongo dialect; fields, relations, paginati
 
 There is also a standalone `MongoFiltersParser` returning just the `Filters` node; its `parseTyped(input, options)` accepts a `MongoFiltersParserInput<RECORD>`, so field keys and operator values are type-checked against the record type. For schemas with asynchronous filter validators, use `parseAsync()` or `parseTypedAsync()`.
 
+## Checking a stored document
+
+A filter document that is stored and evaluated as written later (for example with `compileFilters` of [`@rapiq/adapter-memory`](/packages/adapter-memory)) should hold each value in the form its field has: a cast that turns `'true'` into `true` succeeds, but the stored `'true'` never equals the boolean. `typesStrict` makes the cast refuse (`FILTER_VALUE_TYPE_INVALID`) a value the type would have to convert, and [`types`](/guide/filters#types-without-a-schema) applies the types without any key rule:
+
+```typescript
+import { MongoFiltersParser } from '@rapiq/parser-mongo';
+import type { MongoFiltersParseOptions } from '@rapiq/parser-mongo';
+
+const parser = new MongoFiltersParser();
+const options : MongoFiltersParseOptions = {
+    types: { active: 'boolean' }, // or the `types` of a schema: `schema.types`
+    typesStrict: true,
+    throwOnFailure: true,
+};
+
+parser.parse({ 'attributes.team': 'ops', active: true }, options);   // parses
+parser.parse({ 'attributes.team': 'ops', active: 'true' }, options); // throws for `active`
+```
+
+Refused under `typesStrict`: text for a `boolean`, `number`, `integer` or `bigint`; a number, boolean or `BigInt` for a `string`; a `BigInt` for a `number` or `integer`; a uuid that is not canonical (another case, braces, no hyphens); an enum member named in another case or type. Each element of an `$in`/`$nin` list is judged, and `null` is never refused. A `bigint` field admits a `BigInt` or a safe integer number, which is how JSON holds an integer. `date` and `{ type: 'string', format: 'date-time' }` read as without the option, since JSON holds a date as a string only; `json` is not judged.
+
+The option applies to the types of a schema as well (`{ schema, typesStrict: true }`) and does nothing where no type is declared. A refusal follows the usual [policy](/guide/filters#refusals): thrown under `throwOnFailure`, otherwise the leaf is replaced as described there (a list keeps the elements its type accepts, a negated leaf no longer excludes anything). The same check is available per value as `castFilterValue(type, operator, value, { native: true, strict: true })` from `@rapiq/core`. It exists for this dialect only: a wire value is always text.
+
 ## Failure model
 
 Failures fall into two classes:

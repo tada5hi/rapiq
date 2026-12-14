@@ -21,7 +21,17 @@ import type { MONGO_COMPARISON_OPERATORS, MONGO_COMPOUND_OPERATORS  } from './co
 
 export type MongoFiltersParseOptions<
     RECORD extends ObjectLiteral = ObjectLiteral,
-> = FiltersParseOptions<RECORD>;
+> = FiltersParseOptions<RECORD> & {
+    /**
+     * Refuse a value its field type would have to convert instead of
+     * converting it (`'true'` for a `boolean`, a number for a `string`,
+     * a uuid that is not canonical): for a document that is stored and
+     * evaluated as written. Applies to the types of the `types` option
+     * and of a schema; a parse without any type is unaffected. Dates
+     * stay exempt (see `FilterValueCastOptions.strict` of `@rapiq/core`).
+     */
+    typesStrict?: boolean,
+};
 
 /**
  * Field-level operator object of the mongo dialect

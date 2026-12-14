@@ -35,7 +35,7 @@ elemMatch(scores, gt($this, '5'))
 
 Rules:
 
-- **Values are always single-quoted**: `gte(age, '18')`, not `gte(age, 18)`. Quoted numerals are coerced to numbers, `'true'`/`'false'` to booleans, `'null'` to `null`. Escape a quote by doubling it (`'it''s'`).
+- **Values are always single-quoted**: `gte(age, '18')`, not `gte(age, 18)`. Quoted numerals are coerced to numbers, `'true'`/`'false'` to booleans, `'null'` to `null`. Escape a quote by doubling it (`'it''s'`). The parse option `coerce: false` keeps the quoted content of a field without a declared type as written instead ([a sender without the schema](/guide/wire#typed-receiver)).
 - Quoted values are never comma-split: `eq(name, 'a,b')` is the literal string `'a,b'`; lists are separate arguments.
 - Field names allow `[A-Za-z0-9_-]` with dots for relation paths (`user.name`).
 - Inside an `elemMatch` interior, field paths are relative to the array element; the reserved `$this` marker (core's `ITSELF` constant) addresses the element itself. Outside an interior, `$this` is an error.

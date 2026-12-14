@@ -15,7 +15,7 @@ import {
 } from '@rapiq/core';
 import type { IFilters, ObjectLiteral, Query } from '@rapiq/core';
 import { flattenIssueItems } from '@ebec/core';
-import { SimpleParser } from '../../../src';
+import { SimpleFiltersParser, SimpleParser } from '../../../src';
 
 const UUID = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
 
@@ -415,5 +415,23 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
                 new Filter(FilterFieldOperator.EQUAL, 'owner.name', 7),
             ]);
         });
+    });
+});
+
+describe('src/parameter/filters (types option)', () => {
+    it('should type the listed keys of a parse without a schema and add no key rule', () => {
+        const parser = new SimpleFiltersParser();
+        const types = { agent: 'string', 'attributes.*': 'integer' } as const;
+
+        expect(parser.parse({
+            agent: '007',
+            other: '007',
+            attributes: { size: '7', age: 'abc' },
+        }, { types }).value).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'agent', '007'),
+            new Filter(FilterFieldOperator.EQUAL, 'other', 7),
+            new Filter(FilterFieldOperator.EQUAL, 'attributes.size', 7),
+            new Filter(FilterFieldOperator.IN, 'attributes.age', []),
+        ]);
     });
 });

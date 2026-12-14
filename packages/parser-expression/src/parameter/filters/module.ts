@@ -31,6 +31,7 @@ import {
     Parameter,
     RelationsParseError,
     ResolutionScope,
+    SchemaError,
     applyFiltersIndexPolicy,
     applyFiltersSchemaValidation,
     applyFiltersSchemaValidationAsync,
@@ -91,6 +92,12 @@ export class ExpressionFiltersParser extends BaseParser<
      * the ITSELF marker is only legal at depth > 0.
      */
     private elemMatchDepth = 0;
+
+    /**
+     * The `coerce` option of the running parse: whether the quoted
+     * operand of an untyped field is read by the scalar grammar.
+     */
+    private coerce = true;
 
     // ---------------------------------------------------------
 
@@ -205,6 +212,8 @@ export class ExpressionFiltersParser extends BaseParser<
         ledger: RelationLedger,
         issueCollector?: IIssueCollector,
     ) : { output: IFilters, scope?: FiltersScope } {
+        this.assertOptions(options);
+
         if (input === undefined || input === null) {
             return { output: this.buildAbsentOutput(options) };
         }
@@ -214,12 +223,24 @@ export class ExpressionFiltersParser extends BaseParser<
         return { output: this.wrapRoot(result), scope };
     }
 
+    /**
+     * Refuse an option this dialect cannot apply, absent input included:
+     * a type check that cannot run must not look like one that passed.
+     */
+    private assertOptions(options: Pick<FiltersParseOptions, 'types'>) : void {
+        if (typeof options.types !== 'undefined') {
+            throw SchemaError.optionUnsupported('types', 'the expression filters parser resolves no key without a schema');
+        }
+    }
+
     protected async buildAsync<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: unknown,
         options: FiltersParseOptions<RECORD>,
         ledger: RelationLedger,
         issueCollector?: IIssueCollector,
     ) : Promise<{ output: IFilters, scope?: FiltersScope }> {
+        this.assertOptions(options);
+
         if (input === undefined || input === null) {
             return { output: this.buildAbsentOutput(options) };
         }
@@ -313,6 +334,7 @@ export class ExpressionFiltersParser extends BaseParser<
 
         this.pos = 0;
         this.elemMatchDepth = 0;
+        this.coerce = options.coerce ?? true;
         this.tokens = this.tokenize(input);
 
         // expressions are precise — invalid keys always throw,
@@ -722,7 +744,8 @@ export class ExpressionFiltersParser extends BaseParser<
 
         this.consume(FilterTokenType.COMMA);
 
-        const value = this.parseExpressionValue();
+        // a count, never the operand of a field: always a number.
+        const value = this.parseExpressionValue(undefined, true);
 
         this.consume(FilterTokenType.RPAREN);
 
@@ -847,9 +870,13 @@ export class ExpressionFiltersParser extends BaseParser<
      * type (a string format among them) trims it, as an untyped value
      * is. The value grammar itself does not depend on the type:
      * a value is quoted text or the bare `null` literal, which stays
-     * null.
+     * null. Without `coerce` (the `coerce: false` parse option) the
+     * quoted content of an untyped field is kept as written too.
      */
-    private parseExpressionValue(type?: FieldTypeNormalized): Scalar {
+    private parseExpressionValue(
+        type?: FieldTypeNormalized,
+        coerce: boolean = this.coerce,
+    ): Scalar {
         const token = this.consume();
 
         if (token.type === FilterTokenType.NULL) {
@@ -860,11 +887,15 @@ export class ExpressionFiltersParser extends BaseParser<
             throw FiltersParseError.syntaxInvalid(`Unexpected token in value: ${token.type}`);
         }
 
-        if (typeof type === 'undefined') {
+        if (typeof type === 'undefined' && coerce) {
             return this.normalizeValue(token.value!);
         }
 
         const content = token.value!.slice(1, -1).replace(/''/g, '\'');
+
+        if (typeof type === 'undefined') {
+            return content;
+        }
 
         // a plain string and json keep their content (JSON reads
         // whitespace around a literal, text that is no JSON stays as

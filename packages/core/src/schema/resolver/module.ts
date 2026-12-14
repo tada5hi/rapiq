@@ -9,6 +9,7 @@ import { MAX_TRAVERSAL_DEPTH, Parameter } from '../../constants';
 import {
     ErrorCode,
     ErrorMessage,
+    SchemaError,
     buildIssue,
 } from '../../errors';
 import type { IssueInput, ParseError } from '../../errors';
@@ -32,6 +33,7 @@ import {
 } from '../../utils';
 import type { BaseSchema } from '../base';
 import type { FieldTypeNormalized } from '../field-type';
+import { assertFieldTypes, cloneFieldTypes, findFieldType } from '../field-type/module';
 import { Schema } from '../module';
 import {
     AggregatesSchema,
@@ -136,6 +138,7 @@ type ResolutionScopeOptions<
     resolutionThrowOnFailure?: boolean,
     strict?: boolean,
     element?: ElementScopeMode,
+    types?: Record<string, FieldTypeNormalized>,
 };
 
 /**
@@ -250,6 +253,13 @@ export class ResolutionScope<
      */
     protected element: ElementScopeMode | undefined;
 
+    /**
+     * The field types the parse supplied in place of a schema
+     * ({@link ResolutionScopeContext.types}), keyed by the full key from
+     * the root; propagated to descendants.
+     */
+    protected types: Record<string, FieldTypeNormalized> | undefined;
+
     // ---------------------------------------------------------
 
     protected constructor(options: ResolutionScopeOptions<P, RECORD>) {
@@ -272,6 +282,7 @@ export class ResolutionScope<
         this.resolutionThrowOnFailureContext = options.resolutionThrowOnFailure;
         this.strictContext = options.strict;
         this.element = options.element;
+        this.types = options.types;
     }
 
     // ---------------------------------------------------------
@@ -343,6 +354,12 @@ export class ResolutionScope<
         schema?: string | Schema<RECORD> | ParameterSchema<P, RECORD>,
         context: ResolutionScopeContext = {},
     ) : ResolutionScope<P, RECORD> {
+        // before the schema is resolved: the conflict is reported for a
+        // schema name the registry does not know as well.
+        if (typeof context.types !== 'undefined' && typeof schema !== 'undefined') {
+            throw SchemaError.optionsConflict('schema', 'types');
+        }
+
         let base : Schema<RECORD> | undefined;
         let parameterSchema : ParameterSchema<P, RECORD>;
 
@@ -353,6 +370,13 @@ export class ResolutionScope<
             parameterSchema = schema as ParameterSchema<P, RECORD>;
         } else {
             parameterSchema = buildEmptyParameterSchema<P, RECORD>(parameter);
+        }
+
+        let types : Record<string, FieldTypeNormalized> | undefined;
+
+        if (typeof context.types !== 'undefined') {
+            assertFieldTypes(context.types);
+            types = cloneFieldTypes(context.types);
         }
 
         // the record anchor for relation-authorization obligations: the bound
@@ -376,6 +400,7 @@ export class ResolutionScope<
             strict: context.strict,
             obligationSink: context.obligationSink,
             issueCollector: context.issueCollector,
+            types,
         });
     }
 
@@ -537,6 +562,7 @@ export class ResolutionScope<
             resolutionThrowOnFailure: false,
             strict: this.strictContext,
             element: this.element,
+            types: this.types,
         });
     }
 
@@ -1133,7 +1159,10 @@ export class ResolutionScope<
      * an element scope (the interior of an array column) and when the
      * scope chain did not start from a schema the operation supplied:
      * an unbound parse never reads a type, not even of a schema a
-     * relation hop reached through the registry.
+     * relation hop reached through the registry. Such a parse reads the
+     * types it supplied itself instead
+     * ({@link ResolutionScopeContext.types}), by the full key from the
+     * root.
      *
      * For the dialect parsers, codecs and the filters validation
      * pipeline, not a stable API.
@@ -1158,11 +1187,21 @@ export class ResolutionScope<
         scope: ResolutionScope<P, RECORD>,
         name: string,
     } | undefined {
-        if (
-            this.parameter !== Parameter.FILTERS ||
-            this.element ||
-            !this.rootBound
-        ) {
+        if (this.parameter !== Parameter.FILTERS || this.element) {
+            return undefined;
+        }
+
+        if (this.types) {
+            const type = findFieldType(this.types, [...this.path, key].join('.'));
+
+            return type && {
+                type,
+                scope: this,
+                name: key,
+            };
+        }
+
+        if (!this.rootBound) {
             return undefined;
         }
 
@@ -1299,6 +1338,7 @@ export class ResolutionScope<
             throwOnFailure: this.throwOnFailureContext,
             resolutionThrowOnFailure: this.resolutionThrowOnFailureContext,
             strict: this.strictContext,
+            types: this.types,
         });
     }
 
@@ -1844,6 +1884,7 @@ export class ResolutionScope<
             resolutionThrowOnFailure: this.resolutionThrowOnFailureContext,
             strict: this.strictContext,
             element: this.element,
+            types: this.types,
         });
     }
 

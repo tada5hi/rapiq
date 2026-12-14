@@ -138,7 +138,7 @@ export class SimpleFiltersParser extends BaseParser<
     } {
         const scope = this.scopeFor(options, ledger, issueCollector);
 
-        const parsed = this.run(input, scope);
+        const parsed = this.run(input, scope, options.coerce);
 
         let items: ICondition[] = parsed;
 
@@ -174,7 +174,7 @@ export class SimpleFiltersParser extends BaseParser<
     }> {
         const scope = this.scopeFor(options, ledger, issueCollector);
 
-        const parsed = this.run(input, scope);
+        const parsed = this.run(input, scope, options.coerce);
 
         let items: ICondition[] = [];
 
@@ -212,6 +212,7 @@ export class SimpleFiltersParser extends BaseParser<
             strict: options.strict,
             obligationSink: ledger,
             issueCollector,
+            types: options.types,
         });
     }
 
@@ -232,6 +233,7 @@ export class SimpleFiltersParser extends BaseParser<
     protected run<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: unknown,
         scope: ResolutionScope<`${Parameter.FILTERS}`, RECORD>,
+        coerce: boolean = true,
     ) : IFilter[] {
         const { schema } = scope;
 
@@ -278,6 +280,7 @@ export class SimpleFiltersParser extends BaseParser<
             DEFAULT_ID,
             normalized,
             scope,
+            coerce,
         );
     }
 
@@ -485,6 +488,7 @@ export class SimpleFiltersParser extends BaseParser<
         currentKey: string,
         data: TempType,
         scope: ResolutionScope<`${Parameter.FILTERS}`, RECORD>,
+        coerce: boolean = true,
     ) : IFilter[] {
         const output : IFilter[] = [];
 
@@ -506,9 +510,11 @@ export class SimpleFiltersParser extends BaseParser<
             // empty-value verdict; the parser only applies the
             // schema drop-vs-throw policy. A typed field (`json`
             // included) skips scalar coercion (the filters validation
-            // casts its text); `null` stays the null check on every
+            // casts its text), as does every field of a parse with
+            // `coerce: false`; `null` stays the null check on every
             // type.
-            const decoded = decodeFilterWireValue(attributes[key_], { coerce: !readsFilterValueAsText(resolved.scope.fieldType(resolved.name)) });
+            const typed = readsFilterValueAsText(resolved.scope.fieldType(resolved.name));
+            const decoded = decodeFilterWireValue(attributes[key_], { coerce: coerce && !typed });
 
             if (!decoded.success) {
                 // absolute: `resolved.path` is relative to this scope, which
@@ -556,6 +562,7 @@ export class SimpleFiltersParser extends BaseParser<
                 child.segment as string,
                 relationData,
                 child,
+                coerce,
             );
 
             if (currentKey === DEFAULT_ID) {

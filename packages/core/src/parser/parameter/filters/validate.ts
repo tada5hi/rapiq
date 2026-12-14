@@ -22,7 +22,12 @@ import {
     castFilterValue,
     stringifyFieldType,
 } from '../../../schema';
-import type { FieldTypeNormalized, FiltersSchema, ResolutionScope } from '../../../schema';
+import type {
+    FieldTypeNormalized,
+    FilterValueCastOptions,
+    FiltersSchema,
+    ResolutionScope,
+} from '../../../schema';
 import { isPromiseLike, toIssuePath } from '../../../utils';
 import { Parameter } from '../../../constants';
 import {
@@ -817,7 +822,7 @@ function replaceRefused(
     leaf: IFilter,
     type: FieldTypeNormalized,
     code: string,
-    options: { caseSensitive?: boolean, native?: boolean },
+    options: FilterValueCastOptions,
 ) : CastLeafResult {
     const semantics = Object.hasOwn(FILTER_OPERATOR_SEMANTICS, leaf.operator) ?
         FILTER_OPERATOR_SEMANTICS[leaf.operator as keyof typeof FILTER_OPERATOR_SEMANTICS] :
@@ -887,7 +892,12 @@ function castLeaf(
         schemas,
         caseSensitive,
     } = typed;
-    const cast = castFilterValue(type, leaf.operator, leaf.value, { caseSensitive, native: options.native });
+    const castOptions : FilterValueCastOptions = {
+        caseSensitive,
+        native: options.native,
+        strict: options.typesStrict,
+    };
+    const cast = castFilterValue(type, leaf.operator, leaf.value, castOptions);
 
     if (!cast.success) {
         const label = stringifyFieldType(type);
@@ -908,7 +918,7 @@ function castLeaf(
             return undefined;
         }
 
-        return replaceRefused(leaf, type, cast.code, { caseSensitive, native: options.native });
+        return replaceRefused(leaf, type, cast.code, castOptions);
     }
 
     if (isSameValue(cast.value, leaf.value)) {

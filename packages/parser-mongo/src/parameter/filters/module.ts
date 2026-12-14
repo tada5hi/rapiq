@@ -6,7 +6,6 @@
  */
 
 import type {
-    FiltersParseOptions,
     FiltersSchema,
     FiltersValidationOptions,
     ICondition,
@@ -41,7 +40,12 @@ import {
     pruneFiltersByRelations,
     toIssuePath,
 } from '@rapiq/core';
-import type { MongoComparisonOperator, MongoCompoundOperator, MongoFiltersParserInput  } from './types';
+import type {
+    MongoComparisonOperator,
+    MongoCompoundOperator,
+    MongoFiltersParseOptions,
+    MongoFiltersParserInput,
+} from './types';
 import {
     MONGO_ARRAY_OPERATORS,
     MONGO_COMPARISON_OPERATORS,
@@ -57,7 +61,11 @@ type FiltersScope = ResolutionScope<`${Parameter.FILTERS}`>;
  * the sub-schema's own setting backs when it is absent.
  */
 function validation(
-    options: { throwOnFailure?: boolean, residuals?: FiltersResiduals },
+    options: {
+        throwOnFailure?: boolean,
+        residuals?: FiltersResiduals,
+        typesStrict?: boolean
+    },
     issueCollector: IIssueCollector,
     scope: FiltersScope,
 ) : FiltersValidationOptions {
@@ -67,6 +75,7 @@ function validation(
         scope,
         residuals: options.residuals,
         native: true,
+        typesStrict: options.typesStrict,
     };
 }
 
@@ -96,12 +105,12 @@ const MAX_DEPTH = MAX_TRAVERSAL_DEPTH;
  * @see https://www.mongodb.com/docs/manual/reference/operator/query/
  */
 export class MongoFiltersParser extends BaseParser<
-    FiltersParseOptions,
+    MongoFiltersParseOptions,
     IFilters
 > {
     parse<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: unknown,
-        options: FiltersParseOptions<RECORD> = {},
+        options: MongoFiltersParseOptions<RECORD> = {},
     ) : IFilters {
         const ledger : RelationLedger = [];
         const residuals = new FiltersResiduals();
@@ -135,7 +144,7 @@ export class MongoFiltersParser extends BaseParser<
 
     override async parseAsync<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: unknown,
-        options: FiltersParseOptions<RECORD> = {},
+        options: MongoFiltersParseOptions<RECORD> = {},
     ) : Promise<IFilters> {
         const ledger : RelationLedger = [];
         const residuals = new FiltersResiduals();
@@ -169,7 +178,7 @@ export class MongoFiltersParser extends BaseParser<
 
     parseParameter<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: unknown,
-        options: FiltersParseOptions<RECORD>,
+        options: MongoFiltersParseOptions<RECORD>,
         ledger: RelationLedger,
         issueCollector?: IIssueCollector,
     ) : IFilters {
@@ -189,7 +198,7 @@ export class MongoFiltersParser extends BaseParser<
 
     async parseParameterAsync<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: unknown,
-        options: FiltersParseOptions<RECORD>,
+        options: MongoFiltersParseOptions<RECORD>,
         ledger: RelationLedger,
         issueCollector?: IIssueCollector,
     ) : Promise<IFilters> {
@@ -205,14 +214,14 @@ export class MongoFiltersParser extends BaseParser<
 
     parseTyped<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: MongoFiltersParserInput<RECORD>,
-        options: FiltersParseOptions<RECORD> = {},
+        options: MongoFiltersParseOptions<RECORD> = {},
     ) : IFilters {
         return this.parse(input, options);
     }
 
     parseTypedAsync<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: MongoFiltersParserInput<RECORD>,
-        options: FiltersParseOptions<RECORD> = {},
+        options: MongoFiltersParseOptions<RECORD> = {},
     ) : Promise<IFilters> {
         return this.parseAsync(input, options);
     }
@@ -227,7 +236,7 @@ export class MongoFiltersParser extends BaseParser<
      */
     private prepare<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: unknown,
-        options: FiltersParseOptions<RECORD>,
+        options: MongoFiltersParseOptions<RECORD>,
         ledger: RelationLedger,
         issueCollector: IIssueCollector,
     ) : {
@@ -241,6 +250,7 @@ export class MongoFiltersParser extends BaseParser<
             strict: options.strict,
             obligationSink: ledger,
             issueCollector,
+            types: options.types,
         }) as FiltersScope;
 
         // absent input is not a failure — schema defaults still apply.

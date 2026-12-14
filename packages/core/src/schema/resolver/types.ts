@@ -10,6 +10,7 @@ import type { IRelations } from '../../parameter';
 import type { IIssueCollector } from '../../parser/issue';
 import type { PendingKeyValidation } from '../../parser/parameter/types';
 import type { ObjectLiteral } from '../../types';
+import type { FieldType } from '../field-type';
 import type {
     AggregatesSchema,
     FieldsSchema,
@@ -138,4 +139,12 @@ export type ResolutionScopeContext = {
      * where they are found.
      */
     issueCollector?: IIssueCollector,
+    /**
+     * Field types of a filters parse that names no schema, keyed like
+     * `Schema.types` by the full key from the root (an exact entry, or
+     * a wildcard entry `'<prefix>.*'`). They type the filter values and
+     * impose no key rule. Refused together with a schema
+     * (`SCHEMA_OPTIONS_CONFLICT`), which declares its own.
+     */
+    types?: Record<string, FieldType>,
 };

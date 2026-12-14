@@ -15,9 +15,10 @@ import {
     SchemaRegistry,
     defineSchema,
 } from '@rapiq/core';
-import type { ObjectLiteral, Query } from '@rapiq/core';
+import type { IFilters, ObjectLiteral, Query } from '@rapiq/core';
 import { flattenIssueItems } from '@ebec/core';
-import { MongoParser } from '../../../src';
+import { MongoFiltersParser, MongoParser } from '../../../src';
+import type { MongoFiltersParseOptions } from '../../../src';
 
 const UUID = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
 
@@ -224,5 +225,95 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
         expect(await leaves({ attempts: '007' })).toEqual([
             new Filter(FilterFieldOperator.EQUAL, 'attempts', '007'),
         ]);
+    });
+});
+
+type ParseFilters = (
+    input: Record<string, unknown>,
+    options?: MongoFiltersParseOptions,
+    parser?: MongoFiltersParser,
+) => Promise<IFilters>;
+
+const filterRuns : [string, ParseFilters][] = [
+    ['parse', async (input, options, parser = new MongoFiltersParser()) => parser.parse(input, options)],
+    ['parseAsync', (input, options, parser = new MongoFiltersParser()) => parser.parseAsync(input, options)],
+];
+
+describe.each(filterRuns)('src/parameter/filters (types option, %s)', (_, parse) => {
+    const schema = defineSchema<ObjectLiteral>({
+        name: 'user',
+        types: {
+            active: 'boolean',
+            age: 'integer',
+            'attributes.*': 'integer',
+        },
+    });
+    const strict = {
+        types: schema.types,
+        typesStrict: true,
+        throwOnFailure: true,
+    };
+
+    it('should apply the types and no key rule', async () => {
+        expect((await parse({
+            'attributes.size': '7',
+            active: 'true',
+            other: '1',
+        }, { types: schema.types })).value).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'attributes.size', 7),
+            new Filter(FilterFieldOperator.EQUAL, 'active', true),
+            new Filter(FilterFieldOperator.EQUAL, 'other', '1'),
+        ]);
+    });
+
+    it('should refuse a converting value under typesStrict, never an untyped key', async () => {
+        await expectRejected(parse({ team: 'ops', active: 'true' }, strict), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+        await expectRejected(parse({ 'attributes.size': '7' }, strict), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+
+        expect((await parse({
+            team: 'ops',
+            active: true,
+            'attributes.size': 7,
+        }, strict)).value).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'team', 'ops'),
+            new Filter(FilterFieldOperator.EQUAL, 'active', true),
+            new Filter(FilterFieldOperator.EQUAL, 'attributes.size', 7),
+        ]);
+    });
+
+    it('should keep only the elements of a list the type does not convert while the policy drops', async () => {
+        const options = { types: schema.types, typesStrict: true };
+
+        expect((await parse({ age: { $in: [7, '8'] }, active: 'true' }, options)).value).toEqual([
+            new Filter(FilterFieldOperator.IN, 'age', [7]),
+            new Filter(FilterFieldOperator.IN, 'active', []),
+        ]);
+        await expectRejected(parse({ age: { $in: [7, '8'] } }, strict), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+    });
+
+    it('should keep the key rules of a parse without a schema', async () => {
+        // an escaped dot is no key of a schema-less parse, typed or not.
+        await expectRejected(parse({ 'attributes.a\\.b': 7 }, { throwOnFailure: true }), ErrorCode.KEY_INVALID);
+        await expectRejected(parse({ 'attributes.a\\.b': 7 }, strict), ErrorCode.KEY_INVALID);
+    });
+
+    it('should apply typesStrict to the types of a schema', async () => {
+        const parser = new MongoFiltersParser(buildRegistry(true));
+
+        await expectRejected(parse({ age: '7' }, { schema: 'run', typesStrict: true }, parser), ErrorCode.FILTER_VALUE_TYPE_INVALID);
+        expect((await parse({ age: '7' }, { schema: 'run' }, parser)).value).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'age', 7),
+        ]);
+    });
+
+    it('should ignore typesStrict without any type', async () => {
+        expect((await parse({ active: 'true' }, { typesStrict: true, throwOnFailure: true })).value).toEqual([
+            new Filter(FilterFieldOperator.EQUAL, 'active', 'true'),
+        ]);
+    });
+
+    it('should refuse types next to a schema', async () => {
+        await expect(parse({ age: 7 }, { schema, types: schema.types })).rejects
+            .toMatchObject({ code: ErrorCode.SCHEMA_OPTIONS_CONFLICT });
     });
 });

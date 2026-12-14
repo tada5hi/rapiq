@@ -17,7 +17,7 @@ import {
 } from '@rapiq/core';
 import type { ObjectLiteral, Query } from '@rapiq/core';
 import { flattenIssueItems } from '@ebec/core';
-import { ExpressionParser } from '../../../src';
+import { ExpressionFiltersParser, ExpressionParser } from '../../../src';
 
 const UUID = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
 
@@ -356,5 +356,18 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
                 new Filter(FilterFieldOperator.EQUAL, 'agent', null),
             ]);
         });
+    });
+});
+
+describe('src/parameter/filters (types option)', () => {
+    it('should refuse the types option instead of skipping the check', async () => {
+        const parser = new ExpressionFiltersParser();
+        const options = { types: { age: 'integer' as const } };
+        const refusal = { code: ErrorCode.SCHEMA_OPTION_UNSUPPORTED };
+
+        expect(() => parser.parse("eq(age, '5')", options)).toThrow(expect.objectContaining(refusal));
+        await expect(parser.parseAsync("eq(age, '5')", options)).rejects.toMatchObject(refusal);
+        expect(() => parser.parse(undefined, options)).toThrow(expect.objectContaining(refusal));
+        await expect(parser.parseAsync(null, options)).rejects.toMatchObject(refusal);
     });
 });

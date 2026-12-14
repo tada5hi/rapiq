@@ -203,6 +203,55 @@ describe('src/schema/field-type (castFilterValue)', () => {
     });
 });
 
+describe('src/schema/field-type (castFilterValue, strict)', () => {
+    const STRICT = { native: true, strict: true };
+
+    const converting : [FieldType, string, unknown][] = [
+        ['boolean', 'eq', 'true'],
+        ['number', 'eq', '5'],
+        ['number', 'eq', 5n],
+        ['integer', 'gt', '5'],
+        ['bigint', 'eq', '5'],
+        ['string', 'eq', 5],
+        ['string', 'eq', true],
+        ['string', 'eq', 5n],
+        [UUID_TYPE, 'eq', UUID.toUpperCase()],
+        [UUID_TYPE, 'eq', `{${UUID}}`],
+        [UUID_TYPE, 'eq', UUID.replaceAll('-', '')],
+        [{ type: 'string', enum: ['active'] }, 'eq', 'ACTIVE'],
+        [{ type: 'string', enum: ['1'] }, 'eq', 1],
+        [{ type: 'integer', enum: [1, 2] }, 'eq', '1'],
+        ['boolean', 'in', [true, 'false']],
+    ];
+
+    it.each(converting)('should refuse %o %s %o, which the type would convert', (type, operator, value) => {
+        expect(castFilterValue(type, operator, value, STRICT))
+            .toEqual({ success: false, code: ErrorCode.FILTER_VALUE_TYPE_INVALID });
+        expect(castFilterValue(type, operator, value, { native: true }).success).toBe(true);
+    });
+
+    const kept : [FieldType, string, unknown, unknown][] = [
+        ['boolean', 'eq', true, true],
+        ['integer', 'in', [1, null], [1, null]],
+        ['string', 'ne', null, null],
+        [UUID_TYPE, 'eq', UUID, UUID],
+        [{ type: 'string', enum: ['active'] }, 'eq', 'active', 'active'],
+        ['bigint', 'eq', 5n, 5n],
+        // a document read from JSON holds an integer as a number.
+        ['bigint', 'eq', 5, 5n],
+        // a JSON document holds a date as a string only.
+        ['date', 'eq', '2024-01-01', new Date('2024-01-01T00:00:00.000Z')],
+        [DATE_TIME, 'eq', '2024-01-02T00:00:00Z', '2024-01-02T00:00:00.000Z'],
+        [DATE, 'eq', '2024-01-01', '2024-01-01'],
+        ['json', 'eq', '7', '7'],
+        ['string', 'contains', 'x', 'x'],
+    ];
+
+    it.each(kept)('should keep %o %s %o', (type, operator, value, expected) => {
+        expect(castFilterValue(type, operator, value, STRICT)).toEqual({ success: true, value: expected });
+    });
+});
+
 describe('src/schema/field-type (readsFilterValueAsText)', () => {
     it('should read every declared type as text', () => {
         expect(readsFilterValueAsText('string')).toBe(true);

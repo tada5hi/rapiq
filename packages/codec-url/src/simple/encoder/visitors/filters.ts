@@ -41,8 +41,15 @@ IFilterVisitor<RecordSerializer> {
         );
     }
 
-    setFieldTypeLookup(input?: FieldTypeLookup) : void {
+    /**
+     * An encode with `coerce: false`: the value of an untyped field is
+     * encoded without scalar coercion too.
+     */
+    protected text : boolean = false;
+
+    setFieldTypeLookup(input?: FieldTypeLookup, text: boolean = false) : void {
         this.typeOf = input;
+        this.text = text;
     }
 
     visitFilters(expr: IFilters): RecordSerializer {
@@ -96,7 +103,7 @@ IFilterVisitor<RecordSerializer> {
         const type = this.typeOf ? this.typeOf(expr.field) : undefined;
 
         if (!type) {
-            this.serializer.set(expr.field, encodeFilterWireValue(expr));
+            this.serializer.set(expr.field, encodeFilterWireValue(expr, { coerce: !this.text }));
 
             return this.serializer;
         }

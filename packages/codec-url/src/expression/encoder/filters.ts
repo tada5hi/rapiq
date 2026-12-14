@@ -44,13 +44,20 @@ const FIELD_SEGMENT = new RegExp(`^(?:${FILTER_FIELD_SEGMENT_PATTERN})$`);
  * the field types of the schema the output is decoded with: the value
  * of a typed field is written as its cast value, quoted verbatim,
  * since the decoder reads quoted content of a typed field as text
- * and casts it to the type.
+ * and casts it to the type. `text` (an encode with `coerce: false`) writes
+ * the value of every other field as quoted text too, for a receiver
+ * that types it or decodes with `coerce: false`.
  */
 export function serializeFiltersExpression(
     input: IFilters,
     typeOf?: FieldTypeLookup,
+    text: boolean = false,
 ) : string | null {
-    const context : SerializeContext = { typeOf, targets: [] };
+    const context : SerializeContext = {
+        typeOf,
+        text,
+        targets: [],
+    };
 
     if (input.value.length === 0) {
         return null;
@@ -79,6 +86,7 @@ export function serializeFiltersExpression(
  */
 type SerializeContext = {
     typeOf?: FieldTypeLookup,
+    text: boolean,
     targets: readonly string[],
 };
 
@@ -136,7 +144,7 @@ function serializeCondition(
     const type = context.typeOf && field !== ITSELF ?
         context.typeOf(field, context.targets) :
         undefined;
-    const text = !!type;
+    const text = !!type || context.text;
     const value = type ?
         castFilterEncodeValue(type, node.operator, node.value) :
         node.value;
@@ -243,9 +251,10 @@ function serializeField(input: string, insideElemMatch: boolean) : string {
 }
 
 /**
- * `text` marks the (cast) value of a typed field: the decoder hands
- * its quoted content verbatim to the cast, so quoting is all the
- * round trip needs. A bare null stays the null check for every type.
+ * `text` marks the (cast) value of a typed field, or any value of an
+ * encode with `coerce: false`: the decoder hands its quoted content
+ * verbatim to the cast, so quoting is all the round trip needs. A bare
+ * null stays the null check for every type.
  */
 function serializeValue(input: unknown, text: boolean = false) : string {
     if (
