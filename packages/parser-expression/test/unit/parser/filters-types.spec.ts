@@ -367,5 +367,7 @@ describe('src/parameter/filters (types option)', () => {
 
         expect(() => parser.parse("eq(age, '5')", options)).toThrow(expect.objectContaining(refusal));
         await expect(parser.parseAsync("eq(age, '5')", options)).rejects.toMatchObject(refusal);
+        expect(() => parser.parse(undefined, options)).toThrow(expect.objectContaining(refusal));
+        await expect(parser.parseAsync(null, options)).rejects.toMatchObject(refusal);
     });
 });

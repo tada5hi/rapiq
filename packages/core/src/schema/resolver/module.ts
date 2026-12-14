@@ -354,6 +354,12 @@ export class ResolutionScope<
         schema?: string | Schema<RECORD> | ParameterSchema<P, RECORD>,
         context: ResolutionScopeContext = {},
     ) : ResolutionScope<P, RECORD> {
+        // before the schema is resolved: the conflict is reported for a
+        // schema name the registry does not know as well.
+        if (typeof context.types !== 'undefined' && typeof schema !== 'undefined') {
+            throw SchemaError.optionsConflict('schema', 'types');
+        }
+
         let base : Schema<RECORD> | undefined;
         let parameterSchema : ParameterSchema<P, RECORD>;
 
@@ -369,10 +375,6 @@ export class ResolutionScope<
         let types : Record<string, FieldTypeNormalized> | undefined;
 
         if (typeof context.types !== 'undefined') {
-            if (typeof schema !== 'undefined') {
-                throw SchemaError.optionsConflict('schema', 'types');
-            }
-
             assertFieldTypes(context.types);
             types = cloneFieldTypes(context.types);
         }

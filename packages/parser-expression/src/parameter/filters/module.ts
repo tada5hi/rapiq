@@ -212,6 +212,8 @@ export class ExpressionFiltersParser extends BaseParser<
         ledger: RelationLedger,
         issueCollector?: IIssueCollector,
     ) : { output: IFilters, scope?: FiltersScope } {
+        this.assertOptions(options);
+
         if (input === undefined || input === null) {
             return { output: this.buildAbsentOutput(options) };
         }
@@ -221,12 +223,24 @@ export class ExpressionFiltersParser extends BaseParser<
         return { output: this.wrapRoot(result), scope };
     }
 
+    /**
+     * Refuse an option this dialect cannot apply, absent input included:
+     * a type check that cannot run must not look like one that passed.
+     */
+    private assertOptions(options: Pick<FiltersParseOptions, 'types'>) : void {
+        if (typeof options.types !== 'undefined') {
+            throw SchemaError.optionUnsupported('types', 'the expression filters parser resolves no key without a schema');
+        }
+    }
+
     protected async buildAsync<RECORD extends ObjectLiteral = ObjectLiteral>(
         input: unknown,
         options: FiltersParseOptions<RECORD>,
         ledger: RelationLedger,
         issueCollector?: IIssueCollector,
     ) : Promise<{ output: IFilters, scope?: FiltersScope }> {
+        this.assertOptions(options);
+
         if (input === undefined || input === null) {
             return { output: this.buildAbsentOutput(options) };
         }
@@ -314,11 +328,6 @@ export class ExpressionFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD>,
         ledger: RelationLedger,
     ) : { expr: Filters | Filter, scope?: FiltersScope } {
-        // a type check that cannot run must not look like one that passed.
-        if (typeof options.types !== 'undefined') {
-            throw SchemaError.optionUnsupported('types', 'the expression filters parser resolves no key without a schema');
-        }
-
         if (typeof input !== 'string') {
             throw FiltersParseError.inputInvalid();
         }

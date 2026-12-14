@@ -102,9 +102,14 @@ A filter document that is stored and evaluated as written later (for example wit
 
 ```typescript
 import { MongoFiltersParser } from '@rapiq/parser-mongo';
+import type { MongoFiltersParseOptions } from '@rapiq/parser-mongo';
 
 const parser = new MongoFiltersParser();
-const options = { types: schema.types, typesStrict: true, throwOnFailure: true };
+const options : MongoFiltersParseOptions = {
+    types: { active: 'boolean' }, // or the `types` of a schema: `schema.types`
+    typesStrict: true,
+    throwOnFailure: true,
+};
 
 parser.parse({ 'attributes.team': 'ops', active: true }, options);   // parses
 parser.parse({ 'attributes.team': 'ops', active: 'true' }, options); // throws for `active`
@@ -112,7 +117,7 @@ parser.parse({ 'attributes.team': 'ops', active: 'true' }, options); // throws f
 
 Refused under `typesStrict`: text for a `boolean`, `number`, `integer` or `bigint`; a number, boolean or `BigInt` for a `string`; a `BigInt` for a `number` or `integer`; a uuid that is not canonical (another case, braces, no hyphens); an enum member named in another case or type. Each element of an `$in`/`$nin` list is judged, and `null` is never refused. A `bigint` field admits a `BigInt` or a safe integer number, which is how JSON holds an integer. `date` and `{ type: 'string', format: 'date-time' }` read as without the option, since JSON holds a date as a string only; `json` is not judged.
 
-The option applies to the types of a schema as well (`{ schema, typesStrict: true }`) and does nothing where no type is declared. A refusal follows the usual [policy](/guide/filters#refusals): thrown under `throwOnFailure`, otherwise replaced by a leaf matching no row. The same check is available per value as `castFilterValue(type, operator, value, { native: true, strict: true })` from `@rapiq/core`. It exists for this dialect only: a wire value is always text.
+The option applies to the types of a schema as well (`{ schema, typesStrict: true }`) and does nothing where no type is declared. A refusal follows the usual [policy](/guide/filters#refusals): thrown under `throwOnFailure`, otherwise the leaf is replaced as described there (a list keeps the elements its type accepts, a negated leaf no longer excludes anything). The same check is available per value as `castFilterValue(type, operator, value, { native: true, strict: true })` from `@rapiq/core`. It exists for this dialect only: a wire value is always text.
 
 ## Failure model
 

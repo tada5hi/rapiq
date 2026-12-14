@@ -367,6 +367,8 @@ describe('src/schema/resolver (types of a parse without a schema)', () => {
     it('should refuse types next to a schema, and a malformed type', () => {
         expect(() => ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user', { types }))
             .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_OPTIONS_CONFLICT }));
+        expect(() => ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'unregistered', { types }))
+            .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_OPTIONS_CONFLICT }));
         expect(() => ResolutionScope.for(new SchemaRegistry(), Parameter.FILTERS, undefined, { types: { age: 'int' as 'integer' } }))
             .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_FIELD_TYPE_INVALID }));
     });
