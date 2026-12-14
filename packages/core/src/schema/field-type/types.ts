@@ -6,6 +6,7 @@
  */
 
 import type { ErrorCode } from '../../errors';
+import type { Result } from '../../types';
 
 /**
  * A format restricting a `string` field: an RFC 3339 full-date
@@ -94,12 +95,18 @@ export type FilterValueCastOptions = {
 };
 
 /**
+ * The outcome of a helper reading one value as a type: the value, or
+ * the refusal of a value the type cannot read.
+ *
  * @experimental
  */
-export type FilterValueCastResult = {
-    success: true,
-    value: unknown,
-} | {
-    success: false,
+export type ValueCastResult<T> = Result<T, {
+    code: ErrorCode.FILTER_VALUE_TYPE_INVALID,
+}>;
+
+/**
+ * @experimental
+ */
+export type FilterValueCastResult = Result<unknown, {
     code: ErrorCode.FILTER_VALUE_TYPE_INVALID | ErrorCode.FILTER_OPERATOR_TYPE_INVALID,
-};
+}>;

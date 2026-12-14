@@ -13,6 +13,7 @@ import {
     Parameter,
     ResolutionScope,
     isObject,
+    toSafeInteger,
 } from '@rapiq/core';
 import type {
     IIssueCollector,
@@ -123,13 +124,15 @@ export class SimplePaginationParser<
         this.assertSafeObjectKeys(input);
 
         const source = input as Record<string, any>;
-        let { limit, offset } = source;
+        // read like an `integer` field: `parseInt` would take the leading
+        // digits of `1.5`, `1e1` or `5abc` and call the rest a page.
+        const { limit, offset } = source;
 
         if (typeof limit !== 'undefined') {
-            limit = Number.parseInt(limit, 10);
+            const read = toSafeInteger(limit);
 
-            if (!Number.isNaN(limit) && limit > 0) {
-                output.limit = limit;
+            if (read.success && read.data > 0) {
+                output.limit = read.data;
             } else {
                 scope.refuse({
                     code: ErrorCode.KEY_VALUE_INVALID,
@@ -141,10 +144,10 @@ export class SimplePaginationParser<
         }
 
         if (typeof offset !== 'undefined') {
-            offset = Number.parseInt(offset, 10);
+            const read = toSafeInteger(offset);
 
-            if (!Number.isNaN(offset) && offset >= 0) {
-                output.offset = offset;
+            if (read.success && read.data >= 0) {
+                output.offset = read.data;
             } else {
                 scope.refuse({
                     code: ErrorCode.KEY_VALUE_INVALID,

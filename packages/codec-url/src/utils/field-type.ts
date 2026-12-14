@@ -209,7 +209,7 @@ export function castFilterEncodeValue(
             return toJsonWireValue(value);
         }
 
-        return toWireValue(cast.value);
+        return toWireValue(cast.data);
     }
 
     const text = toWireText(value);
