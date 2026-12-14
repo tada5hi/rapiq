@@ -13,13 +13,13 @@ import type {
     IRelations,
     ISorts,
     ParseParameterOptions,
+    ParseQueryOptions,
 } from '@rapiq/core';
 import { Parameter, SchemaRegistry } from '@rapiq/core';
 import {
     SimpleURLEncoder,
 } from '../../simple/encoder';
 import { URLParameter } from '../../constants';
-import type { URLEncodeOptions } from '../../types';
 import type { FieldTypeLookup } from '../../utils';
 import {
     buildFieldTypeLookup,
@@ -69,7 +69,7 @@ export class ExpressionURLEncoder {
      * @param input
      * @param options
      */
-    encode(input: IQuery, options: URLEncodeOptions = {}): string | null {
+    encode(input: IQuery, options: ParseQueryOptions = {}): string | null {
         const typeOf = buildFieldTypeLookup(this.registry, options);
         const encoded = this.encodeParts(input, options.parameters, typeOf, isTextEncode(options));
 
@@ -100,7 +100,7 @@ export class ExpressionURLEncoder {
 
     async encodeAsync(
         input: IQuery,
-        options: URLEncodeOptions = {},
+        options: ParseQueryOptions = {},
     ) : Promise<string | null> {
         const typeOf = buildFieldTypeLookup(this.registry, options);
         const encoded = this.encodeParts(input, options.parameters, typeOf, isTextEncode(options));

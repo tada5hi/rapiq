@@ -25,7 +25,7 @@ registry.add(defineSchema<ObjectLiteral>({
 
 const codec = createURLCodec(registry);
 
-const EXPRESSION : URLCodecEncodeOptions = { text: true, stamp: false };
+const EXPRESSION : URLCodecEncodeOptions = { coerce: false, stamp: false };
 const SIMPLE : URLCodecEncodeOptions = { ...EXPRESSION, codec: URL_SIMPLE_CODEC };
 
 function encode(filters: ObjectLiteral, options: URLCodecEncodeOptions = EXPRESSION) : string {
@@ -36,8 +36,8 @@ function leaves(input: IQuery | null) : unknown[] {
     return (input!.filters.value as IFilter[]).map((leaf) => [leaf.operator, leaf.field, leaf.value]);
 }
 
-describe('src/module.ts (text / coerce)', () => {
-    describe('encode with text: true', () => {
+describe('src/module.ts (coerce)', () => {
+    describe('encode with coerce: false', () => {
         it('should refuse text an untyped decode would read differently by default', () => {
             expect(() => encode({ name: '007' }, { stamp: false }))
                 .toThrow(AdapterError.featureUnsupported('filters:value:text'));
@@ -48,7 +48,7 @@ describe('src/module.ts (text / coerce)', () => {
         });
 
         it('should keep the codec stamp', () => {
-            expect(codec.encode(defineQuery({ filters: { name: '007' } }), { text: true }))
+            expect(codec.encode(defineQuery({ filters: { name: '007' } }), { coerce: false }))
                 .toBe(`codec=url-expression&filter=${encodeURIComponent('eq(name,\'007\')')}`);
         });
 
@@ -140,12 +140,12 @@ describe('src/module.ts (text / coerce)', () => {
                 },
             });
 
-            const decoded = codec.decode(codec.encode(query, { text: true })!, { coerce: false });
+            const decoded = codec.decode(codec.encode(query, { coerce: false })!, { coerce: false });
 
             expect(leaves(decoded)).toEqual(leaves(query));
         });
 
-        it('should write text for coerce: false alone, with and without a schema', () => {
+        it('should write the same text with and without a schema', () => {
             expect(encode({ code: '007' }, { coerce: false, stamp: false })).toBe("filter=eq(code,'007')");
             expect(encode({ code: '007' }, {
                 coerce: false,
@@ -158,7 +158,7 @@ describe('src/module.ts (text / coerce)', () => {
             const query = defineQuery({ filters: { a: '007', c: '1e3' } });
 
             const decoded = codec.decode(
-                codec.encode(query, { text: true, codec: URL_SIMPLE_CODEC })!,
+                codec.encode(query, { coerce: false, codec: URL_SIMPLE_CODEC })!,
                 { coerce: false },
             );
 

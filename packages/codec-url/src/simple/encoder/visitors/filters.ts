@@ -42,7 +42,7 @@ IFilterVisitor<RecordSerializer> {
     }
 
     /**
-     * The `text` encode option: the value of an untyped field is
+     * An encode with `coerce: false`: the value of an untyped field is
      * encoded without scalar coercion too.
      */
     protected text : boolean = false;

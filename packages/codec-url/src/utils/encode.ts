@@ -11,7 +11,6 @@ import type {
     ParseParameterOptions,
     ParseQueryOptions,
 } from '@rapiq/core';
-import type { URLEncodeOptions } from '../types';
 
 /**
  * Which parameters are present on the input query. The schema-aware
@@ -67,27 +66,18 @@ export function buildQueryParameters(input: IQuery) : `${Parameter}`[] {
  * the plain pass ignores them and a `false` flag would otherwise
  * silently turn a grouped query into a record query.
  *
- * Under `text` the pass reads the operand of an untyped field as the
- * text the first pass wrote (`coerce: false`), so the second pass
- * writes the same text again.
- *
  * @param options
  * @param parameters
  */
 export function buildSchemaPassOptions(
-    options: URLEncodeOptions,
+    options: ParseQueryOptions,
     parameters: `${Parameter}`[],
 ) : ParseQueryOptions {
     const {
         groups: _groups,
         aggregates: _aggregates,
-        text,
         ...rest
     } = options;
-
-    if (text) {
-        rest.coerce ??= false;
-    }
 
     return { ...rest, parameters };
 }
@@ -134,15 +124,17 @@ export function includesParameter(
 }
 
 /**
- * Whether filter operands are written as text: the `text` option, or
- * a `coerce: false` given without it. A sender whose own schema pass
- * reads text describes a receiver that does, and the scalar round-trip
- * refusal (`filters:value:text`) guards a coercing decode only.
+ * Whether filter operands are written as text: an encode given
+ * `coerce: false` describes a receiver that reads them as text (it
+ * types the values, or decodes with `coerce: false` itself), and the
+ * scalar round-trip refusal (`filters:value:text`) guards a coercing
+ * decode only. The schema pass of the same encode reads text too, so
+ * its second pass writes what the first one wrote.
  *
  * @param options
  */
-export function isTextEncode(options: URLEncodeOptions) : boolean {
-    return options.text ?? options.coerce === false;
+export function isTextEncode(options: ParseQueryOptions) : boolean {
+    return options.coerce === false;
 }
 
 /**

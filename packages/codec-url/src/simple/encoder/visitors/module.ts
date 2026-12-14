@@ -95,7 +95,7 @@ export class QueryVisitor implements IQueryVisitor<QuerySerializer>,
 
     /**
      * Clears the serialized output, the field-type lookup and the
-     * `text` option of the previous encode call.
+     * text mode (`coerce: false`) of the previous encode call.
      */
     reset(typeOf?: FieldTypeLookup, text?: boolean) : void {
         this.serializer.reset();

@@ -149,7 +149,9 @@ export type ParseQueryOptions<
      * a boolean. `false` keeps the operand of a field without a declared
      * type as the text the wire carried, for a receiver that types its
      * values; the `null` literal stays the null check. A typed field is
-     * cast either way. Defaults to `true`.
+     * cast either way. An encode of `@rapiq/codec-url` given `false`
+     * writes every filter operand as text for such a receiver. Defaults
+     * to `true`.
      */
     coerce?: boolean,
 };

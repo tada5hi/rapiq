@@ -17,6 +17,7 @@ import type {
     IRelations,
     ISorts,
     ParseParameterOptions,
+    ParseQueryOptions,
 } from '@rapiq/core';
 import { SchemaRegistry } from '@rapiq/core';
 import {
@@ -29,7 +30,6 @@ import {
     stripFieldConditions,
     stripQueryFieldConditions,
 } from '../../utils';
-import type { URLEncodeOptions } from '../../types';
 import { SimpleURLDecoder } from '../decoder';
 import type { ISerializer } from './serializer';
 import { QueryVisitor } from './visitors';
@@ -61,7 +61,7 @@ export class SimpleURLEncoder {
      * @param input
      * @param options
      */
-    encode(input: IQuery, options: URLEncodeOptions = {}): string | null {
+    encode(input: IQuery, options: ParseQueryOptions = {}): string | null {
         this.visitor.reset(buildFieldTypeLookup(this.registry, options), isTextEncode(options));
 
         const encoded = this.runSerializer(this.visitor.visitQuery(input, options.parameters));
@@ -92,7 +92,7 @@ export class SimpleURLEncoder {
 
     async encodeAsync(
         input: IQuery,
-        options: URLEncodeOptions = {},
+        options: ParseQueryOptions = {},
     ) : Promise<string | null> {
         this.visitor.reset(buildFieldTypeLookup(this.registry, options), isTextEncode(options));
 

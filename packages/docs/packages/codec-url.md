@@ -92,7 +92,7 @@ When root and relation fieldsets encode together, the root field group is spelle
 
 The URL keys in the table are exported as the `URLParameter` constants; the reserved `codec` key as `CODEC_PARAMETER`.
 
-Within a dialect's supported subset, `decode(encode(query))` restores the same query up to scalar wire normalization (`'5'` becomes `5`, for example). A string that normalization would change (`'007'`, `'null'`) is refused on an untyped field (`filters:value:text`); for a receiver that types its values, `encode(query, { text: true })` writes every filter operand as text and `decode(input, { coerce: false })` keeps the text of untyped fields, see [a sender without the schema](/guide/wire#typed-receiver).
+Within a dialect's supported subset, `decode(encode(query))` restores the same query up to scalar wire normalization (`'5'` becomes `5`, for example). A string that normalization would change (`'007'`, `'null'`) is refused on an untyped field (`filters:value:text`); for a receiver that types its values, `encode(query, { coerce: false })` writes every filter operand as text and `decode(input, { coerce: false })` keeps the text of untyped fields, see [a sender without the schema](/guide/wire#typed-receiver).
 
 ## Schema-aware transport
 

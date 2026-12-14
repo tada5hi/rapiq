@@ -11,28 +11,10 @@ import type {
     ParseQueryOptions,
 } from '@rapiq/core';
 
-/**
- * The options a dialect's encoder receives: the parse options of its
- * schema pass, plus what the sender knows about the receiver.
- */
-export type URLEncodeOptions = ParseQueryOptions & {
-    /**
-     * Write every filter operand as text, for a receiver that types the
-     * values itself (a schema with `types`, or a decode with
-     * `coerce: false`): a string that reads as another scalar (`'007'`,
-     * `'null'`, `'1e3'`) is then written instead of refused
-     * (`filters:value:text`). `null` stays the null check; a field the
-     * receiver leaves untyped still reads its text by the scalar
-     * grammar there. With a schema, a typed field is written as before.
-     * Defaults to `false`.
-     */
-    text?: boolean,
-};
-
 export interface IURLCodecEncoder {
-    encode(input: IQuery, options?: URLEncodeOptions): string | null;
+    encode(input: IQuery, options?: ParseQueryOptions): string | null;
 
-    encodeAsync?(input: IQuery, options?: URLEncodeOptions): Promise<string | null>;
+    encodeAsync?(input: IQuery, options?: ParseQueryOptions): Promise<string | null>;
 }
 
 export interface IURLCodecDecoder {
@@ -60,7 +42,7 @@ export type URLCodecDefinition = {
     detect?: (payload: ObjectLiteral) => boolean,
 };
 
-export type URLCodecEncodeOptions = URLEncodeOptions & {
+export type URLCodecEncodeOptions = ParseQueryOptions & {
     /**
      * Name of the codec to encode with; the facade
      * default is used when omitted.

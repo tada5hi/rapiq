@@ -44,7 +44,7 @@ const FIELD_SEGMENT = new RegExp(`^(?:${FILTER_FIELD_SEGMENT_PATTERN})$`);
  * the field types of the schema the output is decoded with: the value
  * of a typed field is written as its cast value, quoted verbatim,
  * since the decoder reads quoted content of a typed field as text
- * and casts it to the type. `text` (the `text` encode option) writes
+ * and casts it to the type. `text` (an encode with `coerce: false`) writes
  * the value of every other field as quoted text too, for a receiver
  * that types it or decodes with `coerce: false`.
  */
@@ -251,8 +251,8 @@ function serializeField(input: string, insideElemMatch: boolean) : string {
 }
 
 /**
- * `text` marks the (cast) value of a typed field, or any value under
- * the `text` encode option: the decoder hands its quoted content
+ * `text` marks the (cast) value of a typed field, or any value of an
+ * encode with `coerce: false`: the decoder hands its quoted content
  * verbatim to the cast, so quoting is all the round trip needs. A bare
  * null stays the null check for every type.
  */
