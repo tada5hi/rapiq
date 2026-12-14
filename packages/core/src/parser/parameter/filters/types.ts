@@ -18,6 +18,13 @@ export type FiltersParseOptions<
     relations?: Relations,
     schema?: string | Schema<RECORD> | FiltersSchema<RECORD>,
     /**
+     * `false` keeps the operand of an untyped field as the text the wire
+     * carried instead of reading it by the scalar grammar (the simple
+     * and expression dialects); the `null` literal stays the null check.
+     * Defaults to `true`.
+     */
+    coerce?: boolean,
+    /**
      * Throw on a key resolution failure instead of dropping the key.
      * Honored by the simple and mongo dialects. The expression dialect
      * IGNORES it and always throws: an expression cannot be partially

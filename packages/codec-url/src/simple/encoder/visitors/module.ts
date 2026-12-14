@@ -94,12 +94,12 @@ export class QueryVisitor implements IQueryVisitor<QuerySerializer>,
     }
 
     /**
-     * Clears the serialized output and the field-type lookup of the
-     * previous encode call.
+     * Clears the serialized output, the field-type lookup and the
+     * `text` option of the previous encode call.
      */
-    reset(typeOf?: FieldTypeLookup) : void {
+    reset(typeOf?: FieldTypeLookup, text?: boolean) : void {
         this.serializer.reset();
-        this.filters.setFieldTypeLookup(typeOf);
+        this.filters.setFieldTypeLookup(typeOf, text);
     }
 
     /**

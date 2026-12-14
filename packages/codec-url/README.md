@@ -67,6 +67,8 @@ codec.encode(query, { codec: URL_SIMPLE_CODEC });
 
 Decoding dispatches on a stamped codec identifier first. For unstamped input, a string `filter` is treated as an expression and a bracket/object `filter` as the legacy simple dialect. Unknown stamped identifiers throw a typed `CodecError`.
 
+A sender without a schema can pass `{ text: true }` to `encode()` when its receiver types the filter values: every operand is then written as text (`eq(name,'007')`) instead of a scalar-looking string being refused. `decode(input, { coerce: false })` keeps the operands of untyped fields as the text the wire carried. Both are off by default.
+
 Use `encodeAsync()` and `decodeAsync()` when schema filter validators are asynchronous. Advanced callers can register a custom `URLCodecDefinition` on a `URLCodec` instance.
 
 ## The rapiq family

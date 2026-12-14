@@ -11,6 +11,7 @@ import type {
     ParseParameterOptions,
     ParseQueryOptions,
 } from '@rapiq/core';
+import type { URLEncodeOptions } from '../types';
 
 /**
  * Which parameters are present on the input query. The schema-aware
@@ -66,18 +67,27 @@ export function buildQueryParameters(input: IQuery) : `${Parameter}`[] {
  * the plain pass ignores them and a `false` flag would otherwise
  * silently turn a grouped query into a record query.
  *
+ * Under `text` the pass reads the operand of an untyped field as the
+ * text the first pass wrote (`coerce: false`), so the second pass
+ * writes the same text again.
+ *
  * @param options
  * @param parameters
  */
 export function buildSchemaPassOptions(
-    options: ParseQueryOptions,
+    options: URLEncodeOptions,
     parameters: `${Parameter}`[],
 ) : ParseQueryOptions {
     const {
         groups: _groups,
         aggregates: _aggregates,
+        text,
         ...rest
     } = options;
+
+    if (text) {
+        rest.coerce = false;
+    }
 
     return { ...rest, parameters };
 }

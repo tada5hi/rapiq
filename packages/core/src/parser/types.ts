@@ -30,6 +30,10 @@ export type ParseParameterOptions<
      * Opaque to the parser.
      */
     context?: unknown,
+    /**
+     * Filters only, see {@link ParseQueryOptions.coerce}.
+     */
+    coerce?: boolean,
 };
 
 /**
@@ -139,6 +143,15 @@ export type ParseQueryOptions<
      * (`defineSchema<RECORD, CONTEXT>`).
      */
     context?: unknown,
+    /**
+     * Read filter operands by the scalar grammar of the wire text
+     * dialects (simple, expression): `007` as the number `7`, `true` as
+     * a boolean. `false` keeps the operand of a field without a declared
+     * type as the text the wire carried, for a receiver that types its
+     * values; the `null` literal stays the null check. A typed field is
+     * cast either way. Defaults to `true`.
+     */
+    coerce?: boolean,
 };
 
 export interface IParser<

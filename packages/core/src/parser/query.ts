@@ -482,6 +482,10 @@ export abstract class BaseQueryParser extends BaseParser<ParseQueryOptions, Quer
             parameterOptions.context = options.context;
         }
 
+        if (typeof options.coerce !== 'undefined') {
+            parameterOptions.coerce = options.coerce;
+        }
+
         return {
             data,
             parameterOptions,

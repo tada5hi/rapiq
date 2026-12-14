@@ -135,6 +135,27 @@ A schema that declares [field types](/guide/schemas#field-types) changes what th
 
 Without a schema no field is typed, so only the whitespace refusal above applies.
 
+### A sender without the schema {#typed-receiver}
+
+Without a schema, the expression encoder refuses a string a schemaless decode would read as something else (`AdapterError`, `filters:value:text`): `'007'` would return as `7`, `'null'` as a null check, `' John '` trimmed. A sender that holds no schema but knows its receiver types the values can say so, and a receiver can keep the text. Both options are off by default:
+
+```typescript
+const codec = createURLCodec();
+
+// every filter operand is written as text; the receiver's field type casts it
+codec.encode(defineQuery({ filters: { name: '007' } }), { text: true });
+// codec=url-expression&filter=eq(name%2C'007')
+
+// operands of untyped fields stay the text the wire carried
+codec.decode('filter[name]=007', { coerce: false }); // eq(name, '007')
+```
+
+- `text: true` applies to both encoders. Numbers and booleans are written as their text, `null` stays the null check, and with a schema a typed field is written as before. What the wire cannot carry is still refused: `NaN` in the expression dialect, and in the simple dialect the text `'null'`, surrounding whitespace, commas and marker collisions.
+- `coerce: false` applies to the simple and expression dialects, in the codec and in the parsers themselves (`new SimpleParser(registry).parse(input, { coerce: false })`). The `null` literal stays the null check, lists and operator markers are read as before, and with a schema a typed field is cast as before. The MongoDB-style dialect reads native values and ignores it.
+- `decode(encode(query, { text: true }), { coerce: false })` returns string operands unchanged.
+
+A field the receiver leaves untyped is still read by the scalar grammar there, unless it decodes with `coerce: false`: `'007'` arrives as `7` on such a field.
+
 ## Next steps
 
 - [Executing Queries](/guide/executing-queries): what the receiver does with the decoded query.

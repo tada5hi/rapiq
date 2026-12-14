@@ -92,6 +92,12 @@ export class ExpressionFiltersParser extends BaseParser<
      */
     private elemMatchDepth = 0;
 
+    /**
+     * The `coerce` option of the running parse: whether the quoted
+     * operand of an untyped field is read by the scalar grammar.
+     */
+    private coerce = true;
+
     // ---------------------------------------------------------
 
     parse<RECORD extends ObjectLiteral = ObjectLiteral>(
@@ -313,6 +319,7 @@ export class ExpressionFiltersParser extends BaseParser<
 
         this.pos = 0;
         this.elemMatchDepth = 0;
+        this.coerce = options.coerce ?? true;
         this.tokens = this.tokenize(input);
 
         // expressions are precise — invalid keys always throw,
@@ -722,7 +729,8 @@ export class ExpressionFiltersParser extends BaseParser<
 
         this.consume(FilterTokenType.COMMA);
 
-        const value = this.parseExpressionValue();
+        // a count, never the operand of a field: always a number.
+        const value = this.parseExpressionValue(undefined, true);
 
         this.consume(FilterTokenType.RPAREN);
 
@@ -847,9 +855,13 @@ export class ExpressionFiltersParser extends BaseParser<
      * type (a string format among them) trims it, as an untyped value
      * is. The value grammar itself does not depend on the type:
      * a value is quoted text or the bare `null` literal, which stays
-     * null.
+     * null. Without `coerce` (the `coerce: false` parse option) the
+     * quoted content of an untyped field is kept as written too.
      */
-    private parseExpressionValue(type?: FieldTypeNormalized): Scalar {
+    private parseExpressionValue(
+        type?: FieldTypeNormalized,
+        coerce: boolean = this.coerce,
+    ): Scalar {
         const token = this.consume();
 
         if (token.type === FilterTokenType.NULL) {
@@ -860,11 +872,15 @@ export class ExpressionFiltersParser extends BaseParser<
             throw FiltersParseError.syntaxInvalid(`Unexpected token in value: ${token.type}`);
         }
 
-        if (typeof type === 'undefined') {
+        if (typeof type === 'undefined' && coerce) {
             return this.normalizeValue(token.value!);
         }
 
         const content = token.value!.slice(1, -1).replace(/''/g, '\'');
+
+        if (typeof type === 'undefined') {
+            return content;
+        }
 
         // a plain string and json keep their content (JSON reads
         // whitespace around a literal, text that is no JSON stays as

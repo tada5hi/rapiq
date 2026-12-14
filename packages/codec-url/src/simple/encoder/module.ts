@@ -17,7 +17,6 @@ import type {
     IRelations,
     ISorts,
     ParseParameterOptions,
-    ParseQueryOptions,
 } from '@rapiq/core';
 import { SchemaRegistry } from '@rapiq/core';
 import {
@@ -29,6 +28,7 @@ import {
     stripFieldConditions,
     stripQueryFieldConditions,
 } from '../../utils';
+import type { URLEncodeOptions } from '../../types';
 import { SimpleURLDecoder } from '../decoder';
 import type { ISerializer } from './serializer';
 import { QueryVisitor } from './visitors';
@@ -60,8 +60,8 @@ export class SimpleURLEncoder {
      * @param input
      * @param options
      */
-    encode(input: IQuery, options: ParseQueryOptions = {}): string | null {
-        this.visitor.reset(buildFieldTypeLookup(this.registry, options));
+    encode(input: IQuery, options: URLEncodeOptions = {}): string | null {
+        this.visitor.reset(buildFieldTypeLookup(this.registry, options), options.text);
 
         const encoded = this.runSerializer(this.visitor.visitQuery(input, options.parameters));
 
@@ -82,7 +82,7 @@ export class SimpleURLEncoder {
             return null;
         }
 
-        this.visitor.reset(buildFieldTypeLookup(this.registry, options, true));
+        this.visitor.reset(buildFieldTypeLookup(this.registry, options, true), options.text);
 
         return this.runSerializer(
             this.visitor.visitQuery(stripQueryFieldConditions(decoded), parameters),
@@ -91,9 +91,9 @@ export class SimpleURLEncoder {
 
     async encodeAsync(
         input: IQuery,
-        options: ParseQueryOptions = {},
+        options: URLEncodeOptions = {},
     ) : Promise<string | null> {
-        this.visitor.reset(buildFieldTypeLookup(this.registry, options));
+        this.visitor.reset(buildFieldTypeLookup(this.registry, options), options.text);
 
         const encoded = this.runSerializer(this.visitor.visitQuery(input, options.parameters));
 
@@ -112,7 +112,7 @@ export class SimpleURLEncoder {
             return null;
         }
 
-        this.visitor.reset(buildFieldTypeLookup(this.registry, options, true));
+        this.visitor.reset(buildFieldTypeLookup(this.registry, options, true), options.text);
 
         return this.runSerializer(
             this.visitor.visitQuery(stripQueryFieldConditions(decoded), parameters),

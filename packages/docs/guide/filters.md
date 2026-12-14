@@ -54,7 +54,7 @@ Most function names match the condition helpers in the table above; `in` keeps i
 
 ### Field types {#field-types}
 
-Without a declared type, the URL dialects guess: a value that reads as a scalar is coerced on decode (`007` becomes the number `7`, `true`/`false` a boolean, `null` null). A schema that declares a [`types`](/guide/schemas#field-types) entry for a field replaces the guess: the dialect hands the raw text to one cast step, which **casts the value or refuses it**, identically in the simple, expression and MongoDB-style dialects and in both schema-aware encoders. Types apply only to a parse or encode that supplies a schema; a schemaless decode keeps the guessing.
+Without a declared type, the URL dialects guess: a value that reads as a scalar is coerced on decode (`007` becomes the number `7`, `true`/`false` a boolean, `null` null). A schema that declares a [`types`](/guide/schemas#field-types) entry for a field replaces the guess: the dialect hands the raw text to one cast step, which **casts the value or refuses it**, identically in the simple, expression and MongoDB-style dialects and in both schema-aware encoders. Types apply only to a parse or encode that supplies a schema; a schemaless decode keeps the guessing, unless it passes [`coerce: false`](/guide/wire#typed-receiver), which keeps the text of every untyped field.
 
 ```typescript
 const runSchema = defineSchema<Run>({
