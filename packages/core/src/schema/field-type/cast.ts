@@ -419,7 +419,7 @@ export function castFilterValue(
     options: FilterValueCastOptions = {},
 ) : FilterValueCastResult {
     if (!Object.hasOwn(FILTER_OPERATOR_SEMANTICS, operator)) {
-        return { success: true, value };
+        return { success: true, data: value };
     }
 
     const type = normalizeFieldType(input);
@@ -427,11 +427,11 @@ export function castFilterValue(
     const kinds = FAMILY_KINDS[family];
 
     if (kinds && !kinds.includes(kindOf(type))) {
-        return { success: false, code: ErrorCode.FILTER_OPERATOR_TYPE_INVALID };
+        return { success: false, error: ErrorCode.FILTER_OPERATOR_TYPE_INVALID };
     }
 
     if (!CAST_FAMILIES.includes(family)) {
-        return { success: true, value };
+        return { success: true, data: value };
     }
 
     if (family === 'membership' && Array.isArray(value)) {
@@ -441,22 +441,22 @@ export function castFilterValue(
             const cast = castScalar(type, element, options);
 
             if (cast === INVALID) {
-                return { success: false, code: ErrorCode.FILTER_VALUE_TYPE_INVALID };
+                return { success: false, error: ErrorCode.FILTER_VALUE_TYPE_INVALID };
             }
 
             output.push(cast);
         }
 
-        return { success: true, value: output };
+        return { success: true, data: output };
     }
 
     const cast = castScalar(type, value, options);
 
     if (cast === INVALID) {
-        return { success: false, code: ErrorCode.FILTER_VALUE_TYPE_INVALID };
+        return { success: false, error: ErrorCode.FILTER_VALUE_TYPE_INVALID };
     }
 
-    return { success: true, value: cast };
+    return { success: true, data: cast };
 }
 
 /**

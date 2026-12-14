@@ -61,13 +61,13 @@ describe('filters: date operands', () => {
         const textual = { birthday: '2024-01-01' };
         const cast = castFilterValue({ type: 'string', format: 'date' }, 'eq', '2024-01-01');
 
-        expect(cast).toEqual({ success: true, value: '2024-01-01' });
-        expect(compileFilters(eq('birthday', cast.success ? cast.value as string : ''))(textual)).toBeTruthy();
+        expect(cast).toEqual({ success: true, data: '2024-01-01' });
+        expect(compileFilters(eq('birthday', cast.success ? cast.data as string : ''))(textual)).toBeTruthy();
     });
 
     it('should compare the Date a date-typed field casts to against a date value', () => {
         const cast = castFilterValue('date', 'eq', '2026-08-23T12:16:44+02:00');
-        const operand = cast.success ? cast.value as Date : new Date(NaN);
+        const operand = cast.success ? cast.data as Date : new Date(NaN);
 
         expect(operand).toBeInstanceOf(Date);
         expect(compileFilters(eq('created_at', operand))(record)).toBeTruthy();

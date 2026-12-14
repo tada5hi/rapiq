@@ -6,6 +6,7 @@
  */
 
 import type { ErrorCode } from '../../errors';
+import type { Result } from '../../types';
 
 /**
  * A format restricting a `string` field: an RFC 3339 full-date
@@ -96,10 +97,7 @@ export type FilterValueCastOptions = {
 /**
  * @experimental
  */
-export type FilterValueCastResult = {
-    success: true,
-    value: unknown,
-} | {
-    success: false,
-    code: ErrorCode.FILTER_VALUE_TYPE_INVALID | ErrorCode.FILTER_OPERATOR_TYPE_INVALID,
-};
+export type FilterValueCastResult = Result<
+    unknown,
+    ErrorCode.FILTER_VALUE_TYPE_INVALID | ErrorCode.FILTER_OPERATOR_TYPE_INVALID
+>;

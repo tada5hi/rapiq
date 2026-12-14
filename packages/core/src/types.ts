@@ -6,6 +6,20 @@
  */
 
 export type ObjectLiteral = Record<string, any>;
+
+/**
+ * The outcome of a step that can refuse its input: the data it read,
+ * or what it refuses with. `E` is whatever the step fails with: an
+ * error code for a rejection of client input (issue data, no `Error`
+ * is built), an `Error` for a caught exception.
+ */
+export type Result<T, E = Error> = {
+    success: true,
+    data: T,
+} | {
+    success: false,
+    error: E,
+};
 export type ObjectLiteralKeys<T extends Record<PropertyKey, any>> = {
     [K in keyof T as `${K & string}`]: T[K];
 };

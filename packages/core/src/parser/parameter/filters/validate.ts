@@ -839,7 +839,7 @@ function replaceRefused(
             const cast = castFilterValue(type, leaf.operator, [element], options);
 
             if (cast.success) {
-                kept.push(...(cast.value as unknown[]));
+                kept.push(...(cast.data as unknown[]));
             }
         }
 
@@ -902,14 +902,14 @@ function castLeaf(
     if (!cast.success) {
         const label = stringifyFieldType(type);
 
-        rejectLeaf(leaf, schemas, options, cast.code === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
+        rejectLeaf(leaf, schemas, options, cast.error === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
             {
-                code: cast.code,
+                code: cast.error,
                 message: ErrorMessage.filterOperatorTypeInvalid(leaf.operator, leaf.field, label),
                 error: (issues) => FiltersParseError.filterOperatorTypeInvalid(leaf.operator, leaf.field, label, issues),
             } :
             {
-                code: cast.code,
+                code: cast.error,
                 message: ErrorMessage.filterValueTypeInvalid(leaf.field, label),
                 error: (issues) => FiltersParseError.filterValueTypeInvalid(leaf.field, label, issues),
             });
@@ -918,14 +918,14 @@ function castLeaf(
             return undefined;
         }
 
-        return replaceRefused(leaf, type, cast.code, castOptions);
+        return replaceRefused(leaf, type, cast.error, castOptions);
     }
 
-    if (isSameValue(cast.value, leaf.value)) {
+    if (isSameValue(cast.data, leaf.value)) {
         return { leaf };
     }
 
-    return { leaf: new Filter(leaf.operator, leaf.field, cast.value, { preserved: leaf.preserved }) };
+    return { leaf: new Filter(leaf.operator, leaf.field, cast.data, { preserved: leaf.preserved }) };
 }
 
 function hooksOf(leaf: IFilter, position: Position, options: FiltersValidationOptions) : View[] {

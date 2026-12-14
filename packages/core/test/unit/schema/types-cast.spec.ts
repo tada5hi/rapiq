@@ -104,7 +104,7 @@ describe('src/schema/field-type (castFilterValue)', () => {
     ];
 
     it.each(casts)('should cast %o %s %o', (type, operator, value, expected, options) => {
-        expect(castFilterValue(type, operator, value, options)).toEqual({ success: true, value: expected });
+        expect(castFilterValue(type, operator, value, options)).toEqual({ success: true, data: expected });
     });
 
     it('should cast a date to a Date and keep a given Date', () => {
@@ -112,13 +112,13 @@ describe('src/schema/field-type (castFilterValue)', () => {
         const kept = castFilterValue('date', 'eq', input);
         const read = castFilterValue('date', 'eq', '2026-12-10T06:00:00Z');
 
-        expect(kept).toEqual({ success: true, value: input });
-        expect(kept.success && kept.value).toBe(input);
-        expect(read.success && read.value).toBeInstanceOf(Date);
+        expect(kept).toEqual({ success: true, data: input });
+        expect(kept.success && kept.data).toBe(input);
+        expect(read.success && read.data).toBeInstanceOf(Date);
 
         const early = castFilterValue('date', 'eq', '0099-06-01T10:00:00Z');
 
-        expect(early.success && (early.value as Date).toISOString()).toBe('0099-06-01T10:00:00.000Z');
+        expect(early.success && (early.data as Date).toISOString()).toBe('0099-06-01T10:00:00.000Z');
     });
 
     const refusals : Row[] = [
@@ -200,7 +200,7 @@ describe('src/schema/field-type (castFilterValue)', () => {
     ];
 
     it.each(refusals)('should refuse %o %s %o', (type, operator, value, code, options) => {
-        expect(castFilterValue(type, operator, value, options)).toEqual({ success: false, code });
+        expect(castFilterValue(type, operator, value, options)).toEqual({ success: false, error: code });
     });
 });
 
@@ -227,7 +227,7 @@ describe('src/schema/field-type (castFilterValue, strict)', () => {
 
     it.each(converting)('should refuse %o %s %o, which the type would convert', (type, operator, value) => {
         expect(castFilterValue(type, operator, value, STRICT))
-            .toEqual({ success: false, code: ErrorCode.FILTER_VALUE_TYPE_INVALID });
+            .toEqual({ success: false, error: ErrorCode.FILTER_VALUE_TYPE_INVALID });
         expect(castFilterValue(type, operator, value, { native: true }).success).toBe(true);
     });
 
@@ -249,7 +249,7 @@ describe('src/schema/field-type (castFilterValue, strict)', () => {
     ];
 
     it.each(kept)('should keep %o %s %o', (type, operator, value, expected) => {
-        expect(castFilterValue(type, operator, value, STRICT)).toEqual({ success: true, value: expected });
+        expect(castFilterValue(type, operator, value, STRICT)).toEqual({ success: true, data: expected });
     });
 });
 
