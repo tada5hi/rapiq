@@ -212,6 +212,7 @@ export class SimpleFiltersParser extends BaseParser<
             strict: options.strict,
             obligationSink: ledger,
             issueCollector,
+            types: options.types,
         });
     }
 

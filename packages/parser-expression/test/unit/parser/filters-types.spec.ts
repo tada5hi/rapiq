@@ -17,7 +17,7 @@ import {
 } from '@rapiq/core';
 import type { ObjectLiteral, Query } from '@rapiq/core';
 import { flattenIssueItems } from '@ebec/core';
-import { ExpressionParser } from '../../../src';
+import { ExpressionFiltersParser, ExpressionParser } from '../../../src';
 
 const UUID = '3f2a5c1e-8b7d-4e2f-9a1b-0c3d5e7f9a2b';
 
@@ -356,5 +356,14 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
                 new Filter(FilterFieldOperator.EQUAL, 'agent', null),
             ]);
         });
+    });
+});
+
+describe('src/parameter/filters (types option)', () => {
+    it('should ignore the types of a parse without a schema', () => {
+        const parser = new ExpressionFiltersParser();
+        const input = "and(eq(a-b, 'x'), eq(age, 'abc'))";
+
+        expect(parser.parse(input, { types: { age: 'integer' } })).toEqual(parser.parse(input));
     });
 });

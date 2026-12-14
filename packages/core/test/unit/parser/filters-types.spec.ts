@@ -27,6 +27,7 @@ import {
     notStartsWith,
     or,
     planCondition,
+    startsWith,
 } from '../../../src';
 import type {
     FiltersValidationOptions,
@@ -103,8 +104,9 @@ describe.each(runs)('src/parser/parameter/filters/validate.ts (types, %s)', (_, 
     it('should name the declared type in a refusal', async () => {
         const scope = ResolutionScope.for(buildRegistry({ throwOnFailure: true }), Parameter.FILTERS, 'user');
 
-        await expect(run(and(eq('status', 'other')), scope)).rejects.toMatchObject({ message: "The value of the key status is not a valid { type: 'string', enum: ['active', 'inactive'] }." });
-        await expect(run(and(eq('age', 'abc')), scope)).rejects.toMatchObject({ message: 'The value of the key age is not a valid integer.' });
+        await expect(run(and(eq('status', 'other')), scope)).rejects.toMatchObject({ message: "The value of the key status does not match the type { type: 'string', enum: ['active', 'inactive'] }." });
+        await expect(run(and(eq('age', 'abc')), scope)).rejects.toMatchObject({ message: 'The value of the key age does not match the type integer.' });
+        await expect(run(and(startsWith('age', '1')), scope)).rejects.toMatchObject({ message: 'The filter operator startsWith is not supported for the key age of the type integer.' });
     });
 
     it('should fail a refused leaf closed and keep its sibling', async () => {
@@ -332,5 +334,40 @@ describe('src/schema/resolver (fieldType)', () => {
         expect(scope.fieldType('owner.id')).toBeUndefined();
         expect(scope.fieldType('other')).toBeUndefined();
         expect(ResolutionScope.for(buildRegistry(), Parameter.SORTS, 'user').fieldType('age')).toBeUndefined();
+    });
+});
+
+describe('src/schema/resolver (types of a parse without a schema)', () => {
+    const types = {
+        active: 'boolean',
+        'attributes.*': 'integer',
+        'attributes.team': 'string',
+    } as const;
+
+    it('should look a type up by the full key: exact, then the longest wildcard', () => {
+        const scope = ResolutionScope.for(new SchemaRegistry(), Parameter.FILTERS, undefined, { types });
+
+        expect(scope.fieldType('active')).toEqual({ type: 'boolean' });
+        expect(scope.fieldType('attributes.team')).toEqual({ type: 'string' });
+        expect(scope.fieldType('attributes.size')).toEqual({ type: 'integer' });
+        expect(scope.fieldType('other')).toBeUndefined();
+
+        const resolved = scope.resolveKey('attributes.size');
+
+        expect(resolved.success && resolved.scope.fieldType(resolved.name)).toEqual({ type: 'integer' });
+    });
+
+    it('should accept the normalized types of a schema', () => {
+        const schema = defineSchema<ObjectLiteral>({ name: 'user', types });
+        const scope = ResolutionScope.for(new SchemaRegistry(), Parameter.FILTERS, undefined, { types: schema.types });
+
+        expect(scope.fieldType('active')).toEqual({ type: 'boolean' });
+    });
+
+    it('should refuse types next to a schema, and a malformed type', () => {
+        expect(() => ResolutionScope.for(buildRegistry(), Parameter.FILTERS, 'user', { types }))
+            .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_OPTIONS_CONFLICT }));
+        expect(() => ResolutionScope.for(new SchemaRegistry(), Parameter.FILTERS, undefined, { types: { age: 'int' as 'integer' } }))
+            .toThrow(expect.objectContaining({ code: ErrorCode.SCHEMA_FIELD_TYPE_INVALID }));
     });
 });

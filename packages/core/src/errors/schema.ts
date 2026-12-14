@@ -47,6 +47,13 @@ export class SchemaError extends BaseError {
         });
     }
 
+    static optionsConflict(first: string, second: string) {
+        return new this({
+            message: ErrorMessage.optionsConflict(first, second),
+            code: ErrorCode.SCHEMA_OPTIONS_CONFLICT,
+        });
+    }
+
     static preservedConditionPruned(relation: string, field: string) {
         return new this({
             message: `The relations validator rejected "${relation}", but the preserved filter condition on ` +

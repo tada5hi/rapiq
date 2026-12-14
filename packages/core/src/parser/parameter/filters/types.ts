@@ -6,7 +6,12 @@
  */
 
 import type { Relations } from '../../../parameter';
-import type { FiltersSchema, ResolutionScope, Schema } from '../../../schema';
+import type {
+    FieldType,
+    FiltersSchema,
+    ResolutionScope,
+    Schema,
+} from '../../../schema';
 import type { ObjectLiteral } from '../../../types';
 
 import type { IIssueCollector } from '../../issue';
@@ -24,6 +29,19 @@ export type FiltersParseOptions<
      * Defaults to `true`.
      */
     coerce?: boolean,
+    /**
+     * Field types for a parse that names no schema, keyed like
+     * `Schema.types` (an exact key, or a wildcard entry
+     * `'<prefix>.*'`): the value of a typed key is cast or refused as
+     * under a schema, every other key passes untyped, and no key rule
+     * is added. Accepts `schema.types`. Throws together with `schema`
+     * (`SCHEMA_OPTIONS_CONFLICT`).
+     *
+     * Honored by the simple and mongo dialects. The expression dialect
+     * IGNORES it: without a schema it resolves no key at all, and
+     * resolving them for the types would add key rules.
+     */
+    types?: Record<string, FieldType>,
     /**
      * Throw on a key resolution failure instead of dropping the key.
      * Honored by the simple and mongo dialects. The expression dialect
@@ -90,4 +108,9 @@ export type FiltersValidationOptions = {
      * is kept as given (see `FilterValueCastOptions.native`).
      */
     native?: boolean,
+    /**
+     * Refuse a leaf value its field type would have to convert, instead
+     * of converting it (see `FilterValueCastOptions.strict`).
+     */
+    typesStrict?: boolean,
 };

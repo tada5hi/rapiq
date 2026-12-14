@@ -164,7 +164,7 @@ type FieldType =
 - **Each schema owns its map.** `author.name` is typed by the related schema reached through `schemaMapping`, not by the root; the interior of a JSON array column has no types.
 - **Arrays.** A key listed in `filters.arrays` may only be typed `'json'`; any other type is refused at definition time.
 - **Checked at definition time.** An unknown type name or format, an empty enum, a member of another type than the enum's, `format` next to `enum`, an unknown key in the object, a reserved segment or a non-`json` type on an arrays entry throws a `SchemaError` (`SCHEMA_FIELD_TYPE_INVALID`); a malformed wildcard key throws `SCHEMA_WILDCARD_INVALID`.
-- **Optional.** A schema without `types` behaves exactly as before, and a parse or encode that supplies no schema never reads a type.
+- **Optional.** A schema without `types` behaves exactly as before, and a parse or encode that supplies no schema never reads a type, unless a filters parse is given [`types` alone](/guide/filters#types-without-a-schema).
 - **Described.** `describe().types` is the declared map in the object form (`'integer'` is published as `{ type: 'integer' }`), or `null`, cloned like every other list. `normalizeFieldType()` gives the same form, `stringifyFieldType()` the spelling messages use.
 
 ### From a JSON Schema {#field-types-json-schema}

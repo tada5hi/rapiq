@@ -251,11 +251,40 @@ function toJsonScalar(value: unknown, native: boolean) : unknown {
     return output;
 }
 
+/** The kinds whose operand a native document can only hold in another form. */
+const STRICT_EXEMPT_KINDS : readonly Kind[] = ['date', 'string:date-time', 'json'];
+
+/**
+ * Whether the cast of `value` to `output` changed its form, which a
+ * strict cast refuses (see `FilterValueCastOptions.strict`).
+ */
+function isConverted(kind: Kind, value: unknown, output: unknown) : boolean {
+    if (STRICT_EXEMPT_KINDS.includes(kind)) {
+        return false;
+    }
+
+    if (kind === 'bigint') {
+        return typeof value !== 'bigint' && typeof value !== 'number';
+    }
+
+    return value !== output;
+}
+
 function castScalar(type: FieldTypeNormalized, value: unknown, options: FilterValueCastOptions) : unknown {
     if (value === null || typeof value === 'undefined') {
         return value;
     }
 
+    const output = readScalar(type, value, options);
+
+    if (options.strict && output !== INVALID && isConverted(kindOf(type), value, output)) {
+        return INVALID;
+    }
+
+    return output;
+}
+
+function readScalar(type: FieldTypeNormalized, value: unknown, options: FilterValueCastOptions) : unknown {
     if ('enum' in type && typeof type.enum !== 'undefined') {
         return toEnumMember(type.enum, value, options.caseSensitive ?? false);
     }
@@ -357,6 +386,17 @@ function castScalar(type: FieldTypeNormalized, value: unknown, options: FilterVa
  * (and an enum holding `''`) keeps it, every other type refuses it.
  * An operator outside the semantics table passes unchanged (the planner
  * refuses it later).
+ *
+ * With `strict` (a native document that is stored and evaluated as
+ * written) an operand the type would have to convert is refused
+ * instead: text for a `boolean`, `number`, `integer` or `bigint`, a
+ * number, boolean or `BigInt` for a `string`, a `BigInt` for a `number`
+ * or `integer`, a uuid that is not canonical, an enum member named in
+ * another case or type. A `bigint` admits a `BigInt` and a safe integer
+ * number, the form a JSON document holds an integer in (the result is
+ * the `BigInt` either way). `date` and `format: 'date-time'` read as
+ * without `strict`, since a JSON document holds a date as a string
+ * only; `json` is not judged.
  *
  * @experimental
  */

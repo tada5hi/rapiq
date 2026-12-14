@@ -54,7 +54,7 @@ Most function names match the condition helpers in the table above; `in` keeps i
 
 ### Field types {#field-types}
 
-Without a declared type, the URL dialects guess: a value that reads as a scalar is coerced on decode (`007` becomes the number `7`, `true`/`false` a boolean, `null` null). A schema that declares a [`types`](/guide/schemas#field-types) entry for a field replaces the guess: the dialect hands the raw text to one cast step, which **casts the value or refuses it**, identically in the simple, expression and MongoDB-style dialects and in both schema-aware encoders. Types apply only to a parse or encode that supplies a schema; a schemaless decode keeps the guessing, unless it passes [`coerce: false`](/guide/wire#typed-receiver), which keeps the text of every untyped field.
+Without a declared type, the URL dialects guess: a value that reads as a scalar is coerced on decode (`007` becomes the number `7`, `true`/`false` a boolean, `null` null). A schema that declares a [`types`](/guide/schemas#field-types) entry for a field replaces the guess: the dialect hands the raw text to one cast step, which **casts the value or refuses it**, identically in the simple, expression and MongoDB-style dialects and in both schema-aware encoders. Types apply only to a parse or encode that supplies a schema, or to a filters parse given [`types` alone](#types-without-a-schema); a schemaless decode keeps the guessing, unless it passes [`coerce: false`](/guide/wire#typed-receiver), which keeps the text of every untyped field.
 
 ```typescript
 const runSchema = defineSchema<Run>({
@@ -130,6 +130,22 @@ A refused value or operator follows the schema's [throw-or-drop policy](/guide/s
 - An operator the type does not support (`startsWith` on an `integer`) holds for no row, so it becomes `in(field, [])`, and its negated twin (`notStartsWith`) `nin(field, [])`.
 
 The `validate` hooks never see an `in(field, [])` or `nin(field, [])` put in place this way, since the client did not write it; a list that kept some elements is judged as usual. Under `throwOnFailure` a refusal is thrown as an `INPUT_REJECTED` error whose issues carry `FILTER_VALUE_TYPE_INVALID` (`filterValueTypeInvalid`) or `FILTER_OPERATOR_TYPE_INVALID` (`filterOperatorTypeInvalid`), see [Errors](/guide/errors#issue-traces). The cast runs on resolved leaves, before the `validate` hooks, so a hook sees the cast value. For a leaf of a related schema (`owner.name`, the interior of `elemMatch(owner, ...)`), the related schema owns the type; when the root schema does not own the leaf, the strictest policy of the owner and the root wins, so either throwing makes the refusal throw. The element scope of a [JSON array column](#array-columns) is untyped.
+
+#### Types without a schema {#types-without-a-schema}
+
+A schema brings its key rules with it. To apply field types and nothing else, pass `types` to a filters parser in place of `schema`:
+
+```typescript
+import { SimpleFiltersParser } from '@rapiq/parser-simple';
+
+new SimpleFiltersParser().parse(
+    { agent: '007', other: '007' },
+    { types: { agent: 'string', 'attributes.*': 'integer' } },
+);
+// eq(agent, '007'), eq(other, 7)
+```
+
+The map is keyed like `Schema.types` by the full key (the exact entry first, then the longest wildcard), and `schema.types` is accepted as it is. A typed key is cast or refused as above; every other key passes untyped under the key rules a parse without a schema has. `types` together with `schema` throws a `SchemaError` (`SCHEMA_OPTIONS_CONFLICT`). The simple and MongoDB-style filters parsers honor the option; the expression parser ignores it, and it is not an option of a whole-query parse. For a stored document, the MongoDB-style parser can also [refuse a converting cast](/packages/parser-mongo#checking-a-stored-document).
 
 The schema-aware encoders read the same declaration and cast with the same function, so `decode(encode(query))` stays exact: the expression encoder writes a typed field's value quoted, and bare values stay a syntax error everywhere. Without a schema the encoders refuse a value the plain decode would read differently. See [Queries over the Wire](/guide/wire#typed-fields). The [MongoDB-style parser](/packages/parser-mongo) takes typed JSON input, which passes through the same cast step.
 

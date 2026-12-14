@@ -83,6 +83,14 @@ export type FilterValueCastOptions = {
      * of being read with `deserialize`.
      */
     native?: boolean,
+    /**
+     * Refuse (`FILTER_VALUE_TYPE_INVALID`) an operand the type would
+     * have to convert, instead of converting it: for a native document
+     * that is evaluated as written later. `date`,
+     * `{ type: 'string', format: 'date-time' }` and `json` are exempt,
+     * `null` is never refused.
+     */
+    strict?: boolean,
 };
 
 /**

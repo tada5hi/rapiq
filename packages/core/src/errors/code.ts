@@ -83,6 +83,12 @@ export enum ErrorCode {
 
     SCHEMA_NAME_INVALID = 'schemaNameInvalid',
 
+    /**
+     * Two options of one call that exclude each other (the parse
+     * options `schema` and `types`). A server error, never client input.
+     */
+    SCHEMA_OPTIONS_CONFLICT = 'schemaOptionsConflict',
+
     SCHEMA_PRESERVED_CONDITION_PRUNED = 'schemaPreservedConditionPruned',
 
     SCHEMA_UNRESOLVABLE = 'schemaUnresolvable',
