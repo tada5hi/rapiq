@@ -125,7 +125,7 @@ function toNumber(value: unknown) : number | typeof INVALID {
  *
  * @experimental
  */
-export function castInteger(value: unknown) : number | undefined {
+export function toSafeInteger(value: unknown) : number | undefined {
     const output = toNumber(value);
 
     return output !== INVALID && Number.isSafeInteger(output) ? output : undefined;
@@ -329,7 +329,7 @@ function readScalar(type: FieldTypeNormalized, value: unknown, options: FilterVa
         case 'number':
             return toNumber(value);
         case 'integer':
-            return castInteger(value) ?? INVALID;
+            return toSafeInteger(value) ?? INVALID;
         case 'bigint':
             return toBigInt(value);
         case 'boolean': {

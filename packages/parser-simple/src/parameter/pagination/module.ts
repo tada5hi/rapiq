@@ -12,8 +12,8 @@ import {
     Pagination,
     Parameter,
     ResolutionScope,
-    castInteger,
     isObject,
+    toSafeInteger,
 } from '@rapiq/core';
 import type {
     IIssueCollector,
@@ -129,7 +129,7 @@ export class SimplePaginationParser<
         let { limit, offset } = source;
 
         if (typeof limit !== 'undefined') {
-            limit = castInteger(limit);
+            limit = toSafeInteger(limit);
 
             if (typeof limit !== 'undefined' && limit > 0) {
                 output.limit = limit;
@@ -144,7 +144,7 @@ export class SimplePaginationParser<
         }
 
         if (typeof offset !== 'undefined') {
-            offset = castInteger(offset);
+            offset = toSafeInteger(offset);
 
             if (typeof offset !== 'undefined' && offset >= 0) {
                 output.offset = offset;

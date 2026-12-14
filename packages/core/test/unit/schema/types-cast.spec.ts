@@ -8,9 +8,9 @@
 import {
     ErrorCode,
     castFilterValue,
-    castInteger,
     defineSchema,
     readsFilterValueAsText,
+    toSafeInteger,
 } from '../../../src';
 import { findFieldType } from '../../../src/schema/field-type/module';
 import type { FieldType, FilterValueCastOptions } from '../../../src';
@@ -282,7 +282,7 @@ describe('src/schema/field-type (definition)', () => {
     });
 });
 
-describe('src/schema/field-type (castInteger)', () => {
+describe('src/schema/field-type (toSafeInteger)', () => {
     it.each([
         [10, 10],
         ['10', 10],
@@ -291,7 +291,7 @@ describe('src/schema/field-type (castInteger)', () => {
         ['1e1', 10],
         [10n, 10],
     ])('should read %s', (value, expected) => {
-        expect(castInteger(value)).toBe(expected);
+        expect(toSafeInteger(value)).toBe(expected);
     });
 
     it.each([
@@ -307,6 +307,6 @@ describe('src/schema/field-type (castInteger)', () => {
         undefined,
         ['5'],
     ])('should refuse %j', (value) => {
-        expect(castInteger(value)).toBeUndefined();
+        expect(toSafeInteger(value)).toBeUndefined();
     });
 });
