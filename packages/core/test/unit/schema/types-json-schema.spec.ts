@@ -6,6 +6,7 @@
  */
 
 import { defineSchema, deriveFieldTypesFromJsonSchema } from '../../../src';
+import type { User } from '../../data/type';
 
 describe('src/schema/field-type/json-schema.ts', () => {
     it('should map the scalar types, formats and enums', () => {
@@ -116,12 +117,115 @@ describe('src/schema/field-type/json-schema.ts', () => {
         });
     });
 
+    it('should join the branches of a union sharing a type', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            type: 'object',
+            properties: {
+                role: { anyOf: [{ type: 'string', const: 'admin' }, { type: 'string', const: 'member' }] },
+                level: { oneOf: [{ type: 'integer', const: 1 }, { type: 'number', const: 2.5 }, { type: 'null' }] },
+                id: { anyOf: [{ type: 'string', format: 'uuid' }, { $ref: '#/$defs/Uuid' }] },
+                text: { anyOf: [{ type: 'string', format: 'uuid' }, { type: 'string', enum: ['none'] }] },
+                payload: { anyOf: [{ type: 'object' }, { type: 'array' }] },
+            },
+            $defs: { Uuid: { type: 'string', format: 'uuid' } },
+        })).toEqual({
+            role: { type: 'string', enum: ['admin', 'member'] },
+            level: { type: 'number', enum: [1, 2.5] },
+            id: { type: 'string', format: 'uuid' },
+            text: { type: 'string' },
+            payload: { type: 'json' },
+        });
+    });
+
+    it('should read an enum of objects or arrays as json and dedupe a type list', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            type: 'object',
+            properties: {
+                list: { type: 'array', enum: [[1], [2]] },
+                point: { const: { x: 1 } },
+                name: { type: ['string', 'string', 'null'] },
+            },
+        })).toEqual({
+            list: { type: 'json' },
+            point: { type: 'json' },
+            name: { type: 'string' },
+        });
+    });
+
+    it('should decode a percent-encoded reference and ignore keywords it never reads', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            type: 'object',
+            properties: {
+                a: { $ref: '#/$defs/My%20Id' },
+                b: { $ref: '#/$defs/a~1b' },
+                c: {
+                    $ref: '#/$defs/Text', 
+                    minLength: 3, 
+                    description: 'c', 
+                },
+                d: { allOf: [true], type: 'boolean' },
+            },
+            $defs: {
+                'My Id': { type: 'integer' },
+                'a/b': { type: 'integer' },
+                Text: { type: 'string', minLength: 1 },
+            },
+        })).toEqual({
+            a: { type: 'integer' },
+            b: { type: 'integer' },
+            c: { type: 'string' },
+            d: { type: 'boolean' },
+        });
+    });
+
+    it('should keep a reference alone under a draft that ignores its siblings', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            $schema: 'http://json-schema.org/draft-07/schema#',
+            type: 'object',
+            properties: {
+                name: { $ref: '#/definitions/Text', format: 'uuid' },
+                id: { allOf: [{ $ref: '#/definitions/Text' }], format: 'uuid' },
+            },
+            definitions: { Text: { type: 'string' } },
+        })).toEqual({
+            name: { type: 'string' },
+            id: { type: 'string', format: 'uuid' },
+        });
+    });
+
+    it('should apply const and enum together', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            type: 'object',
+            properties: {
+                a: {
+                    type: 'string', 
+                    enum: ['a', 'b'], 
+                    const: 'a', 
+                },
+                b: {
+                    type: 'string', 
+                    enum: ['a', 'b'], 
+                    const: 'c', 
+                },
+            },
+        })).toEqual({ a: { type: 'string', enum: ['a'] } });
+    });
+
+    it('should never read a keyword through a __proto__ key', () => {
+        expect(deriveFieldTypesFromJsonSchema(JSON.parse(
+            '{"type":"object","properties":{"a":{"allOf":[{}],"__proto__":{"type":"integer"}}}}',
+        ))).toEqual({});
+    });
+
     it('should leave a property no field type describes untyped', () => {
         expect(deriveFieldTypesFromJsonSchema({
             type: 'object',
             properties: {
                 union: { type: ['string', 'number'] },
                 oneOf: { oneOf: [{ type: 'string' }, { type: 'integer' }] },
+                both: { anyOf: [{ type: 'string' }], oneOf: [{ type: 'integer' }] },
+                untypedBranch: { anyOf: [{ type: 'string' }, {}] },
+                badPointer: { $ref: '#/$defs/%E0' },
                 allOf: { allOf: [{ type: 'string' }, { minLength: 1 }] },
                 remote: { $ref: 'https://example.com/schema.json' },
                 missing: { $ref: '#/$defs/Missing' },
@@ -133,6 +237,11 @@ describe('src/schema/field-type/json-schema.ts', () => {
                 always: true,
                 nothing: { type: 'null' },
                 ['__proto__']: { type: 'string' },
+                constructor: { type: 'string' },
+                'a*': { type: 'string' },
+                '0:x': { type: 'string' },
+                'x-y': { type: 'string' },
+                '': { type: 'string' },
                 'a.b': { type: 'string' },
             },
             $defs: { Cycle: { $ref: '#/$defs/Cycle' } },
@@ -141,16 +250,11 @@ describe('src/schema/field-type/json-schema.ts', () => {
 
     it('should refuse an input that is no object schema', () => {
         expect(() => deriveFieldTypesFromJsonSchema({ type: 'string' })).toThrow();
+        expect(() => deriveFieldTypesFromJsonSchema({ type: 'string', properties: { a: { type: 'string' } } })).toThrow();
         expect(() => deriveFieldTypesFromJsonSchema(null as any)).toThrow();
     });
 
     it('should feed defineSchema, a spread override winning', () => {
-        type User = {
-            id: string, 
-            name: string, 
-            count: number 
-        };
-
         const schema = defineSchema<User>({
             name: 'user',
             types: {
@@ -159,17 +263,17 @@ describe('src/schema/field-type/json-schema.ts', () => {
                     properties: {
                         id: { type: 'string' },
                         name: { type: 'string' },
-                        count: { type: 'integer' },
+                        age: { type: 'integer' },
                     },
                 }),
-                count: 'bigint',
+                age: 'bigint',
             },
         });
 
         expect(schema.describe().types).toEqual({
             id: { type: 'string' },
             name: { type: 'string' },
-            count: { type: 'bigint' },
+            age: { type: 'bigint' },
         });
     });
 });
