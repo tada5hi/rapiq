@@ -17,10 +17,11 @@ const STRING_FORMATS : readonly string[] = ['date', 'date-time', 'uuid'];
 const TYPE_KEYWORDS : readonly string[] = ['type', 'enum', 'const', 'format'];
 
 /**
- * The keywords a field type is read from: any other keyword (an
- * annotation, a length or range bound, `properties`) never changes it.
+ * The keywords a field type (or the root's `properties`) is read from:
+ * any other keyword (an annotation, a length or range bound) never
+ * changes it.
  */
-const READ_KEYWORDS : readonly string[] = [...TYPE_KEYWORDS, '$ref', 'allOf', 'anyOf', 'oneOf'];
+const READ_KEYWORDS : readonly string[] = [...TYPE_KEYWORDS, '$ref', 'allOf', 'anyOf', 'oneOf', 'properties'];
 
 /**
  * The field types of the top-level `properties` of an object JSON
@@ -368,6 +369,12 @@ function mergeNode(target: unknown, node: ObjectLiteral, keyword: string) : unkn
     const output : ObjectLiteral = { ...target };
 
     for (const key of siblings) {
+        if (key === 'properties' && isObject(output.properties) && isObject(node.properties)) {
+            output.properties = mergeProperties(output.properties, node.properties);
+
+            continue;
+        }
+
         if (Object.hasOwn(output, key) && JSON.stringify(output[key]) !== JSON.stringify(node[key])) {
             return undefined;
         }
@@ -378,19 +385,42 @@ function mergeNode(target: unknown, node: ObjectLiteral, keyword: string) : unkn
     return output;
 }
 
-function readPointer(root: ObjectLiteral, pointer: string) : unknown {
+/**
+ * The properties of both sides: a name both declare applies both
+ * schemas (an `allOf` of the two, untyped unless they are equal).
+ */
+function mergeProperties(target: ObjectLiteral, input: ObjectLiteral) : ObjectLiteral {
+    // no prototype: a `__proto__` property name stays an own key.
+    const output : ObjectLiteral = Object.create(null);
+
+    for (const [key, value] of Object.entries(target)) {
+        output[key] = value;
+    }
+
+    for (const [key, value] of Object.entries(input)) {
+        output[key] = Object.hasOwn(output, key) && JSON.stringify(output[key]) !== JSON.stringify(value) ?
+            { allOf: [output[key], value] } :
+            value;
+    }
+
+    return output;
+}
+
+function readPointer(root: ObjectLiteral, input: string) : unknown {
+    // a $ref is a URI fragment: percent-decoded as a whole before it is
+    // split into tokens and their escapes (`~1`, `~0`) are read.
+    let pointer : string;
+
+    try {
+        pointer = decodeURIComponent(input);
+    } catch {
+        return undefined;
+    }
+
     let node : unknown = root;
 
     for (const raw of pointer.split('/')) {
-        // a $ref is a URI fragment: percent-decoded before the JSON
-        // pointer escapes.
-        let segment : string;
-
-        try {
-            segment = decodeURIComponent(raw).replaceAll('~1', '/').replaceAll('~0', '~');
-        } catch {
-            return undefined;
-        }
+        const segment = raw.replaceAll('~1', '/').replaceAll('~0', '~');
 
         if ((!isObject(node) && !Array.isArray(node)) || !Object.hasOwn(node, segment)) {
             return undefined;

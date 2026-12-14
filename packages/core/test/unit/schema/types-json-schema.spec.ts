@@ -217,6 +217,25 @@ describe('src/schema/field-type/json-schema.ts', () => {
         ))).toEqual({});
     });
 
+    it('should keep the root properties next to a single allOf branch', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            type: 'object',
+            properties: { age: { type: 'integer' }, name: { type: 'string' } },
+            allOf: [{ properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'integer' } } }],
+        })).toEqual({
+            age: { type: 'integer' },
+            id: { type: 'string', format: 'uuid' },
+        });
+    });
+
+    it('should percent-decode a reference before splitting it', () => {
+        expect(deriveFieldTypesFromJsonSchema({
+            type: 'object',
+            properties: { id: { $ref: '#/$defs/Record%2Fproperties%2Fid' } },
+            $defs: { Record: { properties: { id: { type: 'string' } } } },
+        })).toEqual({ id: { type: 'string' } });
+    });
+
     it('should leave a property no field type describes untyped', () => {
         expect(deriveFieldTypesFromJsonSchema({
             type: 'object',
