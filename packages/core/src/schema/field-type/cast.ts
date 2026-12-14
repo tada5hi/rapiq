@@ -94,10 +94,6 @@ const OPERATOR_REFUSED : FilterValueCastResult = Object.freeze({
     error: Object.freeze({ code: ErrorCode.FILTER_OPERATOR_TYPE_INVALID }),
 });
 
-function accept<T>(data: T) : ValueCastResult<T> {
-    return { success: true, data };
-}
-
 function kindOf(type: FieldTypeNormalized) : Kind {
     if ('enum' in type && typeof type.enum !== 'undefined') {
         return `${type.type as 'string' | 'number' | 'integer'}:enum`;
@@ -131,7 +127,7 @@ function toNumber(value: unknown) : ValueCastResult<number> {
         return REFUSED;
     }
 
-    return accept(output);
+    return { success: true, data: output };
 }
 
 /**
@@ -166,7 +162,7 @@ function toBigInt(value: unknown) : ValueCastResult<bigint> {
         return REFUSED;
     }
 
-    return output >= BIGINT_MIN && output <= BIGINT_MAX ? accept(output) : REFUSED;
+    return output >= BIGINT_MIN && output <= BIGINT_MAX ? { success: true, data: output } : REFUSED;
 }
 
 function toEnumMember(
@@ -179,7 +175,7 @@ function toEnumMember(
         (typeof value === 'string' || typeof value === 'number') &&
         members.includes(value)
     ) {
-        return accept(value);
+        return { success: true, data: value };
     }
 
     for (const member of members) {
@@ -187,7 +183,7 @@ function toEnumMember(
             const read = toNumber(value);
 
             if (read.success && read.data === member) {
-                return accept(member);
+                return { success: true, data: member };
             }
 
             continue;
@@ -200,7 +196,7 @@ function toEnumMember(
         const text = String(value);
 
         if (caseSensitive ? text === member : text.toLowerCase() === member.toLowerCase()) {
-            return accept(member);
+            return { success: true, data: member };
         }
     }
 
@@ -231,7 +227,7 @@ function toDateTimeString(value: unknown) : ValueCastResult<string> {
     const iso = date.toISOString();
     const fraction = typeof value === 'string' ? SUB_MILLISECOND.exec(value) : null;
 
-    return accept(fraction ? `${iso.slice(0, -5)}.${fraction[1]}Z` : iso);
+    return { success: true, data: fraction ? `${iso.slice(0, -5)}.${fraction[1]}Z` : iso };
 }
 
 /**
@@ -255,7 +251,7 @@ function toDateValue(value: unknown) : ValueCastResult<Date> {
 
     const date = toDate(value);
 
-    return date ? accept(date) : REFUSED;
+    return date ? { success: true, data: date } : REFUSED;
 }
 
 /**
@@ -284,7 +280,7 @@ function toJsonScalar(value: unknown, native: boolean) : ValueCastResult<unknown
         return REFUSED;
     }
 
-    return accept(output);
+    return { success: true, data: output };
 }
 
 /** The kinds whose operand a native document can only hold in another form. */
@@ -312,7 +308,7 @@ function castScalar(
     options: FilterValueCastOptions,
 ) : ValueCastResult<unknown> {
     if (value === null || typeof value === 'undefined') {
-        return accept(value);
+        return { success: true, data: value };
     }
 
     const output = readScalar(type, value, options);
@@ -341,7 +337,7 @@ function readScalar(
                 typeof value === 'boolean' ||
                 typeof value === 'bigint'
             ) {
-                return accept(String(value));
+                return { success: true, data: String(value) };
             }
 
             return REFUSED;
@@ -349,14 +345,14 @@ function readScalar(
         case 'string:date':
             // a `Date` names an instant, no calendar day without a zone.
             return typeof value === 'string' && CALENDAR_DATE.test(value) && toDate(value) ?
-                accept(value) :
+                { success: true, data: value } :
                 REFUSED;
         case 'string:date-time':
             return toDateTimeString(value);
         case 'string:uuid': {
             const uuid = typeof value === 'string' ? toCanonicalUuid(value) : undefined;
 
-            return uuid ? accept(uuid) : REFUSED;
+            return uuid ? { success: true, data: uuid } : REFUSED;
         }
         case 'number':
             return toNumber(value);
@@ -366,14 +362,14 @@ function readScalar(
             return toBigInt(value);
         case 'boolean': {
             if (typeof value === 'boolean') {
-                return accept(value);
+                return { success: true, data: value };
             }
 
             if (typeof value === 'string') {
                 const text = value.toLowerCase();
 
                 if (text === 'true' || text === 'false') {
-                    return accept(text === 'true');
+                    return { success: true, data: text === 'true' };
                 }
             }
 
@@ -384,7 +380,7 @@ function readScalar(
         case 'json':
             return toJsonScalar(value, options.native ?? false);
         default:
-            return accept(value);
+            return { success: true, data: value };
     }
 }
 
