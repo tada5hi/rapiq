@@ -126,13 +126,13 @@ export class SimplePaginationParser<
         const source = input as Record<string, any>;
         // read like an `integer` field: `parseInt` would take the leading
         // digits of `1.5`, `1e1` or `5abc` and call the rest a page.
-        let { limit, offset } = source;
+        const { limit, offset } = source;
 
         if (typeof limit !== 'undefined') {
-            limit = toSafeInteger(limit);
+            const read = toSafeInteger(limit);
 
-            if (typeof limit !== 'undefined' && limit > 0) {
-                output.limit = limit;
+            if (read.success && read.data > 0) {
+                output.limit = read.data;
             } else {
                 scope.refuse({
                     code: ErrorCode.KEY_VALUE_INVALID,
@@ -144,10 +144,10 @@ export class SimplePaginationParser<
         }
 
         if (typeof offset !== 'undefined') {
-            offset = toSafeInteger(offset);
+            const read = toSafeInteger(offset);
 
-            if (typeof offset !== 'undefined' && offset >= 0) {
-                output.offset = offset;
+            if (read.success && read.data >= 0) {
+                output.offset = read.data;
             } else {
                 scope.refuse({
                     code: ErrorCode.KEY_VALUE_INVALID,

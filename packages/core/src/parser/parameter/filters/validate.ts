@@ -902,14 +902,14 @@ function castLeaf(
     if (!cast.success) {
         const label = stringifyFieldType(type);
 
-        rejectLeaf(leaf, schemas, options, cast.error === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
+        rejectLeaf(leaf, schemas, options, cast.error.code === ErrorCode.FILTER_OPERATOR_TYPE_INVALID ?
             {
-                code: cast.error,
+                code: cast.error.code,
                 message: ErrorMessage.filterOperatorTypeInvalid(leaf.operator, leaf.field, label),
                 error: (issues) => FiltersParseError.filterOperatorTypeInvalid(leaf.operator, leaf.field, label, issues),
             } :
             {
-                code: cast.error,
+                code: cast.error.code,
                 message: ErrorMessage.filterValueTypeInvalid(leaf.field, label),
                 error: (issues) => FiltersParseError.filterValueTypeInvalid(leaf.field, label, issues),
             });
@@ -918,7 +918,7 @@ function castLeaf(
             return undefined;
         }
 
-        return replaceRefused(leaf, type, cast.error, castOptions);
+        return replaceRefused(leaf, type, cast.error.code, castOptions);
     }
 
     if (isSameValue(cast.data, leaf.value)) {

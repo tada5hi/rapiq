@@ -15,6 +15,7 @@ import type {
     FieldTypeNormalized,
     FilterValueCastOptions,
     FilterValueCastResult,
+    ValueCastResult,
 } from './types';
 
 /**
@@ -78,7 +79,24 @@ const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** The fractional seconds of a timestamp finer than milliseconds. */
 const SUB_MILLISECOND = /:\d{2}\.(\d{4,})/;
 
-const INVALID = Symbol('invalid');
+/**
+ * The one refusal of a value its type cannot read: shared and frozen,
+ * so refusing allocates nothing.
+ */
+const REFUSED : ValueCastResult<never> = Object.freeze({
+    success: false,
+    error: Object.freeze({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID }),
+});
+
+/** The refusal of an operator the type does not support. */
+const OPERATOR_REFUSED : FilterValueCastResult = Object.freeze({
+    success: false,
+    error: Object.freeze({ code: ErrorCode.FILTER_OPERATOR_TYPE_INVALID }),
+});
+
+function accept<T>(data: T) : ValueCastResult<T> {
+    return { success: true, data };
+}
 
 function kindOf(type: FieldTypeNormalized) : Kind {
     if ('enum' in type && typeof type.enum !== 'undefined') {
@@ -92,7 +110,7 @@ function kindOf(type: FieldTypeNormalized) : Kind {
     return type.type;
 }
 
-function toNumber(value: unknown) : number | typeof INVALID {
+function toNumber(value: unknown) : ValueCastResult<number> {
     let output : number;
 
     if (typeof value === 'number') {
@@ -103,35 +121,34 @@ function toNumber(value: unknown) : number | typeof INVALID {
     ) {
         output = Number(value);
     } else {
-        return INVALID;
+        return REFUSED;
     }
 
     // a number is a double: finite is all it takes (text or a BigInt
     // past 2^53 reads as the nearest double, as a JS number does).
     // Only `integer` caps the magnitude at the safe integer range.
     if (!Number.isFinite(output)) {
-        return INVALID;
+        return REFUSED;
     }
 
-    return output;
+    return accept(output);
 }
 
 /**
- * The safe integer a value names, `undefined` when it names none: a
- * number or a `BigInt` as given, a string by the numeric text grammar
- * (`'10'`, `'10.0'` and `'1e1'` are ten; `'1.5'`, `'5abc'` and padded
- * text are refused). The read of an `integer` field, and of the limit
- * and offset of a page.
+ * The safe integer a value names: a number or a `BigInt` as given, a
+ * string by the numeric text grammar (`'10'`, `'10.0'` and `'1e1'` are
+ * ten; `'1.5'`, `'5abc'` and padded text are refused). The read of an
+ * `integer` field, and of the limit and offset of a page.
  *
  * @experimental
  */
-export function toSafeInteger(value: unknown) : number | undefined {
+export function toSafeInteger(value: unknown) : ValueCastResult<number> {
     const output = toNumber(value);
 
-    return output !== INVALID && Number.isSafeInteger(output) ? output : undefined;
+    return output.success && Number.isSafeInteger(output.data) ? output : REFUSED;
 }
 
-function toBigInt(value: unknown) : bigint | typeof INVALID {
+function toBigInt(value: unknown) : ValueCastResult<bigint> {
     let output : bigint;
 
     if (typeof value === 'bigint') {
@@ -139,36 +156,38 @@ function toBigInt(value: unknown) : bigint | typeof INVALID {
     } else if (typeof value === 'number') {
         // a number past the safe magnitude no longer names one integer.
         if (!Number.isSafeInteger(value)) {
-            return INVALID;
+            return REFUSED;
         }
 
         output = BigInt(value);
     } else if (typeof value === 'string' && INTEGER_TEXT.test(value)) {
         output = BigInt(value);
     } else {
-        return INVALID;
+        return REFUSED;
     }
 
-    return output >= BIGINT_MIN && output <= BIGINT_MAX ? output : INVALID;
+    return output >= BIGINT_MIN && output <= BIGINT_MAX ? accept(output) : REFUSED;
 }
 
 function toEnumMember(
     members: readonly (string | number)[],
     value: unknown,
     caseSensitive: boolean,
-) : string | number | typeof INVALID {
+) : ValueCastResult<string | number> {
     // an exact member wins over a coerced one (`1` in `['1', 1]`).
     if (
         (typeof value === 'string' || typeof value === 'number') &&
         members.includes(value)
     ) {
-        return value;
+        return accept(value);
     }
 
     for (const member of members) {
         if (typeof member === 'number') {
-            if (toNumber(value) === member) {
-                return member;
+            const read = toNumber(value);
+
+            if (read.success && read.data === member) {
+                return accept(member);
             }
 
             continue;
@@ -181,11 +200,11 @@ function toEnumMember(
         const text = String(value);
 
         if (caseSensitive ? text === member : text.toLowerCase() === member.toLowerCase()) {
-            return member;
+            return accept(member);
         }
     }
 
-    return INVALID;
+    return REFUSED;
 }
 
 /**
@@ -194,25 +213,25 @@ function toEnumMember(
  * an equality would miss the row a timestamp(6) column stored with
  * them).
  */
-function toDateTimeString(value: unknown) : string | typeof INVALID {
+function toDateTimeString(value: unknown) : ValueCastResult<string> {
     if (typeof value === 'string' && CALENDAR_DATE.test(value)) {
-        return INVALID;
+        return REFUSED;
     }
 
     if (typeof value !== 'string' && !(value instanceof Date)) {
-        return INVALID;
+        return REFUSED;
     }
 
     const date = toDate(value);
 
     if (!date) {
-        return INVALID;
+        return REFUSED;
     }
 
     const iso = date.toISOString();
     const fraction = typeof value === 'string' ? SUB_MILLISECOND.exec(value) : null;
 
-    return fraction ? `${iso.slice(0, -5)}.${fraction[1]}Z` : iso;
+    return accept(fraction ? `${iso.slice(0, -5)}.${fraction[1]}Z` : iso);
 }
 
 /**
@@ -221,20 +240,22 @@ function toDateTimeString(value: unknown) : string | typeof INVALID {
  * past milliseconds are refused unless they are all zeros (a `Date`
  * cannot hold them, and rounding would select other rows).
  */
-function toDateValue(value: unknown) : Date | typeof INVALID {
+function toDateValue(value: unknown) : ValueCastResult<Date> {
     if (typeof value !== 'string' && !(value instanceof Date)) {
-        return INVALID;
+        return REFUSED;
     }
 
     if (typeof value === 'string') {
         const extra = SUB_MILLISECOND.exec(value)?.[1]?.substring(3);
 
         if (extra && !/^0+$/.test(extra)) {
-            return INVALID;
+            return REFUSED;
         }
     }
 
-    return toDate(value) || INVALID;
+    const date = toDate(value);
+
+    return date ? accept(date) : REFUSED;
 }
 
 /**
@@ -242,14 +263,14 @@ function toDateValue(value: unknown) : Date | typeof INVALID {
  * scalar a comparison can match, never `undefined`, a non-finite
  * number, an object or an array.
  */
-function toJsonScalar(value: unknown, native: boolean) : unknown {
+function toJsonScalar(value: unknown, native: boolean) : ValueCastResult<unknown> {
     let output = typeof value === 'string' && !native ? deserialize(value) : value;
 
     // JSON has no BigInt: a safe one is its number, any other would be
     // read back rounded.
     if (typeof output === 'bigint') {
         if (!Number.isSafeInteger(Number(output))) {
-            return INVALID;
+            return REFUSED;
         }
 
         output = Number(output);
@@ -260,10 +281,10 @@ function toJsonScalar(value: unknown, native: boolean) : unknown {
         (typeof output === 'number' && !Number.isFinite(output)) ||
         (typeof output === 'object' && output !== null)
     ) {
-        return INVALID;
+        return REFUSED;
     }
 
-    return output;
+    return accept(output);
 }
 
 /** The kinds whose operand a native document can only hold in another form. */
@@ -285,21 +306,29 @@ function isConverted(kind: Kind, value: unknown, output: unknown) : boolean {
     return value !== output;
 }
 
-function castScalar(type: FieldTypeNormalized, value: unknown, options: FilterValueCastOptions) : unknown {
+function castScalar(
+    type: FieldTypeNormalized,
+    value: unknown,
+    options: FilterValueCastOptions,
+) : ValueCastResult<unknown> {
     if (value === null || typeof value === 'undefined') {
-        return value;
+        return accept(value);
     }
 
     const output = readScalar(type, value, options);
 
-    if (options.strict && output !== INVALID && isConverted(kindOf(type), value, output)) {
-        return INVALID;
+    if (options.strict && output.success && isConverted(kindOf(type), value, output.data)) {
+        return REFUSED;
     }
 
     return output;
 }
 
-function readScalar(type: FieldTypeNormalized, value: unknown, options: FilterValueCastOptions) : unknown {
+function readScalar(
+    type: FieldTypeNormalized,
+    value: unknown,
+    options: FilterValueCastOptions,
+) : ValueCastResult<unknown> {
     if ('enum' in type && typeof type.enum !== 'undefined') {
         return toEnumMember(type.enum, value, options.caseSensitive ?? false);
     }
@@ -312,47 +341,50 @@ function readScalar(type: FieldTypeNormalized, value: unknown, options: FilterVa
                 typeof value === 'boolean' ||
                 typeof value === 'bigint'
             ) {
-                return String(value);
+                return accept(String(value));
             }
 
-            return INVALID;
+            return REFUSED;
         }
         case 'string:date':
             // a `Date` names an instant, no calendar day without a zone.
             return typeof value === 'string' && CALENDAR_DATE.test(value) && toDate(value) ?
-                value :
-                INVALID;
+                accept(value) :
+                REFUSED;
         case 'string:date-time':
             return toDateTimeString(value);
-        case 'string:uuid':
-            return (typeof value === 'string' && toCanonicalUuid(value)) || INVALID;
+        case 'string:uuid': {
+            const uuid = typeof value === 'string' ? toCanonicalUuid(value) : undefined;
+
+            return uuid ? accept(uuid) : REFUSED;
+        }
         case 'number':
             return toNumber(value);
         case 'integer':
-            return toSafeInteger(value) ?? INVALID;
+            return toSafeInteger(value);
         case 'bigint':
             return toBigInt(value);
         case 'boolean': {
             if (typeof value === 'boolean') {
-                return value;
+                return accept(value);
             }
 
             if (typeof value === 'string') {
                 const text = value.toLowerCase();
 
                 if (text === 'true' || text === 'false') {
-                    return text === 'true';
+                    return accept(text === 'true');
                 }
             }
 
-            return INVALID;
+            return REFUSED;
         }
         case 'date':
             return toDateValue(value);
         case 'json':
             return toJsonScalar(value, options.native ?? false);
         default:
-            return value;
+            return accept(value);
     }
 }
 
@@ -427,7 +459,7 @@ export function castFilterValue(
     const kinds = FAMILY_KINDS[family];
 
     if (kinds && !kinds.includes(kindOf(type))) {
-        return { success: false, error: ErrorCode.FILTER_OPERATOR_TYPE_INVALID };
+        return OPERATOR_REFUSED;
     }
 
     if (!CAST_FAMILIES.includes(family)) {
@@ -440,23 +472,17 @@ export function castFilterValue(
         for (const element of value) {
             const cast = castScalar(type, element, options);
 
-            if (cast === INVALID) {
-                return { success: false, error: ErrorCode.FILTER_VALUE_TYPE_INVALID };
+            if (!cast.success) {
+                return cast;
             }
 
-            output.push(cast);
+            output.push(cast.data);
         }
 
         return { success: true, data: output };
     }
 
-    const cast = castScalar(type, value, options);
-
-    if (cast === INVALID) {
-        return { success: false, error: ErrorCode.FILTER_VALUE_TYPE_INVALID };
-    }
-
-    return { success: true, data: cast };
+    return castScalar(type, value, options);
 }
 
 /**

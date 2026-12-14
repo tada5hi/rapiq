@@ -200,7 +200,7 @@ describe('src/schema/field-type (castFilterValue)', () => {
     ];
 
     it.each(refusals)('should refuse %o %s %o', (type, operator, value, code, options) => {
-        expect(castFilterValue(type, operator, value, options)).toEqual({ success: false, error: code });
+        expect(castFilterValue(type, operator, value, options)).toEqual({ success: false, error: { code } });
     });
 });
 
@@ -227,7 +227,7 @@ describe('src/schema/field-type (castFilterValue, strict)', () => {
 
     it.each(converting)('should refuse %o %s %o, which the type would convert', (type, operator, value) => {
         expect(castFilterValue(type, operator, value, STRICT))
-            .toEqual({ success: false, error: ErrorCode.FILTER_VALUE_TYPE_INVALID });
+            .toEqual({ success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } });
         expect(castFilterValue(type, operator, value, { native: true }).success).toBe(true);
     });
 
@@ -291,7 +291,7 @@ describe('src/schema/field-type (toSafeInteger)', () => {
         ['1e1', 10],
         [10n, 10],
     ])('should read %s', (value, expected) => {
-        expect(toSafeInteger(value)).toBe(expected);
+        expect(toSafeInteger(value)).toEqual({ success: true, data: expected });
     });
 
     it.each([
@@ -307,6 +307,9 @@ describe('src/schema/field-type (toSafeInteger)', () => {
         undefined,
         ['5'],
     ])('should refuse %j', (value) => {
-        expect(toSafeInteger(value)).toBeUndefined();
+        expect(toSafeInteger(value)).toEqual({
+            success: false,
+            error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID },
+        });
     });
 });

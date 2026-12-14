@@ -9,11 +9,11 @@ export type ObjectLiteral = Record<string, any>;
 
 /**
  * The outcome of a step that can refuse its input: the data it read,
- * or what it refuses with. `E` is whatever the step fails with: an
- * error code for a rejection of client input (issue data, no `Error`
- * is built), an `Error` for a caught exception.
+ * or what it refuses with. The error is always an object: issue data
+ * such as `{ code }` for a rejection of client input (no `Error` is
+ * built), an `Error` for a caught exception.
  */
-export type Result<T, E = Error> = {
+export type Result<T, E extends object = Error> = {
     success: true,
     data: T,
 } | {

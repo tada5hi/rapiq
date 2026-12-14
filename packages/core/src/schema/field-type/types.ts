@@ -95,9 +95,18 @@ export type FilterValueCastOptions = {
 };
 
 /**
+ * The outcome of a helper reading one value as a type: the value, or
+ * the refusal of a value the type cannot read.
+ *
  * @experimental
  */
-export type FilterValueCastResult = Result<
-    unknown,
-    ErrorCode.FILTER_VALUE_TYPE_INVALID | ErrorCode.FILTER_OPERATOR_TYPE_INVALID
->;
+export type ValueCastResult<T> = Result<T, {
+    code: ErrorCode.FILTER_VALUE_TYPE_INVALID,
+}>;
+
+/**
+ * @experimental
+ */
+export type FilterValueCastResult = Result<unknown, {
+    code: ErrorCode.FILTER_VALUE_TYPE_INVALID | ErrorCode.FILTER_OPERATOR_TYPE_INVALID,
+}>;
