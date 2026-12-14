@@ -79,21 +79,6 @@ const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** The fractional seconds of a timestamp finer than milliseconds. */
 const SUB_MILLISECOND = /:\d{2}\.(\d{4,})/;
 
-/**
- * The one refusal of a value its type cannot read: shared and frozen,
- * so refusing allocates nothing.
- */
-const REFUSED : ValueCastResult<never> = Object.freeze({
-    success: false,
-    error: Object.freeze({ code: ErrorCode.FILTER_VALUE_TYPE_INVALID }),
-});
-
-/** The refusal of an operator the type does not support. */
-const OPERATOR_REFUSED : FilterValueCastResult = Object.freeze({
-    success: false,
-    error: Object.freeze({ code: ErrorCode.FILTER_OPERATOR_TYPE_INVALID }),
-});
-
 function kindOf(type: FieldTypeNormalized) : Kind {
     if ('enum' in type && typeof type.enum !== 'undefined') {
         return `${type.type as 'string' | 'number' | 'integer'}:enum`;
@@ -117,14 +102,14 @@ function toNumber(value: unknown) : ValueCastResult<number> {
     ) {
         output = Number(value);
     } else {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
     // a number is a double: finite is all it takes (text or a BigInt
     // past 2^53 reads as the nearest double, as a JS number does).
     // Only `integer` caps the magnitude at the safe integer range.
     if (!Number.isFinite(output)) {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
     return { success: true, data: output };
@@ -141,7 +126,7 @@ function toNumber(value: unknown) : ValueCastResult<number> {
 export function toSafeInteger(value: unknown) : ValueCastResult<number> {
     const output = toNumber(value);
 
-    return output.success && Number.isSafeInteger(output.data) ? output : REFUSED;
+    return output.success && Number.isSafeInteger(output.data) ? output : { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
 }
 
 function toBigInt(value: unknown) : ValueCastResult<bigint> {
@@ -152,17 +137,21 @@ function toBigInt(value: unknown) : ValueCastResult<bigint> {
     } else if (typeof value === 'number') {
         // a number past the safe magnitude no longer names one integer.
         if (!Number.isSafeInteger(value)) {
-            return REFUSED;
+            return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
         }
 
         output = BigInt(value);
     } else if (typeof value === 'string' && INTEGER_TEXT.test(value)) {
         output = BigInt(value);
     } else {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
-    return output >= BIGINT_MIN && output <= BIGINT_MAX ? { success: true, data: output } : REFUSED;
+    if (output < BIGINT_MIN || output > BIGINT_MAX) {
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
+    }
+
+    return { success: true, data: output };
 }
 
 function toEnumMember(
@@ -200,7 +189,7 @@ function toEnumMember(
         }
     }
 
-    return REFUSED;
+    return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
 }
 
 /**
@@ -211,17 +200,17 @@ function toEnumMember(
  */
 function toDateTimeString(value: unknown) : ValueCastResult<string> {
     if (typeof value === 'string' && CALENDAR_DATE.test(value)) {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
     if (typeof value !== 'string' && !(value instanceof Date)) {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
     const date = toDate(value);
 
     if (!date) {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
     const iso = date.toISOString();
@@ -238,20 +227,20 @@ function toDateTimeString(value: unknown) : ValueCastResult<string> {
  */
 function toDateValue(value: unknown) : ValueCastResult<Date> {
     if (typeof value !== 'string' && !(value instanceof Date)) {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
     if (typeof value === 'string') {
         const extra = SUB_MILLISECOND.exec(value)?.[1]?.substring(3);
 
         if (extra && !/^0+$/.test(extra)) {
-            return REFUSED;
+            return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
         }
     }
 
     const date = toDate(value);
 
-    return date ? { success: true, data: date } : REFUSED;
+    return date ? { success: true, data: date } : { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
 }
 
 /**
@@ -266,7 +255,7 @@ function toJsonScalar(value: unknown, native: boolean) : ValueCastResult<unknown
     // read back rounded.
     if (typeof output === 'bigint') {
         if (!Number.isSafeInteger(Number(output))) {
-            return REFUSED;
+            return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
         }
 
         output = Number(output);
@@ -277,7 +266,7 @@ function toJsonScalar(value: unknown, native: boolean) : ValueCastResult<unknown
         (typeof output === 'number' && !Number.isFinite(output)) ||
         (typeof output === 'object' && output !== null)
     ) {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
     return { success: true, data: output };
@@ -314,7 +303,7 @@ function castScalar(
     const output = readScalar(type, value, options);
 
     if (options.strict && output.success && isConverted(kindOf(type), value, output.data)) {
-        return REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
     }
 
     return output;
@@ -340,19 +329,19 @@ function readScalar(
                 return { success: true, data: String(value) };
             }
 
-            return REFUSED;
+            return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
         }
         case 'string:date':
             // a `Date` names an instant, no calendar day without a zone.
             return typeof value === 'string' && CALENDAR_DATE.test(value) && toDate(value) ?
                 { success: true, data: value } :
-                REFUSED;
+                { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
         case 'string:date-time':
             return toDateTimeString(value);
         case 'string:uuid': {
             const uuid = typeof value === 'string' ? toCanonicalUuid(value) : undefined;
 
-            return uuid ? { success: true, data: uuid } : REFUSED;
+            return uuid ? { success: true, data: uuid } : { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
         }
         case 'number':
             return toNumber(value);
@@ -373,7 +362,7 @@ function readScalar(
                 }
             }
 
-            return REFUSED;
+            return { success: false, error: { code: ErrorCode.FILTER_VALUE_TYPE_INVALID } };
         }
         case 'date':
             return toDateValue(value);
@@ -455,7 +444,7 @@ export function castFilterValue(
     const kinds = FAMILY_KINDS[family];
 
     if (kinds && !kinds.includes(kindOf(type))) {
-        return OPERATOR_REFUSED;
+        return { success: false, error: { code: ErrorCode.FILTER_OPERATOR_TYPE_INVALID } };
     }
 
     if (!CAST_FAMILIES.includes(family)) {
