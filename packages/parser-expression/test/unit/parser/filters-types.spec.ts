@@ -360,10 +360,12 @@ describe.each(runs)('src/parameter/filters (types, %s)', (_, parse) => {
 });
 
 describe('src/parameter/filters (types option)', () => {
-    it('should ignore the types of a parse without a schema', () => {
+    it('should refuse the types option instead of skipping the check', async () => {
         const parser = new ExpressionFiltersParser();
-        const input = "and(eq(a-b, 'x'), eq(age, 'abc'))";
+        const options = { types: { age: 'integer' as const } };
+        const refusal = { code: ErrorCode.SCHEMA_OPTION_UNSUPPORTED };
 
-        expect(parser.parse(input, { types: { age: 'integer' } })).toEqual(parser.parse(input));
+        expect(() => parser.parse("eq(age, '5')", options)).toThrow(expect.objectContaining(refusal));
+        await expect(parser.parseAsync("eq(age, '5')", options)).rejects.toMatchObject(refusal);
     });
 });

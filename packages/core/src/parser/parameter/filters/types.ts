@@ -38,8 +38,9 @@ export type FiltersParseOptions<
      * (`SCHEMA_OPTIONS_CONFLICT`).
      *
      * Honored by the simple and mongo dialects. The expression dialect
-     * IGNORES it: without a schema it resolves no key at all, and
-     * resolving them for the types would add key rules.
+     * REFUSES it (`SCHEMA_OPTION_UNSUPPORTED`): without a schema it
+     * resolves no key at all, and resolving them for the types would
+     * add key rules.
      */
     types?: Record<string, FieldType>,
     /**

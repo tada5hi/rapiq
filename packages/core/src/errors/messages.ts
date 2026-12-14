@@ -101,6 +101,8 @@ export const ErrorMessage = {
 
     optionsConflict: (first: string, second: string) => `The options ${first} and ${second} cannot be combined.`,
 
+    optionUnsupported: (option: string, reason: string) => `The option ${option} is not supported: ${reason}.`,
+
     fieldTypeMismatch: (reasons: string[]) => `The declared field types contradict their columns: ${reasons.join('; ')}.`,
 
     arrayColumnRelation: (name: string, declaration: string) => `The filters arrays entry ${name} is declared a ` +

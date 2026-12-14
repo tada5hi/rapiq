@@ -54,6 +54,13 @@ export class SchemaError extends BaseError {
         });
     }
 
+    static optionUnsupported(option: string, reason: string) {
+        return new this({
+            message: ErrorMessage.optionUnsupported(option, reason),
+            code: ErrorCode.SCHEMA_OPTION_UNSUPPORTED,
+        });
+    }
+
     static preservedConditionPruned(relation: string, field: string) {
         return new this({
             message: `The relations validator rejected "${relation}", but the preserved filter condition on ` +

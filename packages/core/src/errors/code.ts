@@ -89,6 +89,12 @@ export enum ErrorCode {
      */
     SCHEMA_OPTIONS_CONFLICT = 'schemaOptionsConflict',
 
+    /**
+     * An option the called parser cannot apply (`types` on the
+     * expression filters parser). A server error, never client input.
+     */
+    SCHEMA_OPTION_UNSUPPORTED = 'schemaOptionUnsupported',
+
     SCHEMA_PRESERVED_CONDITION_PRUNED = 'schemaPreservedConditionPruned',
 
     SCHEMA_UNRESOLVABLE = 'schemaUnresolvable',

@@ -31,6 +31,7 @@ import {
     Parameter,
     RelationsParseError,
     ResolutionScope,
+    SchemaError,
     applyFiltersIndexPolicy,
     applyFiltersSchemaValidation,
     applyFiltersSchemaValidationAsync,
@@ -313,6 +314,11 @@ export class ExpressionFiltersParser extends BaseParser<
         options: FiltersParseOptions<RECORD>,
         ledger: RelationLedger,
     ) : { expr: Filters | Filter, scope?: FiltersScope } {
+        // a type check that cannot run must not look like one that passed.
+        if (typeof options.types !== 'undefined') {
+            throw SchemaError.optionUnsupported('types', 'the expression filters parser resolves no key without a schema');
+        }
+
         if (typeof input !== 'string') {
             throw FiltersParseError.inputInvalid();
         }
