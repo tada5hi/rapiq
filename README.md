@@ -28,6 +28,8 @@
 
 ---
 
+> If you find rapiq useful, please consider giving it [a star on GitHub](https://github.com/tada5hi/rapiq). Thanks! ⭐
+
 ## Why rapiq?
 
 Every REST list endpoint answers the same five questions: which **fields**, which **filters**,
@@ -45,8 +47,6 @@ instead of ad-hoc string parsing.
 The two ends are just applications. A browser querying an API is the common case, but services compose the same way:
 an API gateway, for instance, validates an incoming query against its own schema, scopes it
 (`query.filters.and(...)`) and re-encodes it for the upstream service.
-
-> If you find rapiq useful, please consider giving it [a star on GitHub](https://github.com/tada5hi/rapiq). Thanks! ⭐
 
 ## Installation
 
