@@ -28,6 +28,7 @@
 
 ---
 
+> [!NOTE]
 > If you find rapiq useful, please consider giving it [a star on GitHub](https://github.com/tada5hi/rapiq). Thanks! ⭐
 
 ## Why rapiq?
