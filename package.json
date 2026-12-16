@@ -40,6 +40,9 @@
         "prepare": "husky",
         "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tsconfig.json"
     },
+    "overrides": {
+        "minimatch": "11.0.10"
+    },
     "engines": {
         "node": "^24.11.0 || >=26.0.0"
     }
