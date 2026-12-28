@@ -11,7 +11,8 @@ src/
 ├── schema.ts        # schemas + registry (one place for the whole contract)
 ├── codec.ts         # shared URL codec
 ├── errors.ts        # client errors become 400s
-└── routes/users.ts  # the endpoint
+├── routes/users.ts  # the endpoint
+└── app.ts           # express setup
 ```
 
 ## 1. The contract
@@ -82,7 +83,28 @@ export const rapiqErrorHandler : ErrorRequestHandler = (err, req, res, next) => 
 };
 ```
 
-Register it after the routes: `app.get('/users', getUsers); app.use(rapiqErrorHandler);`. Express 5 hands an error thrown by an async route to the error middleware; on Express 4, catch it in the route and call `next(e)`.
+Register it after the routes, and enable the extended query parser:
+
+```typescript
+// src/app.ts
+import express from 'express';
+import { rapiqErrorHandler } from './errors';
+import { getUsers } from './routes/users';
+
+export const app = express();
+
+// Express 5 no longer nests page[limit]=10 by default, and the codec would ignore it
+app.set('query parser', 'extended');
+
+app.get('/users', getUsers);
+app.use(rapiqErrorHandler);
+```
+
+::: warning
+Without the `query parser` line, Express 5 answers `?filter[age]=>=18` and `?page[limit]=500` as if they were not there. See [Queries over the Wire](/guide/wire#express-5).
+:::
+
+Express 5 hands an error thrown by an async route to the error middleware; on Express 4, catch it in the route and call `next(e)`.
 
 ## 4. The endpoint {#_3-the-endpoint}
 

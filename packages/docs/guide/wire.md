@@ -38,6 +38,8 @@ const query = codec.decode(
     { schema: 'user' },
 );
 
+app.set('query parser', 'extended'); // required on Express 5
+
 app.get('/users', (req, res) => {
     const query = codec.decode(req.query, { schema: 'user' });
     if (!query) {
@@ -45,6 +47,16 @@ app.get('/users', (req, res) => {
     }
 });
 ```
+
+::: danger Express 5 needs the extended query parser {#express-5}
+Express 5 parses query strings without bracket nesting by default: `page[limit]=10` arrives as one flat key named `page[limit]`, not as `{ page: { limit: '10' } }`. The codec does not recognize such a key, so `page[...]`, `fields[...]` and legacy `filter[...]` parameters are **ignored without an error**, and a request that asked for a filter is answered with unfiltered rows. In a handler that deletes what the filter matches, that is every row.
+
+Set `app.set('query parser', 'extended')` (the Express 4 default) before the first request, or decode the raw query string, which the codec parses itself:
+
+```typescript
+const query = codec.decode(req.originalUrl.split('?')[1] ?? '', { schema: 'user' });
+```
+:::
 
 ::: tip Input that isn't URL-shaped
 If your input already uses canonical parameter keys (`filters`, `pagination`, …), use a [parser](/packages/parser-simple) directly. MongoDB-style filter documents have their [own parser](/packages/parser-mongo).

@@ -132,6 +132,8 @@ registry.add(defineSchema<User>({
 const query = createURLCodec(registry).decode(req.query, { schema: 'user' });
 ```
 
+> **Express 5**: call `app.set('query parser', 'extended')`. The default parser does not nest brackets, so `page[limit]=10` or `filter[id]=1` would be ignored without an error. See [Queries over the Wire](https://rapiq.dev/guide/wire#express-5).
+
 Anything the schema does not allow never reaches step 3: it is dropped or rejected, per the
 schema's failure policy.
 

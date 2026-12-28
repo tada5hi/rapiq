@@ -77,6 +77,9 @@ import { createURLCodec } from '@rapiq/codec-url';
 
 const codec = createURLCodec(registry);
 
+// Express 5: without this, page[limit]=10 is ignored
+app.set('query parser', 'extended');
+
 app.get('/users', async (req, res) => {
     // accepts a raw query string or a pre-parsed object (express req.query)
     const query = codec.decode(req.query, { schema: 'user' });
