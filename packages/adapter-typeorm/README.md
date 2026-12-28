@@ -109,6 +109,8 @@ import { TypeormAdapter } from '@rapiq/adapter-typeorm';
 
 const codec = createURLCodec(registry); // registry: your SchemaRegistry
 
+app.set('query parser', 'extended'); // Express 5: without it, page[limit]=10 is ignored
+
 app.get('/users', async (req, res) => {
     const query = codec.decode(req.query, { schema: 'user' });
     if (!query) {

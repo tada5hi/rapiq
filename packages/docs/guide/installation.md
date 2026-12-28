@@ -14,7 +14,7 @@ That's everything a frontend needs. If you only build queries and hand them to a
 
 ## Receiver (server) side
 
-To decode and validate incoming URL query input (a raw query string or a pre-parsed object like express' `req.query`):
+To decode and validate incoming URL query input (a raw query string or a pre-parsed object like express' `req.query`, which on Express 5 needs the [extended query parser](/guide/wire#express-5)):
 
 ```sh
 npm install @rapiq/core @rapiq/codec-url

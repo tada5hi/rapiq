@@ -34,7 +34,7 @@ This is the **transport** layer: one façade encodes a `Query` into a query stri
 - 🔁 **Lossless within a dialect**: `decode(encode(query))` restores the same query (modulo scalar type normalization); outside a dialect's subset, `encode` throws a typed error instead of silently changing semantics.
 - 🏷️ **In-band codec identity**: encoded payloads carry a reserved `codec` stamp, so decoding dispatches deterministically; unstamped input is probed via registered `detect` hooks.
 - 🧭 **Read-both, write-expression**: new payloads use expression filters; the decoder still accepts legacy `filter[name]=…` bracket filters for a gradual v2 migration.
-- 🔌 **Express-ready**: feed it a raw query string or a pre-parsed `req.query`; it maps the JSON:API wire names (`filter`, `page`, `include`, …) and validates against your schema.
+- 🔌 **Express-ready**: feed it a raw query string or a pre-parsed `req.query`; it maps the JSON:API wire names (`filter`, `page`, `include`, …) and validates against your schema. On Express 5, set `app.set('query parser', 'extended')` first ([why](https://rapiq.dev/guide/wire#express-5)).
 
 ## Installation
 
