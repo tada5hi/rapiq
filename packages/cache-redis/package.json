@@ -18,7 +18,7 @@
     "devDependencies": {
         "@rapiq/cache": "^0.2.9",
         "@rapiq/core": "^2.12.0",
-        "ioredis": "^6.1.0"
+        "ioredis": "^6.2.0"
     },
     "peerDependencies": {
         "@rapiq/cache": "^0.2.9",
